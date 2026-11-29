@@ -196,19 +196,21 @@ void main() {
     expect(limiter.sourceCount, limiter.maxSources);
   });
 
-  test('组播接口可用性：无可路由地址（link-local / loopback / 空）跳过', () {
+  test('组播接口可用性：按地址族判定（IPv6 link-local 可用）', () {
     List<InternetAddress> addresses(List<String> values) => [
       for (final value in values) InternetAddress(value),
     ];
 
-    // 只有 link-local：169.254.0.0/16 与 fe80::/10 都不承载可路由组播。
+    // 两族的差异：IPv4 组播要有真实网段，169.254/16 跳过；IPv6 组播是
+    // link-local scope，fe80::/10 正是它的正常承载，不能按「可路由」排除。
+    expect(isUsableMulticastInterface(addresses(['fe80::1'])), isTrue);
     expect(isUsableMulticastInterface(addresses(['169.254.10.2'])), isFalse);
-    expect(isUsableMulticastInterface(addresses(['fe80::1'])), isFalse);
-    // 169.254 与公网 / 私网混排：仍值得尝试。
+    // 169.254 与公网 / 私网混排：值得尝试。
     expect(
       isUsableMulticastInterface(addresses(['169.254.10.2', '192.168.1.9'])),
       isTrue,
     );
+    // IPv6 link-local + global 混排：可用。
     expect(
       isUsableMulticastInterface(addresses(['fe80::1', '2001:db8::2'])),
       isTrue,

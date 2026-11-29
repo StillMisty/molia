@@ -421,14 +421,27 @@ bool isMulticastAlreadyJoinedError(
   return code == expected;
 }
 
-/// 接口是否值得尝试按接口加入组播：地址列表里至少有一个可路由地址。
+/// 接口是否值得尝试按接口加入组播：地址列表里至少有一个**该族可用**的地址。
+///
+/// 两族的可用口径不同，不能统一成「可路由」：
+/// - IPv4 组播（`224.0.0.169`）要有真实网段承载：loopback 与 169.254.0.0/16
+///   link-local 跳过，沿用 [isRoutablePeerAddress] 的口径；
+/// - IPv6 组播（`ff02::4d4f:4c49`）是 link-local scope，fe80::/10 正是它的
+///   正常承载地址，**不能跳过**；只排除 loopback（::1）。
 ///
 /// tun / Hyper-V 虚拟网卡、刚断开还没清掉地址的接口加组会报 WSAEINVAL
-/// （Windows 10022）；link-local（169.254.0.0/16、fe80::/10）、loopback 与空
-/// 地址也不承载可路由组播，逐接口尝试只会制造噪音。地址判定复用
-/// [isRoutablePeerAddress]，不另建一套规则。
-bool isUsableMulticastInterface(Iterable<InternetAddress> addresses) =>
-    addresses.any((address) => isRoutablePeerAddress(address.address));
+/// （Windows 10022），空地址表也直接跳过：逐接口尝试只会制造噪音。
+bool isUsableMulticastInterface(Iterable<InternetAddress> addresses) {
+  for (final address in addresses) {
+    if (address.type == InternetAddressType.IPv6) {
+      // fe80::/10 在这里是正常的组播承载，只排除 loopback。
+      if (!address.isLoopback) return true;
+      continue;
+    }
+    if (isRoutablePeerAddress(address.address)) return true;
+  }
+  return false;
+}
 
 /// 组播加组失败的聚合日志：失败集合与本机上次记录的一致就不打。
 ///
@@ -1202,9 +1215,10 @@ class LanDiscovery {
       tracker.reset();
     }
     tracker.socket = socket;
-    // 没有可路由地址的接口（tun / Hyper-V 虚拟网卡 / 瞬时无地址）不尝试：
-    // 加组只会报 WSAEINVAL，且不影响默认接口接收。接口消失或地址暂时不可用
-    // 时退出「已加入」/「失败」记账，同名接口恢复后再 join。
+    // 没有该族可用地址的接口（tun / Hyper-V 虚拟网卡 / 只有 169.254 IPv4）
+    // 不尝试：加组只会报 WSAEINVAL，且不影响默认接口接收。IPv6 的 link-local
+    // 是 ff02 组播的正常承载，保留。接口消失或地址暂时不可用时退出「已加入」/
+    // 「失败」记账，同名接口恢复后再 join。
     final usable = [
       for (final interface in interfaces)
         if (isUsableMulticastInterface(interface.addresses)) interface,
