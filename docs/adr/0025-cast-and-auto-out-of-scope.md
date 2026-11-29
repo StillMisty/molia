@@ -79,6 +79,8 @@
 - **验证**：Dart 侧单测覆盖后台启动不激活、恢复请求先 seek 再 play、恢复条目
   随曲目 / 暂停更新与停止清空；API 37 模拟器用临时 MediaBrowser 客户端验证了
   无 Activity 冷启动、四个浏览根、选择曲目起播与恢复条目持久化（详见
-  `docs/platform_media_checklist.md`）。真实车机 / Desktop Head Unit 仍未验证。
+  `docs/platform_media_checklist.md`）。该客户端已固化为
+  `tool/android_car_probe/`，入口 `dart run tool/agent/cli.dart car probe`；真实
+  车机 / Desktop Head Unit 仍未验证。
 - **范围不变**：Chromecast 仍后置，CarPlay 仍不做；`lib/services/cast/` 的投屏
   代码仍只作预研，没有生产入口。

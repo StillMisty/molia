@@ -424,6 +424,11 @@
   在返回前 await `PlaybackSessionStore.pendingWrite`；不再由 handler 回填落盘回调；
   停止先落盘再清空队列），保证
   「系统暂停 → 冷启动」能恢复上一首 + 队列 + 模式 + 进度且不自动起播。
+  Android Auto 复用同一个 Media3 会话：`setMediaLibrary` 暴露队列 / 收藏 /
+  最近播放 / 歌单（`lib/services/cast/car_media_library.dart` 懒加载，
+  `CarMediaSessionBridge` 翻译 `playFromMediaId` / `playFromSearch`）；共享
+  Flutter engine 的后台冷启动由 `wasStartedInBackground()` 判定，先只挂浏览树
+  不激活会话，收到播放请求再激活；恢复条目经 `setResumptionItem`（ADR-0025 后续）。
   平台身份（AUMID / MPRIS DesktopEntry / bundle id）、必需与禁用的权限 / 后台模式 /
   entitlement、自动守卫覆盖与人工验证 recipe 统一见
   `docs/platform_media_checklist.md`；本节只描述会话行为，不重复平台声明清单。
@@ -2196,5 +2201,5 @@ APK / AAB 的 `--strip` 约束见已知坑 #100，压缩打包配置见 `android
 - any-listen WS IPC 与内置平台限制 → `docs/lx_sources.md`「已知限制」；
 - 平台真机验证 / 媒体声明 → `docs/platform_media_checklist.md`；
 - 歌词显示的人工验证与桌面输出 → `docs/lyrics_display.md` §7 / §9；
-- 投屏 / Android Auto → ADR-0025；
+- 投屏 / Android Auto → ADR-0025（媒体库已接入；投屏仍为预研）；
 - 发布检查 → `docs/dev_workflow.md` §7 / §9 与 `.agents/skills/molia-release/SKILL.md`。

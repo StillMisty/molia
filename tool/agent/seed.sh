@@ -491,32 +491,34 @@ PY
 
 # ---------- 恢复会话 ----------
 
+# 恢复会话写主库两张单行表（PlaybackSessionRepository 的持久化形状），
+# 不再写旧 prefs 键：PlaybackSessionStore 对旧键只删不读，写进去也不会恢复。
 seed_session() {
-  local backup_dir="$SEED_BACKUP_DIR/latest"
-  mkdir -p "$backup_dir"
-  local prefs_remote prefs_local
+  local remote tmp backup
   if [[ "$platform" == android ]]; then
-    prefs_remote="$ANDROID_PREFS_PATH"
-    prefs_local="$backup_dir/FlutterSharedPreferences.xml"
+    remote="$ANDROID_DB_PATH"
   else
-    prefs_remote="$(linux_prefs_path)"
-    prefs_local="$backup_dir/shared_preferences.json"
+    remote="$(linux_db_path)"
   fi
-  local backup
-  backup="$(backup_file "$backup_dir" "$prefs_remote" "$(basename "$prefs_local")")"
-  if [[ -z "$backup" ]]; then
-    die "未找到 $(basename "$prefs_local")（先启动一次应用生成偏好文件）"
+  mkdir -p "$SEED_BACKUP_DIR/latest"
+  tmp="$SEED_BACKUP_DIR/work.sqlite"
+  if ! seed_pull_db "$remote" "$tmp"; then
+    die "未找到现有数据库（$remote）：先启动一次应用生成库，再执行注入"
   fi
-  log "已备份偏好 → $backup"
-  # 工作副本 = 当前文件（保留其它已有键；备份保持「注入前」状态）。
-  local work="$backup_dir/work-$(basename "$prefs_local")"
-  seed_pull "$prefs_remote" "$work" || cp "$backup" "$work"
+  seed_checkpoint_db "$tmp"
+  if ! seed_db_is_valid "$tmp"; then
+    die "数据库无有效 schema（$remote）：请确认应用已完成初始化"
+  fi
+  backup="$SEED_BACKUP_DIR/latest/molia_database_v2.sqlite"
+  if [[ ! -f "$backup" ]] || ! seed_db_is_valid "$backup"; then
+    cp "$tmp" "$backup"
+    log "已备份数据库 → $backup"
+  fi
 
-  python3 - "$work" "$platform" "$MOCK_SOURCE_KEY" <<'PY'
-import json, sys, time, xml.etree.ElementTree as ET
+  python3 - "$tmp" "$MOCK_SOURCE_KEY" <<'PY'
+import json, sqlite3, sys, time
 
-path, platform, source = sys.argv[1], sys.argv[2], sys.argv[3]
-KEY = "flutter.playback_session_v1"
+path, source = sys.argv[1], sys.argv[2]
 now = int(time.time() * 1000)
 
 def track(i, title, duration):
@@ -527,12 +529,15 @@ def track(i, title, duration):
         "artists": [{"name": "周杰伦"}],
         "album": "十一月的萧邦",
         "durationMs": duration,
+        "artwork": None,
         "origin": "lx",
+        "platformPageUrl": None,
+        "platformAlbumId": None,
         "qualities": [],
         "payload": {"songId": f"seed-{i}"},
     }
 
-session = {
+payload = {
     "v": 1,
     "index": 1,
     "positionMs": 20000,
@@ -545,32 +550,72 @@ session = {
     ],
     "savedAt": now,
 }
-raw = json.dumps(session, ensure_ascii=False)
-
-if platform == "linux":
-    data = json.load(open(path, encoding="utf-8"))
-    data[KEY] = raw
-    json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False)
-else:
-    tree = ET.parse(path)
-    root = tree.getroot()
-    for node in root.findall("string"):
-        if node.get("name") == KEY:
-            node.text = raw
-            break
-    else:
-        node = ET.SubElement(root, "string", {"name": KEY})
-        node.text = raw
-    tree.write(path, encoding="utf-8", xml_declaration=True)
+conn = sqlite3.connect(path)
+try:
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT OR REPLACE INTO playback_session_payloads (id, json, updatedAt) "
+        "VALUES (1, ?, ?)",
+        (json.dumps(payload, ensure_ascii=False), now),
+    )
+    cur.execute(
+        "INSERT OR REPLACE INTO playback_session_cursors "
+        "(id, cursorIndex, positionMs, savedAt) VALUES (1, ?, ?, ?)",
+        (1, 20000, now),
+    )
+    conn.commit()
+    conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    conn.commit()
+finally:
+    conn.close()
 print("session written")
 PY
 
-  seed_push "$work" "$prefs_remote"
-  log "已写入恢复会话（3 首 / 下标 1 / 进度 20s）→ $prefs_remote"
+  rm -f "$tmp-wal" "$tmp-shm"
+  seed_push "$tmp" "$remote"
+  seed_drop_sqlite_sidecars "$remote"
+  seed_session_clear_legacy_prefs
+  log "已写入恢复会话（3 首 / 下标 1 / 进度 20s）→ $remote"
 }
 
-# 清除恢复会话（clear 命令用；偏好文件不存在时静默跳过）。
+# 清除恢复会话（clear 命令用）：主库两行 + 旧 prefs 键都清掉。
 seed_session_clear() {
+  local remote tmp
+  if [[ "$platform" == android ]]; then
+    remote="$ANDROID_DB_PATH"
+  else
+    remote="$(linux_db_path)"
+  fi
+  tmp="$SEED_BACKUP_DIR/latest/work.sqlite"
+  if seed_pull_db "$remote" "$tmp"; then
+    seed_checkpoint_db "$tmp"
+    if seed_db_is_valid "$tmp"; then
+      python3 - "$tmp" <<'PY'
+import sqlite3, sys
+
+conn = sqlite3.connect(sys.argv[1])
+try:
+    cur = conn.cursor()
+    cur.execute("DELETE FROM playback_session_payloads")
+    cur.execute("DELETE FROM playback_session_cursors")
+    conn.commit()
+    conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    conn.commit()
+finally:
+    conn.close()
+print("session cleared")
+PY
+      rm -f "$tmp-wal" "$tmp-shm"
+      seed_push "$tmp" "$remote"
+      seed_drop_sqlite_sidecars "$remote"
+      log "已清除恢复会话 → $remote"
+    fi
+  fi
+  seed_session_clear_legacy_prefs
+}
+
+# 旧 prefs 会话键只清理、不读取；兼容从旧版本升级上来的设备。
+seed_session_clear_legacy_prefs() {
   local prefs_remote prefs_local
   if [[ "$platform" == android ]]; then
     prefs_remote="$ANDROID_PREFS_PATH"
@@ -582,6 +627,7 @@ seed_session_clear() {
   seed_pull "$prefs_remote" "$prefs_local" || return 0
   python3 - "$prefs_local" "$platform" <<'PY'
 import json, sys, xml.etree.ElementTree as ET
+
 path, platform = sys.argv[1], sys.argv[2]
 KEY = "flutter.playback_session_v1"
 if platform == "linux":
@@ -595,10 +641,8 @@ else:
         if node.get("name") == KEY:
             root.remove(node)
     tree.write(path, encoding="utf-8", xml_declaration=True)
-print("session cleared")
 PY
   seed_push "$prefs_local" "$prefs_remote"
-  log "已清除恢复会话 → $prefs_remote"
 }
 
 # ---------- mock 音源 ----------

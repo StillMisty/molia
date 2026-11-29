@@ -89,5 +89,8 @@ sources/playback；只有 `lib/platform/` 可直连原生绑定。模型只在 `
 ## 领域文档与技能
 
 - 文档地图与单一来源约定见 `docs/README.md`；改删文档前先查引用；
+- 系统媒体会话 / 通知 / Android Auto：ADR-0010、ADR-0025 后续、
+  `docs/platform_media_checklist.md`；入口 `lib/playback/local_audio_handler.dart`、
+  `media_session_backend*.dart`；模拟器验证用 `dart run tool/agent/cli.dart car probe`；
 - 规格与议题走 GitHub issues（`gh` CLI，`docs/agents/`）；
 - 性能、发布、设备调试的完整口径见 `.agents/skills/molia-*`。

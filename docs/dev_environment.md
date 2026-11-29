@@ -92,11 +92,15 @@ tool/agent/ui.sh layout|tap|swipe|text|key|launch|force-stop
 tool/agent/seed.sh android favorites|covers|history|session|lang|mock-source|status|clear|restore
                            # 数据注入：收藏 / 最近播放 / 恢复会话 / mock 音源（见下）
 dart run tool/agent/cli.dart test android # 集成测试（官方 flutter test 路径；自动构建/安装 debug APK，跑完卸载）
+dart run tool/agent/cli.dart car probe   # Android Auto 探针：force-stop 后由 MediaBrowser 冷启动并浏览四个根
 dart run tool/agent/cli.dart emu stop     # 停止模拟器（app.sh stop 只停 flutter run）
 ```
 
 - `app.sh` 把运行设备记入 `${TMPDIR:-/tmp}/molia-agent/flutter-run.device`，`reload`/`stop`/`status`
   均按它操作：`-d linux` 起的桌面会话不会误发给 adb，反之亦然。
+- `emu start` 直接启动 emulator 二进制（不再经 Android CLI 包装层），headless 默认
+  `-gpu swiftshader_indirect`；需要其它渲染器用 `emu start --gpu <mode>`。启动日志在
+  `${RUN_DIR}/emu-*.log`，5 分钟未 boot 会带着日志路径失败。
 - 模拟器默认 16 KB 页（`google_apis_ps16k` 镜像，`dart run tool/agent/cli.dart emu status`
   会打印页大小）；回 4 KB 需另建 AVD
   （`-k "system-images;android-37.0;google_apis;x86_64"`）并

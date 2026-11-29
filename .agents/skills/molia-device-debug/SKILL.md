@@ -13,6 +13,7 @@ tool/agent/app.sh reload       # 热重载；restart 热重启；status 看 pid 
 tool/agent/shot.sh [name]      # 截图 → ${TMPDIR:-/tmp}/molia-agent/shots/*.png（可直接读图）
 tool/agent/ui_preview.sh       # 无设备 360/640 预览 → ${TMPDIR:-/tmp}/molia-agent/ui-preview/*.png
 tool/agent/ui.sh layout|tap|swipe|text|key|launch|force-stop
+dart run tool/agent/cli.dart car probe   # Android Auto 媒体库 / 冷启动探针
 tool/agent/seed.sh android|linux <cmd>  # 数据注入：favorites/covers/history/session/mock-source/status/clear/restore
 dart run tool/agent/cli.dart emu stop    # 停止模拟器（app.sh stop 只停 flutter run）
 ```
@@ -28,9 +29,10 @@ dart run tool/agent/cli.dart emu stop    # 停止模拟器（app.sh stop 只停 
 - 视觉验收优先 `tool/agent/ui_preview.sh`：widget test 渲染真实壳层 / 设置弹层的
   360 与 640 PNG，不依赖模拟器或显示服务；图里的中文可能因测试字体显示为方块，
   看比例 / 溢出 / 密度，不用于校对文案。需要真实系统 UI（通知 / 权限 / 手势）才用模拟器；
-- 模拟器在 WSL 上不稳定（本仓遇到过 RenderThread coredump / SIGILL）：`dart run tool/agent/cli.dart emu start`
-  已用 setsid 让模拟器脱离 agent 后台命令的进程组；仍失败时改用 Linux 桌面 + Xvfb，
-  不要在 `shot.sh` 上反复等 30s；
+- 模拟器在 WSL 上不稳定（本仓遇到过 RenderThread coredump / SIGILL）：`emu start`
+  直接启动 emulator 二进制并默认 `-gpu swiftshader_indirect`；需要其它 GPU 用
+  `emu start --gpu <mode>`，启动日志在 `${RUN_DIR}/emu-*.log`。仍失败时改用 Linux
+  桌面 + Xvfb，不要在 `shot.sh` 上反复等 30s；
 - 模拟器默认 16 KB 页；镜像、AVD 与 WSL 限制等细节见 `docs/dev_environment.md`（权威出处）。
 - 新 worktree / seed 的 WAL 与大数据量 / `covers` 封面 fixture / Android 内存采样：
   见 `molia-perf-tooling` skill。

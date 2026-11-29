@@ -38,7 +38,7 @@
 | 界面版式 / 交互取舍（播放页 / 发现页 / 设置 / 收藏 / 移动壳） | `docs/adr/`（0023 / 0024 / 0026 / 0027 / 0028 / 0030 / 0033 / 0039） | 做 UI 审查或版式改动前先读；已定型的取舍优先于新审计意见 |
 | 问题排查（支持中心 / 分层自检 / 日志 / 报告） | `docs/adr/0040-troubleshooting-support-center.md` | 结论优先、分层自检、只做可逆修复；报告默认本机，复制 / 预览 / 保存 / 分享三档上限；报告问题正文只走剪贴板 |
 | 决策记录（ADR） | `docs/adr/` | 只追加，不重写历史 |
-| 投屏 / Android Auto 范围 | `docs/adr/0025-cast-and-auto-out-of-scope.md` | 生产入口保持缺席 |
+| 投屏 / Android Auto 范围 | `docs/adr/0025-cast-and-auto-out-of-scope.md` | Android Auto 媒体库已接入；投屏仍为预研 |
 | 收藏页密度 / 封面口径 | `docs/adr/0028-favorites-convergence.md` | 单一入口、桌面宽屏表格行、书脊、动图封面 |
 | 凭据存储 | `docs/adr/0029-credentials-in-local-database.md` | 本机明文 SQLite，不依赖钥匙串 |
 | Windows 贴靠布局 / 虚拟桌面 / 窗口位置分组 | `docs/adr/0032-windows-snap-and-virtual-desktops.md` | 最大化键上报、按桌面分组几何 |

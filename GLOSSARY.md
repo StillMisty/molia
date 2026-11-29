@@ -176,7 +176,12 @@
   Android 通知里的两个自定义动作是「收藏」(`lx.favorite`，写路径复用
   `LibraryProvider.toggleFavoriteSourceTrack`）与「播放顺序」(`lx.playMode`)；
   **按钮的最终位置由 Media3 provider 与系统 UI 决定**，Dart 侧只能控制自定义动作
-  之间的先后（ADR-0013、已知坑 #61）。
+  之间的先后（ADR-0013、已知坑 #61）。Android Auto 走同一会话的媒体库：
+  `CarMediaLibraryController`（`lib/services/cast/car_media_library.dart`）懒加载
+  队列 / 收藏 / 最近播放 / 歌单，`CarMediaSessionBridge`
+  （`lib/playback/car_media_session_bridge.dart`）翻译 `playFromMediaId` /
+  `playFromSearch`；共享 engine 冷启动时 `wasStartedInBackground()` 为真则先不
+  激活，收到播放请求再激活；`setResumptionItem` 保存恢复条目与进度（ADR-0025 后续）。
 - **Playback power policy（播放功耗策略）** — `lib/playback/playback_power_policy.dart`：
   移动端按应用前后台 + 歌词输出是否可能展示决定播放链路与后台工作的节拍。
   **与 `AppPresence` 完全独立**：后者是桌面窗口可见性的事实源；移动端退后台不写
