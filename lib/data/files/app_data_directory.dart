@@ -243,8 +243,17 @@ Future<bool> _migrateLegacyCacheDirectory({
           await moveFile(entity, destination.path);
           moved++;
         } catch (_) {
-          // 跨卷 / 被占用：复制保留旧文件，下次启动目标已存在时再清理。
-          await entity.copy(destination.path);
+          // 跨卷 / 被占用：先复制到临时名再 rename，保证「目标存在」等于
+          // 「内容完整」——下一次启动会按目标已存在删源文件。copy 回退本身
+          // 保留旧文件。
+          final temp = File('${destination.path}.migrating');
+          try {
+            await entity.copy(temp.path);
+            await temp.rename(destination.path);
+          } catch (_) {
+            await _deleteLegacyFileQuietly(temp);
+            rethrow;
+          }
           kept++;
         }
       } catch (e) {

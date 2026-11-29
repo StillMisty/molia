@@ -6,6 +6,8 @@
 /// 这里不写用户可见文本。
 library;
 
+import 'dart:async';
+
 import 'package:logging/logging.dart';
 
 import '../../data/settings/device_settings.dart';
@@ -24,6 +26,7 @@ class DiagnosticSessionTracker {
     DeviceSettings? settings,
     DateTime Function()? now,
     Future<String> Function()? version,
+    this._versionTimeout = const Duration(seconds: 2),
   }) : _settings = settings ?? DeviceSettings(),
        _now = now ?? DateTime.now,
        _version = version ?? readAppVersionLabel;
@@ -31,6 +34,9 @@ class DiagnosticSessionTracker {
   final DeviceSettings _settings;
   final DateTime Function() _now;
   final Future<String> Function() _version;
+
+  /// 版本读取上限：平台通道卡住时退出标记仍要落盘，不能因为读版本而无限等待。
+  final Duration _versionTimeout;
 
   DiagnosticSessionInfo? _info;
   Future<DiagnosticSessionInfo>? _startFuture;
@@ -95,8 +101,11 @@ class DiagnosticSessionTracker {
   /// 版本读不到时写 `unknown`：退出标记比版本号重要，不能因此跳过写入。
   Future<String> _readVersion() async {
     try {
-      final version = (await _version()).trim();
+      final version = (await _version().timeout(_versionTimeout)).trim();
       return version.isEmpty ? 'unknown' : version;
+    } on TimeoutException catch (error) {
+      _logger.warning('读取应用版本超时（记为 unknown）: $error');
+      return 'unknown';
     } catch (error) {
       _logger.warning('读取应用版本失败（记为 unknown）: $error');
       return 'unknown';

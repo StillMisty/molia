@@ -201,21 +201,25 @@ void main() {
       ..createSync(recursive: true);
     File('${oldArtwork.path}/cover').writeAsStringSync('cover-bytes');
 
-    expect(
-      await migrateLegacyCacheDirectories(
-        platform: TargetPlatform.windows,
-        targetDirectory: target,
-        legacyDirectory: legacy,
-        moveDirectory: (_, _) async =>
-            throw const FileSystemException('rename failed'),
-        moveFile: (_, _) async =>
-            throw const FileSystemException('rename failed'),
-      ),
-      isTrue,
+    Future<bool> migrate() => migrateLegacyCacheDirectories(
+      platform: TargetPlatform.windows,
+      targetDirectory: target,
+      legacyDirectory: legacy,
+      moveDirectory: (_, _) async =>
+          throw const FileSystemException('rename failed'),
+      moveFile: (_, _) async =>
+          throw const FileSystemException('rename failed'),
     );
+
+    expect(await migrate(), isTrue);
     expect(
       File('${target.path}/artwork_cache/cover').readAsStringSync(),
       'cover-bytes',
+    );
+    expect(
+      File('${target.path}/artwork_cache/cover.migrating').existsSync(),
+      isFalse,
+      reason: '复制先落临时名，成功后不留 .migrating 残留',
     );
     expect(
       File('${oldArtwork.path}/cover').existsSync(),
@@ -223,6 +227,18 @@ void main() {
       reason: 'copy 回退保留旧文件',
     );
     expect(oldArtwork.existsSync(), isTrue, reason: '还有源文件留在旧目录时不能删旧目录');
+
+    // 目标已完整：下一次启动按「目标已存在」清理重复源文件并删掉旧目录。
+    expect(await migrate(), isTrue);
+    expect(
+      File('${target.path}/artwork_cache/cover').readAsStringSync(),
+      'cover-bytes',
+    );
+    expect(
+      File('${target.path}/artwork_cache/cover.migrating').existsSync(),
+      isFalse,
+    );
+    expect(oldArtwork.existsSync(), isFalse);
   });
 
   test('缓存迁移：非 Windows 跳过', () async {

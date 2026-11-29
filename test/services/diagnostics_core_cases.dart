@@ -427,6 +427,24 @@ void main() {
       expect(info.previousVersion, isNot('unknown'));
     });
 
+    test('版本读取卡住：versionTimeout 后仍写入退出标记并记 unknown', () async {
+      final first = DiagnosticSessionTracker(
+        now: () => DateTime(2026, 1, 1, 10),
+        version: () => Completer<String>().future,
+        versionTimeout: const Duration(milliseconds: 20),
+      );
+      // 平台通道卡死不能拖住 start：超时后按 unknown 写退出标记。
+      await first.start();
+
+      final second = DiagnosticSessionTracker(
+        now: () => DateTime(2026, 1, 1, 11),
+        version: () async => '1.2.4',
+      );
+      final info = await second.start();
+      expect(info.previousVersion, 'unknown');
+      expect(info.previousExitAt, DateTime(2026, 1, 1, 10));
+    });
+
     test('版本读取失败：记为 unknown，退出状态照常写入', () async {
       final first = DiagnosticSessionTracker(
         now: () => DateTime(2026, 1, 1, 10),
