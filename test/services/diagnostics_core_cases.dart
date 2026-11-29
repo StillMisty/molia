@@ -870,6 +870,150 @@ void main() {
       expect(text, isNot(contains('SourceFailure')));
     });
 
+    test('日志含曲末解码报错时附已知说明，未命中不附', () {
+      DiagnosticsBundleData data(String content) => DiagnosticsBundleData(
+        generatedAt: DateTime(2026, 11, 14, 12),
+        timezoneOffset: Duration.zero,
+        app: const DiagnosticsAppInfo(version: '1.2.3'),
+        settings: const DiagnosticsSettingsSnapshot(),
+        sources: const DiagnosticsSourcesSnapshot(),
+        failures: const [],
+        healthRuns: const [],
+        logs: [DiagnosticsLogFile(name: 'molia.log', content: content)],
+      );
+
+      final hit = renderDiagnosticsBundle(
+        data(
+          '2026-11-14 12:00:00.000 SEVERE  molia.playback: '
+          'Error decoding audio: lost sync\n',
+        ),
+      );
+      expect(
+        hit,
+        contains('Error decoding audio: lost sync'),
+        reason: '原始日志行保持原样',
+      );
+      expect(hit, contains('known Windows/Linux media_kit message'));
+      expect(hit, contains('not a playback recovery failure'));
+
+      final clean = renderDiagnosticsBundle(
+        data('2026-11-14 12:00:00.000 INFO    molia.test: all good\n'),
+      );
+      expect(clean, isNot(contains('known Windows/Linux media_kit message')));
+    });
+
+    test('曲末解码说明在日志段按上限截断后仍保留', () {
+      final filler = List.generate(300, (i) => 'old-$i-${'x' * 80}').join('\n');
+      final text = renderDiagnosticsBundle(
+        DiagnosticsBundleData(
+          generatedAt: DateTime(2026, 11, 14, 12),
+          timezoneOffset: Duration.zero,
+          app: const DiagnosticsAppInfo(version: '1.2.3'),
+          settings: const DiagnosticsSettingsSnapshot(),
+          sources: const DiagnosticsSourcesSnapshot(),
+          failures: const [],
+          healthRuns: const [],
+          logs: [
+            DiagnosticsLogFile(
+              name: 'molia.log',
+              content: 'Error decoding audio: lost sync\n$filler',
+            ),
+          ],
+        ),
+        maxBytes: 4000,
+      );
+      expect(text, contains('Log section truncated'));
+      expect(
+        text,
+        contains('not a playback recovery failure'),
+        reason: '说明固定在段末，保留最新行时不会被先丢掉',
+      );
+    });
+
+    test('Update 段：快照输出字段，无快照为 unavailable 且顺序在 Session 之后', () {
+      DiagnosticsBundleData data(DiagnosticsUpdateSnapshot? update) =>
+          DiagnosticsBundleData(
+            generatedAt: DateTime(2026, 11, 14, 12),
+            timezoneOffset: Duration.zero,
+            app: const DiagnosticsAppInfo(version: '1.2.3'),
+            settings: const DiagnosticsSettingsSnapshot(),
+            sources: const DiagnosticsSourcesSnapshot(),
+            failures: const [],
+            healthRuns: const [],
+            update: update,
+          );
+
+      final withSnapshot = renderDiagnosticsBundle(
+        data(
+          DiagnosticsUpdateSnapshot(
+            channel: 'stable',
+            autoCheck: true,
+            status: 'available',
+            lastCheckedAt: DateTime(2026, 11, 14, 12, 30),
+          ),
+        ),
+      );
+      expect(withSnapshot, contains('## Update'));
+      expect(withSnapshot, contains('channel: stable'));
+      expect(withSnapshot, contains('auto check: yes'));
+      expect(withSnapshot, contains('status: available'));
+      expect(withSnapshot, contains('last check: 2026-11-14 12:30:00.000'));
+      expect(
+        withSnapshot.indexOf('## Session'),
+        lessThan(withSnapshot.indexOf('## Update')),
+      );
+      expect(
+        withSnapshot.indexOf('## Update'),
+        lessThan(withSnapshot.indexOf('## Playback attempts')),
+      );
+
+      final withoutSnapshot = renderDiagnosticsBundle(data(null));
+      expect(withoutSnapshot, contains('## Update\n\n(unavailable)'));
+    });
+
+    test('Update 段：failure 为 null 不输出，未检查记为 not recorded', () {
+      final text = renderDiagnosticsBundle(
+        DiagnosticsBundleData(
+          generatedAt: DateTime(2026, 11, 14, 12),
+          timezoneOffset: Duration.zero,
+          app: const DiagnosticsAppInfo(version: '1.2.3'),
+          settings: const DiagnosticsSettingsSnapshot(),
+          sources: const DiagnosticsSourcesSnapshot(),
+          failures: const [],
+          healthRuns: const [],
+          update: const DiagnosticsUpdateSnapshot(
+            channel: 'beta',
+            autoCheck: false,
+            status: 'idle',
+          ),
+        ),
+      );
+      expect(text, contains('channel: beta'));
+      expect(text, contains('auto check: no'));
+      expect(text, contains('status: idle'));
+      expect(text, contains('last check: not recorded'));
+      expect(text, isNot(contains('failure:')));
+
+      final failed = renderDiagnosticsBundle(
+        DiagnosticsBundleData(
+          generatedAt: DateTime(2026, 11, 14, 12),
+          timezoneOffset: Duration.zero,
+          app: const DiagnosticsAppInfo(version: '1.2.3'),
+          settings: const DiagnosticsSettingsSnapshot(),
+          sources: const DiagnosticsSourcesSnapshot(),
+          failures: const [],
+          healthRuns: const [],
+          update: const DiagnosticsUpdateSnapshot(
+            channel: 'beta',
+            autoCheck: false,
+            status: 'error',
+            failure: 'network',
+          ),
+        ),
+      );
+      expect(failed, contains('failure: network'));
+    });
+
     test('maxBytes 严格上限：前置段落超限时也截断并省略日志', () {
       final data = DiagnosticsBundleData(
         generatedAt: DateTime(2026, 11, 14, 12),

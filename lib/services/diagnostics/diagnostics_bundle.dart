@@ -13,6 +13,16 @@ import 'redaction.dart';
 /// 诊断包默认硬上限（20 MB）；日志段超限时保留最新内容并声明省略字节。
 const int defaultDiagnosticsBundleMaxBytes = 20 * 1024 * 1024;
 
+/// 曲末解码错误标记：Windows/Linux media_kit 对 tx/kw FLAC 尾帧损坏的已知报错。
+const String _trackEndDecodeErrorMarker = 'Error decoding audio';
+
+/// 曲末解码报错的说明（追加在日志段末尾；原始日志行不改写）。
+const String _trackEndDecodeErrorNote =
+    'note: "Error decoding audio" is a known Windows/Linux media_kit message '
+    'for a damaged final FLAC frame at the end of tx/kw tracks. Playback '
+    'treats the track as finished naturally; it is not a playback recovery '
+    'failure.';
+
 /// 应用 / 运行环境（不含设备名、账号或唯一标识）。
 class DiagnosticsAppInfo {
   const DiagnosticsAppInfo({
@@ -151,6 +161,35 @@ class DiagnosticsLogFile {
   final String content;
 }
 
+/// 应用内更新的只读快照。
+///
+/// 只含渠道、自动检查开关、状态枚举与时间；发布版本资产 URL、清单响应正文
+/// 与异常文本都不进入诊断包。
+class DiagnosticsUpdateSnapshot {
+  const DiagnosticsUpdateSnapshot({
+    required this.channel,
+    required this.autoCheck,
+    required this.status,
+    this.failure,
+    this.lastCheckedAt,
+  });
+
+  /// 更新渠道（稳定版 / beta 的线上名）。
+  final String channel;
+
+  /// 是否启用任一自动检查（启动检查 / 每日检查）。
+  final bool autoCheck;
+
+  /// 更新状态机的阶段名。
+  final String status;
+
+  /// 失败类别；null 表示当前没有失败。
+  final String? failure;
+
+  /// 上次检查时间；null 表示尚未检查。
+  final DateTime? lastCheckedAt;
+}
+
 /// 组装诊断文本所需的全部输入。
 class DiagnosticsBundleData {
   const DiagnosticsBundleData({
@@ -163,6 +202,7 @@ class DiagnosticsBundleData {
     required this.healthRuns,
     this.checks = const [],
     this.session,
+    this.update,
     this.playbackAttempts = const [],
     this.issues = const [],
     this.database,
@@ -183,6 +223,9 @@ class DiagnosticsBundleData {
   /// 统一检查（新 → 旧）；为空时诊断包仍会给出说明行。
   final List<DiagnosticCheckRun> checks;
   final DiagnosticSessionInfo? session;
+
+  /// 更新状态快照；为空时渲染 `(unavailable)`。
+  final DiagnosticsUpdateSnapshot? update;
   final List<PlaybackAttempt> playbackAttempts;
 
   /// 由最近失败聚合的问题组；为空时仍渲染段落说明。
@@ -244,13 +287,21 @@ String renderDiagnosticsBundle(
   sections.writeln();
   _sessionSection(sections, data.session);
   sections.writeln();
+  _updateSection(sections, data.update);
+  sections.writeln();
   _playbackAttemptsSection(sections, data.playbackAttempts);
   sections.writeln();
   _databaseSection(sections, data.database, data.databaseNote);
   sections.writeln();
 
   final withoutLogs = redactSecrets('$head$sections');
-  final logsText = _logsSection(data.logs, data.logsNote);
+  final logsText = _logsSection(
+    data.logs,
+    data.logsNote,
+    hasTrackEndDecodeError: data.logs.any(
+      (file) => file.content.contains(_trackEndDecodeErrorMarker),
+    ),
+  );
   var output = '$withoutLogs$logsText';
   if (utf8.encode(output).length > maxBytes) {
     const note =
@@ -513,6 +564,24 @@ void _sessionSection(StringBuffer buffer, DiagnosticSessionInfo? session) {
   buffer.writeln();
 }
 
+void _updateSection(StringBuffer buffer, DiagnosticsUpdateSnapshot? update) {
+  buffer
+    ..writeln('## Update')
+    ..writeln();
+  if (update == null) {
+    buffer.writeln('(unavailable)');
+  } else {
+    buffer.writeln('channel: ${update.channel}');
+    buffer.writeln('auto check: ${_yesNo(update.autoCheck)}');
+    buffer.writeln('status: ${update.status}');
+    if (update.failure != null) buffer.writeln('failure: ${update.failure}');
+    buffer.writeln(
+      'last check: ${update.lastCheckedAt == null ? 'not recorded' : _dateTime(update.lastCheckedAt!)}',
+    );
+  }
+  buffer.writeln();
+}
+
 void _playbackAttemptsSection(
   StringBuffer buffer,
   List<PlaybackAttempt> attempts,
@@ -562,7 +631,11 @@ void _databaseSection(
   buffer.writeln();
 }
 
-String _logsSection(List<DiagnosticsLogFile> logs, String? note) {
+String _logsSection(
+  List<DiagnosticsLogFile> logs,
+  String? note, {
+  bool hasTrackEndDecodeError = false,
+}) {
   final buffer = StringBuffer()
     ..writeln('## Logs')
     ..writeln();
@@ -575,6 +648,8 @@ String _logsSection(List<DiagnosticsLogFile> logs, String? note) {
         ..writeln(_capLogLines(file.content));
     }
     if (note != null) buffer.writeln('note: $note');
+    // 固定在段末，截断按「保留最新行」进行时说明不会先被丢掉。
+    if (hasTrackEndDecodeError) buffer.writeln(_trackEndDecodeErrorNote);
   }
   return buffer.toString();
 }

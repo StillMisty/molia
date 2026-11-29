@@ -26,6 +26,8 @@ typedef DiagnosticsSourcesGatherer =
     Future<DiagnosticsSourcesSnapshot> Function();
 typedef DiagnosticsDatabaseGatherer =
     Future<DiagnosticsDatabaseCounts> Function();
+typedef DiagnosticsUpdateGatherer =
+    Future<DiagnosticsUpdateSnapshot?> Function();
 
 /// 导出器接口（页面 / provider 只依赖它；测试可注入假实现）。
 abstract interface class DiagnosticsBundleBuilder {
@@ -53,6 +55,7 @@ class DiagnosticsExporter implements DiagnosticsBundleBuilder {
     required this.settings,
     required this.sources,
     required this.database,
+    this.update,
     this._logDirectory,
     DateTime Function()? now,
     this.runInIsolate = true,
@@ -63,6 +66,9 @@ class DiagnosticsExporter implements DiagnosticsBundleBuilder {
   final DiagnosticsSettingsGatherer settings;
   final DiagnosticsSourcesGatherer sources;
   final DiagnosticsDatabaseGatherer database;
+
+  /// 更新状态快照；未注入或读取失败时该段为 `(unavailable)`。
+  final DiagnosticsUpdateGatherer? update;
   final Future<Directory?> Function()? _logDirectory;
   final DateTime Function() _now;
   final bool runInIsolate;
@@ -149,6 +155,13 @@ class DiagnosticsExporter implements DiagnosticsBundleBuilder {
     } catch (_) {
       databaseNote = 'Database counts unavailable.';
     }
+    DiagnosticsUpdateSnapshot? updateSnapshot;
+    try {
+      updateSnapshot = await update?.call();
+    } catch (_) {
+      // 更新状态只影响 `## Update` 段，其余诊断照常导出。
+      updateSnapshot = null;
+    }
     // 导出前把队列里的最后一批日志落盘，并 flush 问题历史（去抖中的写入），
     // 避免漏掉最近约 1 秒的记录。两者自身有界且不抛异常；不可用只影响对应段。
     try {
@@ -172,6 +185,7 @@ class DiagnosticsExporter implements DiagnosticsBundleBuilder {
       healthRuns: List<HealthRun>.of(service.healthRuns),
       checks: List<DiagnosticCheckRun>.of(service.checkRuns),
       session: service.sessionInfo,
+      update: updateSnapshot,
       playbackAttempts: List<PlaybackAttempt>.of(service.playbackAttempts),
       issues: List<DiagnosticIssueGroup>.of(service.issues),
       database: databaseSnapshot,
@@ -193,6 +207,7 @@ class _BundleJob {
     required this.healthRuns,
     required this.checks,
     required this.session,
+    required this.update,
     required this.playbackAttempts,
     required this.issues,
     required this.database,
@@ -210,6 +225,7 @@ class _BundleJob {
   final List<HealthRun> healthRuns;
   final List<DiagnosticCheckRun> checks;
   final DiagnosticSessionInfo? session;
+  final DiagnosticsUpdateSnapshot? update;
   final List<PlaybackAttempt> playbackAttempts;
   final List<DiagnosticIssueGroup> issues;
   final DiagnosticsDatabaseCounts? database;
@@ -263,6 +279,7 @@ String _renderJob(_BundleJob job) {
     healthRuns: job.healthRuns,
     checks: job.checks,
     session: job.session,
+    update: job.update,
     playbackAttempts: job.playbackAttempts,
     issues: job.issues,
     database: job.database,

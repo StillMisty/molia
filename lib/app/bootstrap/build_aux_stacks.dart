@@ -16,6 +16,7 @@ import '../../playback/desktop_audio_init.dart' show desktopAudioAvailable;
 import '../../providers/sync_ui_state.dart';
 import '../../services/data_saver_service.dart';
 import '../../services/diagnostics/app_info.dart';
+import '../../services/diagnostics/diagnostics_bundle.dart';
 import '../../services/diagnostics/diagnostics_export.dart';
 import '../../services/update/update_preferences.dart';
 import 'app_dependencies.dart';
@@ -135,6 +136,14 @@ Future<AuxStacks> buildAuxStacks({
     ),
     sources: () async => gatherDiagnosticsSources(catalog.sourceManager),
     database: gatherDiagnosticsDatabaseCounts,
+    // 只取渠道 / 开关 / 状态枚举 / 时间：清单地址、资产 URL 与响应正文不导出。
+    update: () async => DiagnosticsUpdateSnapshot(
+      channel: update.provider.channel.wireName,
+      autoCheck: update.provider.anyAutoCheckEnabled,
+      status: update.provider.status.name,
+      failure: update.provider.failure?.name,
+      lastCheckedAt: update.provider.lastCheckedAt,
+    ),
     logDirectory: platform.diagnostics.logSink.directory,
   );
   // 统一检查执行器：五域检查在 runApp 前挂到同一个诊断服务上。渠道检查

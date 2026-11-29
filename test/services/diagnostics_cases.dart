@@ -877,6 +877,41 @@ void main() {
     expect(sink.flushed, isTrue);
   });
 
+  test('导出器注入更新快照；读取失败时该段为 unavailable', () async {
+    final service = DiagnosticsService();
+    addTearDown(service.dispose);
+    DiagnosticsExporter exporter(
+      Future<DiagnosticsUpdateSnapshot?> Function() update,
+    ) => DiagnosticsExporter(
+      service: service,
+      appInfo: DiagnosticsAppInfoGatherer(),
+      settings: () async => const DiagnosticsSettingsSnapshot(),
+      sources: () async => const DiagnosticsSourcesSnapshot(),
+      database: () async => const DiagnosticsDatabaseCounts(schemaVersion: 2),
+      update: update,
+      runInIsolate: false,
+    );
+
+    final text = await exporter(
+      () async => DiagnosticsUpdateSnapshot(
+        channel: 'beta',
+        autoCheck: true,
+        status: 'upToDate',
+        lastCheckedAt: DateTime(2026, 11, 23, 10),
+      ),
+    ).buildText();
+    expect(text, contains('## Update'));
+    expect(text, contains('channel: beta'));
+    expect(text, contains('auto check: yes'));
+    expect(text, contains('status: upToDate'));
+    expect(text, contains('last check: 2026-11-23 10:00:00.000'));
+
+    final failed = await exporter(
+      () async => throw StateError('update snapshot unavailable'),
+    ).buildText();
+    expect(failed, contains('## Update\n\n(unavailable)'));
+  });
+
   test('设置快照只读允许表，凭证只报布尔', () async {
     final snapshot = await gatherDiagnosticsSettings(
       registry: _registryWithSecrets(),
