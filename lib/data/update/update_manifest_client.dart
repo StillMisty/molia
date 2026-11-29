@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
 import '../../domain/models/app_release.dart';
 import '../http/app_dio.dart';
+import 'update_failure_text.dart';
 import 'update_manifest_endpoints.dart';
 
 /// 更新清单（latest.json）客户端：拉取 + 结构校验 + 镜像地址重写。
@@ -20,6 +22,7 @@ class UpdateManifestClient {
     Dio? dio,
     this._manifestUrlOverride,
     this._downloadPrefix,
+    this._timeout = const Duration(seconds: 20),
   }) : _dio = dio ?? createAppDio();
 
   /// 官方仓库（下载地址与文档同源；改这里要同步 release.yml 的发布目标）。
@@ -31,20 +34,33 @@ class UpdateManifestClient {
   final String Function()? _manifestUrlOverride;
   final String Function()? _downloadPrefix;
 
+  /// 清单是小文件：连接 / 收发分段超时与整次截止时间都不超过它，网络黑洞
+  /// （DNS 失败 / 无响应）不能让检查永久悬挂。
+  final Duration _timeout;
+
   /// 拉取并校验清单；失败抛 [UpdateFailureException]。
   Future<AppRelease> fetch(UpdateChannel channel) async {
     final uri = _manifestUri(channel);
     final Response<dynamic> response;
     try {
-      // 明确超时：清单是小文件，网络黑洞（DNS 失败 / 无响应）不能让检查
-      // 永久悬挂（app_dio 有意不设全局超时，由调用点负责）。
       response = await _dio
-          .getUri<dynamic>(uri)
-          .timeout(const Duration(seconds: 20));
+          .getUri<dynamic>(
+            uri,
+            options: Options(
+              connectTimeout: _timeout,
+              sendTimeout: _timeout,
+              receiveTimeout: _timeout,
+            ),
+          )
+          // 分段超时由适配器实现，个别平台适配器可能不生效；整次截止时间
+          // 兜底，并把 TimeoutException 也映射成 network（不能漏给上层）。
+          .timeout(_timeout);
+    } on TimeoutException catch (e) {
+      throw UpdateFailureException(UpdateFailureKind.network, '拉取更新清单超时（$e）');
     } on DioException catch (e) {
       throw UpdateFailureException(
         UpdateFailureKind.network,
-        '拉取更新清单失败: ${e.type} ${e.message}',
+        '拉取更新清单失败（${describeDioFailure(e)}）',
       );
     }
     if (response.httpStatus != 200) {

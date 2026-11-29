@@ -515,11 +515,13 @@ class AppMemoryManager {
   }
 
   void _log(String phase) {
-    final rssMb = ProcessInfo.currentRss / (1024 * 1024);
+    final wsMb = ProcessInfo.currentRss / (1024 * 1024);
+    final peakMb = ProcessInfo.maxRss / (1024 * 1024);
     final cacheMb = _cache.currentSizeBytes / (1024 * 1024);
     final capMb = _cache.maximumSizeBytes / (1024 * 1024);
     _logger.info(
-      '$phase：RSS=${rssMb.toStringAsFixed(1)}MB，'
+      '$phase：WS=${wsMb.toStringAsFixed(1)}MB'
+      '（峰值 ${peakMb.toStringAsFixed(1)}MB），'
       'imageCache=${cacheMb.toStringAsFixed(1)}MB/'
       '${capMb.toStringAsFixed(0)}MB',
     );

@@ -11,6 +11,7 @@ import 'package:logging/logging.dart';
 import '../../data/settings/device_settings.dart';
 import '../../data/settings/device_settings_keys.dart';
 import '../../domain/models/diagnostics.dart';
+import 'app_info.dart';
 
 final _logger = Logger('molia.diagnostics.session');
 
@@ -22,14 +23,14 @@ class DiagnosticSessionTracker {
   DiagnosticSessionTracker({
     DeviceSettings? settings,
     DateTime Function()? now,
-    String Function()? version,
+    Future<String> Function()? version,
   }) : _settings = settings ?? DeviceSettings(),
        _now = now ?? DateTime.now,
-       _version = version ?? (() => 'unknown');
+       _version = version ?? readAppVersionLabel;
 
   final DeviceSettings _settings;
   final DateTime Function() _now;
-  final String Function() _version;
+  final Future<String> Function() _version;
 
   DiagnosticSessionInfo? _info;
   Future<DiagnosticSessionInfo>? _startFuture;
@@ -79,14 +80,26 @@ class DiagnosticSessionTracker {
   }
 
   Future<void> _write(DiagnosticSessionPhase phase) async {
+    final version = await _readVersion();
     try {
       await _settings.writeJson(kDiagnosticSessionStateKey, (
         phase: phase,
         lastSeenAtMs: _now().millisecondsSinceEpoch,
-        version: _version(),
+        version: version,
       ));
     } catch (error) {
       _logger.warning('写入退出状态失败（不阻塞生命周期）: $error');
+    }
+  }
+
+  /// 版本读不到时写 `unknown`：退出标记比版本号重要，不能因此跳过写入。
+  Future<String> _readVersion() async {
+    try {
+      final version = (await _version()).trim();
+      return version.isEmpty ? 'unknown' : version;
+    } catch (error) {
+      _logger.warning('读取应用版本失败（记为 unknown）: $error');
+      return 'unknown';
     }
   }
 }

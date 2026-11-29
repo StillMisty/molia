@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../domain/models/app_release.dart';
 import '../http/app_dio.dart';
+import 'update_failure_text.dart';
 
 /// 更新产物下载器：流式写盘 + 断点续传 + 重试 + sha256 强制校验。
 ///
@@ -83,7 +84,7 @@ class UpdateDownloader {
         if (attempt >= _maxAttempts) {
           throw UpdateFailureException(
             UpdateFailureKind.network,
-            '下载失败: ${e.type} ${e.message}',
+            '下载失败（${describeDioFailure(e)}）',
           );
         }
         await _waitBeforeRetry(attempt, url, part, cancelToken);
@@ -213,7 +214,7 @@ class UpdateDownloader {
         rethrow;
       }
       // 网络中断：保留 part，下一次尝试接着 Range 续传。
-      throw _RetryableDownloadFailure('下载中断: ${e.type} ${e.message}');
+      throw _RetryableDownloadFailure('下载中断（${describeDioFailure(e)}）');
     } catch (e) {
       await closeSink();
       // 流中断 / 写盘失败：保留已写下的 part，下一步仍可续传。

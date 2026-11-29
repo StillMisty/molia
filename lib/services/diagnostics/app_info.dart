@@ -10,6 +10,24 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../../platform/abi.dart';
 import 'diagnostics_bundle.dart';
 
+String? _cachedVersionLabel;
+
+/// 当前应用版本号（与 [DiagnosticsAppInfo.version] 同源），失败回退 `unknown`。
+///
+/// 会话退出标记在每次生命周期变化时都要写版本，不能每次都过平台通道；成功的
+/// 结果进程内缓存。失败不缓存：平台通道可能比首次调用晚就绪，下次再试。
+Future<String> readAppVersionLabel() async {
+  final cached = _cachedVersionLabel;
+  if (cached != null) return cached;
+  try {
+    final version = (await PackageInfo.fromPlatform()).version.trim();
+    if (version.isNotEmpty) return _cachedVersionLabel = version;
+  } catch (_) {
+    // 测试 / 受限宿主没有平台包信息：用 unknown 继续。
+  }
+  return 'unknown';
+}
+
 /// 包信息 / 平台 / OS / ABI / 语言 / 构建模式 / 更新渠道。
 class DiagnosticsAppInfoGatherer {
   DiagnosticsAppInfoGatherer({this._updateChannel, this._updateAutoCheck});
@@ -22,12 +40,11 @@ class DiagnosticsAppInfoGatherer {
   Future<DiagnosticsAppInfo> load() => _cached ??= _load();
 
   Future<DiagnosticsAppInfo> _load() async {
-    var version = 'unknown';
+    final version = await readAppVersionLabel();
     var buildNumber = 'unknown';
     var packageName = 'unknown';
     try {
       final info = await PackageInfo.fromPlatform();
-      version = info.version;
       buildNumber = info.buildNumber;
       packageName = info.packageName;
     } catch (_) {

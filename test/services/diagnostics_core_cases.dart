@@ -377,7 +377,7 @@ void main() {
     test('只有上次前台才判异常；后台 / 正常关闭不误报', () async {
       final first = DiagnosticSessionTracker(
         now: () => DateTime(2026, 1, 1, 10),
-        version: () => '1.0.0',
+        version: () async => '1.0.0',
       );
       final firstInfo = await first.start();
       expect(firstInfo.previousAbnormalExit, isFalse);
@@ -385,7 +385,7 @@ void main() {
       await first.onPaused();
       final second = DiagnosticSessionTracker(
         now: () => DateTime(2026, 1, 1, 11),
-        version: () => '1.0.1',
+        version: () async => '1.0.1',
       );
       final secondInfo = await second.start();
       expect(secondInfo.previousAbnormalExit, isFalse);
@@ -395,7 +395,7 @@ void main() {
       // 第二次进程停在前台（未正常关闭）→ 下一次启动判为异常。
       final third = DiagnosticSessionTracker(
         now: () => DateTime(2026, 1, 1, 12),
-        version: () => '1.0.2',
+        version: () async => '1.0.2',
       );
       final thirdInfo = await third.start();
       expect(thirdInfo.previousAbnormalExit, isTrue);
@@ -404,10 +404,43 @@ void main() {
       await third.onDetached();
       final fourth = DiagnosticSessionTracker(
         now: () => DateTime(2026, 1, 1, 13),
-        version: () => '1.0.3',
+        version: () async => '1.0.3',
       );
       final fourthInfo = await fourth.start();
       expect(fourthInfo.previousAbnormalExit, isFalse);
+    });
+
+    test('写入真实版本：下一次启动的 previousVersion 不是 unknown', () async {
+      final first = DiagnosticSessionTracker(
+        now: () => DateTime(2026, 1, 1, 10),
+        version: () async => '1.2.3',
+      );
+      await first.start();
+      await first.onDetached();
+
+      final second = DiagnosticSessionTracker(
+        now: () => DateTime(2026, 1, 1, 11),
+        version: () async => '1.2.4',
+      );
+      final info = await second.start();
+      expect(info.previousVersion, '1.2.3');
+      expect(info.previousVersion, isNot('unknown'));
+    });
+
+    test('版本读取失败：记为 unknown，退出状态照常写入', () async {
+      final first = DiagnosticSessionTracker(
+        now: () => DateTime(2026, 1, 1, 10),
+        version: () async => throw StateError('package info unavailable'),
+      );
+      await first.start();
+
+      final second = DiagnosticSessionTracker(
+        now: () => DateTime(2026, 1, 1, 11),
+        version: () async => '1.2.4',
+      );
+      final info = await second.start();
+      expect(info.previousExitAt, DateTime(2026, 1, 1, 10));
+      expect(info.previousVersion, 'unknown');
     });
 
     test('存储不可用时仍返回启动信息，不阻塞生命周期', () async {
@@ -416,6 +449,7 @@ void main() {
           () async => throw StateError('prefs unavailable'),
         ),
         now: () => DateTime(2026, 1, 1),
+        version: () async => '1.0.0',
       );
 
       final info = await tracker.start();

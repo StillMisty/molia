@@ -8,8 +8,10 @@
 /// 其余平台继续用应用支持目录：它是本机持久目录，不会被系统当缓存清理。
 /// Windows 新目录 = `getApplicationCacheDirectory()`（path_provider 返回
 /// `%LOCALAPPDATA%\top.stillmisty\molia`），旧目录 = 应用支持目录
-/// （`%APPDATA%\top.stillmisty\molia`）。用户数据与缓存目录迁移，旧目录保留
-/// 作回退 / 备份；缓存优先整体 rename，避免已缓存音频被重新下载。
+/// （`%APPDATA%\top.stillmisty\molia`）。用户数据与缓存目录迁移，用户数据
+/// 保留旧文件作回退 / 备份；缓存补齐到新目录后清理旧目录（见
+/// [migrateLegacyCacheDirectories]）。缓存优先整体 rename，避免已缓存音频被
+/// 重新下载。
 library;
 
 import 'dart:io';
@@ -150,8 +152,10 @@ const List<String> legacyCacheDirectoryNames = [
 /// 为什么缓存也要迁移：音频缓存里是整首已下载的音频（FLAC 24–40MB）。只换
 /// 路径不迁移会让 `localUriFor` 未命中并重新下载整首，形成持续写盘 / 流量
 /// 回归。目标目录不存在时优先 `Directory.rename`（同卷零内容写），失败才
-/// 回退逐个复制；目标已存在时只补齐缺失文件（优先 rename，失败 copy），
-/// 不覆盖新数据。幂等、失败只日志，绝不阻断启动。
+/// 回退逐个复制；目标已存在时补齐缺失文件（优先 rename，失败 copy），不覆盖
+/// 新数据，并删掉目标已有的重复源文件。只要没有源文件被迫留下（copy 回退或
+/// 迁移失败），旧目录树整体删除，避免每次启动重复扫描。幂等、失败只日志，
+/// 绝不阻断启动。
 ///
 /// [moveDirectory] / [moveFile] 仅测试注入；生产使用真实 rename。
 Future<bool> migrateLegacyCacheDirectories({
@@ -211,6 +215,9 @@ Future<bool> _migrateLegacyCacheDirectory({
     }
 
     var ok = true;
+    var moved = 0;
+    var removed = 0;
+    var kept = 0;
     await for (final entity in source.list(
       recursive: true,
       followLinks: false,
@@ -218,21 +225,39 @@ Future<bool> _migrateLegacyCacheDirectory({
       if (entity is! File) continue;
       final relative = p.relative(entity.path, from: source.path);
       final destination = File(p.join(target.path, relative));
-      if (await _exists(destination)) continue;
+      if (await _exists(destination)) {
+        // 新目录已有同路径文件：这份源文件只是重复。删掉它才能结束每次启动
+        // 的重复合并；只删文件，不碰目标目录里的内容。
+        if (await _deleteLegacyFileQuietly(entity)) {
+          removed++;
+        } else {
+          ok = false;
+          kept++;
+          _logger.warning('清理重复缓存文件失败：${entity.path}');
+        }
+        continue;
+      }
       try {
         await destination.parent.create(recursive: true);
         try {
           await moveFile(entity, destination.path);
+          moved++;
         } catch (_) {
-          // 跨卷 / 被占用：复制保留旧文件，下次启动目标已存在会跳过。
+          // 跨卷 / 被占用：复制保留旧文件，下次启动目标已存在时再清理。
           await entity.copy(destination.path);
+          kept++;
         }
       } catch (e) {
         ok = false;
+        kept++;
         _logger.warning('迁移缓存文件失败：${entity.path}：$e');
       }
     }
-    if (ok) _logger.info('缓存目录已合并到新目录：${target.path}');
+    // 源文件都已在目标就位（或本来就是重复）：旧目录连同空子目录一起清掉。
+    if (ok && kept == 0) await _deleteLegacyTreeQuietly(source);
+    if (moved > 0 || removed > 0) {
+      _logger.info('旧缓存目录已合并：${target.path}（补齐 $moved，清理重复 $removed）');
+    }
     return ok;
   } catch (e) {
     _logger.warning('迁移缓存目录失败（保留旧目录）：${source.path}：$e');
@@ -289,6 +314,25 @@ Future<bool> _exists(File file) async {
     return await file.exists();
   } catch (_) {
     return false;
+  }
+}
+
+/// 删除单个旧缓存文件（不递归删目录）；已经不存在也算清理完成。
+Future<bool> _deleteLegacyFileQuietly(File file) async {
+  try {
+    if (await file.exists()) await file.delete();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// 删除整个旧缓存目录树；失败只保留目录，下次启动再试，不影响已就位的新数据。
+Future<void> _deleteLegacyTreeQuietly(Directory directory) async {
+  try {
+    if (await directory.exists()) await directory.delete(recursive: true);
+  } catch (e) {
+    _logger.info('清理旧缓存目录失败（下次启动重试）：${directory.path}：$e');
   }
 }
 

@@ -152,7 +152,7 @@ void main() {
     expect(oldAudio.existsSync(), isFalse, reason: '整体 rename 后旧目录消失');
   });
 
-  test('缓存迁移：目标已存在时只补缺失，不覆盖新文件', () async {
+  test('缓存迁移：目标已存在时只补缺失，清理重复源文件与旧目录', () async {
     final oldAudio = Directory('${legacy.path}/audio_cache')
       ..createSync(recursive: true);
     File('${oldAudio.path}/present').writeAsStringSync('old');
@@ -171,6 +171,29 @@ void main() {
     );
     expect(File('${newAudio.path}/present').readAsStringSync(), 'new');
     expect(File('${newAudio.path}/missing').readAsStringSync(), 'old-missing');
+    expect(
+      File('${oldAudio.path}/present').existsSync(),
+      isFalse,
+      reason: '目标已存在的重复源文件被清理',
+    );
+    expect(oldAudio.existsSync(), isFalse, reason: '没有源文件留在旧目录时整个旧目录被清掉');
+  });
+
+  test('缓存迁移：旧目录没有可搬的文件时也清掉空目录残留', () async {
+    final oldAudio = Directory('${legacy.path}/audio_cache')
+      ..createSync(recursive: true);
+    Directory('${oldAudio.path}/nested').createSync(recursive: true);
+    Directory('${target.path}/audio_cache').createSync(recursive: true);
+
+    expect(
+      await migrateLegacyCacheDirectories(
+        platform: TargetPlatform.windows,
+        targetDirectory: target,
+        legacyDirectory: legacy,
+      ),
+      isTrue,
+    );
+    expect(oldAudio.existsSync(), isFalse);
   });
 
   test('缓存迁移：rename 失败回退 copy，旧文件保留', () async {
@@ -199,6 +222,7 @@ void main() {
       isTrue,
       reason: 'copy 回退保留旧文件',
     );
+    expect(oldArtwork.existsSync(), isTrue, reason: '还有源文件留在旧目录时不能删旧目录');
   });
 
   test('缓存迁移：非 Windows 跳过', () async {
