@@ -19,6 +19,7 @@ import '../../services/diagnostics/app_info.dart';
 import '../../services/diagnostics/diagnostics_bundle.dart';
 import '../../services/diagnostics/diagnostics_export.dart';
 import '../../services/update/update_preferences.dart';
+import '../../sources/source_update_preferences.dart';
 import 'app_dependencies.dart';
 import 'diagnostics_checks.dart';
 import 'startup_trace.dart';
@@ -98,16 +99,7 @@ Future<AuxStacks> buildAuxStacks({
   // ⑪ 应用内更新（纯构造；包信息 / 偏好 / 平台信息读取后移到首帧）。
   final update = buildUpdateStack(
     quitApp: features.desktop.quitApp,
-    // 脚本仓库就绪即可检查；不跟引擎激活串行，避免拖慢启动检查。
-    checkSourceUpdates: () async {
-      // 仓库初始化极端情况下卡住时不让自动检查一起悬着：超时按「没有脚本」
-      // 处理，下一次每日检查 / 下次启动再试。
-      await catalog.sourceManager.scriptsReady.timeout(
-        const Duration(seconds: 20),
-        onTimeout: () {},
-      );
-      return catalog.sourceManager.checkScriptUpdates();
-    },
+    sourceManager: catalog.sourceManager,
   );
   markStartupStep('更新栈（装配完成）', platform.startup);
 
@@ -132,6 +124,10 @@ Future<AuxStacks> buildAuxStacks({
         UpdatePreferences.keyChannel: update.provider.channel.wireName,
         UpdatePreferences.keyCheckOnStartup: update.provider.checkOnStartup,
         UpdatePreferences.keyCheckDaily: update.provider.checkDaily,
+        SourceUpdatePreferences.keyPolicy:
+            catalog.sourceManager.sourceUpdatePolicy.wireName,
+        SourceUpdatePreferences.keySilent:
+            catalog.sourceManager.sourceUpdateSilent,
       },
     ),
     sources: () async => gatherDiagnosticsSources(catalog.sourceManager),

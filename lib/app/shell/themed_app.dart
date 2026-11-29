@@ -131,11 +131,20 @@ class _MyThemedAppState extends ConsumerState<MyThemedApp> {
 
   /// 自动检查发现应用 / 音源更新：在 root navigator 上弹合并提示。
   void _onUpdateNotice() {
-    final notice = _updateChecks?.notice.value;
-    if (notice == null || _updatePromptOpen) return;
+    if (_updateChecks?.notice.value == null || _updatePromptOpen) return;
     _updatePromptOpen = true;
-    // 通知可能来自启动尾巴（首帧之后），等一帧确保 Navigator 可用。
+    // 通知可能来自启动尾巴（首帧之后），等一帧确保 Navigator 可用；回调里
+    // 重新读 notice，避免拿着已被合并替换的旧对象去展示 / 清空。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _updatePromptOpen = false;
+        return;
+      }
+      final notice = _updateChecks?.notice.value;
+      if (notice == null) {
+        _updatePromptOpen = false;
+        return;
+      }
       await _presentUpdateNotice(notice);
     });
   }
@@ -146,10 +155,8 @@ class _MyThemedAppState extends ConsumerState<MyThemedApp> {
       if (!mounted || hostContext == null) return;
       final action = await showUpdateAvailableDialog(hostContext, notice);
       if (!mounted) return;
-      // 只清掉「这一条」；弹窗期间若又发现新版本，保留给下一轮。
-      if (identical(_updateChecks?.notice.value, notice)) {
-        _updateChecks?.notice.value = null;
-      }
+      // 只清掉已展示的内容；弹窗期间并入的新版本保留到下一轮。
+      _updateChecks?.acknowledgeNotice(notice);
       final page = switch (action) {
         UpdatePromptAction.app => const UpdateSettingsPage(),
         UpdatePromptAction.sources => const SourcesPage(),

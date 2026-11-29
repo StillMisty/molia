@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../domain/models/any_listen.dart';
 import '../domain/models/source.dart' show SourceDescriptor;
+import '../domain/models/source_script.dart' show SourceUpdatePolicy;
 import 'lx/lx_engine_types.dart' show LxUpdateAlert;
 import 'lx/lx_script_info.dart';
 
@@ -32,6 +33,9 @@ class SourceManagerState {
     required List<SourceDescriptor> searchableSources,
     required this.anyListenConfig,
     required this.anyListenAvailable,
+    required this.sourceUpdatePolicy,
+    required this.sourceUpdateSilent,
+    required this.sourceUpdateLastCheckedAt,
   }) : activeSources = Map.unmodifiable(activeSources),
        scripts = List.unmodifiable(scripts),
        sourceOrder = List.unmodifiable(sourceOrder),
@@ -89,4 +93,13 @@ class SourceManagerState {
 
   /// any-listen 是否「已配置且启用」。
   final bool anyListenAvailable;
+
+  /// 音源脚本自动检查频率。
+  final SourceUpdatePolicy sourceUpdatePolicy;
+
+  /// 检查到新版后是否直接应用。
+  final bool sourceUpdateSilent;
+
+  /// 上次批量检查完成时间（未检查为 null）。
+  final DateTime? sourceUpdateLastCheckedAt;
 }

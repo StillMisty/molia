@@ -279,6 +279,33 @@ const DeviceSettingKey<int> kUpdatePendingBuildKey = DeviceSettingKey(
 );
 
 // ---------------------------------------------------------------------------
+// 音源脚本自动更新（与上面的应用更新独立）
+// ---------------------------------------------------------------------------
+
+/// 检查频率 / 静默应用开关 / 上次检查时间（本机事实，不跟人走）。
+const String kSourceUpdatePolicyKeyName = 'source_update_policy';
+const String kSourceUpdateSilentKeyName = 'source_update_silent';
+const String kSourceUpdateLastCheckAtKeyName = 'source_update_last_check_at';
+
+/// 缺键（含旧版未开自动检查）默认不自动检查；静默应用默认关闭。
+const String kDefaultSourceUpdatePolicyWireName = 'never';
+const bool kDefaultSourceUpdateSilent = false;
+const int kDefaultSourceUpdateLastCheckAt = 0;
+
+const DeviceSettingKey<String> kSourceUpdatePolicyKey = DeviceSettingKey(
+  kSourceUpdatePolicyKeyName,
+  kDefaultSourceUpdatePolicyWireName,
+);
+const DeviceSettingKey<bool> kSourceUpdateSilentKey = DeviceSettingKey(
+  kSourceUpdateSilentKeyName,
+  kDefaultSourceUpdateSilent,
+);
+const DeviceSettingKey<int> kSourceUpdateLastCheckAtKey = DeviceSettingKey(
+  kSourceUpdateLastCheckAtKeyName,
+  kDefaultSourceUpdateLastCheckAt,
+);
+
+// ---------------------------------------------------------------------------
 // 窗口 / 托盘（屏幕与桌面平台）
 // ---------------------------------------------------------------------------
 
@@ -669,6 +696,9 @@ const List<DeviceSettingEntry> kDeviceSettingsKeys = [
   kUpdateLastCheckAtKey,
   kUpdatePendingVersionKey,
   kUpdatePendingBuildKey,
+  kSourceUpdatePolicyKey,
+  kSourceUpdateSilentKey,
+  kSourceUpdateLastCheckAtKey,
   kTrayCloseToTrayKey,
   kWindowRememberBoundsKey,
   kWindowMaximizedKey,

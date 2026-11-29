@@ -21,11 +21,13 @@ import 'source_profiles.dart';
 import 'source_route_executor.dart';
 import 'source_search_result.dart';
 import 'source_track.dart';
+import 'source_update_preferences.dart';
 import '../domain/models/album.dart';
 import '../domain/models/artist.dart';
 import '../domain/models/comment.dart';
 import '../domain/models/source.dart' show SourceCapabilities, SourceDescriptor;
-import '../domain/models/source_script.dart' show SourceScriptUpdate;
+import '../domain/models/source_script.dart'
+    show SourceScriptUpdate, SourceUpdatePolicy;
 import '../domain/ports/music_source.dart' show PlayableStream;
 import '../utils/snapshot_source.dart';
 
@@ -69,6 +71,9 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
   /// 渠道偏好（音质 / 顺序 / 停用）的唯一持有者；变化经本类转发给 UI。
   late final SourcePreferences _preferences;
 
+  /// 音源脚本自动更新偏好（设备本地键；独立于应用更新）。
+  late final SourceUpdatePreferences _sourceUpdate;
+
   /// 内置平台的唯一 HTTP 传输（组合根注入；测试各自构造）。
   ///
   /// 生产只构造一次并同时注入发现 / 歌词来源等消费方，缓存 / single-flight
@@ -83,6 +88,7 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
     LxEngineSupervisor? engine,
     BuiltinTransport? builtinTransport,
     required SettingsAccess settings,
+    SourceUpdatePreferences? sourceUpdatePreferences,
     List<Duration> activationRetryDelays = const [
       Duration(seconds: 5),
       Duration(seconds: 20),
@@ -92,6 +98,7 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
        _builtinTransport = builtinTransport ?? BuiltinTransport(),
        _settings = settings,
        _anyListenSource = AnyListenSource(settings: settings),
+       _sourceUpdate = sourceUpdatePreferences ?? SourceUpdatePreferences(),
        _activationRetryDelays = List<Duration>.unmodifiable(
          activationRetryDelays,
        ),
@@ -101,6 +108,7 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
        _lazyActivationCooldown = lazyActivationCooldown {
     _preferences = SourcePreferences(_settings)
       ..changes.addListener(_onPreferencesChanged);
+    _sourceUpdate.changes.addListener(_onSourceUpdateSettingsChanged);
     _executor = SourceRouteExecutor(
       engine: _engine,
       anyListenSource: _anyListenSource,
@@ -155,6 +163,16 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
   String get preferredQuality => _preferences.preferredQuality;
   LxUpdateAlert? get lastUpdateAlert => _lastUpdateAlert;
 
+  SourceUpdatePolicy get sourceUpdatePolicy => _sourceUpdate.policy;
+  bool get sourceUpdateSilent => _sourceUpdate.silent;
+  DateTime? get sourceUpdateLastCheckedAt => _sourceUpdate.lastCheckedAt;
+
+  /// 音源更新偏好加载完成（组合根自动检查开跑前等它，与 `init()` 解耦）。
+  Future<void> get sourceUpdateSettingsReady => _sourceUpdate.ready;
+
+  /// 音源更新偏好变化信号（与应用更新偏好分开，调度器据此重排）。
+  Listenable get sourceUpdateSettingsChanges => _sourceUpdate.changes;
+
   /// 用户自定义的渠道顺序（持久化于 shared_preferences；同时决定渠道路由
   /// 之外的展示顺序与搜索音源顺序）。
   List<String> get sourceOrder => _preferences.sourceOrder;
@@ -187,6 +205,9 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
       searchableSources: profiles.searchable.toDescriptors(),
       anyListenConfig: _anyListenSource.config,
       anyListenAvailable: _anyListenSource.isUsable,
+      sourceUpdatePolicy: _sourceUpdate.policy,
+      sourceUpdateSilent: _sourceUpdate.silent,
+      sourceUpdateLastCheckedAt: _sourceUpdate.lastCheckedAt,
     );
   }
 
@@ -195,6 +216,8 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
   Listenable get changes => _changes;
 
   void _onPreferencesChanged() => _changes.notify();
+
+  void _onSourceUpdateSettingsChanged() => _changes.notify();
 
   /// 内置平台 HTTP 传输（组合根与其它栈共享同一实例；只读）。
   BuiltinTransport get builtinTransport => _builtinTransport;
@@ -272,6 +295,7 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
       if (!_scriptsReady.isCompleted) _scriptsReady.complete();
     }
     await _preferences.load();
+    await _sourceUpdate.ready;
     // 只读本地配置，不发起网络请求；失败时 AnyListenSource 维持默认（未配置）。
     await _anyListenSource.init();
 
@@ -330,6 +354,12 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
 
   Future<void> setPreferredQuality(String quality) =>
       _preferences.setPreferredQuality(quality);
+
+  Future<void> setSourceUpdatePolicy(SourceUpdatePolicy policy) =>
+      _sourceUpdate.setPolicy(policy);
+
+  Future<void> setSourceUpdateSilent(bool value) =>
+      _sourceUpdate.setSilent(value);
 
   /// 覆盖音源顺序（去重后持久化）。
   Future<void> setSourceOrder(List<String> keys) =>
@@ -678,42 +708,57 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
   /// 单个脚本失败（下载超时 / 页面不是脚本 / 地址失效）只跳过它，不让整轮
   /// 检查失败；无更新地址的脚本不参与。并发上限 3，避免启动时同时打开太多
   /// 连接。调用前应等 [scriptsReady]。
-  Future<List<SourceScriptUpdate>> checkScriptUpdates() async {
+  ///
+  /// [autoApply] 为 true 时对发现新版的脚本直接应用，并复用检查阶段已下载
+  /// 的内容；应用失败（含需要手动处理）的脚本仍留在返回列表里，由调用方
+  /// 继续走「发现可用更新」提示。批量结束总会记录检查时间，避免紧密重试。
+  Future<List<SourceScriptUpdate>> checkScriptUpdates({
+    bool autoApply = false,
+  }) async {
     final candidates = repository.scripts
         .where((script) => (script.updateUrl?.trim().isNotEmpty ?? false))
         .toList(growable: false);
     final updates = <SourceScriptUpdate>[];
     const batchSize = 3;
-    for (var start = 0; start < candidates.length; start += batchSize) {
-      final end = (start + batchSize).clamp(0, candidates.length);
-      final batch = candidates.sublist(start, end);
-      final results = await Future.wait(
-        batch.map((script) async {
-          try {
-            final check = await checkScriptUpdate(script.id);
-            if (!check.hasUpdate) return null;
-            return SourceScriptUpdate(
-              id: script.id,
-              name: script.name,
-              currentVersion: check.currentVersion,
-              latestVersion: check.latestVersion,
-            );
-          } catch (e) {
-            debugPrint('[SourceManager] 检查音源更新失败（${script.id}）: $e');
-            return null;
-          }
-        }),
-      );
-      updates.addAll(results.whereType<SourceScriptUpdate>());
+    try {
+      for (var start = 0; start < candidates.length; start += batchSize) {
+        final end = (start + batchSize).clamp(0, candidates.length);
+        final batch = candidates.sublist(start, end);
+        final results = await Future.wait(
+          batch.map((script) async {
+            try {
+              final check = await checkScriptUpdate(script.id);
+              if (!check.hasUpdate) return null;
+              final update = SourceScriptUpdate(
+                id: script.id,
+                name: script.name,
+                currentVersion: check.currentVersion,
+                latestVersion: check.latestVersion,
+              );
+              if (!autoApply) return update;
+              try {
+                await applyScriptUpdate(script.id, check: check);
+                return null;
+              } catch (e) {
+                debugPrint('[SourceManager] 静默应用音源更新失败（${script.id}）: $e');
+                return update;
+              }
+            } catch (e) {
+              debugPrint('[SourceManager] 检查音源更新失败（${script.id}）: $e');
+              return null;
+            }
+          }),
+        );
+        updates.addAll(results.whereType<SourceScriptUpdate>());
+      }
+    } finally {
+      await _sourceUpdate.markChecked(DateTime.now());
     }
     return updates;
   }
 
   /// 应用在线更新：下载最新脚本并原地替换（保留 id / 导入时间 / 激活态）。
-  ///
-  /// 传入 [check] 可复用 [checkScriptUpdate] 已下载的结果，避免重复下载。
-  /// 若该脚本正在激活中，替换后重新激活（引擎重放新脚本并刷新
-  /// [activeSources]）。
+  /// 传入 [check] 可复用已下载结果；激活在途时只替换，不并发 start。
   Future<LxScriptInfo> applyScriptUpdate(
     String id, {
     ScriptUpdateCheck? check,
@@ -722,9 +767,10 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
     final result = check ?? await checkScriptUpdate(id);
     final replaced = await repository.replace(id, result.latestScript);
     onScriptWritten?.call(id);
-    if (repository.activeId == id) {
+    if (repository.activeId == id && _activatingId == null) {
       await activate(id);
     } else {
+      // 激活在途时不抢跑：新脚本留到下一次激活 / 下次启动生效。
       _changes.notify();
     }
     return replaced;
@@ -744,6 +790,7 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
       subscription.cancel();
     }
     _preferences.changes.removeListener(_onPreferencesChanged);
+    _sourceUpdate.changes.removeListener(_onSourceUpdateSettingsChanged);
     _anyListenSource.dispose();
     _engine.onStateChanged = null;
     _engine.close();

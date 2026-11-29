@@ -2048,6 +2048,60 @@ abstract class AppLocalizations {
   /// **'Download & import'**
   String get sourcesDownloadAndImport;
 
+  /// No description provided for @sourcesAutoUpdateSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic updates'**
+  String get sourcesAutoUpdateSection;
+
+  /// No description provided for @sourcesAutoUpdatePolicyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for source updates'**
+  String get sourcesAutoUpdatePolicyTitle;
+
+  /// No description provided for @sourcesAutoUpdatePolicySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'On every launch, once a day, or only when updating manually'**
+  String get sourcesAutoUpdatePolicySubtitle;
+
+  /// No description provided for @sourcesAutoUpdatePolicyStartup.
+  ///
+  /// In en, this message translates to:
+  /// **'Every launch'**
+  String get sourcesAutoUpdatePolicyStartup;
+
+  /// No description provided for @sourcesAutoUpdatePolicyDaily.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily'**
+  String get sourcesAutoUpdatePolicyDaily;
+
+  /// No description provided for @sourcesAutoUpdatePolicyNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get sourcesAutoUpdatePolicyNever;
+
+  /// No description provided for @sourcesAutoUpdateSilentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Silent updates'**
+  String get sourcesAutoUpdateSilentTitle;
+
+  /// No description provided for @sourcesAutoUpdateSilentSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Install new versions without asking'**
+  String get sourcesAutoUpdateSilentSubtitle;
+
+  /// No description provided for @sourcesAutoUpdateSilentHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies only to scripts with an update URL. New script code runs automatically, so only enable this for sources you trust.'**
+  String get sourcesAutoUpdateSilentHint;
+
   /// No description provided for @searchFailed.
   ///
   /// In en, this message translates to:
@@ -7059,7 +7113,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateCheckOnStartupSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Check app and source updates every time Molia starts'**
+  /// **'Check for app updates every time Molia starts'**
   String get updateCheckOnStartupSubtitle;
 
   /// No description provided for @updateCheckDailyTitle.
@@ -7071,7 +7125,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateCheckDailySubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Check at most once a day while Molia is running'**
+  /// **'Check for app updates at most once a day while Molia is running'**
   String get updateCheckDailySubtitle;
 
   /// No description provided for @updateAvailableTitle.

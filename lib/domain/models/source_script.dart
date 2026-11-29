@@ -65,6 +65,26 @@ class SourceScriptInfo {
   bool get hasUpdateUrl => updateUrl?.isNotEmpty ?? false;
 }
 
+/// 音源脚本自动检查更新频率。
+enum SourceUpdatePolicy {
+  startup('startup'),
+  daily('daily'),
+  never('never');
+
+  const SourceUpdatePolicy(this.wireName);
+
+  /// 设备设置里持久化的字符串值。
+  final String wireName;
+
+  /// 解析频率；未知值回退 [never]（坏配置不应让脚本悄悄自动更新）。
+  static SourceUpdatePolicy fromWire(String value) {
+    for (final policy in values) {
+      if (policy.wireName == value) return policy;
+    }
+    return never;
+  }
+}
+
 /// 在线更新检查的领域化结果（不含下载到的脚本原文，原文由 provider 内部保留）。
 class SourceUpdateCheck {
   final bool hasUpdate;
