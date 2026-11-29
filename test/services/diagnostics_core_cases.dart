@@ -893,13 +893,14 @@ void main() {
         contains('Error decoding audio: lost sync'),
         reason: '原始日志行保持原样',
       );
-      expect(hit, contains('known Windows/Linux media_kit message'));
-      expect(hit, contains('not a playback recovery failure'));
+      expect(hit, contains('known Windows/Linux media_kit issue'));
+      expect(hit, contains('not only tx/kw'));
+      expect(hit, contains('within 3 s of the track end'));
 
       final clean = renderDiagnosticsBundle(
         data('2026-11-14 12:00:00.000 INFO    molia.test: all good\n'),
       );
-      expect(clean, isNot(contains('known Windows/Linux media_kit message')));
+      expect(clean, isNot(contains('not only tx/kw')));
     });
 
     test('曲末解码说明在日志段按上限截断后仍保留', () {
@@ -925,7 +926,7 @@ void main() {
       expect(text, contains('Log section truncated'));
       expect(
         text,
-        contains('not a playback recovery failure'),
+        contains('within 3 s of the track end'),
         reason: '说明固定在段末，保留最新行时不会被先丢掉',
       );
     });

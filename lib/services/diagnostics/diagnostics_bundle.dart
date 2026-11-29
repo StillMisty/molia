@@ -13,15 +13,19 @@ import 'redaction.dart';
 /// 诊断包默认硬上限（20 MB）；日志段超限时保留最新内容并声明省略字节。
 const int defaultDiagnosticsBundleMaxBytes = 20 * 1024 * 1024;
 
-/// 曲末解码错误标记：Windows/Linux media_kit 对 tx/kw FLAC 尾帧损坏的已知报错。
+/// 曲末解码错误标记：Windows/Linux media_kit 的已知报错（常见于 FLAC 尾帧损坏）。
 const String _trackEndDecodeErrorMarker = 'Error decoding audio';
 
 /// 曲末解码报错的说明（追加在日志段末尾；原始日志行不改写）。
+///
+/// 只有距曲末 3 s 内的错误才按自然播完处理，更早的仍会出现在
+/// `## Playback attempts`，说明不能写成「一律不是播放失败」。
 const String _trackEndDecodeErrorNote =
-    'note: "Error decoding audio" is a known Windows/Linux media_kit message '
-    'for a damaged final FLAC frame at the end of tx/kw tracks. Playback '
-    'treats the track as finished naturally; it is not a playback recovery '
-    'failure.';
+    'note: "Error decoding audio" reported near the end of a track is a known '
+    'Windows/Linux media_kit issue (often a damaged final FLAC frame; observed '
+    'on several sources, not only tx/kw). Playback treats an error within 3 s '
+    'of the track end as natural completion; earlier occurrences are real '
+    'playback failures and are listed under Playback attempts.';
 
 /// 应用 / 运行环境（不含设备名、账号或唯一标识）。
 class DiagnosticsAppInfo {
