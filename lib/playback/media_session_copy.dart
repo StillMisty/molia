@@ -7,6 +7,7 @@ library;
 
 import '../l10n/app_localizations.dart';
 import '../domain/models/play_mode.dart';
+import '../services/cast/car_browse_tree.dart';
 
 /// 通知 / 锁屏上会出现的全部文案（元数据回退 + 两个自定义动作）。
 class MediaSessionCopy {
@@ -18,6 +19,10 @@ class MediaSessionCopy {
     required this.playModeSequential,
     required this.playModeSingleRepeat,
     required this.playModeShuffle,
+    required this.carQueue,
+    required this.carFavorites,
+    required this.carRecent,
+    required this.carPlaylists,
   });
 
   /// 从生成的 l10n 取词：唯一来源是 `AppLocalizations`（不新增键）。
@@ -29,6 +34,10 @@ class MediaSessionCopy {
     playModeSequential: l10n.playModeSequential,
     playModeSingleRepeat: l10n.playModeSingleRepeat,
     playModeShuffle: l10n.playModeShuffle,
+    carQueue: l10n.queueTab,
+    carFavorites: l10n.favoritesLabel,
+    carRecent: l10n.libraryRecentPlays,
+    carPlaylists: l10n.libraryPlaylists,
   );
 
   /// 歌手为空时的回退文案。
@@ -41,6 +50,19 @@ class MediaSessionCopy {
   final String playModeSequential;
   final String playModeSingleRepeat;
   final String playModeShuffle;
+
+  final String carQueue;
+  final String carFavorites;
+  final String carRecent;
+  final String carPlaylists;
+
+  /// Android Auto 浏览树的根分组文案（与通知动作同一份语言快照）。
+  CarBrowseLabels get carLabels => CarBrowseLabels(
+    queue: carQueue,
+    favorites: carFavorites,
+    recent: carRecent,
+    playlists: carPlaylists,
+  );
 
   /// 收藏动作文案：反映当前收藏态（点按是反向操作）。
   String favoriteLabel({required bool favorite}) =>

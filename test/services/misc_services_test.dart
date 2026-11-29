@@ -6,6 +6,7 @@ import 'auto_source_swap_service_cases.dart'
     as services_auto_source_swap_service;
 import 'cache_service_cases.dart' as services_cache_service;
 import 'cast_cases.dart' as services_cast;
+import 'cast_media_library_cases.dart' as services_cast_media_library;
 import 'cover_image_codec_cases.dart' as services_cover_image_codec;
 import 'device_local_store_cases.dart' as services_device_local_store;
 import 'diagnostics_cases.dart' as services_diagnostics;
@@ -34,6 +35,7 @@ void main() {
   group('auto source swap service', services_auto_source_swap_service.main);
   group('cache service', services_cache_service.main);
   group('cast', services_cast.main);
+  group('cast media library', services_cast_media_library.main);
   group('cover image codec', services_cover_image_codec.main);
   group('device local store', services_device_local_store.main);
   group('diagnostics', services_diagnostics.main);

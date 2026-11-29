@@ -1,6 +1,6 @@
 # ADR-0025：投屏与 Android Auto 保持在范围外
 
-- 状态：已采纳
+- 状态：已采纳（Android Auto 媒体库部分见文末 2026-11-29 后续修订）
 - 日期：2026-11-14
 - 相关：`lib/domain/models/cast.dart`、`lib/domain/ports/cast_ports.dart`、
   `lib/services/cast/`、`test/services/misc_services_test.dart`、`docs/architecture.md` §8
@@ -55,3 +55,30 @@
   通过不构成恢复条件。
 - 若要新增 Chromecast 或 CarPlay，需要重新评估依赖、entitlement 与发布流程，
   并另开 ADR。
+
+## 后续（2026-11-29：Android Auto 媒体库接线）
+
+`flutter_media_session` 3.3.0 补上了当初缺的单会话方案：插件的 Media3
+`FlutterMediaSessionService` 已是 `MediaLibraryService`，`setMediaLibrary` 把浏览
+树挂到**同一个**媒体会话上，不需要第二个 Media3 会话或新的原生浏览服务。
+「单会话约束未解决」不再是阻塞项，Android Auto 媒体库因此恢复进范围：
+
+- **Dart**：`CarMediaLibraryController`（`lib/services/cast/car_media_library.dart`）
+  把 `CarBrowseTreeBuilder` 的队列 / 收藏 / 最近播放 / 歌单树按需映射为
+  `MediaLibraryItem`；`LocalAudioHandler` 只转发 `playFromMediaId` /
+  `playFromSearch`，播放仍走 `LibraryProvider` / `PlaybackProvider`。
+- **Android**：manifest 增加 `com.google.android.gms.car.application` +
+  `@xml/automotive_app_desc`（`<uses name="media" />`），让车机把应用识别为媒体
+  应用；service 仍由插件合并，应用不声明第二套。
+- **冷启动与恢复**：manifest 打开 `background_engine`，`MainActivity` 继承
+  `FlutterMediaSessionActivity`，车机可在应用未运行时启动 Dart 媒体库；Dart
+  侧 `wasStartedInBackground()` 为 true 时只挂监听 / 浏览树、不激活会话，
+  等收到 playback 请求再激活。`setResumptionItem` 在曲目变化与暂停 / 停止时
+  保存条目与进度，系统恢复卡片 / 蓝牙 / 车机连接会以 `playFromMediaId`
+  （`isResumption` + `startPosition`）续播。
+- **验证**：Dart 侧单测覆盖后台启动不激活、恢复请求先 seek 再 play、恢复条目
+  随曲目 / 暂停更新与停止清空；API 37 模拟器用临时 MediaBrowser 客户端验证了
+  无 Activity 冷启动、四个浏览根、选择曲目起播与恢复条目持久化（详见
+  `docs/platform_media_checklist.md`）。真实车机 / Desktop Head Unit 仍未验证。
+- **范围不变**：Chromecast 仍后置，CarPlay 仍不做；`lib/services/cast/` 的投屏
+  代码仍只作预研，没有生产入口。

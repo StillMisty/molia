@@ -28,6 +28,10 @@ void main() {
     expect(copy.playModeLabel(PlayMode.sequential), '顺序播放');
     expect(copy.playModeLabel(PlayMode.singleRepeat), '单曲循环');
     expect(copy.playModeLabel(PlayMode.shuffle), '随机播放');
+    expect(copy.carLabels.queue, '队列');
+    expect(copy.carLabels.favorites, '收藏');
+    expect(copy.carLabels.recent, '最近播放');
+    expect(copy.carLabels.playlists, '我的列表');
   });
 
   test('LocalizedMediaSessionCopy：语言切换后重算并通知', () {

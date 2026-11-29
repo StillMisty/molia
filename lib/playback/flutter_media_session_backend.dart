@@ -58,5 +58,18 @@ class FlutterMediaSessionBackend implements MediaSessionBackend {
       _platform.updateAvailableActions(actions);
 
   @override
+  Future<void> setMediaLibrary(MediaLibraryChildrenProvider? getChildren) =>
+      _platform.setMediaLibrary(getChildren);
+
+  @override
+  Future<bool> wasStartedInBackground() => _platform.wasStartedInBackground();
+
+  @override
+  Future<void> setResumptionItem(
+    MediaLibraryItem? item, {
+    Duration position = Duration.zero,
+  }) => _platform.setResumptionItem(item, position);
+
+  @override
   Stream<MediaAction> get actions => _platform.onMediaAction;
 }

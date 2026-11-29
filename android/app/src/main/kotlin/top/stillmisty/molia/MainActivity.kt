@@ -11,12 +11,15 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.FileProvider
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
-import io.flutter.embedding.android.FlutterActivity
+import dev.wyrin.flutter_media_session.FlutterMediaSessionActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
-class MainActivity : FlutterActivity() {
+// 共享 Flutter engine（Android Auto 后台冷启动）：车机在应用未运行时也能
+// 启动 Dart 侧媒体库；用户打开应用时同一个 engine 挂上屏幕，不重建第二份。
+// 与 manifest 的 `dev.wyrin.flutter_media_session.background_engine` 配套。
+class MainActivity : FlutterMediaSessionActivity() {
     private var methodChannel: MethodChannel? = null
     private var lyricsChannel: top.stillmisty.molia.lyrics.LyricsChannelHandler? = null
     private var batteryChannel: top.stillmisty.molia.battery.BatteryChannelHandler? = null

@@ -25,6 +25,27 @@ abstract class MediaSessionBackend {
   /// 作为 Android 通知的自定义动作随集合一起下发。
   Future<void> updateAvailableActions(Set<MediaAction> actions);
 
+  /// 注册车机媒体库回调（Android Auto）；null 表示关闭浏览。
+  ///
+  /// 只有 Android 有媒体库服务，其它平台保持默认空实现（不产生平台调用）。
+  Future<void> setMediaLibrary(
+    MediaLibraryChildrenProvider? getChildren,
+  ) async {}
+
+  /// 应用是否由媒体浏览器（Android Auto）在后台冷启动，而不是用户主动打开。
+  ///
+  /// 后台启动时不应 `activate`：激活会让本应用成为系统恢复目标，抢走正在
+  /// 播放的其它应用；等真正收到播放请求再激活。非 Android 恒为 false。
+  Future<bool> wasStartedInBackground() async => false;
+
+  /// 保存系统恢复卡片 / 蓝牙 / 车机连接时要续播的曲目与进度。
+  ///
+  /// null 表示清除；只在曲目变化与暂停 / 停止时更新。非 Android 为 no-op。
+  Future<void> setResumptionItem(
+    MediaLibraryItem? item, {
+    Duration position = Duration.zero,
+  }) async {}
+
   /// 系统控制（通知 / 锁屏 / 耳机键 / 媒体浮层）发来的动作。
   Stream<MediaAction> get actions;
 }
@@ -50,6 +71,20 @@ class NoopMediaSessionBackend implements MediaSessionBackend {
 
   @override
   Future<void> updateAvailableActions(Set<MediaAction> actions) async {}
+
+  @override
+  Future<void> setMediaLibrary(
+    MediaLibraryChildrenProvider? getChildren,
+  ) async {}
+
+  @override
+  Future<bool> wasStartedInBackground() async => false;
+
+  @override
+  Future<void> setResumptionItem(
+    MediaLibraryItem? item, {
+    Duration position = Duration.zero,
+  }) async {}
 
   @override
   Stream<MediaAction> get actions => const Stream.empty();

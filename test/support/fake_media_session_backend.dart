@@ -16,6 +16,20 @@ class FakeMediaSessionBackend implements MediaSessionBackend {
   final List<PlaybackState> stateUpdates = [];
   final List<Set<MediaAction>> actionUpdates = [];
 
+  /// 车机媒体库注册：最后一项是否为 null（关闭）。
+  final List<MediaLibraryChildrenProvider?> mediaLibraryUpdates = [];
+  MediaLibraryChildrenProvider? get mediaLibraryChildren =>
+      mediaLibraryUpdates.isEmpty ? null : mediaLibraryUpdates.last;
+
+  /// 模拟媒体浏览器在后台冷启动应用。
+  bool startedInBackground = false;
+
+  /// 系统恢复条目（曲目变化 / 暂停 / 停止时更新）。
+  final List<({MediaLibraryItem? item, Duration position})> resumptionUpdates =
+      [];
+  ({MediaLibraryItem? item, Duration position})? get lastResumption =>
+      resumptionUpdates.isEmpty ? null : resumptionUpdates.last;
+
   MediaMetadata? get lastMetadata =>
       metadataUpdates.isEmpty ? null : metadataUpdates.last;
   PlaybackState? get lastState =>
@@ -62,6 +76,24 @@ class FakeMediaSessionBackend implements MediaSessionBackend {
   @override
   Future<void> updateAvailableActions(Set<MediaAction> actions) async {
     actionUpdates.add(Set<MediaAction>.unmodifiable(actions));
+  }
+
+  @override
+  Future<void> setMediaLibrary(
+    MediaLibraryChildrenProvider? getChildren,
+  ) async {
+    mediaLibraryUpdates.add(getChildren);
+  }
+
+  @override
+  Future<bool> wasStartedInBackground() async => startedInBackground;
+
+  @override
+  Future<void> setResumptionItem(
+    MediaLibraryItem? item, {
+    Duration position = Duration.zero,
+  }) async {
+    resumptionUpdates.add((item: item, position: position));
   }
 
   @override

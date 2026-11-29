@@ -296,6 +296,11 @@ void main() {
       ]);
       expect(roots.map((node) => node.title), ['队列', '收藏', '最近播放', '歌单']);
       expect(roots.every((node) => node.children.isEmpty), isTrue);
+      expect(
+        roots.every((node) => node.isBrowsable && !node.isPlayable),
+        isTrue,
+        reason: '空分组仍要能展开',
+      );
     });
 
     test('队列叶子映射真实下标，收藏 / 最近 / 歌单动作稳定', () {
@@ -315,7 +320,15 @@ void main() {
 
       final favorite = roots[1].children.single;
       expect(favorite.id, 'favorite:kw:1');
-      expect(CarBrowseTreeBuilder.actionFor(favorite)?.trackId, 'kw:1');
+      final favoriteAction = CarBrowseTreeBuilder.actionFor(favorite);
+      expect(favoriteAction?.kind, CarPlayActionKind.favorite);
+      expect(favoriteAction?.trackId, 'kw:1');
+
+      final recentAction = CarBrowseTreeBuilder.actionFor(
+        roots[2].children.single,
+      );
+      expect(recentAction?.kind, CarPlayActionKind.recent);
+      expect(recentAction?.trackId, 'kw:2');
 
       final playlist = roots[3].children.single;
       expect(playlist.id, 'playlist:7');
@@ -325,6 +338,42 @@ void main() {
       expect(action?.playlistId, 7);
       expect(action?.queueIndex, 1);
       expect(CarBrowseTreeBuilder.actionFor(playlist), isNull);
+    });
+
+    test('按 id 解析动作：车机回调只拿得到 mediaId', () {
+      expect(
+        CarBrowseTreeBuilder.actionForId('queue:3')?.kind,
+        CarPlayActionKind.queueIndex,
+      );
+      expect(CarBrowseTreeBuilder.actionForId('queue:3')?.queueIndex, 3);
+      expect(
+        CarBrowseTreeBuilder.actionForId('favorite:kw:1')?.kind,
+        CarPlayActionKind.favorite,
+      );
+      expect(
+        CarBrowseTreeBuilder.actionForId('recent:kw:2')?.kind,
+        CarPlayActionKind.recent,
+      );
+      expect(
+        CarBrowseTreeBuilder.actionForId('playlist:7:2')?.kind,
+        CarPlayActionKind.playlistTrack,
+      );
+      expect(CarBrowseTreeBuilder.actionForId('playlist:7'), isNull);
+      expect(CarBrowseTreeBuilder.actionForId('queue:x'), isNull);
+      expect(CarBrowseTreeBuilder.actionForId('favorites'), isNull);
+    });
+
+    test('歌单曲目懒加载：分组只带 id / 名字，children 独立生成叶子', () {
+      final node = CarBrowseTreeBuilder.playlistNode(
+        const CarPlaylist(id: 9, name: 'Night'),
+      );
+      expect(node.id, 'playlist:9');
+      expect(node.isBrowsable, isTrue);
+      expect(node.children, isEmpty);
+
+      final leaves = CarBrowseTreeBuilder.playlistLeaves(9, tracks);
+      expect(leaves.map((leaf) => leaf.id), ['playlist:9:0', 'playlist:9:1']);
+      expect(leaves.every((leaf) => leaf.isPlayable), isTrue);
     });
   });
 

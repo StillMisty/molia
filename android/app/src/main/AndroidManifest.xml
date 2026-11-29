@@ -37,6 +37,22 @@
         android:localeConfig="@xml/locale_config"
         android:theme="@style/AppTheme">
 
+        <!-- Android Auto：声明本应用是媒体应用，车机才会列出可浏览的媒体库
+             （flutter_media_session 的 Media3 MediaLibraryService 提供节点，
+             树在 Dart 侧由 CarBrowseTreeBuilder 生成）。真机验证口径见
+             docs/platform_media_checklist.md。 -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <!-- 共享 Flutter engine：允许媒体浏览器在应用未运行时启动 Dart 侧
+             媒体库（后台冷启动）。MainActivity 继承 FlutterMediaSessionActivity
+             复用同一 engine；Dart 侧用 wasStartedInBackground() 判断是否先
+             不激活会话，等真正播放请求再激活。 -->
+        <meta-data
+            android:name="dev.wyrin.flutter_media_session.background_engine"
+            android:value="true" />
+
         <!-- 让系统自动备份并恢复用户的语言偏好 -->
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"

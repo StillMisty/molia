@@ -13,11 +13,12 @@ class CarTrack {
   final String? artist;
 }
 
+/// 车机里的一个歌单：分组只读 [id] / [name]；曲目按需懒加载。
 class CarPlaylist {
   const CarPlaylist({
     required this.id,
     required this.name,
-    required this.tracks,
+    this.tracks = const [],
   });
 
   final int id;
@@ -25,13 +26,15 @@ class CarPlaylist {
   final List<CarTrack> tracks;
 }
 
-/// 树节点：四个根固定存在；`isPlayable` 为 true 的叶子可被选中播放。
+/// 树节点：四个根固定存在；`isPlayable` 为 true 的叶子可被选中播放，
+/// `isBrowsable` 为 true 的分组可继续展开（空分组也要能展开）。
 class CarBrowseNode {
   const CarBrowseNode({
     required this.id,
     required this.title,
     this.subtitle,
     this.isPlayable = false,
+    this.isBrowsable = false,
     this.queueIndex,
     this.children = const [],
   });
@@ -40,6 +43,7 @@ class CarBrowseNode {
   final String title;
   final String? subtitle;
   final bool isPlayable;
+  final bool isBrowsable;
 
   /// 队列叶子对应的真实队列下标（重复曲目 / 随机顺序时不能按 id 反查）。
   final int? queueIndex;
@@ -47,6 +51,9 @@ class CarBrowseNode {
 }
 
 /// 选中节点后要执行的播放动作（由原生转发给播放命令端口）。
+///
+/// 收藏 / 最近播放保留来源：同名曲目可能不在同一条集合里，播放入口需要
+/// 回到原集合重建队列，而不是只播单曲。
 class CarPlayAction {
   const CarPlayAction._(
     this.kind, {
@@ -58,8 +65,11 @@ class CarPlayAction {
   const CarPlayAction.queueIndex(int index)
     : this._(CarPlayActionKind.queueIndex, queueIndex: index);
 
-  const CarPlayAction.track(String trackId)
-    : this._(CarPlayActionKind.track, trackId: trackId);
+  const CarPlayAction.favorite(String trackId)
+    : this._(CarPlayActionKind.favorite, trackId: trackId);
+
+  const CarPlayAction.recent(String trackId)
+    : this._(CarPlayActionKind.recent, trackId: trackId);
 
   const CarPlayAction.playlistTrack(int playlistId, int index)
     : this._(
@@ -74,7 +84,7 @@ class CarPlayAction {
   final int? playlistId;
 }
 
-enum CarPlayActionKind { queueIndex, track, playlistTrack }
+enum CarPlayActionKind { queueIndex, favorite, recent, playlistTrack }
 
 /// 根分组文案由调用方注入（Dart l10n / 原生车机共用同一份字符串）。
 class CarBrowseLabels {
@@ -92,6 +102,9 @@ class CarBrowseLabels {
 }
 
 abstract final class CarBrowseTreeBuilder {
+  /// 顶层节点 id；与 `flutter_media_session` 的
+  /// `MediaLibraryItem.rootId` 一致（车机第一次请求的就是它的子项）。
+  static const String rootId = 'root';
   static const String queueRootId = 'queue';
   static const String favoritesRootId = 'favorites';
   static const String recentRootId = 'recent';
@@ -105,81 +118,120 @@ abstract final class CarBrowseTreeBuilder {
     required List<CarTrack> recent,
     required List<CarPlaylist> playlists,
   }) => [
-    CarBrowseNode(
-      id: queueRootId,
-      title: labels.queue,
-      children: [
-        for (var index = 0; index < queue.length; index++)
-          CarBrowseNode(
-            id: 'queue:$index',
-            title: queue[index].title,
-            subtitle: queue[index].artist,
-            isPlayable: true,
-            queueIndex: index,
-          ),
-      ],
-    ),
-    CarBrowseNode(
-      id: favoritesRootId,
-      title: labels.favorites,
-      children: [
-        for (final track in favorites)
-          CarBrowseNode(
-            id: 'favorite:${track.stableId}',
-            title: track.title,
-            subtitle: track.artist,
-            isPlayable: true,
-          ),
-      ],
-    ),
-    CarBrowseNode(
-      id: recentRootId,
-      title: labels.recent,
-      children: [
-        for (final track in recent)
-          CarBrowseNode(
-            id: 'recent:${track.stableId}',
-            title: track.title,
-            subtitle: track.artist,
-            isPlayable: true,
-          ),
-      ],
-    ),
-    CarBrowseNode(
-      id: playlistsRootId,
-      title: labels.playlists,
-      children: [
-        for (final playlist in playlists)
-          CarBrowseNode(
-            id: 'playlist:${playlist.id}',
-            title: playlist.name,
-            children: [
-              for (var index = 0; index < playlist.tracks.length; index++)
-                CarBrowseNode(
-                  id: 'playlist:${playlist.id}:$index',
-                  title: playlist.tracks[index].title,
-                  subtitle: playlist.tracks[index].artist,
-                  isPlayable: true,
-                ),
-            ],
-          ),
-      ],
-    ),
+    queueRoot(labels: labels, queue: queue),
+    favoritesRoot(labels: labels, favorites: favorites),
+    recentRoot(labels: labels, recent: recent),
+    playlistsRoot(labels: labels, playlists: playlists),
   ];
+
+  /// 「队列」根：叶子带真实下标，重复曲目也能定位。
+  static CarBrowseNode queueRoot({
+    required CarBrowseLabels labels,
+    required List<CarTrack> queue,
+  }) => CarBrowseNode(
+    id: queueRootId,
+    title: labels.queue,
+    isBrowsable: true,
+    children: [
+      for (var index = 0; index < queue.length; index++)
+        CarBrowseNode(
+          id: 'queue:$index',
+          title: queue[index].title,
+          subtitle: queue[index].artist,
+          isPlayable: true,
+          queueIndex: index,
+        ),
+    ],
+  );
+
+  /// 「收藏」根：曲目来自默认收藏列表。
+  static CarBrowseNode favoritesRoot({
+    required CarBrowseLabels labels,
+    required List<CarTrack> favorites,
+  }) => CarBrowseNode(
+    id: favoritesRootId,
+    title: labels.favorites,
+    isBrowsable: true,
+    children: [
+      for (final track in favorites)
+        CarBrowseNode(
+          id: 'favorite:${track.stableId}',
+          title: track.title,
+          subtitle: track.artist,
+          isPlayable: true,
+        ),
+    ],
+  );
+
+  /// 「最近播放」根：曲目来自播放历史。
+  static CarBrowseNode recentRoot({
+    required CarBrowseLabels labels,
+    required List<CarTrack> recent,
+  }) => CarBrowseNode(
+    id: recentRootId,
+    title: labels.recent,
+    isBrowsable: true,
+    children: [
+      for (final track in recent)
+        CarBrowseNode(
+          id: 'recent:${track.stableId}',
+          title: track.title,
+          subtitle: track.artist,
+          isPlayable: true,
+        ),
+    ],
+  );
+
+  /// 歌单叶子：`playlist:<id>:<index>` 对应歌单内真实下标。
+  static List<CarBrowseNode> playlistLeaves(
+    int playlistId,
+    List<CarTrack> tracks,
+  ) => [
+    for (var index = 0; index < tracks.length; index++)
+      CarBrowseNode(
+        id: 'playlist:$playlistId:$index',
+        title: tracks[index].title,
+        subtitle: tracks[index].artist,
+        isPlayable: true,
+      ),
+  ];
+
+  /// 单个歌单分组（可展开，空歌单也保留分组）。
+  static CarBrowseNode playlistNode(CarPlaylist playlist) => CarBrowseNode(
+    id: 'playlist:${playlist.id}',
+    title: playlist.name,
+    isBrowsable: true,
+    children: playlistLeaves(playlist.id, playlist.tracks),
+  );
+
+  /// 「歌单」根：只列自建列表，收藏另有独立根。
+  static CarBrowseNode playlistsRoot({
+    required CarBrowseLabels labels,
+    required List<CarPlaylist> playlists,
+  }) => CarBrowseNode(
+    id: playlistsRootId,
+    title: labels.playlists,
+    isBrowsable: true,
+    children: [for (final playlist in playlists) playlistNode(playlist)],
+  );
 
   /// 叶子 → 播放命令；分组 / 空节点返回 null。
   static CarPlayAction? actionFor(CarBrowseNode node) {
     if (!node.isPlayable) return null;
-    final id = node.id;
+    return actionForId(node.id);
+  }
+
+  /// 节点 id → 播放命令（媒体库回调只拿得到 id，不持有节点）。
+  static CarPlayAction? actionForId(String id) {
     if (id.startsWith('queue:')) {
-      final index = node.queueIndex;
+      final index = int.tryParse(id.substring('queue:'.length));
       return index == null ? null : CarPlayAction.queueIndex(index);
     }
     if (id.startsWith('favorite:')) {
-      return CarPlayAction.track(id.substring('favorite:'.length));
+      return CarPlayAction.favorite(id.substring('favorite:'.length));
     }
     if (id.startsWith('recent:')) {
-      return CarPlayAction.track(id.substring('recent:'.length));
+      return CarPlayAction.recent(id.substring('recent:'.length));
     }
     if (id.startsWith('playlist:')) {
       final parts = id.split(':');

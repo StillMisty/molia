@@ -12,6 +12,8 @@ import 'package:molia/playback/local_audio_handler.dart';
 import 'package:molia/playback/media_session_copy.dart';
 import 'package:molia/playback/playback_commands.dart';
 import 'package:molia/providers/library_provider.dart';
+import 'package:molia/services/cast/car_browse_tree.dart';
+import 'package:molia/services/cast/car_media_library.dart';
 import 'package:molia/services/covers/cover_resolution.dart';
 import 'package:molia/services/lyrics_display/media_lyric_composer.dart';
 import 'package:molia/sources/source_track.dart';
@@ -157,8 +159,9 @@ Future<(LocalAudioHandler, FakeMediaSessionBackend)> _handler(
   CoverResolver? coverResolver,
   Future<String?> Function(String url)? artworkUriResolver,
   bool? periodicPositionStateUpdates,
+  FakeMediaSessionBackend? backend,
 }) async {
-  final backend = FakeMediaSessionBackend();
+  backend ??= FakeMediaSessionBackend();
   final handler = LocalAudioHandler(
     readModel,
     commands: commands ?? _FakeCommands(),
@@ -173,6 +176,35 @@ Future<(LocalAudioHandler, FakeMediaSessionBackend)> _handler(
   await pumpEventQueue();
   addTearDown(handler.dispose);
   return (handler, backend);
+}
+
+/// 记录型车机媒体库：断言 handler 只做浏览 / 播放动作翻译。
+class _FakeCarLibrary implements CarMediaLibrary {
+  _FakeCarLibrary({this.nodes = const []});
+
+  final List<CarBrowseNode> nodes;
+  final List<(String, CarBrowseLabels)> childCalls = [];
+  final List<(CarPlayAction, CarBrowseLabels)> playCalls = [];
+  final List<(String, CarBrowseLabels)> searchCalls = [];
+
+  @override
+  Future<List<CarBrowseNode>> children(
+    String parentId,
+    CarBrowseLabels labels,
+  ) async {
+    childCalls.add((parentId, labels));
+    return nodes;
+  }
+
+  @override
+  Future<void> play(CarPlayAction action, CarBrowseLabels labels) async {
+    playCalls.add((action, labels));
+  }
+
+  @override
+  Future<void> playFromSearch(String query, CarBrowseLabels labels) async {
+    searchCalls.add((query, labels));
+  }
 }
 
 void main() {
@@ -990,6 +1022,179 @@ void main() {
       await handler.customAction('lx.other');
 
       expect(commands.calls, isEmpty);
+    });
+  });
+
+  group('Android Auto 媒体库', () {
+    test('晚绑定注册浏览回调，节点映射为平台媒体项', () async {
+      final service = FakeMediaSessionReadModel();
+      addTearDown(service.dispose);
+      final (handler, backend) = await _handler(service);
+      final library = _FakeCarLibrary(
+        nodes: const [
+          CarBrowseNode(id: 'queue', title: '队列', isBrowsable: true),
+          CarBrowseNode(
+            id: 'favorite:kw:1',
+            title: '晴天',
+            subtitle: '周杰伦',
+            isPlayable: true,
+          ),
+        ],
+      );
+
+      handler.attachCarMediaLibrary(library);
+      await pumpEventQueue();
+
+      expect(backend.mediaLibraryUpdates, hasLength(1));
+      final children = backend.mediaLibraryChildren!;
+      final items = await children(CarBrowseTreeBuilder.rootId);
+      expect(library.childCalls.single.$1, 'root');
+      expect(library.childCalls.single.$2.queue, '队列');
+      expect(items.map((item) => item.id), ['queue', 'favorite:kw:1']);
+      expect(items.first.isBrowsable, isTrue);
+      expect(items.first.isPlayable, isFalse);
+      expect(items.last.isBrowsable, isFalse);
+      expect(items.last.isPlayable, isTrue);
+      expect(items.last.subtitle, '周杰伦');
+    });
+
+    test('车机选中 / 语音请求翻译为媒体库播放动作', () async {
+      final service = FakeMediaSessionReadModel();
+      addTearDown(service.dispose);
+      final (handler, backend) = await _handler(service);
+      final library = _FakeCarLibrary();
+      handler.attachCarMediaLibrary(library);
+      await pumpEventQueue();
+
+      backend.emit(
+        MediaAction(
+          'playFromMediaId',
+          customExtras: const {'mediaId': 'playlist:7:2'},
+        ),
+      );
+      await pumpEventQueue();
+      expect(library.playCalls.single.$1.kind, CarPlayActionKind.playlistTrack);
+      expect(library.playCalls.single.$1.playlistId, 7);
+      expect(library.playCalls.single.$1.queueIndex, 2);
+
+      backend.emit(
+        MediaAction('playFromSearch', customExtras: const {'query': '晴天'}),
+      );
+      await pumpEventQueue();
+      expect(library.searchCalls.single.$1, '晴天');
+
+      backend.emit(
+        const MediaAction('playFromMediaId', customExtras: {'mediaId': '分组'}),
+      );
+      await pumpEventQueue();
+      expect(library.playCalls, hasLength(1), reason: '不可播节点不产生动作');
+    });
+
+    test('后台冷启动：先不激活会话，收到播放请求再激活', () async {
+      final service = FakeMediaSessionReadModel();
+      addTearDown(service.dispose);
+      final backend = FakeMediaSessionBackend()..startedInBackground = true;
+      final commands = _FakeCommands();
+      final (_, _) = await _handler(
+        service,
+        backend: backend,
+        commands: commands,
+      );
+
+      expect(backend.activateCalls, 0, reason: '后台启动不抢系统恢复目标');
+
+      backend.emit(MediaAction.play);
+      await pumpEventQueue();
+
+      expect(backend.activateCalls, 1);
+      expect(commands.calls, ['play']);
+    });
+
+    test('系统恢复请求：先 seek 到保存位置再播放', () async {
+      final service = FakeMediaSessionReadModel();
+      addTearDown(service.dispose);
+      final backend = FakeMediaSessionBackend()..startedInBackground = true;
+      final commands = _FakeCommands();
+      final (_, _) = await _handler(
+        service,
+        backend: backend,
+        commands: commands,
+      );
+
+      backend.emit(
+        MediaAction(
+          'playFromMediaId',
+          customExtras: const {
+            'mediaId': 'kw:1',
+            'resumed': true,
+            'positionMs': 60000,
+          },
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(backend.activateCalls, 1);
+      expect(commands.calls, ['seek:60000', 'play']);
+    });
+
+    test('恢复条目随曲目 / 暂停更新，停止后清空', () async {
+      final service = FakeMediaSessionReadModel()
+        ..currentTrack = _track()
+        ..isPlaying = true;
+      addTearDown(service.dispose);
+      final (_, backend) = await _handler(service);
+      await pumpEventQueue();
+
+      expect(backend.lastResumption?.item?.id, 'wy:186016');
+      expect(backend.lastResumption?.item?.title, '晴天');
+      expect(backend.lastResumption?.item?.subtitle, '周杰伦');
+      expect(backend.lastResumption?.position, Duration.zero);
+
+      service.emitPosition(const Duration(seconds: 30));
+      service.emitPlaying(playing: false);
+      await pumpEventQueue();
+      expect(backend.lastResumption?.position, const Duration(seconds: 30));
+
+      service.emitTrack(null);
+      await pumpEventQueue();
+      expect(backend.lastResumption?.item, isNull);
+    });
+
+    test('恢复态启动（无当前曲目）不清空上一次的恢复条目', () async {
+      final service = FakeMediaSessionReadModel();
+      addTearDown(service.dispose);
+      final (_, backend) = await _handler(service);
+      await pumpEventQueue();
+
+      expect(
+        backend.resumptionUpdates,
+        isEmpty,
+        reason: '进程重启时恢复态没有 currentTrack，不能把保存的续播条目删掉',
+      );
+
+      service.emitTrack(_track());
+      await pumpEventQueue();
+      expect(backend.lastResumption?.item?.id, 'wy:186016');
+    });
+
+    test('解绑后关闭浏览，回调不再返回节点', () async {
+      final service = FakeMediaSessionReadModel();
+      addTearDown(service.dispose);
+      final (handler, backend) = await _handler(service);
+      final library = _FakeCarLibrary(
+        nodes: const [
+          CarBrowseNode(id: 'queue', title: '队列', isBrowsable: true),
+        ],
+      );
+
+      handler.attachCarMediaLibrary(library);
+      await pumpEventQueue();
+      final children = backend.mediaLibraryChildren!;
+      handler.detachCarMediaLibrary();
+      await pumpEventQueue();
+
+      expect(backend.mediaLibraryChildren, isNull);
+      expect(await children(CarBrowseTreeBuilder.rootId), isEmpty);
     });
   });
 

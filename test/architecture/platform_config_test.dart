@@ -106,6 +106,44 @@ void _expectAndroidContract() {
         '播放器只输出音频；多余权限会出现在系统授权界面。',
   );
 
+  // Android Auto：声明自己是媒体应用，浏览器才会列出媒体库。节点由插件
+  // 的 MediaLibraryService 提供，应用不声明第二套 service（ADR-0025 后续）。
+  expect(
+    manifest,
+    contains('com.google.android.gms.car.application'),
+    reason: '$_androidChecklist：$path 缺少 Android Auto 媒体应用声明。',
+  );
+  expect(
+    manifest,
+    contains('@xml/automotive_app_desc'),
+    reason: '$_androidChecklist：$path 的 Android Auto 声明缺少资源引用。',
+  );
+  expect(
+    manifest,
+    contains('dev.wyrin.flutter_media_session.background_engine'),
+    reason: '$_androidChecklist：$path 缺少 Android Auto 后台冷启动开关。',
+  );
+  final automotiveDesc = _read(
+    'android/app/src/main/res/xml/automotive_app_desc.xml',
+    _androidChecklist,
+  );
+  expect(
+    automotiveDesc,
+    contains('<uses name="media"'),
+    reason: '$_androidChecklist：automotive_app_desc.xml 没有声明 media 能力。',
+  );
+  final mainActivity = _read(
+    'android/app/src/main/kotlin/top/stillmisty/molia/MainActivity.kt',
+    _androidChecklist,
+  );
+  expect(
+    mainActivity,
+    contains('FlutterMediaSessionActivity'),
+    reason:
+        '$_androidChecklist：MainActivity 未使用共享 engine 基类，'
+        'Android Auto 冷启动拿不到同一个引擎。',
+  );
+
   // 刻意不断言 usesCleartextTraffic：部分音源返回 http 直链，这是
   // checklist 记录的已知取舍，未来安全收紧可以替换成 scoped 配置。
 }

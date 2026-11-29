@@ -17,6 +17,10 @@ class _FakeFlutterMediaSessionPlatform extends FlutterMediaSessionPlatform {
   MediaMetadata? metadata;
   PlaybackState? playbackState;
   Set<MediaAction>? availableActions;
+  MediaLibraryChildrenProvider? mediaLibrary;
+  bool startedInBackground = false;
+  MediaLibraryItem? resumptionItem;
+  Duration resumptionPosition = Duration.zero;
   String? appId;
   String? displayName;
 
@@ -63,6 +67,26 @@ class _FakeFlutterMediaSessionPlatform extends FlutterMediaSessionPlatform {
   Future<void> updateAvailableActions(Set<MediaAction>? actions) async {
     calls.add('updateAvailableActions');
     availableActions = actions;
+  }
+
+  @override
+  Future<void> setMediaLibrary(
+    MediaLibraryChildrenProvider? getChildren,
+  ) async {
+    calls.add('setMediaLibrary');
+    mediaLibrary = getChildren;
+  }
+
+  @override
+  Future<bool> wasStartedInBackground() async => startedInBackground;
+
+  @override
+  Future<void> setResumptionItem(
+    MediaLibraryItem? item,
+    Duration position,
+  ) async {
+    resumptionItem = item;
+    resumptionPosition = position;
   }
 
   @override
@@ -126,6 +150,38 @@ void main() {
       platform.actions.add(MediaAction.pause);
       await pumpEventQueue();
       expect(received, [MediaAction.pause]);
+    });
+
+    test('车机媒体库回调透传，null 关闭浏览', () async {
+      final platform = _FakeFlutterMediaSessionPlatform();
+      addTearDown(platform.dispose);
+      final backend = FlutterMediaSessionBackend(platform: platform);
+
+      Future<List<MediaLibraryItem>> children(String parentId) async =>
+          const [];
+      await backend.setMediaLibrary(children);
+      expect(platform.mediaLibrary, isNotNull);
+
+      await backend.setMediaLibrary(null);
+      expect(platform.mediaLibrary, isNull);
+      expect(platform.calls, ['setMediaLibrary', 'setMediaLibrary']);
+    });
+
+    test('后台冷启动标记与恢复条目透传', () async {
+      final platform = _FakeFlutterMediaSessionPlatform()
+        ..startedInBackground = true;
+      addTearDown(platform.dispose);
+      final backend = FlutterMediaSessionBackend(platform: platform);
+
+      expect(await backend.wasStartedInBackground(), isTrue);
+
+      const item = MediaLibraryItem(id: 'kw:1', title: '晴天');
+      await backend.setResumptionItem(
+        item,
+        position: const Duration(seconds: 60),
+      );
+      expect(platform.resumptionItem, item);
+      expect(platform.resumptionPosition, const Duration(seconds: 60));
     });
   });
 

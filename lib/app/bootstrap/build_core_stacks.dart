@@ -25,6 +25,7 @@ import 'playback_stack.dart';
 import 'scrobble_stack.dart';
 import 'source_engine_recovery.dart';
 import 'startup_trace.dart';
+import 'wiring/car_media_library_wiring.dart';
 import 'wiring/observers_wiring.dart';
 
 /// 启动期主库预热失败的告警（与阶段行同一 logger，release 也输出）。
@@ -127,6 +128,9 @@ Future<CoreStacks> buildCoreStacks({
     playback: playback,
     libraryProvider: libraryProvider,
   );
+  // 车机媒体库（Android Auto）：浏览树 / 语音请求 ↔ 资料库与播放 provider。
+  // 与收藏动作一样在 provider 建好后晚绑定。
+  wireCarMediaLibrary(playback: playback, libraryProvider: libraryProvider);
   // 全局热键（系统级，默认关）：注册是启动期副作用、不依赖首帧，runApp 前
   // 注册好让窗口一出现热键即可用（含冷启动恢复态）；attach 与后续桌面壳 /
   // 主题预解析并行推进，runApp 前 await 一次。

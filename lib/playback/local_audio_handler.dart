@@ -8,16 +8,21 @@ import '../domain/models/track.dart' show TrackId;
 import '../services/artwork/artwork_cache.dart';
 import '../services/covers/cover_resolution.dart';
 import '../domain/models/play_mode.dart';
+import '../services/cast/car_media_library.dart';
 import '../services/lyrics_display/media_lyric_composer.dart';
 import '../sources/source_track.dart';
+import 'car_media_session_bridge.dart';
 import 'local_playback_service.dart';
 import 'media_artwork_uri.dart';
 import 'media_session_backend.dart';
 import 'media_session_backend_factory.dart';
 import 'media_session_copy.dart';
 import 'media_session_copy_source.dart';
+import 'media_session_metadata.dart';
 import 'media_session_read_model.dart';
 import 'playback_commands.dart';
+
+export 'media_session_metadata.dart';
 
 /// 当前平台是否具备系统级媒体会话实现。
 ///
@@ -150,6 +155,13 @@ class LocalAudioHandler {
        _periodicPositionStateUpdates =
            periodicPositionStateUpdates ??
            defaultTargetPlatform != TargetPlatform.android {
+    _carBridge = CarMediaSessionBridge(
+      backend: _backend,
+      copy: _copy,
+      ensureSessionActive: _ensureSessionActive,
+      play: play,
+      seek: _commands.seekToPosition,
+    );
     _readModel.addListener(_syncFromService);
     // 界面语言切换后通知动作文案（播放顺序 / 收藏）跟随：来源重算文案后
     // 通知 handler 重发动作，handler 自己不解析 locale。
@@ -185,21 +197,52 @@ class LocalAudioHandler {
   final bool _periodicPositionStateUpdates;
 
   StreamSubscription<MediaAction>? _actionSubscription;
-  bool _activated = false;
+
+  /// 动作流已订阅（与「会话已激活」分开：后台冷启动只订阅、不激活）。
+  bool _attached = false;
+
+  /// 平台会话是否已激活；后台冷启动时为 false，等真正播放请求再激活。
+  bool _sessionActive = false;
+
+  /// 在途激活（并发动作共用一次 `activate`，失败后允许重试）。
+  Future<void>? _activation;
 
   /// 启动后端并订阅系统控制。
   ///
   /// 由 [initSystemMediaSession] 在 `runApp` 前调用；失败时向上抛，让组合根
   /// 回退为「无媒体会话」（应用内播放继续，仅无系统媒体控制与媒体键）。
   Future<void> activate() async {
-    if (!_activated) {
-      _activated = true;
-      await _backend.activate();
+    if (!_attached) {
+      _attached = true;
       _actionSubscription ??= _backend.actions.listen(
         _onBackendAction,
         onError: (Object e) => debugPrint('[Molia] 系统媒体动作流错误: $e'),
       );
     }
+    // 车机 / 媒体浏览器在后台冷启动：只挂监听与媒体库，不激活会话——
+    // 激活会让本应用成为系统恢复目标，抢走正在播放的其它应用。真正收到
+    // 播放请求（play / playFromMediaId / playFromSearch）再激活。
+    if (await _backend.wasStartedInBackground()) return;
+    await _ensureSessionActive();
+  }
+
+  /// 幂等激活：并发动作共用一次平台激活；失败后下一次动作可重试。
+  Future<void> _ensureSessionActive() async {
+    if (_sessionActive) return;
+    final pending = _activation;
+    if (pending != null) return pending;
+    final activation = _activateNow();
+    _activation = activation;
+    try {
+      await activation;
+    } finally {
+      if (identical(_activation, activation)) _activation = null;
+    }
+  }
+
+  Future<void> _activateNow() async {
+    await _backend.activate();
+    _sessionActive = true;
     _syncFromService(force: true);
   }
 
@@ -238,6 +281,9 @@ class LocalAudioHandler {
 
   /// 上次广播的收藏态：曲库里的收藏变化要重发动作（空心 ↔ 实心）。
   bool? _lastFavorite;
+
+  /// 车机媒体库桥（曲库 provider 建好后晚绑定）。
+  late final CarMediaSessionBridge _carBridge;
 
   /// 已本地化的封面（源 URL → 平台地址）。
   String? _localArtworkSourceUrl;
@@ -309,6 +355,20 @@ class LocalAudioHandler {
     if (favorite == _favorite) return;
     _favorite = favorite;
     _syncFromService();
+  }
+
+  /// 绑定车机媒体库（组合根在曲库 provider 建好后调用）。
+  ///
+  /// 浏览回调只在车机真正请求时读资料库；这里只注册一次。平台没有媒体库
+  /// 服务时（非 Android）后端保持 no-op。语言切换不需要重新注册：每次
+  /// 请求都从当前文案快照取根分组名。
+  void attachCarMediaLibrary(CarMediaLibrary library) {
+    _send(() => _carBridge.attach(library));
+  }
+
+  /// 关闭车机媒体库（测试 / 后端释放用）。
+  void detachCarMediaLibrary() {
+    _send(_carBridge.detach);
   }
 
   Future<void> play() async {
@@ -396,7 +456,12 @@ class LocalAudioHandler {
     // `PlaybackCommandPort` 切换。差异见已知坑。
     switch (action.name) {
       case 'play':
-        unawaited(_guardControl(play));
+        unawaited(
+          _guardControl(() async {
+            await _ensureSessionActive();
+            await play();
+          }),
+        );
       case 'pause':
         unawaited(_guardControl(pause));
       case 'stop':
@@ -409,6 +474,24 @@ class LocalAudioHandler {
         final position = action.seekPosition;
         if (position != null) {
           unawaited(_guardControl(() => seek(position)));
+        }
+      case 'playFromMediaId':
+        if (action.mediaId != null) {
+          unawaited(
+            _guardControl(() async {
+              await _carBridge.playFromMediaId(action);
+              _syncFromService(force: true);
+            }),
+          );
+        }
+      case 'playFromSearch':
+        if (action.query != null) {
+          unawaited(
+            _guardControl(() async {
+              await _carBridge.playFromSearch(action);
+              _syncFromService(force: true);
+            }),
+          );
         }
       case playModeActionId:
         unawaited(
@@ -444,6 +527,7 @@ class LocalAudioHandler {
     final duration = _readModel.duration;
     final seekRevision = _readModel.seekRevision;
 
+    final hadTrack = _lastTrackId != null;
     final trackChanged = trackId != _lastTrackId;
     final playingChanged = playing != _lastPlaying;
     final loadingChanged = loading != _lastLoading;
@@ -496,6 +580,23 @@ class LocalAudioHandler {
     _favorite = favorite;
     _lastFavorite = favorite;
     if (duration > Duration.zero) _lastMediaDuration = duration;
+
+    // 系统恢复卡片 / 蓝牙 / 车机连接只认「保存的条目 + 进度」：曲目变化与
+    // 暂停 / 停止时更新；播放中不逐帧写（位置按命令面 / 播放器为准）。
+    // 不在首次 `force` 同步时写：恢复态没有当前曲目，`null` 会把上一次
+    // 进程留下的恢复条目误删，正好毁掉「冷启动后续播」。
+    if ((trackChanged || playingChanged || seeked) &&
+        (track != null || hadTrack)) {
+      _send(
+        () => _backend.setResumptionItem(
+          resumptionItemForTrack(
+            track,
+            artworkUri: track == null ? null : _artworkUriFor(track),
+          ),
+          position: trackChanged ? Duration.zero : position,
+        ),
+      );
+    }
 
     if (track == null) {
       if (metadataNeedsRebuild) {
@@ -695,56 +796,4 @@ class LocalAudioHandler {
       _resolvingArtwork.remove(coverUrl);
     }
   }
-}
-
-/// 应用歌词元数据覆盖（纯函数，便于单测）：null 字段保持原值。
-///
-/// `flutter_media_session` 的 [MediaMetadata] 没有 `displaySubtitle` 字段；
-/// 歌词副标题覆盖（[LyricMetadataOverride.displaySubtitle]）在此忽略——
-/// 它只用于 Android 通知的副标题，标题 / 歌手 / 专辑覆盖不受影响。
-@visibleForTesting
-MediaMetadata applyLyricMetadataOverride(
-  MediaMetadata metadata,
-  LyricMetadataOverride? override,
-) {
-  if (override == null || override.isEmpty) return metadata;
-  return MediaMetadata(
-    title: override.title ?? metadata.title,
-    artist: override.artist ?? metadata.artist,
-    album: override.album ?? metadata.album,
-    artworkUri: metadata.artworkUri,
-    duration: metadata.duration,
-  );
-}
-
-/// 构造系统媒体会话用的 [MediaMetadata]（纯函数，便于单测）。
-///
-/// [artworkUri] 由调用方决定（远程 URL 兜底或本地文件 URI / Windows 路径）；
-/// 省流模式传 null。[unknownArtist] 是注入的 l10n 回退文案（不硬编码中文）。
-@visibleForTesting
-MediaMetadata mediaMetadataForTrack(
-  SourceTrack track, {
-  required Duration? duration,
-  required String? artworkUri,
-  required String unknownArtist,
-}) {
-  return MediaMetadata(
-    title: track.title,
-    artist: track.artist.isEmpty ? unknownArtist : track.artist,
-    album: track.album.isEmpty ? null : track.album,
-    duration: duration,
-    artworkUri: artworkUri,
-  );
-}
-
-/// 解析封面地址为媒体元数据封面 URI。
-///
-/// 空串 / 无 scheme 返回 null；`//host/path` 这类协议相对地址按 https 补全。
-@visibleForTesting
-Uri? parseArtUri(String? url) {
-  if (url == null || url.isEmpty) return null;
-  final normalized = url.startsWith('//') ? 'https:$url' : url;
-  final uri = Uri.tryParse(normalized);
-  if (uri == null || !uri.hasScheme) return null;
-  return uri;
 }

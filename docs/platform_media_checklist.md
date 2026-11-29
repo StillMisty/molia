@@ -14,7 +14,7 @@
 
 | 平台 | 身份 | 媒体会话面（当前后端） | 必需声明 | 自动守卫 | 最后核对 |
 | --- | --- | --- | --- | --- | --- |
-| Android | `top.stillmisty.molia`（manifest `package` / Gradle `namespace` / `applicationId`） | Media3 `MediaSessionService`（`flutter_media_session` 插件合并）：通知、锁屏、耳机键、播放顺序 / 收藏动作 | `INTERNET`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`POST_NOTIFICATIONS`、`WAKE_LOCK`；下载服务另有 `FOREGROUND_SERVICE_DATA_SYNC` | 部分：`test/architecture/platform_config_test.dart` 钉住应用 manifest；**合并后的 service 需人工核对** | 2026-11-18 静态；真机未复验 |
+| Android | `top.stillmisty.molia`（manifest `package` / Gradle `namespace` / `applicationId`） | Media3 `MediaSessionService`（`flutter_media_session` 插件合并）：通知、锁屏、耳机键、播放顺序 / 收藏动作；Android Auto 媒体库（同一 `MediaLibraryService`） | `INTERNET`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`POST_NOTIFICATIONS`、`WAKE_LOCK`；下载服务另有 `FOREGROUND_SERVICE_DATA_SYNC`；Android Auto 另有 `com.google.android.gms.car.application` meta-data | 部分：`test/architecture/platform_config_test.dart` 钉住应用 manifest 与 Android Auto 声明；**合并后的 service 需人工核对** | 2026-11-29 静态；真机未复验 |
 | iOS | `top.stillmisty.molia`（`PRODUCT_BUNDLE_IDENTIFIER` → `CFBundleIdentifier`） | Now Playing / 远程控制（`MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`，`flutter_media_session`）；音频会话经 `audio_session` / `PlatformAudioPort` | `UIBackgroundModes = [audio]` | 是：后台模式与「无麦克风用途说明」 | 2026-11-18 静态；真机未复验 |
 | macOS | `top.stillmisty.molia`（`macos/Runner/Configs/AppInfo.xcconfig` → `CFBundleIdentifier`） | Now Playing / 远程控制（同一后端）；播放菜单；音频走 AVPlayer，不激活移动音频会话 | App Sandbox + `network.client` + `network.server`（两套 entitlement 都要）；无音频输入 entitlement | 是：两套 entitlement 与「无麦克风用途说明」 | 2026-11-18 静态；真机未复验 |
 | Windows | AUMID `top.stillmisty.molia`；显示名 `Molia` | SMTC（`flutter_media_session` 的 `ISystemMediaTransportControlsInterop`）；音频走 media_kit / libmpv | runner 注册 AUMID + 注册表身份；安装器每个快捷方式带同一 AUMID；`JustAudioMediaKit.title = 'Molia'` | 是：AUMID 三处一致 + media_kit 标题 | 2026-11-18 静态；真机未复验 |
@@ -86,6 +86,50 @@
 3. 下拉通知检查「收藏」「播放顺序」动作存在且生效；用耳机线控与蓝牙媒体键各验证一次。
 4. 拒绝通知权限后再播放：音频仍可播放，应用不崩溃；通知·锁屏设置页能深链到系统设置。
 5. `adb shell dumpsys media_session` 能看到本应用会话与当前播放状态。
+
+### Android Auto 媒体库
+
+- 契约：应用作为媒体应用出现在 Android Auto 的媒体列表；可浏览「队列 / 收藏 /
+  最近播放 / 歌单」四个分组，选中曲目后开始播放；语音请求（如「播放 晴天」）在
+  队列、收藏、最近播放与歌单名里匹配后起播。
+- 当前实现：`flutter_media_session` 3.3.0 的 `setMediaLibrary` 把浏览树挂到同一个
+  Media3 `MediaLibraryService`（**没有**第二个会话）；Dart 侧由
+  `CarMediaLibraryController` 按需读 `LibraryProvider` / 播放快照，节点与动作映射
+  见 `lib/services/cast/car_browse_tree.dart`。决策修订见 ADR-0025 文末。
+- 必需声明：应用 manifest 的 `com.google.android.gms.car.application` meta-data →
+  `res/xml/automotive_app_desc.xml` 的 `<uses name="media" />`；service 仍由插件
+  合并，应用不声明第二套。`test/architecture/platform_config_test.dart` 守卫这三处。
+- 冷启动：manifest 的 `dev.wyrin.flutter_media_session.background_engine` =
+  `true`，`MainActivity` 继承 `FlutterMediaSessionActivity`，车机在应用未运行时
+  也能启动 Dart 媒体库；`wasStartedInBackground()` 为 true 时只挂监听与浏览树，
+  不激活会话，收到 playback 请求才激活，避免抢走系统正在播放的其它应用。
+- 恢复：`setResumptionItem` 在曲目变化与暂停 / 停止时保存条目与进度；系统恢复
+  卡片 / 蓝牙 / 车机连接以 `playFromMediaId`（`isResumption`）续播，Dart 侧先
+  seek 到 `startPosition` 再 `play`（恢复态只改保存进度，随后取链）。
+- 必需声明：应用 manifest 的 `com.google.android.gms.car.application` meta-data →
+  `res/xml/automotive_app_desc.xml` 的 `<uses name="media" />`，以及
+  `dev.wyrin.flutter_media_session.background_engine`；service 仍由插件合并，
+  应用不声明第二套。`test/architecture/platform_config_test.dart` 守卫这些声明。
+- 人工验证：
+  1. Android Auto 开发者设置打开「未知来源」，连接车机或使用 Desktop Head Unit。
+  2. 应用在前台时打开车机媒体列表，确认四个分组与曲目可见；选中一首后车机与手机
+     同步显示当前曲目。
+  3. 语音说「播放 <收藏里的歌名>」，确认从收藏集合起播而不是只播单曲。
+  4. 检查浏览树空分组（例如没有自建歌单时）仍显示分组而不是被丢弃。
+  5. 杀掉应用进程后从车机打开媒体库：应用应在后台起来且**不自动开始播放**；
+     选中曲目后才有声音。再验证系统恢复卡片 / 蓝牙续播从保存进度开始。
+- 2026-11-29 模拟器验证（API 37 / `emulator-5554`，临时 MediaBrowser 客户端）：
+  `force-stop` 应用后由客户端绑定 `FlutterMediaSessionService`，应用在无 Activity
+  的情况下后台冷启动；`getChildren` 依次返回 `queue` / `favorites` / `recent` /
+  `playlists` 四个根与正确曲目；选择 `favorite:*` 后系统状态变为 `PLAYING`，连接
+  期间没有自动播放。插件 prefs 中 `resumption_item` 与 `resumption_position_ms`
+  随曲目 / 播放变化更新，冷启动能读回。**未验证**：真实 Android Auto / Desktop
+  Head Unit、恢复卡片 / 蓝牙续播的实际 UI。
+- 已知限制：进程被杀后**用媒体键广播**冷启动走 `MediaButtonReceiver`，插件在
+  Dart 引擎起来前不会 `startForeground`，Android 会以
+  `ForegroundServiceDidNotStartInTimeException` 杀进程（插件 3.3.0 行为）。当前
+  恢复入口依赖系统媒体库 / 恢复卡片路径；媒体键冷启动需上游修复或自行接管
+  receiver。
 
 ### 已知限制与缓解
 
