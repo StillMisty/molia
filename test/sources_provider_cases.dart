@@ -427,6 +427,31 @@ void main() {
     expect(server.hits('/source.js'), 1);
   });
 
+  test('激活在途时应用更新：只替换脚本，不并发 start 引擎', () async {
+    final f = await fixture();
+    final url = server.url('/source.js');
+    final imported = await f.provider.importScript(
+      _script(updateUrl: url),
+      activate: true,
+    );
+    expect(f.engine.startCalls, 1);
+
+    // 让下一次激活挂在 start 里，模拟用户「立即更新」/ 启动检查恰好
+    // 与激活启动撞在一起。
+    f.engine.startGate = Completer<void>();
+    final activating = f.manager.activate(imported.id);
+    expect(f.engine.startCalls, 2);
+
+    server.text('/source.js', _script(version: '2.0.0', updateUrl: url));
+    await f.manager.applyScriptUpdate(imported.id);
+
+    expect(f.engine.startCalls, 2, reason: '激活在途时不再启动第二次引擎');
+    expect(f.provider.scripts.single.version, '2.0.0');
+
+    f.engine.startGate!.complete();
+    await activating;
+  });
+
   test('音源自动更新偏好：快照与 setter 转发到 manager', () async {
     final f = await fixture();
     expect(f.provider.sourceUpdatePolicy, SourceUpdatePolicy.never);
@@ -525,6 +550,7 @@ class _FakeLxEngine implements LxEngine {
   bool failStart = false;
   bool failInvoke = false;
   int startCalls = 0;
+  Completer<void>? startGate;
   Map<String, LxSourceDecl> nextSources = {};
 
   final StreamController<LxLogEntry> _logs =
@@ -555,6 +581,8 @@ class _FakeLxEngine implements LxEngine {
     Duration timeout = const Duration(seconds: 30),
   }) async {
     startCalls++;
+    final gate = startGate;
+    if (gate != null) await gate.future;
     if (failStart) {
       running = false;
       throw const LxEngineException('脚本初始化失败（fake）');

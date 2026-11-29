@@ -31,6 +31,18 @@ void main() {
       ({kUpdateCheckOnStartupKeyName: true}, SourceUpdatePolicy.startup),
       ({kUpdateCheckDailyKeyName: true}, SourceUpdatePolicy.daily),
       ({kUpdateAutoCheckKeyName: true}, SourceUpdatePolicy.startup),
+      (
+        {
+          kUpdateCheckOnStartupKeyName: false,
+          kUpdateCheckDailyKeyName: false,
+          kUpdateAutoCheckKeyName: true,
+        },
+        SourceUpdatePolicy.never,
+      ),
+      (
+        {kUpdateCheckDailyKeyName: false, kUpdateAutoCheckKeyName: true},
+        SourceUpdatePolicy.never,
+      ),
       (<String, Object>{}, SourceUpdatePolicy.never),
     ];
 

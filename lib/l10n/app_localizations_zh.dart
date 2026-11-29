@@ -3802,7 +3802,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateCheckDailyTitle => '每日检查';
 
   @override
-  String get updateCheckDailySubtitle => '应用运行期间每天最多检查一次应用更新';
+  String get updateCheckDailySubtitle => '运行期间每天最多检查一次应用更新';
 
   @override
   String get updateAvailableTitle => '发现可用更新';

@@ -758,10 +758,7 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
   }
 
   /// 应用在线更新：下载最新脚本并原地替换（保留 id / 导入时间 / 激活态）。
-  ///
-  /// 传入 [check] 可复用 [checkScriptUpdate] 已下载的结果，避免重复下载。
-  /// 若该脚本正在激活中，替换后重新激活（引擎重放新脚本并刷新
-  /// [activeSources]）。
+  /// 传入 [check] 可复用已下载结果；激活在途时只替换，不并发 start。
   Future<LxScriptInfo> applyScriptUpdate(
     String id, {
     ScriptUpdateCheck? check,
@@ -770,9 +767,10 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
     final result = check ?? await checkScriptUpdate(id);
     final replaced = await repository.replace(id, result.latestScript);
     onScriptWritten?.call(id);
-    if (repository.activeId == id) {
+    if (repository.activeId == id && _activatingId == null) {
       await activate(id);
     } else {
+      // 激活在途时不抢跑：新脚本留到下一次激活 / 下次启动生效。
       _changes.notify();
     }
     return replaced;

@@ -13,10 +13,12 @@ void main() {
 
   late FakeSourcesBackend backend;
   late SourcesProvider provider;
+  late AppLocalizations l10n;
 
   setUp(() {
     backend = FakeSourcesBackend();
     provider = SourcesProvider(backend);
+    l10n = lookupAppLocalizations(const Locale('zh'));
   });
 
   tearDown(() {
@@ -37,7 +39,6 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final l10n = lookupAppLocalizations(const Locale('zh'));
     await tester.pumpWidget(
       M3EMaterialApp(
         data: M3EThemeData.fromMaterial(ThemeData.light()),
@@ -90,6 +91,18 @@ void main() {
     expect(backend.sourceUpdateSilentCalls, [true]);
   });
 
+  testWidgets('静默风险说明只在开启静默更新时显示', (tester) async {
+    await pumpSection(tester, policy: SourceUpdatePolicy.daily, silent: false);
+    expect(find.text(l10n.sourcesAutoUpdateSilentHint), findsNothing);
+
+    // 「不检查」但保留 silent=true 时也不展示（静默实际不会生效）。
+    await pumpSection(tester, policy: SourceUpdatePolicy.never, silent: true);
+    expect(find.text(l10n.sourcesAutoUpdateSilentHint), findsNothing);
+
+    await pumpSection(tester, policy: SourceUpdatePolicy.daily, silent: true);
+    expect(find.text(l10n.sourcesAutoUpdateSilentHint), findsOneWidget);
+  });
+
   testWidgets('360 宽不溢出', (tester) async {
     await pumpSection(
       tester,
@@ -98,6 +111,7 @@ void main() {
       silent: true,
     );
 
+    expect(find.text(l10n.sourcesAutoUpdateSilentHint), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

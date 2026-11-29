@@ -95,11 +95,16 @@ class SourceUpdatePreferences implements SnapshotSource<SourceUpdateSettings> {
   }
 
   /// 旧版没有独立的音源开关，沿用应用更新自动检查的选择作为初始值。
+  ///
+  /// 新键只要存在就以它为准（显式 false 也是用户决定），不能因为读成
+  /// false 又回落到旧版单开关，否则用户关掉的音源检查会被重新打开。
   Future<SourceUpdatePolicy> _migratePolicy() async {
-    final startup = await _settings.read(kUpdateCheckOnStartupKey);
-    if (startup) return SourceUpdatePolicy.startup;
-    if (await _settings.read(kUpdateCheckDailyKey)) {
-      return SourceUpdatePolicy.daily;
+    final startup = await _settings.readIfPresent(kUpdateCheckOnStartupKey);
+    final daily = await _settings.readIfPresent(kUpdateCheckDailyKey);
+    if (startup != null || daily != null) {
+      if (startup ?? false) return SourceUpdatePolicy.startup;
+      if (daily ?? false) return SourceUpdatePolicy.daily;
+      return SourceUpdatePolicy.never;
     }
     if (await _settings.read(kUpdateAutoCheckKey)) {
       return SourceUpdatePolicy.startup;

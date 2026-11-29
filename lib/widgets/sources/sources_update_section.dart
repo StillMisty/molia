@@ -28,7 +28,11 @@ class SourcesUpdateSection extends StatelessWidget {
     final checksEnabled = state.sourceUpdatePolicy != SourceUpdatePolicy.never;
     return SettingsSectionCard(
       title: l10n.sourcesAutoUpdateSection,
-      footer: SettingsSectionHint(text: l10n.sourcesAutoUpdateSilentHint),
+      // 只有真的开启静默更新时才说明风险：常驻会让人误以为新脚本一定
+      // 会直接运行。
+      footer: checksEnabled && state.sourceUpdateSilent
+          ? SettingsSectionHint(text: l10n.sourcesAutoUpdateSilentHint)
+          : null,
       children: [
         SettingsChoiceRow<SourceUpdatePolicy>(
           key: const Key('sourcesAutoUpdatePolicy'),

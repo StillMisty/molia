@@ -67,6 +67,11 @@ class UpdateCheckHooks {
 
 enum _CheckDomain { app, sources }
 
+typedef _DomainOutcome = ({
+  AppRelease? appRelease,
+  List<SourceScriptUpdate> sourceUpdates,
+});
+
 /// 自动检查调度器（每进程一个）。
 class UpdateCheckCoordinator {
   UpdateCheckCoordinator({
@@ -126,7 +131,7 @@ class UpdateCheckCoordinator {
   void refreshSchedule() => _scheduleDaily();
 
   Future<void> _runDomains(Set<_CheckDomain> domains) async {
-    final futures = <Future<void>>[];
+    final futures = <Future<_DomainOutcome>>[];
     if (domains.contains(_CheckDomain.app) && !_appRunning) {
       futures.add(_runApp());
     }
@@ -138,29 +143,40 @@ class UpdateCheckCoordinator {
       return;
     }
     try {
-      await Future.wait(futures);
+      final results = await Future.wait(futures);
+      AppRelease? appRelease;
+      final sourceUpdates = <SourceScriptUpdate>[];
+      for (final result in results) {
+        appRelease ??= result.appRelease;
+        sourceUpdates.addAll(result.sourceUpdates);
+      }
+      // 本轮全部完成后再写一次：应用与音源同时到期时只有一条提示。
+      if (appRelease != null || sourceUpdates.isNotEmpty) {
+        _publish(appRelease: appRelease, sourceUpdates: sourceUpdates);
+      }
     } finally {
       _scheduleDaily();
     }
   }
 
-  Future<void> _runApp() async {
+  Future<_DomainOutcome> _runApp() async {
     _appRunning = true;
     _appLastAttemptAt = _now();
     try {
-      final release = await _checkAppSafely();
-      if (release != null) _publish(appRelease: release);
+      return (
+        appRelease: await _checkAppSafely(),
+        sourceUpdates: const <SourceScriptUpdate>[],
+      );
     } finally {
       _appRunning = false;
     }
   }
 
-  Future<void> _runSources() async {
+  Future<_DomainOutcome> _runSources() async {
     _sourceRunning = true;
     _sourceLastAttemptAt = _now();
     try {
-      final updates = await _checkSourcesSafely();
-      if (updates.isNotEmpty) _publish(sourceUpdates: updates);
+      return (appRelease: null, sourceUpdates: await _checkSourcesSafely());
     } finally {
       _sourceRunning = false;
     }
@@ -281,6 +297,43 @@ class UpdateCheckCoordinator {
     if (next.isEmpty) return;
     notice.value = next;
   }
+
+  /// 标记 [shown] 已经展示：移除其中的应用 / 脚本更新，保留弹窗期间新到的
+  /// 内容。应用按 `version + build`、脚本按 `id + latestVersion` 判定，
+  /// 重新检查得到的等价对象不会再次提示。
+  void acknowledgeNotice(UpdateCheckNotice shown) {
+    final current = notice.value;
+    if (current == null) return;
+    final currentApp = current.appRelease;
+    final shownApp = shown.appRelease;
+    final keepApp =
+        currentApp != null &&
+        !(shownApp != null && _sameAppRelease(currentApp, shownApp));
+    final shownSources = {
+      for (final update in shown.sourceUpdates)
+        (update.id, update.latestVersion),
+    };
+    final remainingSources = [
+      for (final update in current.sourceUpdates)
+        if (!shownSources.contains((update.id, update.latestVersion))) update,
+    ];
+    final appUnchanged = keepApp == (currentApp != null);
+    if (appUnchanged &&
+        remainingSources.length == current.sourceUpdates.length) {
+      return;
+    }
+    if (!keepApp && remainingSources.isEmpty) {
+      notice.value = null;
+      return;
+    }
+    notice.value = UpdateCheckNotice(
+      appRelease: keepApp ? currentApp : null,
+      sourceUpdates: List.unmodifiable(remainingSources),
+    );
+  }
+
+  bool _sameAppRelease(AppRelease a, AppRelease b) =>
+      a.version == b.version && a.build == b.build;
 
   void dispose() {
     _dailyTimer?.cancel();

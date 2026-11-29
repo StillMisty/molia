@@ -1752,7 +1752,7 @@
   "updateCheckOnStartupTitle": "启动时检查",
   "updateCheckOnStartupSubtitle": "每次打开 Molia 时检查应用更新",
   "updateCheckDailyTitle": "每日检查",
-  "updateCheckDailySubtitle": "应用运行期间每天最多检查一次应用更新",
+  "updateCheckDailySubtitle": "运行期间每天最多检查一次应用更新",
   "updateAvailableTitle": "发现可用更新",
   "updateAvailableAppLine": "Molia {version} 可以更新",
   "updateAvailableSourcesTitle": "音源更新",
