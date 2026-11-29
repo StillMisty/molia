@@ -29,10 +29,10 @@ packages:
     dependency: "direct main"
     description:
       name: android_file_picker
-      sha256: b8462091dcdd075511a842272374be2232e917ee2a51ecdba4aca02bff529482
+      sha256: a4231d430c2d4f21a5024b69e7830309db79eac8ad20ddad03e7e721db42acb4
       url: "https://pub.dev"
     source: hosted
-    version: "2.2.1"
+    version: "2.2.2"
   archive:
     dependency: transitive
     description:
@@ -460,10 +460,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_media_session
-      sha256: "12c3fae81577077d51b568236bad89d40e7cbec8616b08a48bcbe9796633e333"
+      sha256: "821b5492ec45e23ec41be875e6fd23b74f95edd4c242e33a6eacaa1a88eb422c"
       url: "https://pub.dev"
     source: hosted
-    version: "3.2.1"
+    version: "3.3.0"
   flutter_riverpod:
     dependency: "direct main"
     description:
@@ -608,10 +608,10 @@ packages:
     dependency: "direct dev"
     description:
       name: jnigen
-      sha256: c9fce4b87efac8c7af9b34cf5f63c8f408bdab3e5e521b651e81716587be1d19
+      sha256: b5aa94a8dc30616ee0c22dc44af3681f067dd0cb565f46f5f7b9890cc4b962c3
       url: "https://pub.dev"
     source: hosted
-    version: "1.1.0"
+    version: "1.1.1"
   json_annotation:
     dependency: transitive
     description:
