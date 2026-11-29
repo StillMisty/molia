@@ -679,7 +679,10 @@
   路径发送；主 socket 实际端口（标准 47825，端口降级时为系统分配）的组播接收
   由主 socket 按接口 join 承担，接口 socket 的临时端口只接收回给该端口的单播，
   不对外；presence 的探测端口以认证报文里的 `probe` 为准。IPv6 由主 socket 按
-  接口 join 组播接收，发送仍走默认路由。
+  接口 join 组播接收，发送仍走默认路由。按接口加组前跳过没有可路由地址的接口
+  （tun / Hyper-V 虚拟网卡 / 仅 link-local），加组失败按失败集合去重、只在集合
+  变化时记一条 FINE，默认接口仍可用。`discovery_silent` 是「曾经听到对端、本轮
+  零应答」的过渡提示，只在状态切换时上报一次（成功接触后重新武装）。
   局域网三件套（`LanSyncTransport` / `LanDiscovery` / `LanPairingService`）共享
   一个 **LAN runtime**（`lan_runtime.dart::LanRuntime`）：设备身份、口令与发现
   密钥、权限 / 蜂窝判定、本机地址、已知与手动对端、端点回写、换网事件与 UDP

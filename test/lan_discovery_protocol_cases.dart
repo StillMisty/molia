@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -193,5 +194,48 @@ void main() {
     // 最早的来源已被淘汰，再出现时按新来源正常放行。
     expect(limiter.allow('source-0', 2000), isTrue);
     expect(limiter.sourceCount, limiter.maxSources);
+  });
+
+  test('组播接口可用性：无可路由地址（link-local / loopback / 空）跳过', () {
+    List<InternetAddress> addresses(List<String> values) => [
+      for (final value in values) InternetAddress(value),
+    ];
+
+    // 只有 link-local：169.254.0.0/16 与 fe80::/10 都不承载可路由组播。
+    expect(isUsableMulticastInterface(addresses(['169.254.10.2'])), isFalse);
+    expect(isUsableMulticastInterface(addresses(['fe80::1'])), isFalse);
+    // 169.254 与公网 / 私网混排：仍值得尝试。
+    expect(
+      isUsableMulticastInterface(addresses(['169.254.10.2', '192.168.1.9'])),
+      isTrue,
+    );
+    expect(
+      isUsableMulticastInterface(addresses(['fe80::1', '2001:db8::2'])),
+      isTrue,
+    );
+    // loopback / 空地址表：跳过（Hyper-V 虚拟网卡常见）。
+    expect(isUsableMulticastInterface(addresses(['127.0.0.1'])), isFalse);
+    expect(isUsableMulticastInterface(addresses(['::1'])), isFalse);
+    expect(isUsableMulticastInterface(const []), isFalse);
+  });
+
+  test('组播加组失败聚合日志：集合未变不打', () {
+    expect(multicastJoinFailureLog(const {'tun0'}, const {'tun0'}), isNull);
+
+    final line = multicastJoinFailureLog(
+      const {},
+      const {'tun0', 'vEthernet (Default Switch)'},
+      label: 'IPv4',
+      total: 4,
+    );
+    expect(line, isNotNull);
+    expect(line, contains('2/4 个接口未加入'));
+    expect(line, contains('tun0'));
+    expect(line, contains('vEthernet (Default Switch)'));
+    expect(line, contains('默认接口仍可用'));
+
+    // 全部恢复：不提示；之后再出现同样失败属于新的状态切换。
+    expect(multicastJoinFailureLog(const {'tun0'}, const {}), isNull);
+    expect(multicastJoinFailureLog(const {}, const {'tun0'}), isNotNull);
   });
 }

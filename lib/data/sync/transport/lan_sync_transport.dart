@@ -144,6 +144,10 @@ class LanSyncTransport
   /// 后者更可能是网络隔离（AP 隔离 / VPN / 防火墙）而不是没人在线。
   bool _everDiscoveredPeer = false;
 
+  /// `discoverySilent` 是否已经上报过：同一段「曾经听到 → 持续零应答」只提示
+  /// 一次，成功接触对端后重新武装（见 [_discoveryIssue]）。
+  bool _silentIssueReported = false;
+
   String? _keyPassphrase;
   Uint8List? _cachedDiscoveryKey;
 
@@ -221,6 +225,8 @@ class LanSyncTransport
   @override
   Future<void> start() async {
     if (_running) return;
+    // 每次启动重新武装静默提示：上一段会话的「零应答已提示」不该压制本次。
+    _silentIssueReported = false;
 
     // 权限在前：Android 17 起局域网默认阻断，没有权限时绑定 / 收发包都会失败，
     // 直接给用户可行动的状态（授权 或 转 WebDAV），不做无意义的尝试。
@@ -254,6 +260,7 @@ class LanSyncTransport
 
     _sightingSub = _discovery.sightings.listen((sighting) {
       _everDiscoveredPeer = true;
+      _silentIssueReported = false;
       _resolveManualPeer(sighting);
     });
     _networkSub = runtime.networkChanges?.listen((_) {
@@ -378,6 +385,7 @@ class LanSyncTransport
     await _discovery.stop();
     _peerSnapshotIds.clear();
     _everDiscoveredPeer = false;
+    _silentIssueReported = false;
     await _http?.close(force: true);
     _http = null;
     runtime.bindHttpPort(0);
@@ -575,6 +583,7 @@ class LanSyncTransport
         stats.envelopes.add(envelope);
         stats.contacted = true;
         _everDiscoveredPeer = true;
+        _silentIssueReported = false;
         if (!peer.expected) stats.tentativeContacted++;
         // 端点可能被同组的另一台设备复用（旧持久化记录 / DHCP 复用）：
         // 解密后的 deviceId 才是数据的主人。不能把端点写回候选的旧 id，
@@ -651,6 +660,12 @@ class LanSyncTransport
     }
     final manual = runtime.manualPeers?.call() ?? const <ManualPeer>[];
     if (_everDiscoveredPeer && manual.isEmpty) {
+      // 「曾经能听到 → 本轮零应答」大多是对端关机 / 换网 / 隔离，不是故障。
+      // 只在状态切换时提示一次：每轮都写 error 会让底栏与日志按轮次刷屏，
+      // 也会把「对端关机」误报成问题。任一成功接触会把标记清掉，下次真正
+      // 再出现静默仍能提示。
+      if (_silentIssueReported) return null;
+      _silentIssueReported = true;
       return const SyncIssue(code: SyncIssueCode.discoverySilent);
     }
     return null;
@@ -684,6 +699,7 @@ class LanSyncTransport
       if (host != null) {
         succeeded++;
         _everDiscoveredPeer = true;
+        _silentIssueReported = false;
         if (peer.deviceId.isNotEmpty) succeededIds.add(peer.deviceId);
         _verifyPeer(peer, host);
         continue;

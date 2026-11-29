@@ -1308,3 +1308,12 @@
      - 壳层里个别读窗口尺寸的槽位（搜索条占位）用 `Builder` 收窄订阅范围。
      阈值与档位的回归用例在 `test/app/adaptive_layout_cases.dart`
      （「窗口逐像素变化不通知」组）。
+
+124. **Windows 上 UDP 绑定 47825 失败多半是保留端口段，`joinMulticast` 的
+     10022 也只影响单个接口**：日志 `UDP 绑定 0.0.0.0:47825 失败
+     （errno=10013 WSAEACCES）` 常见于 Hyper-V / WSL / Docker 预留的端口段，
+     不代表端口被别的进程占用；Molia 退到系统分配端口属预期行为，排查用
+     `netsh int ipv4 show excludedportrange protocol=udp` 看保留区间。另一类
+     `joinMulticast(interface)` 报 `WSAEINVAL 10022` 表示该接口（tun / Hyper-V
+     虚拟网卡 / 瞬时没有地址）不支持加组，只影响该接口的组播接收，默认接口
+     仍可用；支持包里看到它不要当故障。

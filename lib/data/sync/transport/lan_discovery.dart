@@ -421,6 +421,36 @@ bool isMulticastAlreadyJoinedError(
   return code == expected;
 }
 
+/// 接口是否值得尝试按接口加入组播：地址列表里至少有一个可路由地址。
+///
+/// tun / Hyper-V 虚拟网卡、刚断开还没清掉地址的接口加组会报 WSAEINVAL
+/// （Windows 10022）；link-local（169.254.0.0/16、fe80::/10）、loopback 与空
+/// 地址也不承载可路由组播，逐接口尝试只会制造噪音。地址判定复用
+/// [isRoutablePeerAddress]，不另建一套规则。
+bool isUsableMulticastInterface(Iterable<InternetAddress> addresses) =>
+    addresses.any((address) => isRoutablePeerAddress(address.address));
+
+/// 组播加组失败的聚合日志：失败集合与本机上次记录的一致就不打。
+///
+/// 返回 null = 不写日志（集合未变，或失败已全部恢复）。`previous` 是上次
+/// 记录的失败集合（跨 socket 代际保留），`current` 是本代实际失败的接口；
+/// [total] 是本代尝试加组的接口数，用于「2/4 个接口未加入」这类口径。
+String? multicastJoinFailureLog(
+  Set<String> previous,
+  Set<String> current, {
+  String label = '',
+  int total = 0,
+}) {
+  if (current.isEmpty) return null;
+  if (current.length == previous.length && current.every(previous.contains)) {
+    return null;
+  }
+  final names = current.toList()..sort();
+  final prefix = label.isEmpty ? '' : '$label ';
+  return '$prefix组播接收：${names.length}/$total 个接口未加入'
+      '（${names.join(', ')}），默认接口仍可用';
+}
+
 /// 发现层：UDP 绑定 / 公告 burst / presence / 事件流。
 ///
 /// 只处理发现，不碰 HTTP；传输层把 presence 与手动 / 持久化端点合并成候选。
@@ -504,6 +534,13 @@ class LanDiscovery {
   /// 主 socket 按接口加入组播的记账（按 socket identity 失效）。
   final _MulticastJoinTracker _ipv4MulticastJoins = _MulticastJoinTracker();
   final _MulticastJoinTracker _ipv6MulticastJoins = _MulticastJoinTracker();
+
+  /// 已提示过的组播加组失败接口集合（按 `IPv4` / `IPv6` 分开）。
+  ///
+  /// 不随 socket 重绑清空：回前台 / 换网会重试加组，同一批失败不该每次刷
+  /// 一条日志；失败集合变化（含全部恢复后再失败）才再提示一次。`stop()`
+  /// 清空，下次启动重新提示。
+  final Map<String, Set<String>> _loggedJoinFailures = {};
 
   Uint8List? _key;
 
@@ -623,6 +660,7 @@ class LanDiscovery {
     await _closeMainSockets();
     _ipv4MulticastJoins.reset();
     _ipv6MulticastJoins.reset();
+    _loggedJoinFailures.clear();
     _presence.clear();
     _nonces.clear();
     _rateLimiter.clear();
@@ -1164,11 +1202,21 @@ class LanDiscovery {
       tracker.reset();
     }
     tracker.socket = socket;
-    // 接口消失后剪掉记账：同名接口重新出现时能重新 join。
-    final present = {for (final interface in interfaces) interface.name};
-    tracker.interfaces.removeWhere((name) => !present.contains(name));
-    for (final interface in interfaces) {
-      if (tracker.interfaces.contains(interface.name)) continue;
+    // 没有可路由地址的接口（tun / Hyper-V 虚拟网卡 / 瞬时无地址）不尝试：
+    // 加组只会报 WSAEINVAL，且不影响默认接口接收。接口消失或地址暂时不可用
+    // 时退出「已加入」/「失败」记账，同名接口恢复后再 join。
+    final usable = [
+      for (final interface in interfaces)
+        if (isUsableMulticastInterface(interface.addresses)) interface,
+    ];
+    final usableNames = {for (final interface in usable) interface.name};
+    tracker.interfaces.removeWhere((name) => !usableNames.contains(name));
+    tracker.failed.removeWhere((name) => !usableNames.contains(name));
+    for (final interface in usable) {
+      final name = interface.name;
+      if (tracker.interfaces.contains(name)) continue;
+      // 同一 socket 代际内失败过的接口不再重试（重绑 / 回前台会重置 tracker）。
+      if (tracker.failed.contains(name)) continue;
       try {
         socket.joinMulticast(InternetAddress(groupHost), interface);
       } catch (e) {
@@ -1178,16 +1226,40 @@ class LanDiscovery {
           e,
           operatingSystem: Platform.operatingSystem,
         )) {
-          // 加组失败只影响该接口的组播接收，广播发送仍保留。
-          _logger.fine('$label 组播加入 ${interface.name} 失败（仅影响该接口接收）', e);
+          // 加组失败只影响该接口的组播接收，广播发送仍保留。逐接口失败
+          // 不打日志：一轮结束后按失败集合聚合，避免多网卡机器刷屏。
+          tracker.failed.add(name);
           continue;
         }
       }
       // join 期间可能已经重绑：旧 socket 的接口名不能写进新记账。
       if (!_running || !identical(currentSocket(), socket)) return;
       if (!identical(tracker.socket, socket)) return;
-      tracker.interfaces.add(interface.name);
+      tracker.interfaces.add(name);
     }
+    if (!_running || !identical(currentSocket(), socket)) return;
+    _logJoinFailures(tracker, label: label, total: usable.length);
+  }
+
+  /// 只在失败集合变化时写一条 FINE；集合本身始终记录，供下次比较。
+  void _logJoinFailures(
+    _MulticastJoinTracker tracker, {
+    required String label,
+    required int total,
+  }) {
+    final previous = _loggedJoinFailures[label] ?? const <String>{};
+    if (previous.length == tracker.failed.length &&
+        previous.every(tracker.failed.contains)) {
+      return;
+    }
+    _loggedJoinFailures[label] = Set<String>.of(tracker.failed);
+    final line = multicastJoinFailureLog(
+      previous,
+      tracker.failed,
+      label: label,
+      total: total,
+    );
+    if (line != null) _logger.fine(line);
   }
 
   void _onDatagram(RawDatagramSocket socket, RawSocketEvent event) {
@@ -1400,6 +1472,9 @@ class _MulticastJoinTracker {
   RawDatagramSocket? socket;
   final Set<String> interfaces = {};
 
+  /// 同一 socket 代际内加入失败的接口：不再重复尝试（[reset] 后允许重试）。
+  final Set<String> failed = {};
+
   /// 进入 join 流程的次数（测试 / 诊断）。
   int runs = 0;
 
@@ -1410,5 +1485,6 @@ class _MulticastJoinTracker {
     generation++;
     socket = null;
     interfaces.clear();
+    failed.clear();
   }
 }
