@@ -6,6 +6,7 @@ import 'settings_destructive_actions_cases.dart'
 import 'settings_section_card_cases.dart' as widgets_settings_section_card;
 import 'settings_section_availability_cases.dart'
     as widgets_settings_section_availability;
+import 'sources_update_section_cases.dart' as widgets_sources_update_section;
 import 'lyrics_display_settings_pages_cases.dart'
     as widgets_lyrics_display_settings_pages;
 
@@ -20,6 +21,7 @@ void main() {
     'settings section availability',
     widgets_settings_section_availability.main,
   );
+  group('sources update section', widgets_sources_update_section.main);
   group(
     'lyrics display settings pages',
     widgets_lyrics_display_settings_pages.main,

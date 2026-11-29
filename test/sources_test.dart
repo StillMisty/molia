@@ -10,6 +10,7 @@ import 'source_profiles_cases.dart' as source_profiles;
 import 'source_quality_cases.dart' as source_quality;
 import 'source_routing_cases.dart' as source_routing;
 import 'source_swap_provider_cases.dart' as source_swap_provider;
+import 'source_update_preferences_cases.dart' as source_update_preferences;
 import 'sources_provider_cases.dart' as sources_provider;
 import 'sources_search_l10n_cases.dart' as sources_search_l10n;
 
@@ -24,6 +25,7 @@ void main() {
   group('source quality', source_quality.main);
   group('source routing', source_routing.main);
   group('source swap provider', source_swap_provider.main);
+  group('source update preferences', source_update_preferences.main);
   group('sources provider', sources_provider.main);
   group('sources search l10n', sources_search_l10n.main);
 }

@@ -394,6 +394,54 @@ void main() {
     expect(server.hits('/source.js'), 1, reason: 'apply 应复用 check 的下载结果');
   });
 
+  test('checkScriptUpdates(autoApply: true)：静默应用成功且只下载一次', () async {
+    final f = await fixture();
+    final url = server.url('/source.js');
+    server.text('/source.js', _script(version: '2.0.0', updateUrl: url));
+    final imported = await f.provider.importScript(_script(updateUrl: url));
+    expect(f.provider.activeScriptId, imported.id);
+
+    final pending = await f.manager.checkScriptUpdates(autoApply: true);
+
+    expect(pending, isEmpty, reason: '静默应用成功后不再进入提示列表');
+    expect(f.provider.scripts.single.version, '2.0.0');
+    expect(server.hits('/source.js'), 1, reason: '应用应复用检查阶段的下载结果');
+    expect(f.provider.sourceUpdateLastCheckedAt, isNotNull);
+    expect(f.provider.state.sourceUpdateLastCheckedAt, isNotNull);
+    expect(f.engine.startCalls, 2, reason: '更新当前激活脚本后重新激活引擎');
+  });
+
+  test('checkScriptUpdates(autoApply: true)：应用失败仍返回待提示项', () async {
+    final f = await fixture();
+    final url = server.url('/source.js');
+    server.text('/source.js', _script(version: '2.0.0', updateUrl: url));
+    final imported = await f.provider.importScript(_script(updateUrl: url));
+
+    f.engine.failStart = true;
+    final pending = await f.manager.checkScriptUpdates(autoApply: true);
+
+    expect(pending, hasLength(1));
+    expect(pending.single.id, imported.id);
+    expect(pending.single.currentVersion, '1.0.0');
+    expect(pending.single.latestVersion, '2.0.0');
+    expect(server.hits('/source.js'), 1);
+  });
+
+  test('音源自动更新偏好：快照与 setter 转发到 manager', () async {
+    final f = await fixture();
+    expect(f.provider.sourceUpdatePolicy, SourceUpdatePolicy.never);
+    expect(f.provider.sourceUpdateSilent, isFalse);
+
+    await f.provider.setSourceUpdatePolicy(SourceUpdatePolicy.daily);
+    await f.provider.setSourceUpdateSilent(true);
+
+    expect(f.manager.sourceUpdatePolicy, SourceUpdatePolicy.daily);
+    expect(f.manager.sourceUpdateSilent, isTrue);
+    final state = f.provider.state;
+    expect(state.sourceUpdatePolicy, SourceUpdatePolicy.daily);
+    expect(state.sourceUpdateSilent, isTrue);
+  });
+
   test('importFromUrl：下载 → 解析 → 导入并激活', () async {
     final f = await fixture();
     server.text('/source.js', _script());

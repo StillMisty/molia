@@ -33,6 +33,9 @@ class SourcesState {
     required this.lastUpdateAlert,
     required this.anyListenConfig,
     required this.anyListenAvailable,
+    required this.sourceUpdatePolicy,
+    required this.sourceUpdateSilent,
+    required this.sourceUpdateLastCheckedAt,
   });
 
   /// manager 是否已完成初始化（false 时页面显示加载态）。
@@ -79,6 +82,15 @@ class SourcesState {
 
   /// any-listen 是否「已配置且启用」。
   final bool anyListenAvailable;
+
+  /// 音源脚本自动检查频率。
+  final SourceUpdatePolicy sourceUpdatePolicy;
+
+  /// 检查到新版后是否直接应用。
+  final bool sourceUpdateSilent;
+
+  /// 上次批量检查完成时间（未检查为 null）。
+  final DateTime? sourceUpdateLastCheckedAt;
 
   /// 当前激活脚本 id（无激活为 null）。
   String? get activeScriptId => activeScript?.id;
@@ -181,6 +193,15 @@ class SourcesProvider implements SnapshotSource<SourcesState> {
   /// any-listen 是否「已配置且启用」。
   bool get anyListenAvailable => _backend.anyListenAvailable;
 
+  /// 音源脚本自动检查频率。
+  SourceUpdatePolicy get sourceUpdatePolicy => _backend.sourceUpdatePolicy;
+
+  /// 检查到新版后是否直接应用。
+  bool get sourceUpdateSilent => _backend.sourceUpdateSilent;
+
+  /// 上次批量检查完成时间（未检查为 null）。
+  DateTime? get sourceUpdateLastCheckedAt => _backend.sourceUpdateLastCheckedAt;
+
   /// 导入脚本（activate 为 true 或当前无激活脚本时自动激活）。
   ///
   /// 纯委托：解析失败抛原始 FormatException、激活失败抛 LxEngineException
@@ -233,6 +254,12 @@ class SourcesProvider implements SnapshotSource<SourcesState> {
 
   Future<void> setPreferredQuality(String quality) =>
       _backend.setPreferredQuality(quality);
+
+  Future<void> setSourceUpdatePolicy(SourceUpdatePolicy policy) =>
+      _backend.setSourceUpdatePolicy(policy);
+
+  Future<void> setSourceUpdateSilent(bool value) =>
+      _backend.setSourceUpdateSilent(value);
 
   /// 检查在线更新；下载失败等以可读 [SourceScriptException] 抛出。
   Future<SourceUpdateCheck> checkScriptUpdate(String id) async {
@@ -298,6 +325,9 @@ class SourcesProvider implements SnapshotSource<SourcesState> {
     lastUpdateAlert: lastUpdateAlert,
     anyListenConfig: anyListenConfig,
     anyListenAvailable: anyListenAvailable,
+    sourceUpdatePolicy: sourceUpdatePolicy,
+    sourceUpdateSilent: sourceUpdateSilent,
+    sourceUpdateLastCheckedAt: sourceUpdateLastCheckedAt,
   );
 
   /// 变更信号（backend 每次通知后由 provider 重新读取快照）。

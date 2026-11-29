@@ -19,6 +19,7 @@ import '../services/bili_account_service.dart';
 import '../theme/app_semantic_colors.dart';
 import '../widgets/card_list_surface.dart';
 import '../widgets/m3e_page_route.dart';
+import '../widgets/sources/sources_update_section.dart';
 import '../widgets/settings/settings_reorderable_rows.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
@@ -85,6 +86,12 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
           return SettingsSubPageList(
             children: [
               _buildStatusSection(context, l10n, state, provider),
+              const SizedBox(height: kSettingsSectionSpacing),
+              SourcesUpdateSection(
+                l10n: l10n,
+                state: state,
+                controller: provider,
+              ),
               if (biliAccount != null) ...[
                 const SizedBox(height: kSettingsSectionSpacing),
                 _buildPlatformAccountsSection(context, l10n, biliAccount),

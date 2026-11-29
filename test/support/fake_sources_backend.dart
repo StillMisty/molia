@@ -5,6 +5,7 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:molia/domain/models/any_listen.dart';
 import 'package:molia/domain/models/source.dart' show SourceDescriptor;
+import 'package:molia/domain/models/source_script.dart' show SourceUpdatePolicy;
 import 'package:molia/providers/sources_backend.dart';
 import 'package:molia/sources/lx/lx_engine_types.dart';
 import 'package:molia/sources/lx/lx_script_info.dart';
@@ -25,6 +26,9 @@ class FakeSourcesBackend extends ChangeNotifier implements SourcesBackend {
     this.lastUpdateAlert,
     this.anyListenConfig = AnyListenConfig.empty,
     this.anyListenAvailable = false,
+    this.sourceUpdatePolicy = SourceUpdatePolicy.never,
+    this.sourceUpdateSilent = false,
+    this.sourceUpdateLastCheckedAt,
   });
 
   @override
@@ -69,11 +73,24 @@ class FakeSourcesBackend extends ChangeNotifier implements SourcesBackend {
   @override
   bool anyListenAvailable;
 
+  @override
+  SourceUpdatePolicy sourceUpdatePolicy;
+
+  @override
+  bool sourceUpdateSilent;
+
+  @override
+  DateTime? sourceUpdateLastCheckedAt;
+
   /// 渠道启停命令的调用记录（onboarding 等用例断言）。
   final List<(String, bool)> channelCalls = [];
 
   /// 默认音质命令的调用记录。
   final List<String> qualityCalls = [];
+
+  /// 音源自动更新命令的调用记录。
+  final List<SourceUpdatePolicy> sourceUpdatePolicyCalls = [];
+  final List<bool> sourceUpdateSilentCalls = [];
 
   @override
   Future<void> setChannelEnabled(String key, bool enabled) async {
@@ -84,6 +101,20 @@ class FakeSourcesBackend extends ChangeNotifier implements SourcesBackend {
   Future<void> setPreferredQuality(String quality) async {
     preferredQuality = quality;
     qualityCalls.add(quality);
+  }
+
+  @override
+  Future<void> setSourceUpdatePolicy(SourceUpdatePolicy policy) async {
+    sourceUpdatePolicy = policy;
+    sourceUpdatePolicyCalls.add(policy);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setSourceUpdateSilent(bool value) async {
+    sourceUpdateSilent = value;
+    sourceUpdateSilentCalls.add(value);
+    notifyListeners();
   }
 
   @override

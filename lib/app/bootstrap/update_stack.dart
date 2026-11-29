@@ -1,5 +1,5 @@
 /// 应用内更新栈：Release 清单 → 下载（sha256 强制校验）→ 平台安装策略
-/// （Android 系统安装器 / 桌面替换脚本）。
+/// （Android 系统安装器 / 桌面替换脚本），以及应用 / 音源脚本的自动检查排期。
 ///
 /// 纯构造（无 IO）：版本号来自平台包信息（CI 用 `--build-name/--build-number`
 /// 注入，见 `.agents/skills/molia-release/SKILL.md`），包信息 / 偏好 / 平台信息
@@ -7,10 +7,12 @@
 /// 都不参与首帧内容（见 `post_frame_init.dart`）。
 library;
 
+import 'package:flutter/foundation.dart';
+
 import '../../data/downloads/download_notifications.dart';
 import '../../data/update/update_downloader.dart';
 import '../../data/update/update_manifest_client.dart';
-import '../../domain/models/source_script.dart' show SourceScriptUpdate;
+import '../../domain/models/source_script.dart' show SourceUpdatePolicy;
 import '../../providers/update_provider.dart';
 import '../../services/notification_permission.dart';
 import '../../services/update/update_check_coordinator.dart';
@@ -18,6 +20,7 @@ import '../../services/update/update_installer.dart';
 import '../../services/update/update_notification_presenter.dart';
 import '../../services/update/update_preferences.dart';
 import '../../services/update/update_service.dart';
+import '../../sources/source_manager.dart';
 
 /// 更新栈产物（构造顺序见 [buildUpdateStack]）。
 typedef UpdateStack = ({
@@ -31,7 +34,7 @@ typedef UpdateStack = ({
 /// 拦截，替换脚本永远等不到进程退出）。
 UpdateStack buildUpdateStack({
   required Future<void> Function() quitApp,
-  required Future<List<SourceScriptUpdate>> Function() checkSourceUpdates,
+  required SourceManager sourceManager,
 }) {
   final updatePreferences = UpdatePreferences();
   final updateProvider = UpdateProvider(
@@ -54,12 +57,37 @@ UpdateStack buildUpdateStack({
   );
   final updateCoordinator = UpdateCheckCoordinator(
     hooks: UpdateCheckHooks(
-      checkOnStartup: () => updateProvider.checkOnStartup,
-      checkDaily: () => updateProvider.checkDaily,
-      lastCheckedAt: () => updateProvider.lastCheckedAt,
+      appPolicy: () => UpdateCheckPolicy(
+        onStartup: updateProvider.checkOnStartup,
+        daily: updateProvider.checkDaily,
+        lastCheckedAt: updateProvider.lastCheckedAt,
+      ),
+      sourcePolicy: () {
+        final policy = sourceManager.sourceUpdatePolicy;
+        return UpdateCheckPolicy(
+          onStartup: policy == SourceUpdatePolicy.startup,
+          daily: policy == SourceUpdatePolicy.daily,
+          lastCheckedAt: sourceManager.sourceUpdateLastCheckedAt,
+        );
+      },
       checkApp: updateProvider.checkForAutoPrompt,
-      checkSources: checkSourceUpdates,
-      settingsListenable: updateProvider.changes,
+      // 脚本仓库就绪即可检查；不跟引擎激活串行，避免拖慢启动检查。
+      checkSources: () async {
+        // 仓库初始化极端情况下卡住时不让自动检查一起悬着：超时按「没有
+        // 脚本」处理，下一次每日检查 / 下次启动再试。
+        await sourceManager.scriptsReady.timeout(
+          const Duration(seconds: 20),
+          onTimeout: () {},
+        );
+        return sourceManager.checkScriptUpdates(
+          autoApply: sourceManager.sourceUpdateSilent,
+        );
+      },
+      sourceSettingsReady: () => sourceManager.sourceUpdateSettingsReady,
+      settingsListenable: Listenable.merge([
+        updateProvider.changes,
+        sourceManager.sourceUpdateSettingsChanges,
+      ]),
     ),
   );
 

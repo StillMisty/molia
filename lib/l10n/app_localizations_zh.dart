@@ -1038,6 +1038,33 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sourcesDownloadAndImport => '下载并导入';
 
   @override
+  String get sourcesAutoUpdateSection => '自动更新';
+
+  @override
+  String get sourcesAutoUpdatePolicyTitle => '检查音源更新';
+
+  @override
+  String get sourcesAutoUpdatePolicySubtitle => '每次启动、每天一次，或只在手动更新时检查';
+
+  @override
+  String get sourcesAutoUpdatePolicyStartup => '每次启动';
+
+  @override
+  String get sourcesAutoUpdatePolicyDaily => '每日';
+
+  @override
+  String get sourcesAutoUpdatePolicyNever => '不检查';
+
+  @override
+  String get sourcesAutoUpdateSilentTitle => '后台静默更新';
+
+  @override
+  String get sourcesAutoUpdateSilentSubtitle => '发现新版本后直接更新，不弹提示';
+
+  @override
+  String get sourcesAutoUpdateSilentHint => '只对提供更新地址的脚本生效；新脚本会直接运行，请确认来源可信。';
+
+  @override
   String get searchFailed => '搜索失败';
 
   @override
@@ -3769,13 +3796,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateCheckOnStartupTitle => '启动时检查';
 
   @override
-  String get updateCheckOnStartupSubtitle => '每次打开 Molia 时检查应用与音源更新';
+  String get updateCheckOnStartupSubtitle => '每次打开 Molia 时检查应用更新';
 
   @override
   String get updateCheckDailyTitle => '每日检查';
 
   @override
-  String get updateCheckDailySubtitle => '应用运行期间每天最多检查一次';
+  String get updateCheckDailySubtitle => '应用运行期间每天最多检查一次应用更新';
 
   @override
   String get updateAvailableTitle => '发现可用更新';

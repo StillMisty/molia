@@ -4,7 +4,7 @@
 /// 为什么独立于 `UpdateProvider`：provider 只编排「检查 → 下载 → 安装」的
 /// 应用更新状态机；音源脚本检查、每日节流与弹窗去重是另一条横切流程，
 /// 混进去会让状态机多出与本机安装无关的分支。这里只经 [UpdateCheckHooks]
-/// 读偏好并触发检查，不感知 UI 或安装细节。
+/// 读两类偏好并触发检查，不感知 UI 或安装细节。
 library;
 
 import 'dart:async';
@@ -15,21 +15,42 @@ import '../../domain/models/app_release.dart';
 import '../../domain/models/source_script.dart';
 import '../../domain/models/update_check_notice.dart';
 
+/// 一个更新域的自动检查策略（应用 / 音源各一份）。
+@immutable
+class UpdateCheckPolicy {
+  const UpdateCheckPolicy({
+    required this.onStartup,
+    required this.daily,
+    required this.lastCheckedAt,
+  });
+
+  /// 每次启动都检查（不受 [lastCheckedAt] 影响）。
+  final bool onStartup;
+
+  /// 两次检查之间至少间隔 24h。
+  final bool daily;
+
+  /// 上次检查时间（来自持久化偏好）；null 表示还没检查过。
+  final DateTime? lastCheckedAt;
+}
+
 /// 调度器读取的外部状态与检查入口（组合根接到 `UpdateProvider` 与
 /// `SourceManager`；测试直接给假实现）。
 class UpdateCheckHooks {
   const UpdateCheckHooks({
-    required this.checkOnStartup,
-    required this.checkDaily,
-    required this.lastCheckedAt,
+    required this.appPolicy,
+    required this.sourcePolicy,
     required this.checkApp,
     required this.checkSources,
+    this.sourceSettingsReady,
     this.settingsListenable,
   });
 
-  final bool Function() checkOnStartup;
-  final bool Function() checkDaily;
-  final DateTime? Function() lastCheckedAt;
+  /// 应用更新的自动检查策略。
+  final UpdateCheckPolicy Function() appPolicy;
+
+  /// 音源脚本的自动检查策略。
+  final UpdateCheckPolicy Function() sourcePolicy;
 
   /// 静默检查应用更新；返回刚发现的发布，无更新 / 失败为 null。
   final Future<AppRelease?> Function() checkApp;
@@ -37,9 +58,14 @@ class UpdateCheckHooks {
   /// 批量检查音源脚本；失败由实现自行吞掉或由调度器兜底。
   final Future<List<SourceScriptUpdate>> Function() checkSources;
 
-  /// 偏好变化（开关 / 上次检查时间）触发重新排期。
+  /// 音源更新偏好加载完成（启动检查前等它，避免用默认值排期）。
+  final Future<void> Function()? sourceSettingsReady;
+
+  /// 任一类偏好变化（开关 / 上次检查时间）触发重新排期。
   final Listenable? settingsListenable;
 }
+
+enum _CheckDomain { app, sources }
 
 /// 自动检查调度器（每进程一个）。
 class UpdateCheckCoordinator {
@@ -58,17 +84,27 @@ class UpdateCheckCoordinator {
 
   Timer? _dailyTimer;
   bool _started = false;
-  bool _running = false;
-  DateTime? _lastAttemptAt;
+  bool _appRunning = false;
+  bool _sourceRunning = false;
 
-  /// 启动一次：按偏好决定立即检查（启动时 / 每日到期）并排下一次每日检查。
+  /// 本进程内各域最近一次尝试时间；失败也记录，避免形成紧密重试循环。
+  DateTime? _appLastAttemptAt;
+  DateTime? _sourceLastAttemptAt;
+
+  /// 启动一次：等音源偏好就绪后按两套策略决定是否立即检查，并排下一次
+  /// 每日检查。应用与音源同时到期时仍合并成同一条提示。
   Future<void> start() async {
     if (_started) return;
     _started = true;
     hooks.settingsListenable?.addListener(_onSettingsChanged);
-    final now = _now();
-    if (hooks.checkOnStartup() || (hooks.checkDaily() && _isDailyDue(now))) {
-      await runAutoCheck();
+    try {
+      await hooks.sourceSettingsReady?.call();
+    } catch (e) {
+      debugPrint('[UpdateCheck] 等待音源更新偏好失败: $e');
+    }
+    final due = _dueDomains(_now(), includeStartup: true);
+    if (due.isNotEmpty) {
+      await _runDomains(due);
       return;
     }
     _scheduleDaily();
@@ -78,37 +114,57 @@ class UpdateCheckCoordinator {
   ///
   /// 不等待网络：生命周期扇出不应被一次更新检查拖住。
   Future<void> handleAppResumed() async {
-    if (hooks.checkDaily() && _isDailyDue(_now())) {
-      unawaited(runAutoCheck());
+    final due = _dueDomains(_now(), includeStartup: false);
+    if (due.isEmpty) {
+      _scheduleDaily();
       return;
     }
-    _scheduleDaily();
+    unawaited(_runDomains(due));
   }
 
-  /// 跑一轮自动检查：应用与音源并行，任一失败不影响另一条链路。
-  Future<void> runAutoCheck() async {
-    if (_running) return;
-    _running = true;
-    _lastAttemptAt = _now();
+  /// 偏好变化后重新排期（打开每日检查立即按到期时间排，关闭则取消）。
+  void refreshSchedule() => _scheduleDaily();
+
+  Future<void> _runDomains(Set<_CheckDomain> domains) async {
+    final futures = <Future<void>>[];
+    if (domains.contains(_CheckDomain.app) && !_appRunning) {
+      futures.add(_runApp());
+    }
+    if (domains.contains(_CheckDomain.sources) && !_sourceRunning) {
+      futures.add(_runSources());
+    }
+    if (futures.isEmpty) {
+      _scheduleDaily();
+      return;
+    }
     try {
-      final appFuture = _checkAppSafely();
-      final sourceFuture = _checkSourcesSafely();
-      final appRelease = await appFuture;
-      final sourceUpdates = await sourceFuture;
-      if (appRelease != null || sourceUpdates.isNotEmpty) {
-        notice.value = UpdateCheckNotice(
-          appRelease: appRelease,
-          sourceUpdates: sourceUpdates,
-        );
-      }
+      await Future.wait(futures);
     } finally {
-      _running = false;
       _scheduleDaily();
     }
   }
 
-  /// 开关变化后重新排期（打开每日检查立即按到期时间排，关闭则取消）。
-  void refreshSchedule() => _scheduleDaily();
+  Future<void> _runApp() async {
+    _appRunning = true;
+    _appLastAttemptAt = _now();
+    try {
+      final release = await _checkAppSafely();
+      if (release != null) _publish(appRelease: release);
+    } finally {
+      _appRunning = false;
+    }
+  }
+
+  Future<void> _runSources() async {
+    _sourceRunning = true;
+    _sourceLastAttemptAt = _now();
+    try {
+      final updates = await _checkSourcesSafely();
+      if (updates.isNotEmpty) _publish(sourceUpdates: updates);
+    } finally {
+      _sourceRunning = false;
+    }
+  }
 
   Future<AppRelease?> _checkAppSafely() async {
     try {
@@ -130,29 +186,100 @@ class UpdateCheckCoordinator {
 
   void _onSettingsChanged() => _scheduleDaily();
 
-  bool _isDailyDue(DateTime now) {
-    final base = _latestCheckAt();
+  Set<_CheckDomain> _dueDomains(DateTime now, {required bool includeStartup}) {
+    final due = <_CheckDomain>{};
+    if (_isDue(hooks.appPolicy(), _appLastAttemptAt, now, includeStartup)) {
+      due.add(_CheckDomain.app);
+    }
+    if (_isDue(
+      hooks.sourcePolicy(),
+      _sourceLastAttemptAt,
+      now,
+      includeStartup,
+    )) {
+      due.add(_CheckDomain.sources);
+    }
+    return due;
+  }
+
+  bool _isDue(
+    UpdateCheckPolicy policy,
+    DateTime? attemptAt,
+    DateTime now,
+    bool includeStartup,
+  ) {
+    if (includeStartup && policy.onStartup) return true;
+    if (!policy.daily) return false;
+    final base = _latest(policy.lastCheckedAt, attemptAt);
     return base == null || now.difference(base) >= dailyInterval;
   }
 
-  DateTime? _latestCheckAt() {
-    final lastChecked = hooks.lastCheckedAt();
-    final attempt = _lastAttemptAt;
-    if (lastChecked == null) return attempt;
-    if (attempt == null) return lastChecked;
-    return lastChecked.isAfter(attempt) ? lastChecked : attempt;
+  DateTime? _nextDailyAt(
+    UpdateCheckPolicy policy,
+    DateTime? attemptAt,
+    DateTime now,
+  ) {
+    if (!policy.daily) return null;
+    final base = _latest(policy.lastCheckedAt, attemptAt);
+    return base == null ? now : base.add(dailyInterval);
+  }
+
+  DateTime? _latest(DateTime? persisted, DateTime? attempt) {
+    if (persisted == null) return attempt;
+    if (attempt == null) return persisted;
+    return persisted.isAfter(attempt) ? persisted : attempt;
   }
 
   void _scheduleDaily() {
     _dailyTimer?.cancel();
-    if (!hooks.checkDaily()) return;
+    _dailyTimer = null;
     final now = _now();
-    final base = _latestCheckAt();
-    final due = base == null ? now : base.add(dailyInterval);
-    final delay = due.difference(now);
+    DateTime? earliest;
+    void consider(UpdateCheckPolicy policy, DateTime? attemptAt) {
+      final due = _nextDailyAt(policy, attemptAt, now);
+      if (due == null) return;
+      if (earliest == null || due.isBefore(earliest!)) earliest = due;
+    }
+
+    consider(hooks.appPolicy(), _appLastAttemptAt);
+    consider(hooks.sourcePolicy(), _sourceLastAttemptAt);
+    if (earliest == null) return;
+    final delay = earliest!.difference(now);
     _dailyTimer = Timer(delay.isNegative ? Duration.zero : delay, () {
-      unawaited(runAutoCheck());
+      unawaited(_runDueDomains());
     });
+  }
+
+  Future<void> _runDueDomains() async {
+    final due = _dueDomains(_now(), includeStartup: false);
+    if (due.isEmpty) {
+      _scheduleDaily();
+      return;
+    }
+    await _runDomains(due);
+  }
+
+  /// 把新结果并入当前待展示内容：一个域的提示不会覆盖另一个域尚未展示的
+  /// 提示，脚本按 id 去重（同一脚本以最新结果为准）。
+  void _publish({
+    AppRelease? appRelease,
+    List<SourceScriptUpdate>? sourceUpdates,
+  }) {
+    final current = notice.value;
+    final merged = <String, SourceScriptUpdate>{};
+    for (final update
+        in current?.sourceUpdates ?? const <SourceScriptUpdate>[]) {
+      merged[update.id] = update;
+    }
+    for (final update in sourceUpdates ?? const <SourceScriptUpdate>[]) {
+      merged[update.id] = update;
+    }
+    final next = UpdateCheckNotice(
+      appRelease: appRelease ?? current?.appRelease,
+      sourceUpdates: List.unmodifiable(merged.values),
+    );
+    if (next.isEmpty) return;
+    notice.value = next;
   }
 
   void dispose() {

@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 
 import '../domain/models/any_listen.dart';
 import '../domain/models/source.dart' show SourceDescriptor;
+import '../domain/models/source_script.dart' show SourceUpdatePolicy;
 import '../sources/any_listen/any_listen_source.dart';
 import '../sources/lx/lx_engine_types.dart';
 import '../sources/lx/lx_script_info.dart';
@@ -44,6 +45,12 @@ abstract interface class SourcesBackend implements Listenable {
 
   bool get anyListenAvailable;
 
+  SourceUpdatePolicy get sourceUpdatePolicy;
+
+  bool get sourceUpdateSilent;
+
+  DateTime? get sourceUpdateLastCheckedAt;
+
   Future<LxScriptInfo> importScript(String script, {bool activate = false});
 
   Future<void> removeScript(String id);
@@ -61,6 +68,10 @@ abstract interface class SourcesBackend implements Listenable {
   Future<void> resetChannelOrder();
 
   Future<void> setPreferredQuality(String quality);
+
+  Future<void> setSourceUpdatePolicy(SourceUpdatePolicy policy);
+
+  Future<void> setSourceUpdateSilent(bool value);
 
   Future<ScriptUpdateCheck> checkScriptUpdate(String id);
 
@@ -138,6 +149,15 @@ class SourceManagerBackend implements SourcesBackend {
   bool get anyListenAvailable => _state.anyListenAvailable;
 
   @override
+  SourceUpdatePolicy get sourceUpdatePolicy => _state.sourceUpdatePolicy;
+
+  @override
+  bool get sourceUpdateSilent => _state.sourceUpdateSilent;
+
+  @override
+  DateTime? get sourceUpdateLastCheckedAt => _state.sourceUpdateLastCheckedAt;
+
+  @override
   Future<LxScriptInfo> importScript(String script, {bool activate = false}) =>
       _manager.importScript(script, activate: activate);
 
@@ -167,6 +187,14 @@ class SourceManagerBackend implements SourcesBackend {
   @override
   Future<void> setPreferredQuality(String quality) =>
       _manager.setPreferredQuality(quality);
+
+  @override
+  Future<void> setSourceUpdatePolicy(SourceUpdatePolicy policy) =>
+      _manager.setSourceUpdatePolicy(policy);
+
+  @override
+  Future<void> setSourceUpdateSilent(bool value) =>
+      _manager.setSourceUpdateSilent(value);
 
   @override
   Future<ScriptUpdateCheck> checkScriptUpdate(String id) =>
