@@ -40,6 +40,9 @@ ThemeData buildAppThemeData(
     fontFamily: fontFamily ?? platformDefaultFontFamily,
     fontFamilyFallback: useSystemFont ? platformDefaultFontFallbacks : null,
     appBarTheme: AppBarTheme(systemOverlayStyle: systemUiOverlayStyle),
+    // 键盘焦点也显示 tooltip（material_ui 1.12）：桌面 Tab 导航没有鼠标，
+    // 仍要能读到提示（WCAG 2.1.1 Keyboard）；触摸焦点不触发。
+    tooltipTheme: const TooltipThemeData(showOnFocus: true),
     // 页面过渡统一沿用 ThemeData 默认值：Android = 预测返回 builder（跟手预览
     // 只由它插入的手势 detector 提供），iOS = Cupertino（边缘返回手势），
     // 桌面 = Zoom。框架默认 map 已覆盖本仓库的四个目标平台；不要再手写一份
