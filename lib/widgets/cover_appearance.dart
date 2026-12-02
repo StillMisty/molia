@@ -467,6 +467,7 @@ class _MorphCoverState extends State<MorphCover> {
       url,
       headers: ArtworkCache.headersFor(url),
       cacheManager: cache.managerSync,
+      minFrameDuration: ArtworkCache.animatedFrameFloor,
     );
     // 与 AppNetworkImage / 预取共用同一个有界解码键：飞行副本命中同一张
     // 已解码图，才不会退回原图尺寸（2000×2000 = 15MB）。

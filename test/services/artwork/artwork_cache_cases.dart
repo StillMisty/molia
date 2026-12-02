@@ -345,6 +345,7 @@ void main() {
       expect(provider.headers?['Referer'], 'https://music.163.com/');
       expect(provider.cacheManager, same(manager));
       expect(provider.maxWidth, 300);
+      expect(provider.minFrameDuration, ArtworkCache.animatedFrameFloor);
     });
 
     test('managerOrNull 返回同一 Future 实例（FutureBuilder 身份稳定）', () async {

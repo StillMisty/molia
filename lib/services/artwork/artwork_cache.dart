@@ -54,6 +54,14 @@ class ArtworkCache {
   /// CacheManager 的 cacheKey（同时是数据库名 / 目录名标识）。
   static const String cacheKey = 'molia_artwork_cache';
 
+  /// 网络动图的短帧下限（cached_network_image 4.1 起支持）。
+  ///
+  /// GIF / WebP / APNG 里时长 ≤10ms 的帧按浏览器口径拉到 100ms；更长的帧
+  /// 保持编码器时长，静态图不受影响。这类「零延迟」帧按原值播放等于以
+  /// 100fps 解码整张封面，纯属浪费电。所有网络图片入口（含 ImageCache
+  /// 淘汰键）必须共用同一值，否则同一个 URL 会生成不同的 provider 键。
+  static const Duration animatedFrameFloor = Duration(milliseconds: 100);
+
   /// 浏览器 UA：CDN 防盗链校验通过（实测 Dart 默认 UA 会 403）。
   static const String browserUserAgent =
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
@@ -210,6 +218,7 @@ class ArtworkCache {
       cacheManager: await managerOrNull(),
       maxWidth: maxWidth,
       maxHeight: maxHeight,
+      minFrameDuration: animatedFrameFloor,
     );
   }
 
@@ -255,7 +264,7 @@ class ArtworkCache {
     }
     try {
       PaintingBinding.instance.imageCache.evict(
-        CachedNetworkImageProvider(url),
+        CachedNetworkImageProvider(url, minFrameDuration: animatedFrameFloor),
         includeLive: false,
       );
     } catch (e) {

@@ -160,6 +160,9 @@ class AppNetworkImage extends StatelessWidget {
       fit: fit,
       memCacheWidth: bounds.width,
       memCacheHeight: bounds.height,
+      // 动图网络封面（GIF / WebP / APNG）短帧下限：与图像提供方共用
+      // 同一口径，避免 ≤10ms 的「零延迟」帧按 100fps 解码。
+      minFrameDuration: ArtworkCache.animatedFrameFloor,
       // 默认 fadeIn 500ms / fadeOut 1000ms（占位层要在图片上方淡出近 1s），
       // 切歌时整块封面会「糊」很久；收到 M3E effects 档：图片快速淡入、
       // 占位层短促让位。减弱动效时两个方向都硬切。
