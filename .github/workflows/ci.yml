@@ -32,20 +32,13 @@ jobs:
         uses: ./.github/actions/linux-system-deps
 
       # 版本与 AGENTS.md 的工具链表保持一致（改这里前先改 AGENTS.md）。
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          channel: stable
-          cache: true
+      - uses: ./.github/actions/flutter-setup
 
       # 文档引用（路径 / 链接 / § 章节号 / 孤儿文档）与工具链版本一致性。
       # 检查本体在 tool/agent/src/docs_check.dart，入口是 `dart run tool/agent/cli.dart`：
       # 必须排在 Flutter/Dart 安装与 pub get 之后（ubuntu-26.04 runner 不再预装 Dart）。
       - name: docs / toolchain 一致性
         run: dart run tool/agent/cli.dart docs check
-
-      - name: pub get
-        run: flutter pub get --enforce-lockfile
 
       - name: analyze（0 error / 0 warning）
         run: flutter analyze --no-pub

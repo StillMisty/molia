@@ -1,0 +1,16 @@
+name: Flutter setup
+description: 统一 Flutter 版本与 pub get（CI / release 共用，版本只在这里维护）。
+
+runs:
+  using: composite
+  steps:
+    # 版本与 AGENTS.md 工具链表一致；dart run tool/agent/cli.dart docs check
+    # 会扫描本文件。
+    - uses: subosito/flutter-action@v2
+      with:
+        flutter-version: 3.50.1
+        channel: stable
+        cache: true
+    - name: pub get
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: flutter pub get --enforce-lockfile

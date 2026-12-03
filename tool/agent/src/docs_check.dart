@@ -464,14 +464,21 @@ List<String> _checkToolchain(String root) {
   final ndk = RegExp(r'ndkVersion\s*=\s*"([\d.]+)"').firstMatch(buildGradle);
   compare('NDK', ndk?.group(1), expected['ndk']!, 'android/app/build.gradle');
 
-  final workflows =
-      Directory(_join(root, '.github/workflows'))
-          .listSync()
-          .whereType<File>()
-          .where((file) => file.path.endsWith('.yml'))
-          .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
-  for (final workflow in workflows) {
+  // 工具链版本可能在 workflow，也可能在复合 action（如 flutter-setup）里；
+  // 两处都要扫描，避免把版本移出 workflow 后校验静默失效。
+  final ciFiles = <File>[
+    ...Directory(_join(root, '.github/workflows'))
+        .listSync()
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.yml')),
+    ...Directory(_join(root, '.github/actions'))
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where(
+          (file) => file.path.endsWith('.yml') || file.path.endsWith('.yaml'),
+        ),
+  ]..sort((a, b) => a.path.compareTo(b.path));
+  for (final workflow in ciFiles) {
     final text = workflow.readAsStringSync();
     final name = _relative(root, workflow);
     for (final match in RegExp(

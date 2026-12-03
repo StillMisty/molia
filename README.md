@@ -89,6 +89,7 @@ Molia 基于 Flutter 开发，内置七个内容渠道，并支持导入 [LX Mus
 | Android | Android 15（API 35）及以上 | `molia-<version>-android-arm64.apk`（另有 `armv7`、`x86_64`）或 `.aab` |
 | Windows | Windows 10 / 11 x64 | `molia-<version>-windows-x64.zip`（便携版）或 `setup.exe`（安装版） |
 | Linux | x64，系统需安装 `mpv` / `libmpv2` | `molia-<version>-linux-x64.tar.gz`，解压后可运行 `./install.sh` 安装桌面入口 |
+| Linux (Arch) | Arch / Manjaro x86_64，正式版 | AUR `molia-bin`（只发布正式版；包文件与维护流程见 `packaging/aur/README.md`） |
 | iOS | iOS 18 及以上，需自行签名或侧载 | `molia-<version>-ios-unsigned.zip`（无签名，仅供验证） |
 | macOS | macOS 12 及以上，架构取决于构建机 | `molia-<version>-macos-<arch>-unsigned.zip`（ad-hoc 签名，未公证，仅供验证） |
 

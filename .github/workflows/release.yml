@@ -137,11 +137,7 @@ jobs:
           # Gradle 侧的 ndkVersion 走同一个 NDK。
           echo "ANDROID_NDK=$ANDROID_HOME/ndk/$ndk_version" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk_version" >> "$GITHUB_ENV"
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          channel: stable
-          cache: true
+      - uses: ./.github/actions/flutter-setup
       - name: 还原签名（Secrets，见 .agents/skills/molia-release/SKILL.md）
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -161,8 +157,6 @@ jobs:
           keyAlias=$KEY_ALIAS
           storeFile=../molia-release.jks
           EOF
-      - name: pub get
-        run: flutter pub get --enforce-lockfile
       - name: 构建 APK / AAB
         env:
           MOLIA_LASTFM_API_KEY: ${{ secrets.MOLIA_LASTFM_API_KEY }}
@@ -241,13 +235,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          channel: stable
-          cache: true
-      - name: pub get
-        run: flutter pub get --enforce-lockfile
+      - uses: ./.github/actions/flutter-setup
       # 跨端工具 CLI（ADR-0031）：Windows 上验证入口与只读命令，防止只有
       # Linux 能跑的老问题回归。
       - name: 工具 CLI 冒烟
@@ -324,13 +312,7 @@ jobs:
           # libsecret 供 flutter_secure_storage；binutils / file 供 strip 与守卫脚本；
           # zip 打符号包。基础 GTK / X11 依赖在 action 里。
           packages: libsecret-1-dev binutils file zip
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          channel: stable
-          cache: true
-      - name: pub get
-        run: flutter pub get --enforce-lockfile
+      - uses: ./.github/actions/flutter-setup
       - name: 构建 + 打包
         env:
           MOLIA_LASTFM_API_KEY: ${{ secrets.MOLIA_LASTFM_API_KEY }}
@@ -389,13 +371,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          channel: stable
-          cache: true
-      - name: pub get
-        run: flutter pub get --enforce-lockfile
+      - uses: ./.github/actions/flutter-setup
       - name: 构建 iOS（无签名；只验证可编译，产物仅供侧载）
         env:
           MOLIA_LASTFM_API_KEY: ${{ secrets.MOLIA_LASTFM_API_KEY }}

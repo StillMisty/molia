@@ -110,7 +110,20 @@ SHA256SUMS.txt
 桌面压缩包顶层是 `molia-<版本>-<平台>/` 单目录，应用内更新会自动下钻一层。
 Actions 运行页下载的 artifact 是「zip 套 zip」（CI 中间产物），分发给用户请用 Release 资产。
 
-## 6. 本地验证
+## 6. AUR 二进制包
+
+**只更新正式版**；beta 不发布到 AUR。正式版 Linux 发布后更新 `molia-bin`：
+
+```bash
+sha256sum molia-<版本>-linux-x64.tar.gz
+python3 tool/ci/update_aur.py --version <版本> --sha256 <sha256>
+cd packaging/aur/molia-bin && namcap PKGBUILD
+```
+
+把 `packaging/aur/molia-bin/` 下的 `PKGBUILD`、`.SRCINFO`、
+`molia-bin.install` 推到 AUR 仓库。依赖与取舍见 `packaging/aur/README.md`。
+
+## 7. 本地验证
 
 ```bash
 python3 tool/ci/gen_update_manifest.py --help      # 清单脚本自测

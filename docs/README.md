@@ -20,6 +20,7 @@
 | 曲间无缝（gapless） | `docs/adr/0037-gapless-playback.md` | 已决定暂不实现；若推进先做本地文件 / 完成缓存的窄路径 |
 | 原生互操作层 / 生成流程 / 跨平台 CI | `docs/adr/0038-native-interop.md` | 只迁该迁的：FFIgen 仅桌面 C、JNIgen Android、Apple 走 Swift + Pigeon；`lib/platform/**` 唯一落点，不直接依赖 objective_c，白名单只减不增；各域生成命令见 `tool/pigeon/README.md` |
 | Linux 桌面入口打包资产 | `linux/packaging/README.md` | 每个 `.desktop` 字段的理由与图标再生成 |
+| Linux AUR 二进制包（仅正式版） | `packaging/aur/README.md` | `molia-bin` 的安装、依赖、版本 / 校验和更新流程；beta 不发布 |
 | 领域术语与模块职责 | `GLOSSARY.md` | 新术语落地时登记 |
 | 已知坑（编号被源码引用） | `docs/pitfalls.md` | 编号不可重排，新增追加到末尾 |
 | LX 音源、引擎、验证清单 | `docs/lx_sources.md` | 引擎 / 音源改动先看这里；构建环境与工具链版本回 `docs/dev_environment.md` / `AGENTS.md` |
