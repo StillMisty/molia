@@ -7,7 +7,6 @@
 
 #include "flutter_window.h"
 #include "shell_identity.h"
-#include "single_instance.h"
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -18,12 +17,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  // 单实例快速路径：第二实例在这里退出，不初始化 COM / Flutter 引擎。
-  // 主实例的隐藏宿主窗口收到激活消息后经 window/reopen 调 Dart。
-  if (!single_instance::AcquireOrActivate()) {
-    return EXIT_SUCCESS;
-  }
-
+  // 单实例由 Dart 层（nativeapi 锁 + 第二实例事件）处理：第二实例会初始化
+  // 引擎，Dart 侧抢锁失败后退出；窗口在首帧前保持隐藏，不会闪窗。
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdint>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -15,15 +14,9 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "audio_output_watcher.h"
-#include "single_instance.h"
-#include "taskbar_thumb_bar.h"
 #include "utils.h"
 
 namespace {
-
-// 任务栏通道：与 Dart 侧 `lib/services/window/taskbar_thumb_bar_io.dart` 的通道名
-// 成对出现，改一处必须改两处。
-constexpr char kTaskbarChannelName[] = "top.stillmisty.molia/taskbar";
 
 // 窗口显示通道：与 Dart 侧 `lib/services/window/window_chrome_io.dart` 成对。
 constexpr char kWindowChannelName[] = "top.stillmisty.molia/window";
@@ -43,39 +36,6 @@ constexpr UINT kDestroyWindowMessage = WM_APP + 0x4D;  // 'M'
 #ifndef DWMWA_CLOAK
 #define DWMWA_CLOAK 13
 #endif
-
-bool ReadBool(const flutter::EncodableMap& arguments, const char* key) {
-  const auto entry = arguments.find(flutter::EncodableValue(key));
-  if (entry == arguments.end()) {
-    return false;
-  }
-  const bool* value = std::get_if<bool>(&entry->second);
-  return value != nullptr && *value;
-}
-
-std::wstring ReadString(const flutter::EncodableMap& arguments,
-                        const char* key) {
-  const auto entry = arguments.find(flutter::EncodableValue(key));
-  if (entry == arguments.end()) {
-    return std::wstring();
-  }
-  const std::string* value = std::get_if<std::string>(&entry->second);
-  return value == nullptr ? std::wstring() : Utf16FromUtf8(*value);
-}
-
-std::string ActionName(TaskbarThumbBar::Action action) {
-  switch (action) {
-    case TaskbarThumbBar::Action::kFavorite:
-      return "favorite";
-    case TaskbarThumbBar::Action::kPrevious:
-      return "previous";
-    case TaskbarThumbBar::Action::kPlayPause:
-      return "playPause";
-    case TaskbarThumbBar::Action::kNext:
-      return "next";
-  }
-  return std::string();
-}
 
 // 虚拟桌面（Windows 10/11）：公开接口只有 IVirtualDesktopManager。窗口不会
 // 随 ShowWindow 自动跟到用户当前桌面，托盘恢复必须显式搬过去。
@@ -187,27 +147,6 @@ std::optional<std::pair<std::string, bool>> EnsureOnCurrentDesktop(HWND window) 
   return std::make_pair(desktop_id, moved);
 }
 
-// 单实例宿主窗口只接收注册消息；收到后请 FlutterWindow 转 Dart 恢复窗口。
-LRESULT CALLBACK InstanceHostWndProc(HWND window,
-                                     UINT const message,
-                                     WPARAM const wparam,
-                                     LPARAM const lparam) noexcept {
-  if (message == WM_NCCREATE) {
-    auto* create_struct = reinterpret_cast<CREATESTRUCTW*>(lparam);
-    SetWindowLongPtrW(
-        window, GWLP_USERDATA,
-        reinterpret_cast<LONG_PTR>(create_struct->lpCreateParams));
-  } else if (message == single_instance::ActivateMessage()) {
-    auto* flutter_window = reinterpret_cast<FlutterWindow*>(
-        GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (flutter_window != nullptr) {
-      flutter_window->RequestActivate();
-    }
-    return 0;
-  }
-  return DefWindowProcW(window, message, wparam, lparam);
-}
-
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -231,40 +170,6 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
-
-  // 任务栏缩略图工具栏（悬浮任务栏按钮时预览浮层里的播放控制按钮）：
-  // 按钮状态由 Dart 侧下发（播放 / 收藏 / 语言），点击回调经通道回 Dart。
-  taskbar_channel_ =
-      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-          flutter_controller_->engine()->messenger(), kTaskbarChannelName,
-          &flutter::StandardMethodCodec::GetInstance());
-  taskbar_channel_->SetMethodCallHandler(
-      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
-             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
-                 result) {
-        if (call.method_name() != "update") {
-          result->NotImplemented();
-          return;
-        }
-        const auto* arguments =
-            std::get_if<flutter::EncodableMap>(call.arguments());
-        if (arguments == nullptr) {
-          result->Error("invalid_arguments", "update 需要 map 参数");
-          return;
-        }
-        TaskbarThumbBar::State state;
-        state.has_track = ReadBool(*arguments, "hasTrack");
-        state.is_playing = ReadBool(*arguments, "isPlaying");
-        state.is_favorite = ReadBool(*arguments, "isFavorite");
-        state.tooltip_previous = ReadString(*arguments, "tooltipPrevious");
-        state.tooltip_play_pause = ReadString(*arguments, "tooltipPlayPause");
-        state.tooltip_next = ReadString(*arguments, "tooltipNext");
-        state.tooltip_favorite = ReadString(*arguments, "tooltipFavorite");
-        if (thumb_bar_ != nullptr) {
-          thumb_bar_->UpdateState(state);
-        }
-        result->Success();
-      });
 
   // 窗口显示通道：托盘恢复时 Dart 侧调 showAfterFirstFrame，先 cloak 再
   // ShowWindow，首帧光栅化后 uncloak（避免白色空窗闪一下）。
@@ -309,9 +214,6 @@ bool FlutterWindow::OnCreate() {
         }
       });
 
-  // 单实例宿主窗口必须早于托盘隐藏创建：第二实例启动时靠它找到本进程。
-  CreateInstanceHostWindow();
-
   // 默认输出设备丢失：IMMNotificationClient 回调只投递窗口消息，平台线程
   // 再通过本通道通知 Dart（ADR-0036）。注册失败静默降级（不阻塞播放）。
   audio_output_channel_ =
@@ -327,31 +229,6 @@ bool FlutterWindow::OnCreate() {
     audio_output_watcher_.reset();
   }
 
-  thumb_bar_ = std::make_unique<TaskbarThumbBar>();
-  thumb_bar_->Attach(
-      GetHandle(),
-      [this](TaskbarThumbBar::Action action) {
-        if (taskbar_channel_ != nullptr) {
-          taskbar_channel_->InvokeMethod(
-              "pressed",
-              std::make_unique<flutter::EncodableValue>(ActionName(action)));
-        }
-      },
-      // 诊断：原生只上报事件名与 HRESULT（文案在 Dart 侧组，原生不碰 l10n）。
-      // 真机排查时靠它区分「TaskbarButtonCreated 没来」与「调用失败」。
-      [this](const char* event, HRESULT hr) {
-        if (taskbar_channel_ == nullptr) {
-          return;
-        }
-        flutter::EncodableMap payload;
-        payload[flutter::EncodableValue("event")] =
-            flutter::EncodableValue(std::string(event));
-        payload[flutter::EncodableValue("hr")] =
-            flutter::EncodableValue(static_cast<int32_t>(hr));
-        taskbar_channel_->InvokeMethod(
-            "debug", std::make_unique<flutter::EncodableValue>(payload));
-      });
-
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -364,33 +241,6 @@ bool FlutterWindow::OnCreate() {
   flutter_controller_->ForceRedraw();
 
   return true;
-}
-
-void FlutterWindow::CreateInstanceHostWindow() {
-  const std::wstring& class_name = single_instance::HostWindowClassName();
-  HINSTANCE instance = GetModuleHandleW(nullptr);
-
-  WNDCLASSW window_class{};
-  window_class.hInstance = instance;
-  window_class.lpfnWndProc = InstanceHostWndProc;
-  window_class.lpszClassName = class_name.c_str();
-  // 同一进程只建一次；失败（类已存在）不影响后续 CreateWindowExW。
-  RegisterClassW(&window_class);
-
-  instance_host_window_ = ::CreateWindowExW(
-      0, class_name.c_str(), L"Molia", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr,
-      instance, this);
-  if (instance_host_window_ != nullptr) {
-    SetWindowLongPtrW(instance_host_window_, GWLP_USERDATA,
-                      reinterpret_cast<LONG_PTR>(this));
-  }
-}
-
-void FlutterWindow::RequestActivate() {
-  if (window_channel_ == nullptr) {
-    return;
-  }
-  window_channel_->InvokeMethod("reopen", nullptr);
 }
 
 void FlutterWindow::RequestDestroy() {
@@ -409,17 +259,9 @@ void FlutterWindow::OnDestroy() {
     audio_output_watcher_->Stop();
     audio_output_watcher_.reset();
   }
-  if (instance_host_window_ != nullptr) {
-    ::DestroyWindow(instance_host_window_);
-    instance_host_window_ = nullptr;
-  }
   // 通道先于引擎销毁，并显式摘掉处理函数：MethodChannel 的析构**不会**注销
   // 注册到 messenger 的回调（句柄归 messenger 所有，见 method_channel.h），
   // 不摘会在退出路径上回调到已析构的窗口。
-  if (taskbar_channel_ != nullptr) {
-    taskbar_channel_->SetMethodCallHandler(nullptr);
-    taskbar_channel_.reset();
-  }
   if (window_channel_ != nullptr) {
     window_channel_->SetMethodCallHandler(nullptr);
     window_channel_.reset();
@@ -431,7 +273,6 @@ void FlutterWindow::OnDestroy() {
   if (GetHandle() != nullptr) {
     ::KillTimer(GetHandle(), kShowFallbackTimerId);
   }
-  thumb_bar_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -515,57 +356,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
 
-  // 任务栏缩略图按钮点击：WM_COMMAND 的低字是按钮 id、高字是 THBN_CLICKED，
-  // 命中本工具栏时直接吃掉（其余 WM_COMMAND 照旧交给 Flutter / 基类）。
-  if (message == WM_COMMAND && thumb_bar_ != nullptr &&
-      thumb_bar_->HandleCommand(wparam)) {
-    return 0;
-  }
-
-  // 任务栏按钮建好（或重建）后 shell 才认工具栏：MSDN 要求先收到这条注册消息，
-  // 此前调用 ThumbBarAddButtons 一律无效（返回 E_INVALIDARG、按钮永不出现）。
-  const UINT taskbar_button_created =
-      TaskbarThumbBar::TaskbarButtonCreatedMessage();
-  if (taskbar_button_created != 0 && message == taskbar_button_created) {
-    if (thumb_bar_ != nullptr) {
-      thumb_bar_->OnTaskbarButtonCreated();
-    }
-    return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
-  }
-
-  // Explorer 重启：整个任务栏重建，旧工具栏随旧任务栏一起没了，复位门闩等
-  // 新任务栏再发 TaskbarButtonCreated（注册消息由 TaskbarThumbBar 提供）。
-  const UINT taskbar_created = TaskbarThumbBar::TaskbarCreatedMessage();
-  if (taskbar_created != 0 && message == taskbar_created) {
-    if (thumb_bar_ != nullptr) {
-      thumb_bar_->OnTaskbarRestarted();
-    }
-    return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
-  }
-
-  // 隐藏到托盘再显示：任务栏按钮会重建，工具栏按需重挂（Update 失败回落 Add）。
-  if (message == WM_SHOWWINDOW && wparam != 0 && thumb_bar_ != nullptr) {
-    thumb_bar_->OnShow();
-  }
-
   // 恢复显示的兜底：引擎极端情况下没出帧也不能让窗口一直 cloak。
   if (message == WM_TIMER && wparam == kShowFallbackTimerId) {
     FinishShowAfterFirstFrame();
     return 0;
-  }
-
-  // 挂载失败后的退避重试（只认本工具栏的定时器 id，其余 WM_TIMER 照旧下传）。
-  if (message == WM_TIMER && thumb_bar_ != nullptr &&
-      thumb_bar_->HandleTimer(wparam)) {
-    return 0;
-  }
-
-  // 任务栏亮暗切换：按钮图标是原样绘制的，要换一套字形。
-  if (message == WM_THEMECHANGED || message == WM_SETTINGCHANGE ||
-      message == WM_DWMCOLORIZATIONCOLORCHANGED) {
-    if (thumb_bar_ != nullptr) {
-      thumb_bar_->RefreshThemeIcons();
-    }
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 Windows 任务栏缩略图工具栏的按钮图标（`windows/runner/resources/thumbbar/*.ico`）。
+"""生成 Windows 任务栏缩略图工具栏的按钮图标（`assets/icons/taskbar/*.png`）。
 
 产物提交进仓库：改本文件的字形 / 尺寸后重跑本脚本（需要 `rsvg-convert`，由 librsvg 提供）。
 
@@ -7,30 +7,30 @@
 
 为什么是两套：任务栏按钮图标是**原样绘制**的（不做主题反色），浅色字形在浅色
 任务栏下看不见、深色字形在深色任务栏下看不见。因此每个字形出两套，运行时按
-`SystemUsesLightTheme` 选择（见 windows/runner/taskbar_thumb_bar.cc）。
+`SystemUsesLightTheme` 选择（见 lib/platform/desktop/taskbar_theme.dart）。
 
 字形与界面一致：取 Material Symbols 的几何（skip_previous / skip_next /
 play_arrow / pause / favorite / favorite_border），圆角近似界面里的 `*_rounded`。
+输出 64×64 PNG：nativeapi 的 Image 会按当前任务栏图标尺寸缩放，64 覆盖
+100% / 150% / 200% 缩放，避免系统拉伸。
 """
 
 from __future__ import annotations
 
 import os
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 
-# 任务栏按钮的图标档位：Windows 要求图标为 SM_CXICON × SM_CYICON（100% 缩放
-# 时 32×32，150% 时 48，200% 时 64），这里把常用缩放档位全出齐，避免系统拉伸。
-SIZES = (16, 20, 24, 32, 40, 48, 64)
+# 任务栏按钮图标只输出一档 64×64：nativeapi 负责按 SM_CXICON 缩放。
+SIZE = 64
 
 # 字形颜色：亮字形给深色任务栏，暗字形给浅色任务栏。
 LIGHT_GLYPH = "#F2F2F2"
 DARK_GLYPH = "#1B1B1B"
 
-OUT_DIR = os.path.join("windows", "runner", "resources", "thumbbar")
+OUT_DIR = os.path.join("assets", "icons", "taskbar")
 
 
 def sty(color: str) -> str:
@@ -89,43 +89,17 @@ def svg(body: str) -> str:
     )
 
 
-def render_png(svg_text: str, size: int, out_path: str) -> None:
+def render_png(svg_text: str, out_path: str) -> None:
     with tempfile.NamedTemporaryFile("w", suffix=".svg", delete=False) as handle:
         handle.write(svg_text)
         svg_path = handle.name
     try:
         subprocess.run(
-            ["rsvg-convert", "-w", str(size), "-h", str(size), "-o", out_path, svg_path],
+            ["rsvg-convert", "-w", str(SIZE), "-h", str(SIZE), "-o", out_path, svg_path],
             check=True,
         )
     finally:
         os.unlink(svg_path)
-
-
-def pack_ico(png_paths: list[tuple[int, str]], out_path: str) -> None:
-    """把若干 PNG 打包成 .ico（PNG 条目，Vista+ 支持；仓库现有 app_icon.ico 同格式）。"""
-    count = len(png_paths)
-    header = struct.pack("<HHH", 0, 1, count)
-    entries = bytearray()
-    body = bytearray()
-    offset = 6 + 16 * count
-    for size, path in png_paths:
-        data = open(path, "rb").read()
-        entries += struct.pack(
-            "<BBBBHHII",
-            size if size < 256 else 0,
-            size if size < 256 else 0,
-            0,
-            0,
-            1,
-            32,
-            len(data),
-            offset,
-        )
-        body += data
-        offset += len(data)
-    with open(out_path, "wb") as handle:
-        handle.write(header + bytes(entries) + bytes(body))
 
 
 def main() -> int:
@@ -133,17 +107,11 @@ def main() -> int:
         print("需要 rsvg-convert（librsvg）", file=sys.stderr)
         return 1
     os.makedirs(OUT_DIR, exist_ok=True)
-    with tempfile.TemporaryDirectory() as work_dir:
-        for theme, color in (("dark", LIGHT_GLYPH), ("light", DARK_GLYPH)):
-            for name, body in glyphs(color).items():
-                pngs = []
-                for size in SIZES:
-                    png_path = os.path.join(work_dir, f"{name}_{theme}_{size}.png")
-                    render_png(svg(body), size, png_path)
-                    pngs.append((size, png_path))
-                out_path = os.path.join(OUT_DIR, f"{name}_{theme}.ico")
-                pack_ico(pngs, out_path)
-                print(f"wrote {out_path}")
+    for theme, color in (("dark", LIGHT_GLYPH), ("light", DARK_GLYPH)):
+        for name, body in glyphs(color).items():
+            out_path = os.path.join(OUT_DIR, f"{name}_{theme}.png")
+            render_png(svg(body), out_path)
+            print(f"wrote {out_path}")
     return 0
 
 

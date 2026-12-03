@@ -241,6 +241,15 @@ Future<DesktopStack> buildDesktopStack({
     }
   });
 
+  // 高频播放进度 → 任务栏进度条：进度通道的独立监听与托盘同步共用这个入口，
+  // 避免壳层整体重建。
+  void syncTaskbarProgress() {
+    taskbar.setProgress(
+      position: playback.position.value,
+      duration: playback.snapshot.duration,
+    );
+  }
+
   // 菜单动作全部落到既有 provider；文案 / tooltip / 菜单可用性跟随播放、
   // 收藏、语言与品牌名变化。
   void syncTray() {
@@ -260,13 +269,14 @@ Future<DesktopStack> buildDesktopStack({
     AppTray.setTooltip(
       track == null ? brand : '$brand · ${_trackTooltip(track)}',
     );
-    // Windows 任务栏缩略图按钮：同一份状态与文案（原生只在值变化时重画）。
+    // Windows 任务栏缩略图按钮：同一份状态与文案。
     taskbar.setLabels(labels);
     taskbar.setPlaybackState(
       hasTrack: track != null,
       isPlaying: snapshot.isPlaying,
     );
     taskbar.setFavorite(isFavorite);
+    syncTaskbarProgress();
     playbackMenu.sync(
       labels: labels,
       hasTrack: track != null,
@@ -282,6 +292,8 @@ Future<DesktopStack> buildDesktopStack({
   }
 
   playback.changes.addListener(syncTray);
+  // 任务栏进度走独立的高频 position 通道：4Hz tick 不进 notifyListeners。
+  playback.position.addListener(syncTaskbarProgress);
   libraryProvider.changes.addListener(syncTray);
   AppBrandingService.titleNotifier.addListener(syncTray);
   LanguageService.localeNotifier.addListener(syncTray);

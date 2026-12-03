@@ -391,7 +391,7 @@ Dart `linuxMediaSessionAppId`、`StartupWMClass` 四处相等；桌面入口 `Na
 
 - **MPRIS `CanRaise` / `CanQuit` 恒为 false，`Raise` / `Quit` 方法是 no-op**：这是
   `flutter_media_session` 当前的 Linux 实现，不是本仓缺陷。缓解：需要「唤起窗口」时用托盘
-  或再次启动应用（单实例激活路径 `window/reopen` → `WindowChrome.show()`）；需要退出时用
+  或再次启动应用（nativeapi 第二实例事件 → `WindowChrome.show()`）；需要退出时用
   应用内退出 / 托盘退出。上游跟踪另行处理，**本仓不维护 fork / vendored patch**。
 - MPRIS `LoopStatus` / `Shuffle` 的写入只触发不带目标值的媒体动作，应用无法得知目标模式，
   因此不映射成 toggle（ADR-0010）。

@@ -38,8 +38,8 @@ lib/platform/
 - 本目录也不得反向依赖 `domain` / `data` / `sources` / `playback` / `services` /
   `providers` / `pages` / `widgets` / `app` / `main.dart`：薄适配器只做投影；
 - 边界由 `test/architecture/native_interop_test.dart` 强制。
-- 阶段 0 的现存手写 FFI 白名单已清空：阶段 1 桌面（进程存活 / 前台激活 /
-  内存回收）迁入 `desktop/`；阶段 2 ABI 读取改由 `abi.dart` 承担。白名单只减
+- 阶段 0 的现存手写 FFI 白名单已清空：阶段 1 桌面（内存回收 / 任务栏主题）
+  迁入 `desktop/`；阶段 2 ABI 读取改由 `abi.dart` 承担。白名单只减
   不增，新增违规直接失败。
 - Android（阶段 2）：`tool/jnigen.dart` 生成 `android/system_interop.g.dart`。
   Kotlin 源先由 Gradle 编译（`:app:compileReleaseKotlin`）再交给 JNIgen 的

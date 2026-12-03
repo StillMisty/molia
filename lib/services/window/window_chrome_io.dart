@@ -158,8 +158,8 @@ class WindowChrome {
       // 窗口初始化失败不阻断启动：runner 仍会显示默认窗口。
       _logger.warning('窗口初始化失败：$error');
     }
-    // 三个桌面平台都可能从原生收到「恢复窗口」请求：macOS 是 Dock 点击，
-    // Linux 是 GApplication::activate，Windows 是单实例 mutex 的激活消息。
+    // 原生「恢复窗口」请求：macOS Dock 点击经窗口通道转 Dart；Linux / Windows
+    // 的第二实例由 nativeapi 事件直接路由到 [show]，与本通道无关。
     if (isSupported) _installWindowChannelHandler();
     // 显示前先摆好位置：show() 后再设置 bounds 会肉眼可见地跳一下。
     await _restoreSavedGeometry();
@@ -423,8 +423,10 @@ class WindowChrome {
   ///
   /// 平台来源：
   /// - macOS：`AppDelegate.applicationShouldHandleReopen`（Dock 点击）；
-  /// - Linux：`my_application_activate`（GApplication 单实例重复激活）；
-  /// - Windows：隐藏宿主窗口的单实例激活，以及 runner 转发的 `WM_CLOSE`。
+  /// - Windows：runner 转发的 `WM_CLOSE`（`closeRequested`）。
+  ///
+  /// Linux / Windows 的第二实例事件由 `single_instance_io.dart` 直接调用
+  /// [show]，与托盘恢复、Dock 重开走同一条路径。
   ///
   /// 与 Windows 的 Dart → 原生 `showAfterFirstFrame` / `destroy` 共用通道名，
   /// 方向相反（这是原生 → Dart），互不冲突。
@@ -642,8 +644,8 @@ class WindowChrome {
   /// 回 Dart，若这里再调 `window.close()` 会再次进入关闭策略。`destroy`
   /// 由原生投递销毁消息，避开在平台通道回调里同步拆引擎。
   ///
-  /// 单实例锁不在这里释放：它由 OS 在进程退出时自动关闭。提前释放会让
-  /// 第二实例在旧进程还在写播放会话 / 设置时抢锁启动。
+  /// 单实例锁不在这里释放：它由 nativeapi / OS 在进程退出时自动释放。提前
+  /// 释放会让第二实例在旧进程还在写播放会话 / 设置时抢锁启动。
   static Future<void> quit() async {
     if (!isSupported) return;
     _destroying = true;

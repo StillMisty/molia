@@ -62,8 +62,9 @@ Future<PlatformBootstrap> bootstrapPlatform() async {
   // - 窗口几何的恢复/保存在建窗之前就要判定，因此必须 await；
   // - 系统字体在首帧前解析好，避免先用引擎默认字体画一帧再跳变；Windows
   //   读一次注册表（毫秒级），其它平台是空操作；
-  // - 单实例（桌面）：已有实例在跑 → 请它显示主窗口后立即退出；此刻窗口还没
-  //   创建，不会闪一下再消失。其余平台 / 抢锁异常按主实例继续。
+  // - 单实例（桌面）：nativeapi 锁被拒绝 → 请主实例显示窗口后立即退出；
+  //   此刻窗口还没显示，不会闪一下再消失。其余平台 / 抢锁异常按主实例继续；
+  //   debug 构建跳过（上游 hot restart 缺陷，见 ADR-0042）。
   final windowSettingsWatch = Stopwatch()..start();
   final windowSettingsFuture =
       defaultTargetPlatform == TargetPlatform.linux ||
@@ -77,7 +78,7 @@ Future<PlatformBootstrap> bootstrapPlatform() async {
   final (_, _, instanceRole) = await (
     windowSettingsFuture,
     SystemFontsService.loadPlatformDefaultFamily(),
-    SingleInstance.acquire(),
+    SingleInstance.instance.acquire(),
   ).wait;
   markStartupStep('sub.windowSettings.load', windowSettingsWatch);
   markStartupStep('sub.window.prefix', windowPrefixWatch);

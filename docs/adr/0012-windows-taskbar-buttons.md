@@ -1,6 +1,6 @@
 # ADR-0012：Windows 任务栏缩略图按钮与应用身份（图标）
 
-- 状态：已采纳
+- 状态：已采纳（Windows 任务栏缩略图工具栏部分已被 ADR-0042 取代；应用身份 / AUMID 部分仍有效）
 - 日期：2026-10-19
 - 相关：`windows/runner/taskbar_thumb_bar.{h,cpp}`、`windows/runner/shell_identity.{h,cpp}`、
   `windows/runner/flutter_window.{h,cpp}`、`windows/runner/win32_window.cpp`、
