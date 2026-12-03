@@ -318,8 +318,11 @@
     - **debug 构建不启用单实例**：上游 nativeapi 0.6.3 的 hot restart 缺陷
       （libnativeapi/nativeapi#76）未修前，debug 跳过并记一次日志；profile / release
       才启用。不要为了「测试方便」把 debug 强制打开后忘记恢复。
-    - **失败按 primary**：锁不可用 / 不支持 / 抛错都继续启动；单实例不是启动前置
-      条件。`SingleInstance.isSupported` 仍与 `WindowChrome.isSupported` 同一平台面，
+    - **锁返回 false 无法区分占用与失败**：nativeapi 0.6.3 的 bool 返回值没有错误码，
+      「已有实例」和「锁路径创建失败」都返回 false，Dart 层一律按 secondary 退出；
+      只有后端不支持 / 监听安装失败 / 调用本身抛异常才按 primary 继续。不要写成
+      「锁不可用会按 primary 继续」——那是上游 API 尚不支持的行为。
+      `SingleInstancePolicy.supported` 仍与 `WindowChrome.isSupported` 同一平台面，
       Android / iOS 不拦第二实例。
     - **Windows 是每会话锁**：nativeapi 用 `Local\` 命名 mutex + 命名管道，同一用户
       的两个桌面会话可以各跑一个实例。这是有意接受的代价，不要改回 `Global\` 或

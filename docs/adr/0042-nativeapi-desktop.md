@@ -70,13 +70,23 @@ nativeapi 0.6.3 提供跨平台单实例锁与第二实例 IPC，以及 Windows
 2. **流程**：先安装 `ApplicationSecondInstanceEvent` 监听，再调用
    `Application.requestSingleInstanceLock`。监听早于锁，启动期间的第二实例请求
    不会丢；回调统一走 `WindowChrome.show()`（与托盘恢复、Dock 重开同一条路径，
-   不直接显示原生窗口）。转发参数本版忽略。
-3. **角色映射**：锁拒绝 → `secondary`，调用方退出；锁不可用 / 不支持 / 抛错 →
-   `primary`。单实例永远不是启动前置条件。
+   不直接显示原生窗口）。本版不向主实例转发 shell 参数，调用时固定传空列表。
+3. **角色映射与上游限制**：`Application.requestSingleInstanceLock` 只返回 bool；
+   nativeapi 0.6.3 在「已有实例」与「锁创建失败」两种情况下都返回 false
+   （POSIX `flock` / socket 失败、Windows mutex / pipe 创建失败都由包的
+   C++ 平台实现直接返回 false，见 `single_instance_posix.h` /
+   `single_instance_windows.h`；C ABI 还会把异常吞成 false），没有错误码或
+   第二次调用可以区分。因此 false
+   一律映射为 `secondary`，调用方退出；只有后端不支持、监听安装失败或调用本身
+   抛异常时才按 `primary` 继续。**不要声称「锁不可用会按 primary 继续」**：
+   锁路径真正创建失败时第二进程会退出，这是上游 API 的限制；上游暴露错误码
+   后再把可判定的失败改为 primary。
 4. **删除旧协议**：删除 Dart 文件锁、sidecar metadata、loopback 监听、进程
    存活判断、前台激活辅助、Windows Roaming 升级守卫；删除 Windows runner 的
    命名 mutex / 隐藏宿主窗口 / 激活消息，删除 Linux GApplication 唯一激活。
-   Linux runner 恒为 `G_APPLICATION_NON_UNIQUE`，第二进程由 Dart 层退出。
+   Linux runner 恒为 `G_APPLICATION_NON_UNIQUE`，第二进程由 Dart 层退出；
+   `GApplication` 注册失败会重试 NON_UNIQUE 并最终清空 application-id 兜底，
+   不把注册错误当成启动失败。
 5. **debug 跳过**：nativeapi 0.6.3 的 hot restart 缺陷（libnativeapi/nativeapi#76）
    修复前，debug 构建不启用单实例；profile / release 启用。跳过只记一次日志，
    普通 hot reload / restart 保持可用。修复上游后可以重新评估，不要提前悄悄
@@ -86,6 +96,9 @@ nativeapi 0.6.3 提供跨平台单实例锁与第二实例 IPC，以及 Windows
 
 ## 已知代价（有意接受）
 
+- **锁创建失败无法降级**：nativeapi 0.6.3 的 bool 返回值同时表示「已有实例」
+  与「锁路径创建失败」，Dart 层无法安全区分；失败时按第二实例退出，而不是
+  按 primary 继续。上游增加错误码后再补真正的降级路径。
 - **Windows 每会话一个实例**：nativeapi 的 Windows 锁是每会话命名 mutex +
   命名管道，不再跨 RDP / 多桌面会话抢每用户全局锁。两个会话可以各跑一个
   Molia，各自写自己的数据库。

@@ -80,7 +80,7 @@ void main() {
       expect(backend.requestCalls, 0);
     });
 
-    test('拿到锁是 primary，被拒绝是 secondary', () async {
+    test('拿到锁是 primary，false 一律是 secondary（上游无法区分锁失败）', () async {
       final primaryBackend = _FakeBackend(acquired: true);
       expect(
         await _instance(backend: primaryBackend).acquire(),
@@ -198,7 +198,7 @@ class _FakeBackend implements SingleInstanceBackend {
   }
 
   @override
-  bool requestLock(String identifier, {required List<String> arguments}) {
+  bool requestLock(String identifier) {
     requestCalls++;
     if (throwOnRequest) throw StateError('lock unavailable');
     lockHeld = acquired;

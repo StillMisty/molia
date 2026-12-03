@@ -77,6 +77,38 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
+// Registers the GApplication, falling back instead of treating registration as
+// a hard startup requirement.
+static gboolean register_application(GApplication* application) {
+  g_autoptr(GError) error = nullptr;
+  if (g_application_register(application, nullptr, &error)) {
+    return TRUE;
+  }
+  g_warning("Failed to register GApplication: %s",
+            error != nullptr ? error->message : "unknown error");
+  g_clear_error(&error);
+
+  // 某些桌面会话（无 session bus / 启动环境异常）会让第一次注册失败。
+  // NON_UNIQUE 不需要 D-Bus，显式重试一次；不能因为注册失败直接退出。
+  g_application_set_flags(application, G_APPLICATION_NON_UNIQUE);
+  if (g_application_register(application, nullptr, &error)) {
+    return TRUE;
+  }
+  g_warning("Failed to register non-unique GApplication: %s",
+            error != nullptr ? error->message : "unknown error");
+  g_clear_error(&error);
+
+  // 最后兜底：清掉 application-id 再注册。NON_UNIQUE 且无 id 时 GApplication
+  // 只做进程内初始化，不依赖 D-Bus；这样即使桌面环境异常也能继续建窗。
+  g_application_set_application_id(application, nullptr);
+  if (g_application_register(application, nullptr, &error)) {
+    return TRUE;
+  }
+  g_warning("Failed to register un-identified GApplication: %s",
+            error != nullptr ? error->message : "unknown error");
+  return FALSE;
+}
+
 // Implements GApplication::local_command_line.
 static gboolean my_application_local_command_line(GApplication* application,
                                                   gchar*** arguments,
@@ -85,11 +117,11 @@ static gboolean my_application_local_command_line(GApplication* application,
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
 
-  g_autoptr(GError) error = nullptr;
-  if (!g_application_register(application, nullptr, &error)) {
-    g_warning("Failed to register GApplication: %s", error->message);
-    *exit_status = 1;
-    return TRUE;
+  if (!register_application(application)) {
+    // 单实例 / 注册错误不能阻止应用启动。GApplication 未注册时 activate 会
+    // 被 GLib 忽略，但这里仍统一走 activate 路径并正常返回，不把注册失败
+    // 当成 fatal；完整失败细节留在上面的 warning 里。
+    g_warning("GApplication registration failed; continuing to activate");
   }
 
   g_application_activate(application);

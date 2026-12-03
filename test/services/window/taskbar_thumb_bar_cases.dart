@@ -257,6 +257,65 @@ void main() {
       'assets/icons/taskbar/play_dark.png',
     );
   });
+
+  group('按钮与 spec 配对', () {
+    List<TaskbarButtonSpec> specs() => taskbarButtonsFor(
+      labels: labels,
+      hasTrack: true,
+      isPlaying: true,
+      isFavorite: false,
+    );
+
+    test('数量一致时按顺序配对', () {
+      final pairs = pairTaskbarButtons(
+        specs: specs(),
+        buttons: const ['favorite', 'previous', 'playPause', 'next'],
+      );
+
+      expect(pairs, hasLength(4));
+      expect(pairs.map((pair) => pair.button), [
+        'favorite',
+        'previous',
+        'playPause',
+        'next',
+      ]);
+      expect(pairs.map((pair) => pair.spec.action), [
+        TaskbarButtonAction.favorite,
+        TaskbarButtonAction.previous,
+        TaskbarButtonAction.playPause,
+        TaskbarButtonAction.next,
+      ]);
+    });
+
+    test('任一按钮创建失败时返回空列表，调用方整体回滚', () {
+      final pairs = pairTaskbarButtons(
+        specs: specs(),
+        buttons: const ['favorite', 'previous', 'playPause'],
+      );
+
+      expect(pairs, isEmpty, reason: '缺一个按钮时不能留下错位的部分配对');
+    });
+
+    test('主题刷新按配对读取图标，不会串到相邻按钮', () {
+      final pairs = pairTaskbarButtons(
+        specs: specs(),
+        buttons: const ['favorite', 'previous', 'playPause', 'next'],
+      );
+
+      expect(taskbarThemeIconAssets(pairs: pairs, lightTaskbar: false), [
+        'assets/icons/taskbar/favorite_dark.png',
+        'assets/icons/taskbar/previous_dark.png',
+        'assets/icons/taskbar/pause_dark.png',
+        'assets/icons/taskbar/next_dark.png',
+      ]);
+      expect(taskbarThemeIconAssets(pairs: pairs, lightTaskbar: true), [
+        'assets/icons/taskbar/favorite_light.png',
+        'assets/icons/taskbar/previous_light.png',
+        'assets/icons/taskbar/pause_light.png',
+        'assets/icons/taskbar/next_light.png',
+      ]);
+    });
+  });
 }
 
 class _FakeHost implements TaskbarButtonsHost {

@@ -116,7 +116,7 @@ class TaskbarThumbBar {
 
   /// 高频播放进度；[duration] 未知 / 为 0 时不显示任务栏进度条。
   ///
-  /// 量化与去重都在这里完成：4Hz 的 position 通道不会变成同样频率的原生调用。
+  /// 量化与去重由 [taskbarProgressFor] 完成，本层只负责在状态变化时同步。
   void setProgress({required Duration position, required Duration duration}) {
     if (!_host.isSupported) return;
     if (_position == position && _duration == duration) return;
@@ -215,12 +215,10 @@ class NativeTaskbarButtonsHost implements TaskbarButtonsHost {
   static const Duration _themeRefreshInterval = Duration(seconds: 30);
 
   WindowTaskbar? _taskbar;
-  final List<TaskbarThumbnailButton> _buttons = <TaskbarThumbnailButton>[];
-  final List<ListenerId> _buttonListeners = <ListenerId>[];
+  final List<_ButtonHandle> _handles = <_ButtonHandle>[];
   final Map<int, TaskbarButtonAction> _actionsById =
       <int, TaskbarButtonAction>{};
   final Map<String, Image> _images = <String, Image>{};
-  List<TaskbarButtonSpec> _specs = const <TaskbarButtonSpec>[];
 
   void Function(TaskbarButtonAction action)? _onAction;
   bool? _lightTaskbar;
@@ -261,24 +259,25 @@ class NativeTaskbarButtonsHost implements TaskbarButtonsHost {
       _attach(buttons);
       return;
     }
-    if (_buttons.length != buttons.length || _actionsChanged(buttons)) {
+    if (_handles.length != buttons.length || _actionsChanged(buttons)) {
       _attach(buttons);
       return;
     }
 
-    final previous = _specs;
     try {
       for (var index = 0; index < buttons.length; index++) {
         final spec = buttons[index];
-        final old = index < previous.length ? previous[index] : null;
-        final button = _buttons[index];
-        if (old?.tooltip != spec.tooltip) button.tooltip = spec.tooltip;
-        if (old?.enabled != spec.enabled) button.isEnabled = spec.enabled;
-        if (old?.icon != spec.icon) {
-          button.icon = _imageFor(spec.icon, _lightTaskbar ?? false);
+        final handle = _handles[index];
+        final old = handle.spec;
+        if (old.tooltip != spec.tooltip) handle.button.tooltip = spec.tooltip;
+        if (old.enabled != spec.enabled) {
+          handle.button.isEnabled = spec.enabled;
         }
+        if (old.icon != spec.icon) {
+          handle.button.icon = _imageFor(spec.icon, _lightTaskbar ?? false);
+        }
+        handle.spec = spec;
       }
-      _specs = List<TaskbarButtonSpec>.of(buttons);
     } catch (error) {
       _logger.fine('任务栏按钮更新失败：$error');
     }
@@ -286,7 +285,7 @@ class NativeTaskbarButtonsHost implements TaskbarButtonsHost {
 
   bool _actionsChanged(List<TaskbarButtonSpec> buttons) {
     for (var index = 0; index < buttons.length; index++) {
-      if (_specs[index].action != buttons[index].action) return true;
+      if (_handles[index].spec.action != buttons[index].action) return true;
     }
     return false;
   }
@@ -311,28 +310,54 @@ class NativeTaskbarButtonsHost implements TaskbarButtonsHost {
       _taskbar = taskbar;
       _lightTaskbar = systemUsesLightTaskbar();
 
+      // 先全部创建再统一挂载：任一按钮失败就整体回滚，避免留下「部分按钮」
+      // 让后续主题刷新按错位的下标串图标。
+      final created =
+          <({TaskbarThumbnailButton button, ListenerId listener})>[];
       for (final spec in buttons) {
         final image = _imageFor(spec.icon, _lightTaskbar!);
         final button = TaskbarThumbnailButton.create(image, spec.tooltip);
         if (button == null) {
           _logger.fine('任务栏按钮创建失败：${spec.action}');
-          continue;
+          break;
         }
-        button.isEnabled = spec.enabled;
-        _actionsById[button.id] = spec.action;
-        _buttonListeners.add(
-          button.addListener((event) {
+        created.add((
+          button: button,
+          listener: button.addListener((event) {
             if (event is! TaskbarThumbnailButtonClickedEvent) return;
             final action = _actionsById[event.buttonId];
             if (action != null) _onAction?.call(action);
           }),
+        ));
+      }
+
+      final pairs = pairTaskbarButtons(specs: buttons, buttons: created);
+      if (pairs.isEmpty) {
+        _disposeCreated(created);
+        return;
+      }
+
+      final handles = <_ButtonHandle>[];
+      for (final pair in pairs) {
+        final button = pair.button.button;
+        button.isEnabled = pair.spec.enabled;
+        _actionsById[button.id] = pair.spec.action;
+        handles.add(
+          _ButtonHandle(
+            button: button,
+            spec: pair.spec,
+            listenerId: pair.button.listener,
+          ),
         );
-        _buttons.add(button);
         if (!taskbar.addThumbnailButton(button)) {
-          _logger.fine('任务栏按钮添加失败：${spec.action}');
+          _logger.fine('任务栏按钮添加失败：${pair.spec.action}');
+          _clearTaskbarButtons(taskbar);
+          _disposeCreated(created);
+          _actionsById.clear();
+          return;
         }
       }
-      _specs = List<TaskbarButtonSpec>.of(buttons);
+      _handles.addAll(handles);
       _applyProgress(taskbar, _progress);
       _startThemeWatch();
     } catch (error) {
@@ -392,27 +417,42 @@ class NativeTaskbarButtonsHost implements TaskbarButtonsHost {
       image.dispose();
     }
     _images.clear();
-    _specs = const <TaskbarButtonSpec>[];
     _onAction = null;
     _lightTaskbar = null;
   }
 
   void _clearButtons(WindowTaskbar taskbar) {
+    _clearTaskbarButtons(taskbar);
+    for (final handle in _handles) {
+      _disposeButton(handle.button, handle.listenerId);
+    }
+    _handles.clear();
+    _actionsById.clear();
+  }
+
+  void _clearTaskbarButtons(WindowTaskbar taskbar) {
     try {
       taskbar.clearThumbnailButtons();
     } catch (_) {
       // 任务栏已被 shell 重建：旧按钮随旧任务栏消失。
     }
-    for (var index = 0; index < _buttons.length; index++) {
-      final button = _buttons[index];
-      if (index < _buttonListeners.length) {
-        button.removeListener(_buttonListeners[index]);
-      }
-      button.dispose();
+  }
+
+  void _disposeCreated(
+    List<({TaskbarThumbnailButton button, ListenerId listener})> created,
+  ) {
+    for (final item in created) {
+      _disposeButton(item.button, item.listener);
     }
-    _buttons.clear();
-    _buttonListeners.clear();
-    _actionsById.clear();
+  }
+
+  void _disposeButton(TaskbarThumbnailButton button, ListenerId listener) {
+    try {
+      button.removeListener(listener);
+    } catch (_) {
+      // 按钮已随旧任务栏销毁：listener 也随之失效。
+    }
+    button.dispose();
   }
 
   Image? _imageFor(TaskbarButtonIcon icon, bool lightTaskbar) {
@@ -441,16 +481,34 @@ class NativeTaskbarButtonsHost implements TaskbarButtonsHost {
   }
 
   void _refreshThemeIcons() {
-    if (_taskbar == null) return;
-    final light = systemUsesLightTaskbar();
-    if (light == _lightTaskbar) return;
-    _lightTaskbar = light;
     try {
-      for (var index = 0; index < _buttons.length; index++) {
-        _buttons[index].icon = _imageFor(_specs[index].icon, light);
+      if (_taskbar == null) return;
+      final light = systemUsesLightTaskbar();
+      if (light == _lightTaskbar) return;
+      _lightTaskbar = light;
+      for (final handle in _handles) {
+        handle.button.icon = _imageFor(handle.spec.icon, light);
       }
     } catch (error) {
       _logger.fine('任务栏主题图标更新失败：$error');
     }
   }
+}
+
+/// 一个已挂载按钮与它的 spec / listener 的配对。
+///
+/// 任务栏按钮创建可能部分失败；所有更新、主题刷新与清理都走配对对象，
+/// 不再用两个平行 List 的下标对齐。
+class _ButtonHandle {
+  _ButtonHandle({
+    required this.button,
+    required this.spec,
+    required this.listenerId,
+  });
+
+  final TaskbarThumbnailButton button;
+  final ListenerId listenerId;
+
+  /// 当前按钮状态；字段级 diff 与主题刷新都读这里。
+  TaskbarButtonSpec spec;
 }

@@ -159,7 +159,7 @@ class WindowChrome {
       _logger.warning('窗口初始化失败：$error');
     }
     // 原生「恢复窗口」请求：macOS Dock 点击经窗口通道转 Dart；Linux / Windows
-    // 的第二实例由 nativeapi 事件直接路由到 [show]，不再走窗口通道。
+    // 的第二实例由 nativeapi 事件直接路由到 [show]，与本通道无关。
     if (isSupported) _installWindowChannelHandler();
     // 显示前先摆好位置：show() 后再设置 bounds 会肉眼可见地跳一下。
     await _restoreSavedGeometry();

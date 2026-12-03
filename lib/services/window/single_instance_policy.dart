@@ -42,8 +42,11 @@ abstract interface class SingleInstanceBackend {
   /// 先装第二实例监听，再请求锁（启动期间的第二实例请求不能丢）。
   Future<void> installSecondInstanceListener(void Function() onSecondInstance);
 
-  /// true = 本进程拿到锁；false = 已有实例。
-  bool requestLock(String identifier, {required List<String> arguments});
+  /// true = 本进程拿到锁；false = 已有实例（或上游锁创建失败，无法区分）。
+  ///
+  /// nativeapi 0.6.3 的 `requestSingleInstanceLock` 只有 bool 返回值：锁被占用
+  /// 与锁路径创建失败都返回 false，调用方不能据此降级。
+  bool requestLock(String identifier);
 
   /// 幂等：移除监听并释放锁。
   void release();

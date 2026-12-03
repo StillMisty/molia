@@ -39,14 +39,22 @@ class TaskbarButtonSpec {
   int get hashCode => Object.hash(action, icon, tooltip, enabled);
 }
 
-/// 任务栏进度状态；本次只使用「无进度」与「正常播放进度」。
-enum TaskbarProgressMode { none, normal }
+/// 任务栏进度状态；当前实现只使用「无进度」与「正常播放进度」。
+enum TaskbarProgressMode {
+  /// 不显示进度条。
+  none,
 
+  /// 显示确定进度；值见 [TaskbarProgress.value]。
+  normal,
+}
+
+/// 任务栏进度条状态与 0–1 的进度值。
 class TaskbarProgress {
   const TaskbarProgress.none() : mode = TaskbarProgressMode.none, value = 0;
 
   const TaskbarProgress.normal(this.value) : mode = TaskbarProgressMode.normal;
 
+  /// 当前进度状态。
   final TaskbarProgressMode mode;
 
   /// 0–1；[mode] 为 [TaskbarProgressMode.none] 时不参与绘制。
@@ -100,6 +108,43 @@ List<TaskbarButtonSpec> taskbarButtonsFor({
     ),
   ];
 }
+
+/// 一个原生按钮与它对应 spec 的配对。
+///
+/// 任务栏按钮可能创建失败；调用方必须以配对对象为准，不能用两个平行列表的
+/// 下标互相索引，否则缺号后会把后续按钮写成前一个按钮的图标。
+class TaskbarButtonPair<T> {
+  const TaskbarButtonPair({required this.button, required this.spec});
+
+  final T button;
+  final TaskbarButtonSpec spec;
+}
+
+/// 把同序的 [buttons] 与 [specs] 配对。
+///
+/// 数量不一致说明有按钮没创建成功，返回空列表让调用方整体回滚；不返回部分
+/// 配对，避免调用方继续用错位的下标刷新主题图标。
+List<TaskbarButtonPair<T>> pairTaskbarButtons<T>({
+  required List<TaskbarButtonSpec> specs,
+  required List<T> buttons,
+}) {
+  if (specs.length != buttons.length) {
+    return <TaskbarButtonPair<T>>[];
+  }
+  return <TaskbarButtonPair<T>>[
+    for (var index = 0; index < specs.length; index++)
+      TaskbarButtonPair<T>(button: buttons[index], spec: specs[index]),
+  ];
+}
+
+/// 主题变化时每个按钮应使用的图标资产名；只按配对对象读取 spec。
+List<String> taskbarThemeIconAssets<T>({
+  required List<TaskbarButtonPair<T>> pairs,
+  required bool lightTaskbar,
+}) => <String>[
+  for (final pair in pairs)
+    taskbarIconAssetName(pair.spec.icon, lightTaskbar: lightTaskbar),
+];
 
 /// 任务栏进度：无曲目 / 时长未知时为 none。
 ///

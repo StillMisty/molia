@@ -12,8 +12,10 @@ import 'window_chrome.dart';
 /// 桌面单实例：nativeapi 锁 + 第二实例 IPC 的 Dart 适配层。
 ///
 /// 只保留两个角色：拿到锁的主实例继续启动；锁被拒绝的第二实例请主实例显示
-/// 窗口后退出。锁不可用 / 抛错一律按主实例继续——单实例不能成为启动前置
-/// 条件。
+/// 窗口后退出。nativeapi 0.6.3 的 `requestSingleInstanceLock` 用同一个 false
+/// 表示「已有实例」和「锁创建失败」，没有错误码可区分，因此 false 一律按
+/// secondary 处理。后端不支持 / 监听安装失败 / 调用抛异常仍按 primary 继续：
+/// 这些是明确可判定的「功能不可用」，不是锁冲突。
 class SingleInstance {
   SingleInstance({
     SingleInstanceBackend? backend,
@@ -68,20 +70,20 @@ class SingleInstance {
     }
 
     try {
-      final acquired = _backend.requestLock(
-        identifier,
-        arguments: const <String>[],
-      );
+      final acquired = _backend.requestLock(identifier);
       if (!acquired) {
-        _logger.info('已有实例在运行，第二实例退出');
+        // 上游限制：false 也可能是锁创建失败（文件系统 / 权限 / 原生错误），
+        // nativeapi 不暴露错误码，无法与「已有实例」区分。
+        _logger.info('已有实例在运行（或上游锁不可用），第二实例退出');
         return SingleInstanceRole.secondary;
       }
       _holdsLock = true;
       _logger.info('单实例：本进程为主实例（pid $pid）');
       return SingleInstanceRole.primary;
     } catch (error) {
-      // 锁不可用（文件系统 / 权限 / 原生未实现）不能阻断启动。
-      _logger.warning('单实例锁请求失败，按主实例继续：$error');
+      // 调用本身抛错（原生未实现 / FFI 异常）可以明确判定为功能不可用：
+      // 单实例不能阻断启动，按主实例继续。
+      _logger.warning('单实例锁调用异常，按主实例继续：$error');
       return SingleInstanceRole.primary;
     }
   }
@@ -136,7 +138,7 @@ class SingleInstance {
 ///
 /// 标识固定使用 [SingleInstance.identifier]，与 Windows AUMID / Linux desktop
 /// 文件一致。Windows 的 nativeapi 锁是每会话命名 mutex + 命名管道；POSIX 是
-/// flock + Unix socket。每会话限制是本次迁移接受的代价（见 ADR-0042）。
+/// flock + Unix socket。每会话限制是当前实现接受的代价（见 ADR-0042）。
 class NativeSingleInstanceBackend implements SingleInstanceBackend {
   static final Logger _logger = Logger('molia.single_instance_native');
 
@@ -157,10 +159,11 @@ class NativeSingleInstanceBackend implements SingleInstanceBackend {
   }
 
   @override
-  bool requestLock(String identifier, {required List<String> arguments}) {
+  bool requestLock(String identifier) {
+    // 本版不向主实例转发 shell 参数，固定传空列表（ADR-0042）。
     final acquired = Application.instance.requestSingleInstanceLock(
       identifier,
-      arguments,
+      const <String>[],
     );
     _locked = acquired;
     return acquired;
