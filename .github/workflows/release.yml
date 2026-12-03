@@ -382,12 +382,11 @@ jobs:
   apple:
     name: Apple（iOS + macOS）
     needs: prepare
-    # 合成一个 job，只申请一次 macOS arm64 runner：GitHub 的 arm64 容量不足时，
-    # 两个并发 macOS job 会有一个排队超过 15 分钟被取消（beta.8 前两次发布）。
-    # 必须用 macos-latest（Xcode 26）：connectivity_plus 的
-    # NWPath.isUltraConstrained 需要 macOS 26 SDK，Intel 镜像的 Xcode 16.4
-    # 编不过。
-    runs-on: macos-latest
+    # 合成一个 job，只申请一次 macOS runner。用 macOS 26 Intel 而不是
+    # macos-latest：arm64 容量不足时排队 15 分钟会被取消（beta.8 前两次发布）；
+    # 同时又不能用 macos-15-intel，因为 connectivity_plus 的
+    # NWPath.isUltraConstrained 需要 Xcode 26 / macOS 26 SDK。
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
