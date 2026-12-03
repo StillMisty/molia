@@ -35,7 +35,6 @@ import '../../widgets/library_browse_view.dart';
 import '../../widgets/local_audio_import.dart' show importLocalAudioFilesFlow;
 import '../../widgets/row_actions.dart';
 import '../../widgets/track_row.dart';
-import '../../widgets/track_table_header.dart';
 import 'favorites_actions.dart';
 
 /// 正文列表 / 表格分支的输入。
@@ -149,11 +148,14 @@ Widget buildFavoritesCollectionBody(
 }
 
 /// 列表 / 表格正文。表格列只在内容宽足够时出现（[columnSpec] 非空）。
+///
+/// 收藏页不渲染表头行：歌手 / 专辑 / 时长这些列的内容本身自明，表头只会
+/// 多占一条行高。行内列与列宽仍由 [FavoritesBodyData.columnSpec] 决定。
 Widget buildFavoritesBody(BuildContext context, FavoritesBodyData data) {
   final rowSurface = TrackRowSurface(tableSpec: data.columnSpec);
   // 窄窗口：简洁双行列表（历史播放时间进副标题）。宽窗口：表格列填满
   // 行中段，避免标题与行尾时长之间留出大片空白。
-  final body = CollectionTrackList<CollectionRow>(
+  return CollectionTrackList<CollectionRow>(
     controller: data.controller,
     rows: data.rows,
     keyOf: (row) => ValueKey<String>(row.key),
@@ -169,21 +171,6 @@ Widget buildFavoritesBody(BuildContext context, FavoritesBodyData data) {
     surface: rowSurface,
     itemBuilder: (context, row, index) =>
         buildFavoritesRow(context, data, row, index, rowSurface),
-  );
-  // 表头固定在滚动区之上（与搜索页同一口径）：列标题不随列表滚走，
-  // 列与行内列同宽同左缘。空列表（含被搜索过滤空）不给表头。
-  if (data.columnSpec == null || data.view.visibleCount == 0) return body;
-  final horizontalPadding = context
-      .layoutType(ResponsivePageType.browse)
-      .horizontalPadding;
-  return Column(
-    children: [
-      Padding(
-        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-        child: TrackTableHeader(spec: data.columnSpec!),
-      ),
-      Expanded(child: body),
-    ],
   );
 }
 

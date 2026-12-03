@@ -157,15 +157,18 @@ void main() {
     expect(find.text(l10n.localCacheCheckDone), findsOneWidget);
   });
 
-  testWidgets('840 宽按阈值显示表格列，仍只用标题弹层', (tester) async {
+  testWidgets('840 宽保留行内列但不渲染表头，仍只用标题弹层', (tester) async {
     await pumpFavorites(tester, size: const Size(840, 900));
 
-    expect(find.byType(TrackTableHeader), findsOneWidget);
-    expect(find.text(l10n.tableColumnArtist), findsOneWidget);
-    expect(find.text(l10n.tableColumnAlbum), findsOneWidget);
-    expect(find.text(l10n.tableColumnDuration), findsOneWidget);
-    // 收藏页没有「播放时间」列（只有播放历史集合才有）。
+    // 收藏页不再有表头行：列标题一个都不渲染。
+    expect(find.byType(TrackTableHeader), findsNothing);
+    expect(find.text(l10n.tableColumnArtist), findsNothing);
+    expect(find.text(l10n.tableColumnAlbum), findsNothing);
+    expect(find.text(l10n.tableColumnDuration), findsNothing);
     expect(find.text(l10n.tableColumnPlayedAt), findsNothing);
+    // 行内列仍在：歌手 / 专辑值照常显示。
+    expect(find.text('Perf Artist 0'), findsOneWidget);
+    expect(find.text('Perf Album 0'), findsOneWidget);
     // 宽屏表格列不恢复合集左栏与常驻模式切换行。
     expect(find.byKey(const Key('collectionSplitView')), findsNothing);
     expect(find.byKey(const Key('favoritesHeaderOverflow')), findsOneWidget);
