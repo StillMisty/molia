@@ -9,8 +9,8 @@ import '../theme/motion_policy.dart';
 import '../utils/duration_text.dart';
 import 'responsive.dart';
 import 'card_list_surface.dart';
-import 'current_track_cover.dart';
 import 'playback_selectors.dart';
+import 'playing_indicator.dart';
 import 'row_extent.dart';
 import 'track_artwork.dart';
 
@@ -342,12 +342,7 @@ class TrackRow extends ConsumerWidget {
         child: LayoutBuilder(
           builder: (context, constraints) => Row(
             children: [
-              _buildLeading(
-                context,
-                scheme,
-                isCurrent: isCurrent,
-                isPlaying: isPlaying,
-              ),
+              _buildLeading(context, scheme),
               SizedBox(width: gap),
               Expanded(
                 child: tableSpec == null
@@ -356,6 +351,8 @@ class TrackRow extends ConsumerWidget {
                         contentColor: contentColor,
                         supportingColor: supportingColor,
                         artistLinks: artistLinks,
+                        isCurrent: isCurrent,
+                        isPlaying: isPlaying,
                       )
                     // 标题列上限（[TrackRowColumnSpec.titleMaxWidth]）：
                     // Align 先把 Expanded 的紧约束放松，ConstrainedBox 的上限
@@ -367,11 +364,11 @@ class TrackRow extends ConsumerWidget {
                           constraints: BoxConstraints(
                             maxWidth: tableSpec.titleMaxWidth,
                           ),
-                          child: Text(
-                            model.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: type.bodyLarge.copyWith(color: contentColor),
+                          child: _buildTitleLine(
+                            type: type,
+                            contentColor: contentColor,
+                            isCurrent: isCurrent,
+                            isPlaying: isPlaying,
                           ),
                         ),
                       ),
@@ -479,16 +476,18 @@ class TrackRow extends ConsumerWidget {
     required Color contentColor,
     required Color supportingColor,
     required List<TrackRowArtist>? artistLinks,
+    required bool isCurrent,
+    required bool isPlaying,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          model.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: type.bodyLarge.copyWith(color: contentColor),
+        _buildTitleLine(
+          type: type,
+          contentColor: contentColor,
+          isCurrent: isCurrent,
+          isPlaying: isPlaying,
         ),
         if (artistLinks != null && artistLinks.isNotEmpty)
           _ArtistLinks(
@@ -502,6 +501,41 @@ class TrackRow extends ConsumerWidget {
             overflow: TextOverflow.ellipsis,
             style: type.bodyMedium.copyWith(color: supportingColor),
           ),
+      ],
+    );
+  }
+
+  /// 标题行：当前曲目在歌名左侧内联三柱均衡器（不压封面角落）。
+  ///
+  /// 播放态标识与发现页推荐卡（`AiDjCarouselTitle`）同一做法：裸三柱 +
+  /// 6dp 间距，颜色跟随标题；暂停时停在当前相位。多选勾选态让出位置
+  /// （选中行只留封面蒙版 + 勾选），队列等「selected 只表达高亮」的
+  /// 行（`showCheckWhenSelected == false`）仍显示。
+  Widget _buildTitleLine({
+    required M3ETypeScale type,
+    required Color contentColor,
+    required bool isCurrent,
+    required bool isPlaying,
+  }) {
+    final title = Text(
+      model.title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: type.bodyLarge.copyWith(color: contentColor),
+    );
+    final showsCheck = model.selected && surface.showCheckWhenSelected;
+    if (!isCurrent || showsCheck) return title;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AnimatedPlayingIndicator(
+          isPlaying: isPlaying,
+          size: 12,
+          color: contentColor,
+        ),
+        const SizedBox(width: 6),
+        // 长标题在标题格 / 双行剩余宽内省略，不因音柱把行撑宽。
+        Flexible(child: title),
       ],
     );
   }
@@ -543,23 +577,17 @@ class TrackRow extends ConsumerWidget {
   /// 缩略图 + 多选蒙版。
   ///
   /// 多选时封面留在前导槽里，选中态只在封面上盖一层与行底色同源的蒙版 +
-  /// 勾选，而不是用勾选图标替换封面：缩略图始终可辨。当前曲目的封面角标
-  /// 在勾选态让位（不叠播放音柱），标题主色仍表达当前曲目。
+  /// 勾选，而不是用勾选图标替换封面：缩略图始终可辨。播放态音柱在歌名
+  /// 左侧（见 [_buildTitleLine]），封面角落不再叠角标。
   ///
   /// 自定义封面 / 默认封面订阅收在 [TrackArtwork] 内：行内不再自己听
   /// revision，选择 / 恢复封面后不换行也会立即换图。
-  Widget _buildLeading(
-    BuildContext context,
-    M3EColorScheme scheme, {
-    required bool isCurrent,
-    required bool isPlaying,
-  }) {
-    final bool showsCheck = model.selected && surface.showCheckWhenSelected;
+  Widget _buildLeading(BuildContext context, M3EColorScheme scheme) {
     final bool hasCover =
         (model.coverUrl?.isNotEmpty ?? false) ||
         (model.effectiveCoverKey?.isNotEmpty ?? false);
     final IconData? placeholderIcon = model.placeholderIcon;
-    final Widget artwork = placeholderIcon != null && !hasCover
+    final Widget cover = placeholderIcon != null && !hasCover
         ? _buildPlaceholderIcon(scheme, placeholderIcon)
         : TrackArtwork(
             coverKey: model.effectiveCoverKey,
@@ -573,15 +601,6 @@ class TrackRow extends ConsumerWidget {
                 .colorScheme
                 .surfaceContainerHighest,
           );
-    final Widget cover = isCurrent && !showsCheck
-        ? CurrentTrackCover(
-            cover: artwork,
-            size: surface.coverSize,
-            isPlaying: isPlaying,
-            // 只有当前曲目会构建这一层；播放中让角标恢复起伏，暂停自动停。
-            animate: true,
-          )
-        : artwork;
     if (!surface.showCheckWhenSelected) return cover;
     // 前导槽按封面尺寸固定：蒙版与勾选叠在封面之上，不换子项，槽宽不随
     // 选中态变化（标题与表格列因此不左右移动，表头仍按封面尺寸对齐）。

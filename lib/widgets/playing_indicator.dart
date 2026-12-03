@@ -11,7 +11,7 @@ import '../theme/motion_policy.dart';
 /// 的播放状态；用 `AnimatedIcon` / 位移动画拼图标会让每一帧都重建组件树。
 /// 自绘只把 [progress] 交给 painter，动画值变化只重绘这个 12dp 小区域。
 ///
-/// 为什么包 [RepaintBoundary]：角徽在曲目行封面上、裸三柱在推荐卡文字行里，
+/// 为什么包 [RepaintBoundary]：角徽在 AI 推荐行封面上、裸三柱在歌名行里，
 /// 父级都会因播放进度、列表滚动等频繁重建；边界把重绘隔离在指示器内，
 /// 不带着封面和整行一起提交。
 ///
@@ -147,8 +147,8 @@ class _AnimatedPlayingIndicatorState extends State<AnimatedPlayingIndicator>
 
 /// 当前曲目的封面角徽：圆形底 + 三柱均衡器。
 ///
-/// 只留给封面上的状态位（曲目行 / AI 页列表）；发现页推荐卡的播放态
-/// 改用 [AnimatedPlayingIndicator] 内联在歌名行，避免角徽压在封面角落。
+/// 只留给 AI 推荐列表的封面状态位；曲目行与发现页推荐卡的播放态改用
+/// [AnimatedPlayingIndicator] 内联在歌名左侧，避免角徽压在封面角落。
 /// - [RepaintBoundary] 隔离小区域的重绘（见 [PlayingIndicator]）。
 class AnimatedPlayingBadge extends StatelessWidget {
   const AnimatedPlayingBadge({

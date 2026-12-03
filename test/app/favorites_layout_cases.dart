@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/domain/models/local_cache_index.dart';
+import 'package:molia/domain/models/playback.dart';
+import 'package:molia/domain/models/track.dart';
 import 'package:molia/domain/ports/local_cache_index.dart';
 import 'package:molia/l10n/app_localizations.dart';
 import 'package:molia/app/bootstrap/app_runtime.dart';
@@ -11,6 +13,8 @@ import 'package:molia/services/cache_service.dart';
 import 'package:molia/services/download/download_records.dart';
 import 'package:molia/services/local_cache_index_store.dart';
 import 'package:molia/widgets/app_search_bar.dart';
+import 'package:molia/widgets/current_track_cover.dart';
+import 'package:molia/widgets/playing_indicator.dart';
 import 'package:molia/widgets/track_table_header.dart';
 
 import '../support/perf_app_harness.dart';
@@ -174,6 +178,58 @@ void main() {
     expect(find.byKey(const Key('favoritesHeaderOverflow')), findsOneWidget);
     expect(find.byKey(const Key('favoritesModeSwitch')), findsNothing);
   });
+
+  // 当前曲目的播放音柱在歌名左侧；封面角落不再叠圆形角徽。
+  for (final width in [500.0, 840.0]) {
+    testWidgets('${width.toInt()} 宽：当前曲目音柱在歌名左侧', (tester) async {
+      final backend = await pumpPerfApp(
+        tester,
+        desktopShell: false,
+        favoritesCount: 5,
+        size: Size(width, 900),
+      );
+      final track = Track(
+        id: TrackId('perf', 'song-0'),
+        title: 'Performance Track 0',
+        artists: [Artist(name: 'Perf Artist 0')],
+        album: 'Perf Album 0',
+        duration: const Duration(minutes: 3),
+        origin: TrackOrigin.lx,
+      );
+      backend.emit(
+        PlaybackSnapshot(
+          current: track,
+          queue: [track],
+          currentIndex: 0,
+          isPlaying: true,
+          duration: const Duration(minutes: 3),
+        ),
+      );
+      await tester.pump();
+
+      final row = find.byKey(const ValueKey<String>('perf:song-0'));
+      final indicator = find.descendant(
+        of: row,
+        matching: find.byType(AnimatedPlayingIndicator),
+      );
+      expect(indicator, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.byType(CurrentTrackCover)),
+        findsNothing,
+      );
+
+      final indicatorX = tester.getTopLeft(indicator).dx;
+      final titleX = tester
+          .getTopLeft(
+            find.descendant(
+              of: row,
+              matching: find.text('Performance Track 0'),
+            ),
+          )
+          .dx;
+      expect(indicatorX, lessThan(titleX), reason: '音柱应在歌名左侧');
+    });
+  }
 
   // 窄窗口版式特征化：标题行、搜索行、多选栏都不溢出，且不误出表格表头。
   //
