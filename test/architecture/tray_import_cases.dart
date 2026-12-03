@@ -11,6 +11,8 @@ void main() {
   const allowedPaths = <String>{
     'lib/services/window/app_tray_io.dart',
     'lib/services/window/display_areas_io.dart',
+    'lib/services/window/single_instance_io.dart',
+    'lib/services/window/taskbar_thumb_bar_io.dart',
     'lib/services/window/window_chrome_io.dart',
     'lib/services/global_hotkeys_io.dart',
   };

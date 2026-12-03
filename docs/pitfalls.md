@@ -303,26 +303,36 @@
     `windows/CMakeLists.txt` 里为 `permission_handler_windows` 加的 MSVC
     `/await` 消音宏（`_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS`）
     也一并删除。若将来重新引入权限库，必须先在 Windows 上确认定位指示器不再常驻。
-41. **桌面窗口「先建不显」与强制单实例是配套的，动其中一条要看另一条**：
+41. **桌面窗口「先建不显」与 nativeapi 单实例是配套的，动其中一条要看另一条**：
     `WindowChrome.ensureInitialized()` 只建窗（隐藏标题栏 + 恢复几何）不 `show`，
     窗口由 `main()` 的首帧回调 `WindowChrome.show()` 亮出（runApp 前的装配有几百 ms，
     先显示会让用户盯空白窗），并挂 5s 超时兜底（装配异常时窗口也一定出现）。
-    强制单实例是**两层**：Windows / Linux runner 的 mutex / GApplication 负责
-    引擎启动前退出第二实例并请求激活；Dart 文件锁（`single_instance*.dart`）是
-    每用户跨会话的最终仲裁 + macOS 直接执行二进制的兜底。因此
-    `SingleInstance.isSupported` 必须与 `WindowChrome.isSupported` 同一平台面：
-    窗口能力缺失的平台（Android / iOS）上若仍拦第二实例，用户会「点了图标什么都不发生」。
-    所有原生激活最终都转窗口通道 `reopen` → `WindowChrome.show()`，不能只让平台
-    直接显示原生窗口：托盘休眠期间界面是占位树，原生直接显示会是一扇空窗。
-    - macOS：Dock 点击走 `AppDelegate.applicationShouldHandleReopen`；
-    - Linux：`GApplication::activate`；
-    - Windows：隐藏宿主窗口收到单实例 mutex 的注册消息。
+    单实例只剩一层：`SingleInstance` 先装 nativeapi
+    `ApplicationSecondInstanceEvent` 监听，再调
+    `Application.requestSingleInstanceLock('top.stillmisty.molia')`。锁被拒绝即
+    secondary，请主实例走 `WindowChrome.show()`（与托盘恢复 / Dock 重开同一条路径），
+    不能直接显示原生窗口：托盘休眠期间界面是占位树，原生直接显示是一扇空窗。
+    - **不要恢复 runner 快速路径**：Windows 命名 mutex / 隐藏宿主窗口、Linux
+      GApplication 唯一激活都已经删除；第二进程会先启动 Flutter 引擎，再由 Dart
+      退出。窗口在首帧前保持隐藏，所以看不到闪窗。
+    - **debug 构建不启用单实例**：上游 nativeapi 0.6.3 的 hot restart 缺陷
+      （libnativeapi/nativeapi#76）未修前，debug 跳过并记一次日志；profile / release
+      才启用。不要为了「测试方便」把 debug 强制打开后忘记恢复。
+    - **失败按 primary**：锁不可用 / 不支持 / 抛错都继续启动；单实例不是启动前置
+      条件。`SingleInstance.isSupported` 仍与 `WindowChrome.isSupported` 同一平台面，
+      Android / iOS 不拦第二实例。
+    - **Windows 是每会话锁**：nativeapi 用 `Local\` 命名 mutex + 命名管道，同一用户
+      的两个桌面会话可以各跑一个实例。这是有意接受的代价，不要改回 `Global\` 或
+      重新引入文件锁。
+    - **旧 beta 不兼容**：不再读写 `single_instance.lock` / `single_instance.json`，
+      新旧版本同时运行不会互相阻止。下一个 beta 的发布说明必须警告用户先关闭旧
+      版本；这不是 bug，也不要补兼容锁。
+    - **Linux 失去 startup token**：runner 恒为 `G_APPLICATION_NON_UNIQUE`，
+      第二启动不再经 D-Bus 唯一激活抢焦点；由 `WindowChrome.show()` 恢复窗口。
+    开发 / 测试实例用 `MOLIA_SINGLE_INSTANCE_DISABLED=1` 放行
+    （`tool/agent/_common.sh` 已默认导出）；runner 不再读这个变量。
+    `release()` 幂等（移除监听 + 释放锁），正常退出不需要调用。
 
-    单实例锁不再删除：`single_instance.lock` 只由 OS 文件锁占用，pid / port 在
-    `single_instance.json`；提前删锁或 `release()` 会让第二实例在旧进程还在写会话 /
-    设置时启动（见 ADR-0020）。开发/测试实例用 `MOLIA_SINGLE_INSTANCE_DISABLED=1`
-    放行（`tool/agent/_common.sh` 已默认导出）；Windows / Linux runner 也读同一
-    环境变量，否则 `flutter run` / 集成测试会被原生快速路径提前退出。
 42. **窗口几何记忆里「最大化」与「几何」必须分开读写**：最大化期间
     `getBounds()` 返回的是最大化矩形，写进 bounds 会丢掉还原尺寸，所以保存路径在
     最大化态只写 `window_maximized` 标记、不写几何；相应地恢复路径也不能
@@ -587,22 +597,23 @@
     启动时写 `HKCU\Software\Classes\AppUserModelId\<AUMID>`（`DisplayName` +
     `IconUri` = exe 全路径），并给窗口类补 `hIconSm`、窗口补 `WM_SETICON`，
     不要让 shell 走「自己派生 / 回退缓存」的路径。
-    同源事实（缩略图工具栏 `ThumbBarAddButtons`）：① **挂载时机有硬门槛**——任务栏
-    按钮由 shell 异步创建，MSDN 的 ITaskbarList3 页面写明「收到
-    `RegisterWindowMessage("TaskbarButtonCreated")` 之前不得调用任何 ITaskbarList3
-    方法」；早了返回 `E_INVALIDARG`，而且按钮**永远不会**出现（构建、图标、文案全对
-    也一样），真机表现就是「悬浮预览里一个按钮都没有」。实现里用一道「收到过该消息」
-    的门闩把这条规则固化下来，重挂策略与 LX Music 桌面端（每次 show、每次播放状态
-    变化都重下发按钮）等价：`TaskbarButtonCreated` → 复位后重挂；窗口重新显示 / Dart
-    状态变化 → 已挂走 `ThumbBarUpdateButtons`、失败回落 `ThumbBarAddButtons`；挂载
-    失败退避重试两次，耗尽后等下一次触发点自愈；② `explorer.exe` 重启会清空工具栏，
-    靠 `TaskbarCreated` 广播**复位门闩**（不要拿它当「现在可以挂了」的信号——它和
-    `TaskbarButtonCreated` 是两条不同消息，前者只是广播通知，后者才是新按钮就绪）；
-    ③ 按钮图标必须是 **32 位、`SM_CXICON`×`SM_CYICON`** 的 HICON（100% 缩放 = 32，
-    150% = 48，200% = 64），且任务栏**不随主题反色**——浅色任务栏要另备一套暗字形，
-    按 `SystemUsesLightTheme` 切换；④ `/W4 /WX` 下结构体成员别在中间混放
-    `bool` 与指针 / `std::wstring`（成员间填充会触发 C4820，警告即错误），标量放末尾。
-    图标资源是生成物：改字形后跑 `python3 tool/gen_taskbar_icons.py`。
+    任务栏缩略图工具栏（`ThumbBarAddButtons`）现在走 nativeapi 的
+    `WindowTaskbar`，不再由本仓 C++ / 方法通道维护：
+    ① `TaskbarButtonCreated` 门闩、Explorer 重启后的重放、提权构建的 UIPI 过滤与
+    工具栏重挂都由 nativeapi 处理；**不要**把旧 C++ 的退避重试 / 门闩逻辑搬回 Dart，
+    也不要再新增方法通道；
+    ② 按钮与进度共用 Dart 状态：无曲目四个按钮整体禁用、进度为 `none`；有曲目且
+    时长已知才发 `normal` + `position / duration`（夹到 0–1，1% 量化去重）。暂停
+    保持当前值与 `normal`；本版没有 paused / error 状态；
+    ③ 任务栏图标是**原样绘制**的，浅色任务栏要暗字形、深色任务栏要亮字形；
+    主题必须读 `SystemUsesLightTheme`（`lib/platform/desktop/taskbar_theme.dart`），
+    **不要**用 nativeapi 的 `Application.getSystemBrightness()`——Windows 上它读的是
+    应用主题 `AppsUseLightTheme`，两者可以不一致；
+    ④ 图标是提交进仓库的 PNG 资产（`assets/icons/taskbar/*.png`，64×64）：改字形后
+    跑 `python3 tool/gen_taskbar_icons.py` 并重新构建 Windows 试构建产物。nativeapi
+    的 `WindowTaskbar` / `TaskbarThumbnailButton` / `Image` 都挂 finalizer，Dart 侧
+    必须把每个对象与 listener 持有到 detach；
+    ⑤ 任务栏对象 / 图标不可用只记 fine 日志并跳过，不能阻断启动、播放或托盘。
 60. **Windows 安装器改快捷方式名必须显式删旧文件**：Inno 的 `[Icons]` 只负责创建，
     品牌名从「Molia 茉咏」改成「Molia」后旧 `.lnk` 不会自动消失，开始菜单 / 桌面会
     各留一个指向同一个 exe 的入口。改快捷方式名时同步补

@@ -267,6 +267,10 @@ Future<DesktopStack> buildDesktopStack({
       isPlaying: snapshot.isPlaying,
     );
     taskbar.setFavorite(isFavorite);
+    taskbar.setProgress(
+      position: playback.position.value,
+      duration: snapshot.duration,
+    );
     playbackMenu.sync(
       labels: labels,
       hasTrack: track != null,
@@ -281,7 +285,18 @@ Future<DesktopStack> buildDesktopStack({
     );
   }
 
+  // 高频播放进度 → 任务栏进度条：只在这里读 position 通道，避免壳层整体重建。
+  void syncTaskbarProgress() {
+    taskbar.setProgress(
+      position: playback.position.value,
+      duration: playback.snapshot.duration,
+    );
+  }
+
   playback.changes.addListener(syncTray);
+  // 任务栏进度走独立的高频 position 通道：4Hz tick 不进 notifyListeners，
+  // 服务层按 1% 量化去重后才碰原生。
+  playback.position.addListener(syncTaskbarProgress);
   libraryProvider.changes.addListener(syncTray);
   AppBrandingService.titleNotifier.addListener(syncTray);
   LanguageService.localeNotifier.addListener(syncTray);

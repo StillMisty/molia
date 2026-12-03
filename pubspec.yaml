@@ -92,4 +92,5 @@ flutter:
     - assets/icons/molia_logo.png
     - assets/icons/molia_logo_outline.png
     - assets/icons/tray_icon.png
+    - assets/icons/taskbar/
     - assets/lx/

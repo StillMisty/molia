@@ -1,6 +1,6 @@
 # ADR-0020：桌面单实例与平台激活
 
-- 状态：已采纳
+- 状态：已被 ADR-0042 取代（2026-12）
 - 日期：2026-11-07
 - 相关：`lib/services/window/single_instance*.dart`、`lib/services/window/window_chrome_io.dart`、
   `lib/services/window/foreground_activation.dart`、`linux/runner/my_application.cc`、

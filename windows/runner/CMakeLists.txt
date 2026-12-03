@@ -11,8 +11,6 @@ add_executable(${BINARY_NAME} WIN32
   "main.cpp"
   "audio_output_watcher.cpp"
   "shell_identity.cpp"
-  "single_instance.cpp"
-  "taskbar_thumb_bar.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -40,8 +38,8 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 # SetCurrentProcessExplicitAppUserModelID（SMTC 应用身份，见 main.cpp）。
 target_link_libraries(${BINARY_NAME} PRIVATE "shell32.lib")
-# 单实例 mutex 的用户 SID（ConvertSidToStringSidW）与前台激活
-# （AllowSetForegroundWindow）。
+# AUMID 身份的注册表读写（RegCreateKeyExW / RegQueryValueExW，见
+# shell_identity.cpp）。
 target_link_libraries(${BINARY_NAME} PRIVATE "advapi32.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "user32.lib")
 # 虚拟桌面跟随：CoCreateInstance(CLSID_VirtualDesktopManager) 与

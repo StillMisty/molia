@@ -235,6 +235,14 @@
   播放 / 暂停、上一首、下一首，无 key equivalent（媒体键与应用内快捷键仍是唯一
   键位来源）。命令回落到托盘 / 任务栏同一批 provider 闭包；文案由 Dart 按语言
   下发，原生只应用变化值。非 macOS 为空操作。见 ADR-0036。
+- **Taskbar thumbnail toolbar（任务栏缩略图工具栏）** — Windows 悬浮任务栏按钮
+  时的预览浮层控制：`lib/services/window/taskbar_thumb_bar*.dart` 用 nativeapi
+  `WindowTaskbar` / `TaskbarThumbnailButton` 呈现收藏 / 上一首 / 播放暂停 /
+  下一首四个按钮，以及 `normal` / `none` 两态的播放进度。按钮规格、进度夹取与
+  1% 量化是 `taskbar_buttons.dart` 的纯函数；图标是提交进仓库的
+  `assets/icons/taskbar/*.png`，按 `SystemUsesLightTheme`（不是应用主题）选
+  亮 / 暗字形。Explorer 重启、UIPI 过滤与工具栏重放由 nativeapi 负责；非
+  Windows 全部空操作。见 ADR-0042、`docs/pitfalls.md` #59。
 - **Audio session lifecycle（音频会话生命周期）** — `lib/playback/audio_session_lifecycle.dart`：
   配置 / 激活 / 释放的唯一所有者，状态机 `inactive → active → releasePending →
   inactive`。起播先激活；暂停 20 秒宽限后释放；停止 / dispose / 退出立即释放；
@@ -433,7 +441,7 @@
 
 - **Haptics（触感模块）** — `lib/services/haptics.dart`：全应用触感唯一入口（lightImpact / mediumImpact / selectionClick），带设备本地开关（默认开；关闭后不触碰平台通道）。所有调用点经它；M3E 包内自带的触感（swipe action / 排序等）不在此覆盖范围。
 
-- **Single instance（桌面单实例）** — `lib/services/window/single_instance*.dart` + 两个 runner：每用户一个 primary。Dart 用 OS 文件锁（`single_instance.lock`，进程崩溃自动释放）+ sidecar `single_instance.json`（pid / port）做跨会话最终仲裁；Windows runner 的命名 mutex / Linux runner 的 GApplication 只负责同会话「引擎启动前退出 + 激活」，原生激活统一经窗口通道 `reopen` → `WindowChrome.show()`（托盘休眠树不能由原生直接显示）。失败路径：锁不可用按 primary 继续，锁冲突但无 metadata 短暂等待后按 secondary 退出。`MOLIA_SINGLE_INSTANCE_DISABLED=1` 同时关闭 runner 与 Dart 两层。见 ADR-0020、`docs/pitfalls.md` #41。
+- **Single instance（桌面单实例）** — `lib/services/window/single_instance*.dart`：桌面平台一个 primary。先装 nativeapi `ApplicationSecondInstanceEvent` 监听，再调 `Application.requestSingleInstanceLock('top.stillmisty.molia')`；锁被拒绝即 secondary，并请主实例走 `WindowChrome.show()`（与托盘恢复 / Dock 重开同一条路径）。Windows 锁是每会话命名 mutex + 命名管道，不再跨会话；POSIX 是 flock + Unix socket。锁不可用 / 抛错按 primary 继续；debug 构建跳过（上游 hot restart 缺陷，libnativeapi/nativeapi#76）；`MOLIA_SINGLE_INSTANCE_DISABLED=1` 只关 Dart 这一层。旧文件锁 / sidecar / loopback / 进程存活判断 / runner mutex / GApplication 唯一激活均已删除。见 ADR-0042、`docs/pitfalls.md` #41。
 - **Desktop shell（桌面骨架）** — `lib/app/desktop/**`：仅 linux/windows/macOS 生效的壳层版式（顶栏工具条 + 恒折叠侧栏 + 常驻底栏播放条 + 搜索遮罩，播放页里整条让位），由 `lib/app/app_shell.dart` 按平台分流（`MyApp(desktopShell:)` 可强制，测试用）；移动骨架与共享逻辑（页面栈 / 共享元素飞行 / 重复点击通道 / `NowPlayingController`）仍在 `app_shell.dart`，两套骨架同源。桌面顶栏品牌区是 40dp 高、左右 12dp 内边距的 full 圆角胶囊（hover `surfaceContainerHigh` / press `surfaceContainerHighest` / 静止透明）；品牌区最大 280dp、长名称单行省略、窄窗只剩 LOGO 胶囊，右侧至少保留 96dp 拖动区。
 
 - **Global search overlay（搜索遮罩）** — `lib/widgets/global_search_overlay.dart`：桌面顶栏

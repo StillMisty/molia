@@ -13,10 +13,11 @@
 **为什么必须有 `.desktop`**：Wayland 没有「窗口图标」协议，dock / 应用菜单只能
 按 `app_id ↔ .desktop 文件名` 匹配（两者都是 `top.stillmisty.molia`，与
 `linux/CMakeLists.txt` 的 `APPLICATION_ID` 一致）；不装就是通用图标。X11 侧另有
-`StartupWMClass` 供窗口匹配。应用用同一个 `APPLICATION_ID` 注册
-`GApplication` 单实例 / D-Bus 激活；从桌面条目或直接执行二进制重复启动都会把
-`activate` 转发给已有实例，并带上 startup notification token（Wayland 聚焦）。
-没有 session bus 时回退非唯一模式，由 Dart 文件锁兜底（ADR-0020）。
+`StartupWMClass` 供窗口匹配。应用与 `.desktop` 共用同一个 `APPLICATION_ID`；
+单实例由 Dart 层（nativeapi 锁 + 第二实例事件）处理，Linux runner 恒为非唯一
+模式：从桌面条目或直接执行二进制重复启动会先初始化第二个 Flutter 进程，再由
+Dart 退出并把已有窗口拉回前台。代价是不再携带 GApplication 的 startup
+notification token（Wayland 聚焦），见 ADR-0042。
 
 ## `.desktop` 字段与取舍
 
@@ -27,10 +28,10 @@
 - `Keywords` / `Keywords[zh_CN]`：搜索词（音乐 / 播放器 / 音频 / 播放），值必须以
   分号结尾，否则 `desktop-file-validate` 会报格式错误。
 - `X-GNOME-UsesNotifications=true`：GNOME 把应用发出的通知归到 Molia 名下。
-- `SingleMainWindow=true`：应用是单实例（ADR-0020），声明后 GNOME 启动第二次时
+- `SingleMainWindow=true`：应用是单实例（ADR-0042），声明后 GNOME 启动第二次时
   聚焦已有窗口而不是暗示要开第二个主窗口。
-- `StartupNotify=true`：启动器在进程启动期间显示忙碌反馈（与单实例激活携带的
-  startup notification token 一致）。
+- `StartupNotify=true`：启动器在进程启动期间显示忙碌反馈；重复启动不再经
+  GApplication 转发 startup notification token，见 ADR-0042。
 - **刻意不写** `MimeType` / `Actions` / `DBusActivatable`：当前应用不解析命令行文件
   参数，也没有文件打开动作。声明音频 MIME 会让文件管理器把 Molia 列为「打开方式」，
   用户点开却无法播放。文件关联是独立功能，先做到这两个键就够。
