@@ -379,14 +379,16 @@ jobs:
             dist/*-linux-symbols.zip
           if-no-files-found: error
 
-  ios:
-    name: iOS（无签名校验）
+  apple:
+    name: Apple（iOS + macOS）
     needs: prepare
-    # 必须用 macos-latest（arm64 / Xcode 26）：connectivity_plus 的
-    # NWPath.isUltraConstrained 需要 macOS 26 SDK，Xcode 16.4 的 Intel 镜像
-    # 编不过。两个 macOS 任务串行，避免 arm64 runner 容量不足时排队被取消。
+    # 合成一个 job，只申请一次 macOS arm64 runner：GitHub 的 arm64 容量不足时，
+    # 两个并发 macOS job 会有一个排队超过 15 分钟被取消（beta.8 前两次发布）。
+    # 必须用 macos-latest（Xcode 26）：connectivity_plus 的
+    # NWPath.isUltraConstrained 需要 macOS 26 SDK，Intel 镜像的 Xcode 16.4
+    # 编不过。
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -396,7 +398,7 @@ jobs:
           cache: true
       - name: pub get
         run: flutter pub get --enforce-lockfile
-      - name: 构建（无签名；只验证可编译，产物仅供侧载）
+      - name: 构建 iOS（无签名；只验证可编译，产物仅供侧载）
         env:
           MOLIA_LASTFM_API_KEY: ${{ secrets.MOLIA_LASTFM_API_KEY }}
           MOLIA_LASTFM_API_SECRET: ${{ secrets.MOLIA_LASTFM_API_SECRET }}
@@ -409,29 +411,7 @@ jobs:
             --dart-define=MOLIA_LASTFM_API_SECRET="${MOLIA_LASTFM_API_SECRET:-}"
           mkdir -p dist
           (cd build/ios/iphoneos && zip -qry "$GITHUB_WORKSPACE/dist/molia-$v-ios-unsigned.zip" Runner.app)
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-ios
-          path: dist/*.zip
-          if-no-files-found: error
-
-  macos:
-    name: macOS（ad-hoc 签名）
-    # 与 iOS 串行：arm64 runner 容量有限，两个并发会有一个排队超过 15 分钟
-    # 被取消（beta.8 首次发布）。等 iOS 释放 runner 后再跑 macOS。
-    needs: [prepare, ios]
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          channel: stable
-          cache: true
-      - name: pub get
-        run: flutter pub get --enforce-lockfile
-      - name: 构建（ad-hoc 签名；产物仅供验证，不入更新清单）
+      - name: 构建 macOS（ad-hoc 签名；产物仅供验证，不入更新清单）
         env:
           MOLIA_LASTFM_API_KEY: ${{ secrets.MOLIA_LASTFM_API_KEY }}
           MOLIA_LASTFM_API_SECRET: ${{ secrets.MOLIA_LASTFM_API_SECRET }}
@@ -450,15 +430,20 @@ jobs:
             "dist/molia-$v-macos-$arch-unsigned.zip"
       - uses: actions/upload-artifact@v7
         with:
+          name: release-ios
+          path: dist/*ios-unsigned.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
           name: release-macos
-          path: dist/*.zip
+          path: dist/*macos-*-unsigned.zip
           if-no-files-found: error
 
   publish:
     name: 发布 Release + latest.json
     # workflow_dispatch 只做构建矩阵 dry-run，不创建/覆盖 Release。
     if: github.event_name == 'push'
-    needs: [prepare, android, windows, linux, ios, macos]
+    needs: [prepare, android, windows, linux, apple]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
