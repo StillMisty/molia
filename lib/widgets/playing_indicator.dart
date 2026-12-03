@@ -11,9 +11,9 @@ import '../theme/motion_policy.dart';
 /// 的播放状态；用 `AnimatedIcon` / 位移动画拼图标会让每一帧都重建组件树。
 /// 自绘只把 [progress] 交给 painter，动画值变化只重绘这个 12dp 小区域。
 ///
-/// 为什么包 [RepaintBoundary]：角徽在 AI 推荐行封面上、裸三柱在歌名行里，
-/// 父级都会因播放进度、列表滚动等频繁重建；边界把重绘隔离在指示器内，
-/// 不带着封面和整行一起提交。
+/// 为什么包 [RepaintBoundary]：三柱内联在歌名行里，父级会因播放进度、
+/// 列表滚动等频繁重建；边界把重绘隔离在指示器内，不带着封面和整行一起
+/// 提交。
 ///
 /// 为什么是 3 柱：12dp 槽里 2 根看起来像闪烁、不够「播放中」，4 根在圆角
 /// 笔帽下会互相粘连；3 根刚好能读出相位差，又保留柱间空隙。
@@ -138,56 +138,6 @@ class _AnimatedPlayingIndicatorState extends State<AnimatedPlayingIndicator>
             progress: _controller,
             color: widget.color ?? scheme.primary,
             size: widget.size,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 当前曲目的封面角徽：圆形底 + 三柱均衡器。
-///
-/// 只留给 AI 推荐列表的封面状态位；曲目行与发现页推荐卡的播放态改用
-/// [AnimatedPlayingIndicator] 内联在歌名左侧，避免角徽压在封面角落。
-/// - [RepaintBoundary] 隔离小区域的重绘（见 [PlayingIndicator]）。
-class AnimatedPlayingBadge extends StatelessWidget {
-  const AnimatedPlayingBadge({
-    super.key,
-    required this.isPlaying,
-    this.animate = true,
-    this.size = 18,
-    this.backgroundColor,
-    this.color,
-  });
-
-  final bool isPlaying;
-
-  /// 是否允许起伏。默认 true；只作静态状态标识时传 false。
-  final bool animate;
-
-  /// 圆形底直径；三柱绘制槽按 2/3 取，默认 18 → 12。
-  final double size;
-
-  /// 未指定时取主题 `primary` / `onPrimary`。
-  final Color? backgroundColor;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: backgroundColor ?? scheme.primary,
-        shape: BoxShape.circle,
-      ),
-      child: SizedBox.square(
-        dimension: size,
-        child: Center(
-          child: AnimatedPlayingIndicator(
-            isPlaying: isPlaying,
-            animate: animate,
-            size: size * 2 / 3,
-            color: color ?? scheme.onPrimary,
           ),
         ),
       ),

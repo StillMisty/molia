@@ -6,7 +6,6 @@ import 'package:molia/app/app_presence_ticker_mode.dart';
 import 'package:molia/app/app_shell.dart' as shell;
 import 'package:molia/app/tray_dormant_gate.dart';
 import 'package:molia/services/app_presence.dart';
-import 'package:molia/widgets/current_track_cover.dart';
 import 'package:molia/widgets/playing_indicator.dart';
 import 'package:molia/widgets/seek_bar.dart';
 import 'package:molia/widgets/seek_preview.dart';
@@ -100,33 +99,6 @@ void main() {
     });
   });
 
-  group('CurrentTrackCover 均衡器角标', () {
-    Widget cover({required bool animate}) => host(
-      Center(
-        child: CurrentTrackCover(
-          cover: const SizedBox.square(dimension: 44),
-          size: 44,
-          isPlaying: true,
-          animate: animate,
-        ),
-      ),
-    );
-
-    testWidgets('列表默认不跑 ticker；显式 animate 才起伏', (tester) async {
-      await tester.pumpWidget(cover(animate: false));
-      await tester.pump();
-      expect(tester.hasRunningAnimations, isFalse);
-
-      await tester.pumpWidget(cover(animate: true));
-      await tester.pump();
-      expect(tester.hasRunningAnimations, isTrue);
-
-      await tester.pumpWidget(cover(animate: false));
-      await tester.pump();
-      expect(tester.hasRunningAnimations, isFalse);
-    });
-  });
-
   group('AnimatedPlayingIndicator 内联三柱', () {
     Widget indicator({required bool isPlaying, bool animate = true}) => host(
       Center(
@@ -178,7 +150,7 @@ void main() {
   });
 
   group('AppPresenceTickerMode', () {
-    testWidgets('最小化后播放角标不再调度帧', (tester) async {
+    testWidgets('最小化后播放音柱不再调度帧', (tester) async {
       final presence = AppPresence.instance;
       presence.markVisible();
       addTearDown(presence.markVisible);
@@ -186,7 +158,7 @@ void main() {
       await tester.pumpWidget(
         host(
           AppPresenceTickerMode(
-            child: Center(child: AnimatedPlayingBadge(isPlaying: true)),
+            child: Center(child: AnimatedPlayingIndicator(isPlaying: true)),
           ),
         ),
       );
@@ -194,7 +166,7 @@ void main() {
       expect(
         tester.binding.transientCallbackCount,
         greaterThan(0),
-        reason: '可见时角标应在跑 ticker',
+        reason: '可见时音柱应在跑 ticker',
       );
 
       presence.markMinimized();
@@ -202,7 +174,7 @@ void main() {
       expect(
         tester.binding.transientCallbackCount,
         0,
-        reason: '最小化后 TickerMode 应静音角标，不再调度帧',
+        reason: '最小化后 TickerMode 应静音音柱，不再调度帧',
       );
     });
 

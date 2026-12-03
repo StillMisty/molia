@@ -13,7 +13,6 @@ import 'package:molia/services/cache_service.dart';
 import 'package:molia/services/download/download_records.dart';
 import 'package:molia/services/local_cache_index_store.dart';
 import 'package:molia/widgets/app_search_bar.dart';
-import 'package:molia/widgets/current_track_cover.dart';
 import 'package:molia/widgets/playing_indicator.dart';
 import 'package:molia/widgets/track_table_header.dart';
 
@@ -213,10 +212,6 @@ void main() {
         matching: find.byType(AnimatedPlayingIndicator),
       );
       expect(indicator, findsOneWidget);
-      expect(
-        find.descendant(of: row, matching: find.byType(CurrentTrackCover)),
-        findsNothing,
-      );
 
       final indicatorX = tester.getTopLeft(indicator).dx;
       final titleX = tester

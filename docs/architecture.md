@@ -1923,9 +1923,8 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   不换暂停图标，见 `widgets/playing_indicator.dart`）；减弱动效时静态显示，
   含播放行的 widget 测试不要 `pumpAndSettle`；`selected`（多选勾选）优先，
   选中时封面保留、其上盖 `secondaryContainer` 蒙版 + 勾选（不替换封面），
-  也不叠播放音柱。AI 推荐列表的封面仍用圆形角徽
-  （`widgets/current_track_cover.dart`）。队列的「正在播放」小节保留既有高亮，
-  当前曲目同样在标题左侧显示音柱。
+  也不叠播放音柱。队列的「正在播放」小节保留既有高亮，当前曲目同样在
+  标题左侧显示音柱。
 - 组件：UI 全面使用 `M3E*`；基础件（Scaffold/Text/Icon/Theme 等）来自 `material_ui`
   （M3E 必需依赖，不要试图移除）；禁止 import `package:flutter/material.dart`，
   组件 import 用 `package:material_3_expressive/material_3_expressive.dart`。

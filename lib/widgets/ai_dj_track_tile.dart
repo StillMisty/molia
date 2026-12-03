@@ -11,8 +11,8 @@ import '../providers/app_providers.dart';
 import '../theme/m3e_context.dart';
 import 'responsive.dart';
 import 'card_list_surface.dart';
-import 'current_track_cover.dart';
 import 'favorite_action.dart';
+import 'playing_indicator.dart';
 import 'row_actions.dart';
 import 'track_artwork.dart';
 
@@ -61,7 +61,7 @@ class AiDjTrackTile extends ConsumerWidget {
   /// 「多来点这种」：加入下一批种子。
   final VoidCallback onMoreLikeThis;
 
-  /// 当前播放曲目（标题走 primary 强调 + 封面状态角标）。
+  /// 当前播放曲目（标题走 primary 强调 + 歌名左侧均衡器）。
   final bool isCurrent;
 
   /// 当前曲目是否正在播放（仅 [isCurrent] 为真时有效）。
@@ -111,24 +111,12 @@ class AiDjTrackTile extends ConsumerWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Builder(
-            builder: (context) {
-              final artwork = TrackArtwork(
-                track: track,
-                size: 44,
-                borderRadius: M3EShapes.radiusMedium,
-                memCacheWidth: (44 * MediaQuery.devicePixelRatioOf(context))
-                    .round(),
-              );
-              return isCurrent
-                  ? CurrentTrackCover(
-                      cover: artwork,
-                      size: 44,
-                      isPlaying: isPlaying,
-                      animate: true,
-                    )
-                  : artwork;
-            },
+          TrackArtwork(
+            track: track,
+            size: 44,
+            borderRadius: M3EShapes.radiusMedium,
+            memCacheWidth: (44 * MediaQuery.devicePixelRatioOf(context))
+                .round(),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -136,15 +124,32 @@ class AiDjTrackTile extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.typeScale.bodyLarge.copyWith(
-                    // 强调色只给「正在播放」这一状态。
-                    color: isCurrent ? scheme.primary : scheme.onSurface,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isCurrent) ...[
+                      // 与曲目行 / 推荐卡同一口径：播放态内联在歌名左侧，
+                      // 不往封面角落叠角徽。
+                      AnimatedPlayingIndicator(
+                        isPlaying: isPlaying,
+                        size: 12,
+                        color: scheme.primary,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    Flexible(
+                      child: Text(
+                        track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.typeScale.bodyLarge.copyWith(
+                          // 强调色只给「正在播放」这一状态。
+                          color: isCurrent ? scheme.primary : scheme.onSurface,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 if (artist.isNotEmpty)
                   Text(

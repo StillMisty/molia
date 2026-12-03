@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/domain/models/ai_dj.dart';
+import 'package:molia/domain/models/playback.dart';
 import 'package:molia/domain/models/track.dart';
 import 'package:molia/l10n/app_localizations.dart';
 import 'package:molia/pages/ai_dj_page.dart';
@@ -14,6 +15,7 @@ import 'package:molia/services/ai/ai_recommendation_store.dart';
 import 'package:molia/services/ai/ai_settings_store.dart';
 import 'package:molia/widgets/ai_dj_track_tile.dart';
 import 'package:molia/widgets/ai_dj_waiting.dart';
+import 'package:molia/widgets/playing_indicator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/ai_dj_test_support.dart';
@@ -397,6 +399,25 @@ void main() {
     await tester.pump();
     expect(ai.state.status, AiDjStatus.playing);
     expect(backend.lastRequest?.startIndex, 0);
+
+    // 当前曲目的播放音柱在歌名左侧（封面不再叠角徽）。
+    backend.emit(
+      PlaybackSnapshot(
+        current: _track(0),
+        queue: [_track(0)],
+        currentIndex: 0,
+        isPlaying: true,
+        duration: const Duration(seconds: 100),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byType(AiDjTrackTile).first,
+        matching: find.byType(AnimatedPlayingIndicator),
+      ),
+      findsOneWidget,
+    );
 
     gate.complete();
     await generating;
