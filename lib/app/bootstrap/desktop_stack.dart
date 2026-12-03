@@ -244,10 +244,14 @@ Future<DesktopStack> buildDesktopStack({
   // 高频播放进度 → 任务栏进度条：进度通道的独立监听与托盘同步共用这个入口，
   // 避免壳层整体重建。
   void syncTaskbarProgress() {
-    taskbar.setProgress(
-      position: playback.position.value,
-      duration: playback.snapshot.duration,
-    );
+    final snapshot = playback.snapshot;
+    // 托盘期播放器会被释放（进程驻留但后端已停），此时 snapshot.duration 会
+    // 短暂归零；直接用 0 会把任务栏进度条清掉，恢复窗口 / 重新悬浮时又不会
+    // 自动补发。已知曲目元数据时长时用它兜底，暂停 / 恢复后进度条仍在。
+    final duration = snapshot.duration > Duration.zero
+        ? snapshot.duration
+        : snapshot.current?.duration ?? Duration.zero;
+    taskbar.setProgress(position: playback.position.value, duration: duration);
   }
 
   // 菜单动作全部落到既有 provider；文案 / tooltip / 菜单可用性跟随播放、
@@ -305,8 +309,15 @@ Future<DesktopStack> buildDesktopStack({
     final leftVisible =
         lastPresence == AppPresenceState.visible &&
         !AppPresence.instance.isVisible;
+    final returnedVisible =
+        lastPresence != AppPresenceState.visible &&
+        AppPresence.instance.isVisible;
     lastPresence = presence;
     if (leftVisible) unawaited(playback.suspendPlaybackSession());
+    // 托盘隐藏会销毁任务栏按钮，恢复时 shell 重新建按钮：主动把 Dart 侧最新
+    // 状态再推一遍，不依赖 nativeapi 的重放缓存（隐藏期间后端释放可能已经
+    // 改过播放态 / 进度）。
+    if (returnedVisible) syncTray();
   });
   syncTray();
 

@@ -83,6 +83,13 @@ class TaskbarThumbBar {
       await _host.attach(buttons: buttons, onAction: _handleAction);
       _attached = true;
       _lastButtons = buttons;
+      // attach 是异步边界：会话恢复 / 首次播放可能正好在挂载期间完成，那段
+      // 时间里的 setter 因「未挂载」被丢弃。挂载后排一次差异，把期间变化的
+      // 按钮补发；进度强制下发一次（挂载前不可能发出去）。
+      if (!listEquals(buttons, _buttons())) {
+        _lastButtons = null;
+        _pushButtons();
+      }
       await _pushProgress(force: true);
     } catch (error) {
       _logger.fine('任务栏按钮挂载失败：$error');

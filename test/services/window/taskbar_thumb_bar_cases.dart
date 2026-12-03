@@ -98,6 +98,30 @@ void main() {
     expect(host.updates, hasLength(3));
   });
 
+  test('挂载期间完成的状态变化不会被吞掉', () async {
+    final host = _FakeHost();
+    final bar = TaskbarThumbBar(host: host);
+    var plays = 0;
+    host.onAttach = () => bar.setPlaybackState(hasTrack: true, isPlaying: true);
+    await bar.init(
+      labels: labels,
+      onTogglePlay: () => plays++,
+      onPrevious: () {},
+      onNext: () {},
+      onToggleFavorite: () {},
+    );
+    await pumpEventQueue();
+
+    expect(plays, 0);
+    expect(host.attached!.every((button) => button.enabled), isFalse);
+    expect(host.updates, hasLength(1), reason: '挂载后补发挂载期间的状态');
+    expect(
+      host.updates.last.map((button) => button.enabled),
+      everyElement(isTrue),
+    );
+    expect(host.updates.last[2].icon, TaskbarButtonIcon.pause);
+  });
+
   test('点击分发到四个动作', () async {
     final host = _FakeHost();
     final bar = TaskbarThumbBar(host: host);
@@ -327,6 +351,10 @@ class _FakeHost implements TaskbarButtonsHost {
   final List<List<TaskbarButtonSpec>> updates = <List<TaskbarButtonSpec>>[];
   final List<TaskbarProgress> progresses = <TaskbarProgress>[];
   int detachCalls = 0;
+
+  /// 模拟 attach 期间外部状态变化（真实场景：会话恢复 / 首次播放）。
+  void Function()? onAttach;
+
   void Function(TaskbarButtonAction action)? _onAction;
 
   @override
@@ -339,6 +367,7 @@ class _FakeHost implements TaskbarButtonsHost {
   }) async {
     attached = buttons;
     _onAction = onAction;
+    onAttach?.call();
   }
 
   @override
