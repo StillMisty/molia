@@ -1922,7 +1922,8 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   （播放中自绘均衡器动画（PlayingIndicator 3 柱起伏）/ 暂停同一均衡器原地冻结、
   不换暂停图标，见 `widgets/current_track_cover.dart`）；减弱动效时静态显示，
   含播放行的 widget 测试不要 `pumpAndSettle`；`selected`（多选勾选）优先，
-  选中时只显示勾选、不叠角标。队列的「正在播放」小节保留既有高亮，不叠角标。
+  选中时封面保留、其上盖 `secondaryContainer` 蒙版 + 勾选（不替换封面），
+  也不叠播放角标。队列的「正在播放」小节保留既有高亮，不叠角标。
 - 组件：UI 全面使用 `M3E*`；基础件（Scaffold/Text/Icon/Theme 等）来自 `material_ui`
   （M3E 必需依赖，不要试图移除）；禁止 import `package:flutter/material.dart`，
   组件 import 用 `package:material_3_expressive/material_3_expressive.dart`。

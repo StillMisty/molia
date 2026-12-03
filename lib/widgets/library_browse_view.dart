@@ -221,10 +221,12 @@ class _LibraryBrowseViewState extends State<LibraryBrowseView> {
     List<BrowseTrack> selected,
   ) {
     final m3e = M3ETheme.of(context);
-    final selectionTheme = m3e.selectionTheme;
-    final foreground = selectionTheme.contextualForeground(m3e.colorScheme);
+    final scheme = m3e.colorScheme;
+    // 与收藏页多选栏、选中行同一套颜色 token：上下文栏不再单独用
+    // primaryContainer（饱和青），避免顶栏与选中态分成两套配色。
+    final foreground = scheme.onSecondaryContainer;
     return ColoredBox(
-      color: selectionTheme.contextualBackground(m3e.colorScheme),
+      color: m3e.listTheme.item.selectedColor(scheme),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         child: IconTheme.merge(
@@ -243,7 +245,7 @@ class _LibraryBrowseViewState extends State<LibraryBrowseView> {
                   l10n.librarySelectedCount(selected.length),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: context.typeScale.titleMedium.copyWith(
+                  style: context.typeScale.titleLarge.copyWith(
                     color: foreground,
                   ),
                 ),

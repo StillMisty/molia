@@ -540,10 +540,11 @@ class TrackRow extends ConsumerWidget {
     );
   }
 
-  /// 缩略图 / 多选勾选翻转（M3E 列表的 selectedIcon 语义）。
+  /// 缩略图 + 多选蒙版。
   ///
-  /// 当前曲目角标只在封面可见时叠加：多选勾选占住前导槽时让位给勾选图标，
-  /// 标题主色仍表达当前曲目。
+  /// 多选时封面留在前导槽里，选中态只在封面上盖一层与行底色同源的蒙版 +
+  /// 勾选，而不是用勾选图标替换封面：缩略图始终可辨。当前曲目的封面角标
+  /// 在勾选态让位（不叠播放音柱），标题主色仍表达当前曲目。
   ///
   /// 自定义封面 / 默认封面订阅收在 [TrackArtwork] 内：行内不再自己听
   /// revision，选择 / 恢复封面后不换行也会立即换图。
@@ -582,24 +583,37 @@ class TrackRow extends ConsumerWidget {
           )
         : artwork;
     if (!surface.showCheckWhenSelected) return cover;
-    // 前导槽按封面尺寸固定：AnimatedSwitcher 默认以 Stack 的最大子项定宽，
-    // 勾选图标只有 coverSize * 0.7，淡出结束后单独留下时槽会收窄，标题与
-    // 表格列随之左移（表头仍按封面尺寸预留）。固定槽宽让切换不影响行内网格。
+    // 前导槽按封面尺寸固定：蒙版与勾选叠在封面之上，不换子项，槽宽不随
+    // 选中态变化（标题与表格列因此不左右移动，表头仍按封面尺寸对齐）。
     return SizedBox.square(
       dimension: surface.coverSize,
-      child: AnimatedSwitcher(
-        // 封面 ⇄ 勾选是 effects 交叉淡入淡出：入减速、出加速；减弱动效时硬切。
-        duration: effectDurationOf(context, M3EMotion.short4),
-        switchInCurve: M3EMotion.emphasizedDecelerate,
-        switchOutCurve: M3EMotion.emphasizedAccelerate,
-        child: model.selected
-            ? Icon(
-                Icons.check_circle_rounded,
-                key: const ValueKey<String>('selected'),
-                size: surface.coverSize * 0.7,
-                color: scheme.onSecondaryContainer,
-              )
-            : KeyedSubtree(key: const ValueKey<String>('cover'), child: cover),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          cover,
+          IgnorePointer(
+            child: AnimatedOpacity(
+              // 选中 = 在封面上淡入同色蒙版 + 勾选；取消选中淡出回原封面。
+              opacity: model.selected ? 1 : 0,
+              duration: effectDurationOf(context, M3EMotion.short4),
+              curve: M3EMotion.emphasizedDecelerate,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  // 与选中行底色同源（secondaryContainer），缩略图仍透出。
+                  color: scheme.secondaryContainer.withValues(alpha: 0.60),
+                  borderRadius: M3EShapes.radiusMedium,
+                ),
+                child: Center(
+                  child: Icon(
+                    Icons.check_rounded,
+                    size: surface.coverSize * 0.55,
+                    color: scheme.onSecondaryContainer,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

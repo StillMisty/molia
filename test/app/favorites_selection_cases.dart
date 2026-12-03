@@ -1,10 +1,12 @@
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/l10n/app_localizations.dart';
 import 'package:molia/pages/favorites/favorites_escape.dart';
 import 'package:molia/widgets/collection_track_list.dart';
 import 'package:molia/widgets/shell_page_visibility.dart';
+import 'package:molia/widgets/track_artwork.dart';
 
 import '../support/perf_app_harness.dart';
 
@@ -67,6 +69,58 @@ void main() {
     );
     expect(find.byIcon(Icons.download_rounded), findsNothing);
     expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+  });
+
+  testWidgets('多选栏与选中行同一套颜色 token', (tester) async {
+    await pumpFavorites(tester);
+
+    await tester.longPress(find.text('Performance Track 1'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final context = tester.element(
+      find.byKey(const Key('favoritesSelectionBar')),
+    );
+    final m3e = M3ETheme.of(context);
+    final bar = tester.widget<ColoredBox>(
+      find.byKey(const Key('favoritesSelectionBar')),
+    );
+    expect(
+      bar.color,
+      m3e.listTheme.item.selectedColor(m3e.colorScheme),
+      reason: '顶栏应与选中行共用 selectedColor',
+    );
+    expect(
+      bar.color,
+      isNot(m3e.colorScheme.primaryContainer),
+      reason: '不再使用饱和的 contextualBackground',
+    );
+  });
+
+  testWidgets('选中行勾选叠在封面上，不替换封面', (tester) async {
+    await pumpFavorites(tester);
+
+    await tester.longPress(find.text('Performance Track 1'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final row = find.byKey(const ValueKey<String>('perf:song-1'));
+    expect(
+      find.descendant(of: row, matching: find.byType(TrackArtwork)),
+      findsOneWidget,
+      reason: '选中后缩略图仍应保留',
+    );
+    expect(
+      find.descendant(of: row, matching: find.byIcon(Icons.check_rounded)),
+      findsOneWidget,
+      reason: '勾选是封面上的蒙版层，不是替换项',
+    );
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.byIcon(Icons.check_circle_rounded),
+      ),
+      findsNothing,
+      reason: '旧实现用圆底勾选替换封面',
+    );
   });
 
   testWidgets('多选行给读屏暴露「选中到这里」动作', (tester) async {
