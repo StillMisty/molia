@@ -382,7 +382,10 @@ jobs:
   ios:
     name: iOS（无签名校验）
     needs: prepare
-    runs-on: macos-latest
+    # GitHub 托管的 macOS arm64 容量不足时任务会一直排队（beta.8 首次发布
+    # 15 分钟后被取消）。发布验证固定用 Intel 镜像；macOS 产物架构随构建机，
+    # 不影响 latest.json（macOS 不入自动更新清单）。
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -415,7 +418,8 @@ jobs:
   macos:
     name: macOS（ad-hoc 签名）
     needs: prepare
-    runs-on: macos-latest
+    # 同上：macos-latest（arm64）容量不足时会被取消，Intel 镜像更稳。
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
