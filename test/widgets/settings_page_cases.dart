@@ -14,6 +14,7 @@ import 'package:molia/providers/theme_provider.dart';
 import 'package:molia/services/library/library_add_settings.dart';
 import 'package:molia/services/play_statistics_service.dart';
 import 'package:molia/services/window/tray_settings.dart';
+import 'package:molia/widgets/nav_destination_style.dart';
 import 'package:molia/widgets/settings/settings_tiles.dart';
 
 import '../support/cover_test_support.dart';
@@ -111,9 +112,6 @@ void main() {
     ]) {
       expect(find.text(title), findsOneWidget, reason: '缺少卡片：$title');
     }
-    // 「播放」同时是启动页分段选项的文案，只断言存在。
-    expect(find.text('播放'), findsWidgets);
-
     // 旧的分区名与目录入口不再出现。
     expect(find.text('内容与来源'), findsNothing);
     expect(find.text('数据与存储'), findsNothing);
@@ -156,8 +154,12 @@ void main() {
     expect(find.byKey(const Key('settingsPlayStatisticsItem')), findsOneWidget);
     expect(find.byKey(const Key('settingsBackupRestoreItem')), findsOneWidget);
 
-    // 通用：震动与应用名称下沉。
-    expect(find.byKey(const Key('settingsStartupPageItem')), findsOneWidget);
+    // 通用：震动与应用名称下沉；默认恢复上次页面时启动页行隐藏。
+    expect(
+      find.byKey(const Key('settingsStartupPageItem')),
+      findsNothing,
+      reason: '默认记住上次页面，启动页行不占首屏',
+    );
     expect(
       find.byKey(const Key('settingsRestoreLastPageSwitch')),
       findsOneWidget,
@@ -322,32 +324,39 @@ void main() {
       (destination) => destination != nav.homeDestination,
     );
     expect(await nav.setVisible(hidden, false), isTrue);
+    // 卡底提示只在启动页行可见时才有意义。
+    await nav.setRestoreLastDestination(false);
     await pumpSettings(tester);
 
     final l10n = lookupAppLocalizations(const Locale('zh'));
     expect(find.text(l10n.settingsStartupPageHiddenHint), findsOneWidget);
   });
 
-  testWidgets('恢复上次页面：开启时启动页置灰，关闭后恢复可选', (tester) async {
+  testWidgets('恢复开启时隐藏启动页行与卡底提示', (tester) async {
+    final hidden = ShellDestination.values.firstWhere(
+      (destination) => destination != nav.homeDestination,
+    );
+    expect(await nav.setVisible(hidden, false), isTrue);
+    await pumpSettings(tester);
+
+    final l10n = lookupAppLocalizations(const Locale('zh'));
+    expect(nav.restoreLastDestination, isTrue);
+    expect(find.byKey(const Key('settingsStartupPageItem')), findsNothing);
+    expect(find.text(l10n.settingsStartupPageHiddenHint), findsNothing);
+  });
+
+  testWidgets('记住上次页面：开启时隐藏启动页，关闭后恢复可选', (tester) async {
     await pumpSettings(tester);
     final l10n = lookupAppLocalizations(const Locale('zh'));
 
     expect(nav.restoreLastDestination, isTrue);
-    expect(find.text(l10n.settingsStartupPageRestoreHint), findsOneWidget);
-    expect(
-      tester
-          .widget<SettingsChoiceRow<ShellDestination>>(
-            find.byKey(const Key('settingsStartupPageItem')),
-          )
-          .enabled,
-      isFalse,
-      reason: '落点由上次页面决定时，启动页不可编辑',
-    );
+    expect(find.byKey(const Key('settingsStartupPageItem')), findsNothing);
 
     await tester.tap(find.byKey(const Key('settingsRestoreLastPageSwitch')));
     await tester.pumpAndSettle();
 
     expect(nav.restoreLastDestination, isFalse);
+    expect(find.byKey(const Key('settingsStartupPageItem')), findsOneWidget);
     expect(find.text(l10n.settingsStartupPageSubtitle), findsOneWidget);
     expect(
       tester
@@ -357,6 +366,13 @@ void main() {
           .enabled,
       isTrue,
     );
+
+    // 再开启：刚出现的行立即收起，不留置灰占位。
+    await tester.tap(find.byKey(const Key('settingsRestoreLastPageSwitch')));
+    await tester.pumpAndSettle();
+
+    expect(nav.restoreLastDestination, isTrue);
+    expect(find.byKey(const Key('settingsStartupPageItem')), findsNothing);
   });
 
   testWidgets('底部导航入口打开独立子页，拖拽列表不再占首屏', (tester) async {
@@ -371,6 +387,45 @@ void main() {
       findsNWidgets(nav.order.length),
     );
     expect(find.text('拖拽排序；开关控制显示，至少保留 1 个标签'), findsOneWidget);
+  });
+
+  testWidgets('记住上次页面开启时底栏不锁定首页', (tester) async {
+    final l10n = lookupAppLocalizations(const Locale('zh'));
+    await pumpSettings(tester);
+
+    await tester.tap(find.byKey(const Key('settingsBottomNavItem')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.settingsBottomNavKeepHome), findsNothing);
+    final homeRow = tester.widget<SettingsSwitchTile>(
+      find
+          .ancestor(
+            of: find.text(ShellDestination.nowPlaying.label(l10n)),
+            matching: find.byType(SettingsSwitchTile),
+          )
+          .first,
+    );
+    expect(homeRow.enabled, isTrue);
+  });
+
+  testWidgets('关闭记住上次页面时底栏锁定首页', (tester) async {
+    final l10n = lookupAppLocalizations(const Locale('zh'));
+    await nav.setRestoreLastDestination(false);
+    await pumpSettings(tester);
+
+    await tester.tap(find.byKey(const Key('settingsBottomNavItem')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.settingsBottomNavKeepHome), findsOneWidget);
+    final homeRow = tester.widget<SettingsSwitchTile>(
+      find
+          .ancestor(
+            of: find.text(ShellDestination.nowPlaying.label(l10n)),
+            matching: find.byType(SettingsSwitchTile),
+          )
+          .first,
+    );
+    expect(homeRow.enabled, isFalse);
   });
 
   testWidgets('备份与恢复入口打开独立子页', (tester) async {

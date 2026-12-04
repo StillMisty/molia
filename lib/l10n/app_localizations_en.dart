@@ -455,10 +455,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsStartupPageSubtitle => 'Page opened when the app starts';
 
   @override
-  String get settingsStartupPageRestoreHint =>
-      'Not used while “Remember last page” is on';
-
-  @override
   String settingsStartupPageHidden(String page, String effective) {
     return '“$page” is hidden; the app opens “$effective” instead';
   }

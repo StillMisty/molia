@@ -437,9 +437,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsStartupPageSubtitle => '打开应用时默认进入的页面';
 
   @override
-  String get settingsStartupPageRestoreHint => '「记住上次页面」开启时不会生效';
-
-  @override
   String settingsStartupPageHidden(String page, String effective) {
     return '「$page」已隐藏，启动时实际打开「$effective」';
   }

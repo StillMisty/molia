@@ -202,7 +202,12 @@ class NavProvider extends _$NavProvider {
     if (visible) {
       if (!hidden.remove(destination)) return true;
     } else {
-      if (destination == state.homeDestination) return false;
+      // 「记住上次页面」开启时首页只是没有记录时的兜底，允许隐藏；关闭后
+      // 首页就是实际启动落点，必须先改启动页（设置里此锁对应可见的行）。
+      if (!state.restoreLastDestination &&
+          destination == state.homeDestination) {
+        return false;
+      }
       if (state.visibleDestinations.length <= 1) return false;
       if (!hidden.add(destination)) return true;
     }

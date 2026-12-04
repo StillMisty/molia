@@ -932,12 +932,6 @@ abstract class AppLocalizations {
   /// **'Page opened when the app starts'**
   String get settingsStartupPageSubtitle;
 
-  /// No description provided for @settingsStartupPageRestoreHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Not used while “Remember last page” is on'**
-  String get settingsStartupPageRestoreHint;
-
   /// No description provided for @settingsStartupPageHidden.
   ///
   /// In en, this message translates to:

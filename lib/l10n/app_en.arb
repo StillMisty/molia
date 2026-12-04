@@ -174,7 +174,6 @@
   "settingsRestoreLastPageSubtitle": "Open the page you last used",
   "settingsStartupPageTitle": "Startup page",
   "settingsStartupPageSubtitle": "Page opened when the app starts",
-  "settingsStartupPageRestoreHint": "Not used while “Remember last page” is on",
   "settingsStartupPageHidden": "“{page}” is hidden; the app opens “{effective}” instead",
   "@settingsStartupPageHidden": {
     "placeholders": {

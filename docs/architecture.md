@@ -1844,8 +1844,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   启动落点由 `NavProvider.startupDestination` 决定：开启「记住上次页面」
   （设置 › 通用，登记设置、默认开）且上次停留的一级页仍可见时回到该页；
   否则按启动页（设置 › 通用 › 启动时打开，默认播放页；存储首页被隐藏时按
-  导航顺序兜底且**不改写存储**，避免同步回环）。上次页面记录在设备本地
-  （`shell_last_destination_v1`），不随同步带到其它设备。
+  导航顺序兜底且**不改写存储**，避免同步回环）。「记住上次页面」开启时
+  启动页设置行隐藏，底部导航也不锁定首页（首页只是无记录时的兜底）。
+  上次页面记录在设备本地（`shell_last_destination_v1`），不随同步带到其它设备。
   应用内音量（`PlaybackState.volume/muted`，经 `PlaybackProvider` 命令改；设备本地持久化、落盘防抖 400ms）
   经 `PlaybackFacade.setVolume` 落到 just_audio（桌面 media_kit 同一播放器）。
   播放手感（`lib/services/playback_feel_store.dart` 单键 JSON，设备本地）：

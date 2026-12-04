@@ -195,8 +195,9 @@ void main() {
     expect(nav.startupDestination, nav.effectiveHomeDestination);
   });
 
-  test('隐藏启动首页被拒：返回 false、仍可见、不写 hidden', () async {
+  test('关闭恢复时隐藏启动首页被拒：返回 false、仍可见、不写 hidden', () async {
     final nav = await buildProvider();
+    await nav.setRestoreLastDestination(false);
 
     final accepted = await nav.setVisible(ShellDestination.nowPlaying, false);
 
@@ -204,6 +205,17 @@ void main() {
     expect(nav.isVisible(ShellDestination.nowPlaying), isTrue);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(kShellNavLayout.name), isNull);
+  });
+
+  test('恢复开启时允许隐藏启动首页：落点回退首个可见项', () async {
+    final nav = await buildProvider();
+
+    final accepted = await nav.setVisible(ShellDestination.nowPlaying, false);
+
+    expect(accepted, isTrue);
+    expect(nav.isVisible(ShellDestination.nowPlaying), isFalse);
+    expect(nav.startupDestination, ShellDestination.library);
+    expect(nav.startupDestination, nav.effectiveHomeDestination);
   });
 
   test('同步不一致：存储首页保持原值，有效首页回退首个可见项', () async {
