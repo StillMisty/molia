@@ -65,6 +65,9 @@ const Set<String> _rawComponents = {
   'Material',
   'Tooltip',
   'SelectableText',
+  // 滚动条统一走 `AppScrollbar`（M3EScrollbar.interactive，见
+  // docs/architecture.md §6）：裸 Scrollbar 不跟 M3E 轨道 / 拇指样式。
+  'Scrollbar',
 };
 
 /// 去掉注释与字符串，保留换行以便报行号；字符串里的插值代码一并丢弃

@@ -9,6 +9,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../providers/paged_list_controller.dart';
+import 'app_scrollbar.dart';
 import 'responsive.dart';
 import 'detail_page/detail_page_chrome.dart';
 import 'paged_list_auto_load.dart';
@@ -224,10 +225,8 @@ class _PagedTrackCollectionBodyState<R>
     final cardList = M3ETheme.of(context).listTheme.cardList;
     final horizontalPadding = context.horizontalPadding;
     final tableColumns = widget.tableColumns;
-    return Scrollbar(
+    return AppScrollbar(
       controller: _scrollController,
-      thumbVisibility: true,
-      interactive: true,
       child: PagedListAutoLoad(
         hasMore: state.hasMore,
         failed: state.failed,

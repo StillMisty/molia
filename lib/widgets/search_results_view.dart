@@ -11,6 +11,7 @@ import '../providers/search_session.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import '../theme/motion_policy.dart';
+import 'app_scrollbar.dart';
 import 'responsive.dart';
 import 'artist_row.dart';
 import 'desktop_layout.dart';
@@ -244,10 +245,8 @@ class _SearchResultsViewState extends State<SearchResultsView> {
             child: const TrackTableHeader(),
           ),
         Expanded(
-          child: Scrollbar(
+          child: AppScrollbar(
             controller: controller,
-            thumbVisibility: true,
-            interactive: true,
             child: PagedListAutoLoad(
               hasMore: results.hasMore,
               failed: failure != null && itemCount == 0,

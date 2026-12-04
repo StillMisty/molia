@@ -12,6 +12,7 @@ import '../providers/discover_provider.dart';
 import '../providers/paged_list_controller.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
+import 'app_scrollbar.dart';
 import 'app_search_bar.dart';
 import 'cover_hero.dart';
 import 'discover_layout.dart';
@@ -379,10 +380,8 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
           builder: (context, state, _) {
             final l10n = _l10n(context);
             final theme = Theme.of(context);
-            return Scrollbar(
+            return AppScrollbar(
               controller: _scrollController,
-              thumbVisibility: true,
-              interactive: true,
               // 刷新指示器放在滚动条之内：滚动通知从 CustomScrollView 经
               // PagedListAutoLoad 冒泡到它；滚动条轨道仍按视口全高绘制。
               child: M3ERefreshIndicator(

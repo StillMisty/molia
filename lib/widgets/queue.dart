@@ -11,6 +11,7 @@ import '../domain/models/play_mode.dart';
 import '../providers/app_providers.dart';
 import '../providers/playback_provider.dart';
 import '../theme/m3e_context.dart';
+import 'app_scrollbar.dart';
 import 'responsive.dart';
 import 'row_actions.dart';
 import 'track_menu_tile.dart';
@@ -58,7 +59,7 @@ String _emptyQueueText({
 /// 承载。
 /// 懒加载：`SliverFixedExtentList` + [TrackRow] 固定行高，队列再长也只构建
 /// 视口附近的行、只请求视口内的封面；固定 extent 让滚动条拇指尺寸与拖动
-/// 定位精确（`interactive` + `thumbVisibility`，可手按住拖动）。
+/// 定位精确（[AppScrollbar] 交互条，可手按住拖动）。
 ///
 /// 恢复态（冷启动未真正加载）同样可用：点击条目会从该曲目恢复播放。
 ///
@@ -123,10 +124,8 @@ class QueueDisplay extends ConsumerWidget {
         : null;
     final playback = ref.read(playbackControllerProvider);
 
-    return Scrollbar(
+    return AppScrollbar(
       controller: controller,
-      thumbVisibility: true,
-      interactive: true,
       child: CustomScrollView(
         controller: controller,
         slivers: [

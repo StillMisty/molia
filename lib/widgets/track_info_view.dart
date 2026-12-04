@@ -14,6 +14,7 @@ import '../providers/lyrics_provider.dart';
 import '../providers/sleep_timer.dart';
 import '../providers/track_info_controller.dart';
 import '../providers/sources_provider.dart';
+import 'app_scrollbar.dart';
 import 'labels/lyrics_provider_label.dart';
 import 'labels/source_label.dart';
 import 'labels/source_quality_label.dart';
@@ -113,10 +114,8 @@ class TrackInfoView extends ConsumerWidget {
     final dataSaverActive = infoState.dataSaverActive;
     final showDataSaverHint = dataSaverActive && !qualityOverridden;
 
-    return Scrollbar(
+    return AppScrollbar(
       controller: controller,
-      thumbVisibility: true,
-      interactive: true,
       child: ListView(
         controller: controller,
         padding: EdgeInsets.fromLTRB(

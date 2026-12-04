@@ -1928,6 +1928,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
 - 组件：UI 全面使用 `M3E*`；基础件（Scaffold/Text/Icon/Theme 等）来自 `material_ui`
   （M3E 必需依赖，不要试图移除）；禁止 import `package:flutter/material.dart`，
   组件 import 用 `package:material_3_expressive/material_3_expressive.dart`。
+- 滚动条统一走 `lib/widgets/app_scrollbar.dart::AppScrollbar`（包装
+  `M3EScrollbar.interactive`：覆盖式 8dp 轨道、拇指常显，拖拽 / 点轨道按
+  0..1 分数换算滚动偏移）；不要再直接使用 `material_ui` 的 `Scrollbar`。
 - 可点击封面统一走 `lib/widgets/cover_tap_target.dart`（透明 `M3ECard` 状态层：
   hover / press / 焦点环 / 键盘激活）；页面只保留封面裁切与打开原图。
 - **二级页 chrome**：`ResponsiveNavigation.showSecondaryPage(title:, body:)` 收口

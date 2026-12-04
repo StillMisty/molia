@@ -9,6 +9,7 @@ import '../providers/discover_provider.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'app_network_image.dart';
+import 'app_scrollbar.dart';
 import 'cover_hero.dart';
 import 'discover_layout.dart';
 import 'empty_state.dart';
@@ -117,10 +118,8 @@ class _DiscoverLeaderboardsTabState
         return Semantics(
           container: true,
           label: l10n.discoverLeaderboards,
-          child: Scrollbar(
+          child: AppScrollbar(
             controller: _controller,
-            thumbVisibility: true,
-            interactive: true,
             child: CustomScrollView(
               controller: _controller,
               slivers: [

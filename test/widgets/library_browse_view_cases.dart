@@ -68,11 +68,17 @@ Widget _host({bool reduceMotion = false}) => M3EMaterialApp(
   ),
 );
 
-/// CrossFadeSwap 的离场层 `IgnorePointer`（key 是代次 int）。
+/// CrossFadeSwap 的离场层 `IgnorePointer`（key 是代次 int，且正在忽略点击）。
+///
+/// 入场层也套同一个 `IgnorePointer` 外壳（结构一致才能复用元素），所以
+/// 这里同时要求 `ignoring == true` 才是离场层。
 Finder _outgoingLayer() => find.descendant(
   of: find.byType(CrossFadeSwap),
   matching: find.byWidgetPredicate(
-    (widget) => widget is IgnorePointer && widget.key is ValueKey<int>,
+    (widget) =>
+        widget is IgnorePointer &&
+        widget.key is ValueKey<int> &&
+        widget.ignoring,
   ),
 );
 

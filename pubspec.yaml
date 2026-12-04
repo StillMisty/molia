@@ -41,7 +41,7 @@ dependencies:
   media_kit_libs_windows_audio: ^1.0.9
   flutter_media_session: ^3.3.0
   material_ui: ^1.12.0
-  material_3_expressive: ^1.2.3
+  material_3_expressive: ^1.2.4
   motor: ^1.1.0
   quickjs_engine: ^0.1.7
   dio: ^5.11.1

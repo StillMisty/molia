@@ -156,6 +156,31 @@ class _CrossFadeSwapState extends State<CrossFadeSwap>
     super.dispose();
   }
 
+  /// 一层内容的统一外壳：入场层 / 离场层只有状态属性不同，widget 类型与
+  /// 嵌套顺序完全一致。
+  ///
+  /// 这不是纯样式封装：过渡开始时上一帧的入场层会改挂成离场层（key 沿用
+  /// 旧代次），只有结构一致 Flutter 才能复用它的元素。若离场层换成
+  /// `IgnorePointer > ExcludeSemantics > Opacity` 而入场层是裸 `Opacity`，
+  /// 旧元素会被卸载、按新结构重建，离场视图里的滚动视图会先挂上新 position
+  /// 再拆旧 position——同一控制器在一帧内短暂出现两个 position，M3EScrollbar
+  /// 读 `controller.position` 时会直接断言。
+  Widget _layer({
+    required Key key,
+    required bool outgoing,
+    required double opacity,
+    required Widget child,
+  }) {
+    return IgnorePointer(
+      key: key,
+      ignoring: outgoing,
+      child: ExcludeSemantics(
+        excluding: outgoing,
+        child: Opacity(opacity: opacity, child: child),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final Widget? previous = _outgoing;
@@ -164,17 +189,18 @@ class _CrossFadeSwapState extends State<CrossFadeSwap>
       // 每帧只重排两层；`child` 原样透传，同一实例不会重建子树。
       child: widget.child,
       builder: (context, active) {
-        // 入场层在两种结构里都是同一个 keyed `Opacity`（落定时透明度 1）：
+        // 入场层在两种结构里都是同一个 keyed 外壳（落定时透明度 1）：
         // 过渡结束丢掉离场层时，子树（滚动位置、焦点、输入框）原地保留。
         // 不能让入场层在 `Opacity` 内 / 外搬家——那会重建整棵子树，懒列表
         // 的滚动位置也会归零。
-        final Widget current = Opacity(
+        final Widget current = _layer(
           key: ValueKey<int>(_generation),
+          outgoing: false,
           opacity: previous == null ? 1 : _incomingOpacity(_progress.value),
           child: active!,
         );
-        // 结构恒定（永远是 `Stack` + 带 key 的入场层）：只有一层时也不
-        // 拆掉入场层，否则过渡结束要在 `Stack` 内外搬一次。
+        // 结构恒定（永远是 `Stack` + 带 key 的两层外壳）：只有一层时也不
+        // 拆掉外壳，否则过渡结束要在 `Stack` 内外搬一次。
         //
         // `passthrough` 把父级约束原样给两层：调用点的版式（Expanded 的
         // 紧约束、顶栏槽的松约束）与包装前逐像素一致。
@@ -193,11 +219,11 @@ class _CrossFadeSwapState extends State<CrossFadeSwap>
           alignment: AlignmentDirectional.centerStart,
           children: [
             // 离场层只负责画：不吃点击、不进语义树（读屏只播报当前内容）。
-            IgnorePointer(
+            _layer(
               key: ValueKey<int>(_outgoingGeneration),
-              child: ExcludeSemantics(
-                child: Opacity(opacity: _outgoingOpacity(t), child: previous),
-              ),
+              outgoing: true,
+              opacity: _outgoingOpacity(t),
+              child: previous,
             ),
             current,
           ],

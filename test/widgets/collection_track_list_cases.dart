@@ -6,8 +6,8 @@ import 'package:molia/widgets/collection_track_list.dart';
 
 /// 合集列表滚动条：切合集换控制器后仍能直接拖拇指定位。
 ///
-/// 回归背景：收藏页切到播放历史 / 本地歌曲时，同一个 `Scrollbar` 元素换了
-/// 控制器；`RawScrollbar` 在 build 时按 position 是否挂上决定安装手势，
+/// 回归背景：收藏页切到播放历史 / 本地歌曲时，同一个滚动条元素换了
+/// 控制器；旧 `RawScrollbar` 在 build 时按 position 是否挂上决定安装手势，
 /// 那时新列表还没挂上，之后只重绘不重建，拇指就一直拖不动，直到页面因其它
 /// 原因重建（切到播放页再回来）才恢复。
 void main() {
@@ -57,12 +57,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    final rect = tester.getRect(find.byType(Scrollbar));
+    final rect = tester.getRect(find.byType(M3EScrollbar));
     Future<void> dragThumb() async {
       // 拇指停在顶部，右边缘：拖 120dp 相当于滚过列表的大部分内容，
       // 而普通列表拖动只会滚 120dp 左右，两者可以明确区分。
+      // 交互条 8dp 宽、距右缘 2dp，取右缘内 6dp 保证落在轨道命中区。
       await tester.timedDragFrom(
-        Offset(rect.right - 2, rect.top + 24),
+        Offset(rect.right - 6, rect.top + 24),
         const Offset(0, 120),
         const Duration(milliseconds: 400),
       );
