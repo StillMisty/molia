@@ -93,4 +93,42 @@ void main() {
       reason: '换控制器后拇指仍必须可直接拖动（曾经只有重进页面才恢复）',
     );
   });
+
+  testWidgets('桌面平台只保留 M3E 一根滚动条', (tester) async {
+    final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
+    // 桌面主题：`MaterialScrollBehavior` 按 `Theme.platform` 给每个纵向
+    // Scrollable 自动套一层原生 `Scrollbar`（material_ui app.dart）。
+    final desktopTheme = ThemeData.light().copyWith(
+      platform: TargetPlatform.linux,
+    );
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(desktopTheme),
+        theme: desktopTheme,
+        home: Scaffold(
+          body: SizedBox(
+            height: 400,
+            width: 320,
+            child: CollectionTrackList<String>(
+              controller: scrollController,
+              rows: rows,
+              keyOf: (row) => ValueKey<String>(row),
+              itemBuilder: (context, row, index) =>
+                  SizedBox(height: 72, child: Text(row)),
+              empty: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(M3EScrollbar), findsOneWidget);
+    expect(
+      find.byType(Scrollbar),
+      findsNothing,
+      reason: 'AppScrollbar 已自带 M3E 滚动条；框架桌面自动套的那根必须关掉',
+    );
+  });
 }

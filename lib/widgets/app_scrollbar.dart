@@ -35,12 +35,18 @@ class AppScrollbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return M3EScrollbar.interactive(
-      controller: controller,
-      isFadeEnabled: false,
-      onThumbDrag: _scrollToFraction,
-      onTrackPress: _scrollToFraction,
-      child: child,
+    return ScrollConfiguration(
+      // 桌面平台的 `MaterialScrollBehavior` 会给每个纵向 Scrollable 再自动套
+      // 一层原生 `Scrollbar`；`AppScrollbar` 自己就是滚动条，两层叠在一起
+      // 会并排显示两根（收藏 / 队列 / 搜索 / 发现 / 详情分页都有这个列表）。
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: M3EScrollbar.interactive(
+        controller: controller,
+        isFadeEnabled: false,
+        onThumbDrag: _scrollToFraction,
+        onTrackPress: _scrollToFraction,
+        child: child,
+      ),
     );
   }
 }
