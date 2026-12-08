@@ -1,0 +1,9 @@
+v0.5.0-beta.11
+
+· 依赖升级：文件选择、媒体会话、缓存、SQLite 与 Material UI
+· Android 工具链升级到当前稳定版（Java / Kotlin 目标 JVM 27）
+· 修复 Android 12+ / One UI 蓝牙媒体按键路由
+· 移除 Web 目标遗留代码
+
+注意
+· 与稳定版同一签名，可直接覆盖安装
