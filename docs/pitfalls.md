@@ -557,7 +557,7 @@
 
 
 56. **release 包才暴露：插件换 Pigeon JNI 后与 R8 混淆冲突（偏好读取直接炸）**：
-    `shared_preferences_android 2.5.0` 把内部实现换成 Pigeon JNI，Dart 侧按**未混淆**的
+    `shared_preferences_android 2.5.x` 把内部实现换成 Pigeon JNI，Dart 侧按**未混淆**的
     类名 / 方法签名查 Java 方法（生成的签名串里带 `kotlin/coroutines/Continuation`、
     `kotlin/jvm/internal/DefaultConstructorMarker`），而 `minifyEnabled true` 的 release
     构建下 R8 会把这些 Kotlin 类型改名（`Continuation` → `uw`）甚至整个删掉

@@ -12,7 +12,7 @@ import 'dart:io' show exit;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -370,9 +370,8 @@ Future<DesktopStack> buildDesktopStack({
 /// - Android：结束当前 Activity；
 /// - iOS：程序化退出（`SystemNavigator.pop` 对根 FlutterViewController 是
 ///   no-op，必须 `exit(0)` 才能让「退出应用」真正生效）；
-/// - Web / 其它平台：只完成落盘与暂停，不做强制退出。
+/// - 其它平台：只完成落盘与暂停，不做强制退出。
 Future<void> _quitPlatformApp() async {
-  if (kIsWeb) return;
   if (WindowChrome.isSupported) {
     await WindowChrome.quit();
     return;

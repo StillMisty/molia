@@ -24,7 +24,7 @@ import 'package:path_provider/path_provider.dart';
 final Logger _logger = Logger('molia.app_data');
 
 bool _usesSeparateLegacyDirectory(TargetPlatform platform) =>
-    !kIsWeb && platform == TargetPlatform.windows;
+    platform == TargetPlatform.windows;
 
 /// 是否存在与新版数据目录不同的旧目录（仅 Windows）。
 bool get hasSeparateLegacyDirectory =>

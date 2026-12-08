@@ -25,12 +25,12 @@ android {
     buildToolsVersion = "37.0.0"
     ndkVersion = "30.0.16248370"
 
-    // Java 27 字节码本身可编译（JDK 27 / Gradle 9.9.2 / D8 9.5.29 接受 class 71），
-    // 但 KGP 2.4.21 的 JvmTarget 上限是 JVM_26；等 Kotlin 2.5 稳定后再把
-    // compileOptions 与 jvmTarget 一起提到 27，避免 Java/Kotlin 目标不一致。
+    // Java 27 字节码本身可编译（JDK 27 / Gradle 9.9.3 / D8 9.5.29 接受 class 71），
+    // 且 KGP 2.5 起提供 JvmTarget.JVM_27；compileOptions 与 jvmTarget 必须
+    // 保持一致，避免 Java/Kotlin 目标不一致。
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_26
-        targetCompatibility = JavaVersion.VERSION_26
+        sourceCompatibility = JavaVersion.VERSION_27
+        targetCompatibility = JavaVersion.VERSION_27
     }
 
     defaultConfig {
@@ -87,10 +87,10 @@ android {
     }
 }
 
-// 内置 Kotlin 的编译选项入口：jvmTarget 与 compileOptions 统一取 JVM_26
+// 内置 Kotlin 的编译选项入口：jvmTarget 与 compileOptions 统一取 JVM_27
 kotlin {
     compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_26
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_27
     }
 }
 

@@ -24,12 +24,12 @@ dependencies:
   shared_preferences: ^2.5.6
   url_launcher: ^6.3.3
   drift: ^2.35.4
-  sqlite3: ^3.9.2
+  sqlite3: ^3.9.3
   path_provider: ^2.1.6
   audio_session: ^0.2.4
   share_plus: ^13.3.1
-  file_picker: ^13.4.1
-  android_file_picker: ^2.2.2
+  file_picker: ^13.5.0
+  android_file_picker: ^2.3.0
   pointycastle: ^4.0.0
   # 0.13.1 被 Flutter SDK 固定在 0.13.0（sdk-version-pinning）；SDK 升级后跟最新。
   material_color_utilities: ^0.13.0
@@ -39,8 +39,8 @@ dependencies:
   just_audio_media_kit: ^2.1.0
   media_kit_libs_linux: ^1.2.1
   media_kit_libs_windows_audio: ^1.0.9
-  flutter_media_session: ^3.3.0
-  material_ui: ^1.12.0
+  flutter_media_session: ^3.3.1
+  material_ui: ^1.13.0
   material_3_expressive: ^1.2.4
   motor: ^1.1.0
   quickjs_engine: ^0.1.7
@@ -50,7 +50,7 @@ dependencies:
   nativeapi: ^0.6.3
   nativeapi_flutter: ^0.6.3
   qr: ^4.0.1
-  flutter_cache_manager: ^3.5.0
+  flutter_cache_manager: ^3.6.0
   file: ^7.0.1
   # 原生互操作（ADR-0038）：只有 lib/platform/ 直接使用；jni / jni_flutter
   # 原先经 shared_preferences_android / path_provider_android 传递，改为显式

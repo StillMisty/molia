@@ -318,7 +318,8 @@ class IoSaveAs implements SaveAs {
 /// 桌面“另存为”对话框（file_picker）。
 ///
 /// 不传 `type` / `allowedExtensions`：file_picker 13.2.0 起两者被标记为
-/// deprecated，且上游明确说明 `saveFile()` 从未使用过它们（原本就不生效）。
+/// deprecated，13.5.0 虽恢复了 Windows / macOS 对 `allowedExtensions` 的转交，
+/// 但 14 会移除该参数，这里继续不传，扩展名由文件名决定。
 Future<String?> _filePickerSaveDialog({
   required String fileName,
   required Uint8List bytes,

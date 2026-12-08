@@ -7,9 +7,9 @@
 
 ## 工具链
 
-Flutter / Dart 3.50.1 / 3.14.0；JDK 27+；Gradle 9.9.2 / AGP 9.5.1 / Kotlin 2.4.21；
+Flutter / Dart 3.50.1 / 3.14.0；JDK 27+；Gradle 9.9.3 / AGP 9.5.3 / Kotlin 2.5.0；
 compileSdk 37.2 / targetSdk 37，minSdk 35；build-tools 37.0.0；NDK 30.0.16248370；
-Android CLI 1.1.16919734。
+Android CLI 1.1.17123800。
 
 ## 常用命令
 

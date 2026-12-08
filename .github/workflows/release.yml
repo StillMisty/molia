@@ -86,7 +86,7 @@ jobs:
     env:
       # Android CLI 固定到具体版本：`latest` 会让同一条 CI 随时换工具。
       # 升级时改这里 + AGENTS.md 工具链表，由 cli.dart docs check 校验。
-      ANDROID_CLI_VERSION: "1.1.16919734"
+      ANDROID_CLI_VERSION: "1.1.17123800"
       # 不启用 Gradle 缓存：tag 构建对 Actions cache 只读，没有 main 预热不会命中。
       # 跨项目并行在 android/gradle.properties 的 org.gradle.parallel 统一开启。
     steps:
