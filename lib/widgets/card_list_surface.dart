@@ -149,7 +149,7 @@ class _RadiusMorph extends StatefulWidget {
 class _RadiusMorphState extends State<_RadiusMorph>
     with SingleTickerProviderStateMixin {
   late final SingleMotionController _controller = SingleMotionController(
-    motion: SpringMotion(widget.spring.toDescription(), snapToEnd: true),
+    motion: SpringMotion(widget.spring.toDescription()),
     vsync: this,
     initialValue: 1,
   );
@@ -179,10 +179,7 @@ class _RadiusMorphState extends State<_RadiusMorph>
     _from = BorderRadius.lerp(_from, _to, _controller.value) ?? _to;
     _to = widget.radius;
     if (oldWidget.spring != widget.spring) {
-      _controller.motion = SpringMotion(
-        widget.spring.toDescription(),
-        snapToEnd: true,
-      );
+      _controller.motion = SpringMotion(widget.spring.toDescription());
     }
     _controller.animateTo(1, from: 0, withVelocity: 0);
   }

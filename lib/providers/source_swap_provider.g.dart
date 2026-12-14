@@ -42,7 +42,7 @@ final class SourceSwapProviderProvider
 }
 
 String _$sourceSwapProviderHash() =>
-    r'02615f36b19a3433a506a1ae4c43135b91c53da4';
+    r'bd5bc6543d9b21284a279d59d68c7ba8766bd89e';
 
 abstract class _$SourceSwapProvider extends $Notifier<SourceSwapState> {
   SourceSwapState build();

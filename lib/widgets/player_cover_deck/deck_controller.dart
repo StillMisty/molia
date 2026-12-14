@@ -11,7 +11,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:motor/motor.dart';
+import 'package:motor/motor.dart' hide Track;
 
 import '../../domain/models/playback.dart';
 import '../../domain/models/track.dart';
@@ -45,9 +45,7 @@ class DeckController implements CoverSwapHost {
   }) {
     _session = CoverSwapSession(host: this);
     _playStateController = SingleMotionController(
-      motion: const MaterialSpringMotion.expressiveSpatialDefault(
-        snapToEnd: true,
-      ),
+      motion: const MaterialSpringMotion.expressiveSpatialDefault(),
       vsync: vsync,
       initialValue: 0,
     );
@@ -57,9 +55,7 @@ class DeckController implements CoverSwapHost {
     ).animate(_playStateController);
 
     _coverController = SingleMotionController(
-      motion: const MaterialSpringMotion.expressiveSpatialDefault(
-        snapToEnd: true,
-      ),
+      motion: const MaterialSpringMotion.expressiveSpatialDefault(),
       vsync: vsync,
       initialValue: 0,
     )..value = 1.0;
@@ -85,10 +81,7 @@ class DeckController implements CoverSwapHost {
       value: 1.0,
     );
     _pressController = SingleMotionController(
-      motion: SpringMotion(
-        M3EMotion.expressiveSpatialPress.toDescription(),
-        snapToEnd: true,
-      ),
+      motion: SpringMotion(M3EMotion.expressiveSpatialPress.toDescription()),
       vsync: vsync,
       initialValue: 0,
     );

@@ -96,10 +96,7 @@ class _ShellBarHeader extends ConsumerWidget {
 class _BarHeaderReveal implements Listenable {
   _BarHeaderReveal({required TickerProvider vsync, required bool revealed})
     : _motion = SingleMotionController(
-        motion: SpringMotion(
-          M3EMotion.expressiveSpatialFast.toDescription(),
-          snapToEnd: true,
-        ),
+        motion: SpringMotion(M3EMotion.expressiveSpatialFast.toDescription()),
         vsync: vsync,
         initialValue: revealed ? 1 : 0,
       );

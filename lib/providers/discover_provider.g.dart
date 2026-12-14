@@ -41,7 +41,7 @@ final class DiscoverProviderProvider
   }
 }
 
-String _$discoverProviderHash() => r'ddb0be73b10110dd287cb56bdff748dc8ba6d2e5';
+String _$discoverProviderHash() => r'091462407de9752eee41eb3b167a515dc0624d63';
 
 abstract class _$DiscoverProvider extends $Notifier<DiscoverState> {
   DiscoverState build();

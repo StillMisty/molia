@@ -114,10 +114,17 @@
     仍会 `isAnimating == true` 约 0.3-0.4s（距离/速度双容差），直接拿它当「过渡进行中」
     会踩两类坑：新切歌动画被「续走」分支饿死（进度≈1 时 animateTo(1) 一步到位）、
     新手势/新动画被挡在门外。要按**进度阈值**判定（如 `isAnimating && value < 0.99`，
-    见 `lib/widgets/player_cover_deck/deck_controller.dart::_coverSwapMidFlight`）；落定状态（completed/dismissed）
-    永远取决于**目标值 vs `initialValue`**，需要用状态回调时要显式传 `initialValue`
-    （如播放页展开传 0 再 `value = 1`）。另外 `animateTo` 的 `withVelocity` 单位是
-    **值域/秒**，手势速度要按进度换算（如 `-pxVelocity / range`）。
+    见 `lib/widgets/player_cover_deck/deck_controller.dart::_coverSwapMidFlight`）。
+    motor 2.x 的落定状态改按**运动方向**给：directional converter（`double` 的
+    `SingleMotionConverter`）向上落到 `completed`、向下落到 `dismissed`，不再只看
+    「目标值是否等于 `initialValue`」；非 directional（`Offset` / `Size` / `Color` 等）
+    仍以 `completed` 落定，只有精确回到 initial 才是 `dismissed`。用状态回调时按
+    `!status.isAnimating` 或 `MotionFuture` 判定，别把 `completed` 当唯一落定值。
+    `animateTo` 的 `withVelocity` 单位是**值域/秒**，手势速度要按进度换算
+    （如 `-pxVelocity / range`）。2.x 默认开启速度追踪：手动 `value = ...`（拖拽预览
+    等）会被采样，并在下一次未显式传 `withVelocity` 的 `animateTo` 中续用；要从静止
+    起跑传 `withVelocity: 0`，或给控制器 `velocityTracking: const VelocityTracking.off()`。
+    另外 2.x 的 `stop(canceled: false)` 不再取消 pending future（落定后才完成）。
 22. **弹层内容里再套 `Navigator` 会遮蔽 M3E 的滚动联动**：M3E 底部弹层把
     `M3EBottomSheetScrollController` 经 `PrimaryScrollController` 下发给内容，靠它实现
     「列表滑到顶再下滑 = 收缩/关闭」。而 Flutter 的 `ModalRoute` 会给每条路由装一个

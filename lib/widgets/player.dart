@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:motor/motor.dart';
+import 'package:motor/motor.dart' hide Track;
 
 import '../domain/models/track.dart';
 import '../l10n/app_localizations.dart';
@@ -147,10 +147,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _trackEntrance = SingleMotionController(
-      motion: SpringMotion(
-        M3EMotion.aospSpatial.toDescription(),
-        snapToEnd: true,
-      ),
+      motion: SpringMotion(M3EMotion.aospSpatial.toDescription()),
       vsync: this,
       initialValue: 1,
     );

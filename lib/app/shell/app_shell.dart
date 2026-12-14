@@ -134,7 +134,6 @@ class _MyAppState extends ConsumerState<MyApp>
       BoundedSingleMotionController(
         motion: SpringMotion(
           M3EMotion.expressiveSpatialDefault.toDescription(),
-          snapToEnd: true,
         ),
         vsync: this,
         initialValue: 1,
@@ -149,10 +148,7 @@ class _MyAppState extends ConsumerState<MyApp>
   /// 零速度精确交接。每次飞行的起点用新抓取的锚点几何（`from: 0`），中途被
   /// 打断则直接换新飞。
   late final SingleMotionController _morphAnimation = SingleMotionController(
-    motion: SpringMotion(
-      M3EMotion.aospSpatial.toDescription(),
-      snapToEnd: true,
-    ),
+    motion: SpringMotion(M3EMotion.aospSpatial.toDescription()),
     vsync: this,
     initialValue: 1,
   );

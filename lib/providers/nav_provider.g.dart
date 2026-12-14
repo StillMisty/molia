@@ -47,7 +47,7 @@ final class NavProviderProvider
   }
 }
 
-String _$navProviderHash() => r'5f060b8caa657540d6240fac5ff75cd68f21b42d';
+String _$navProviderHash() => r'95c4676ef9eeef05729be8d147b31537235c8179';
 
 /// 底部导航定制：顺序 + 显示/隐藏 + 启动首页 + 进入播放页的歌词偏好，
 /// SharedPreferences 持久化。

@@ -338,7 +338,7 @@ class _HeatGridState extends State<_HeatGrid>
     if (motion == null) {
       if (target == _progress.value) return;
       motion = SingleMotionController(
-        motion: const MaterialSpringMotion.standardSpatialFast(snapToEnd: true),
+        motion: const MaterialSpringMotion.standardSpatialFast(),
         vsync: this,
         initialValue: _progress.value,
       )..addListener(_onMotionTick);

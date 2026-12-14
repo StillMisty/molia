@@ -128,7 +128,7 @@ class _DotIndicator extends StatefulWidget {
 class _DotIndicatorState extends State<_DotIndicator>
     with SingleTickerProviderStateMixin {
   late final SingleMotionController _progress = SingleMotionController(
-    motion: const MaterialSpringMotion.standardSpatialDefault(snapToEnd: true),
+    motion: const MaterialSpringMotion.standardSpatialDefault(),
     vsync: this,
     initialValue: widget.selected ? 1 : 0,
   );

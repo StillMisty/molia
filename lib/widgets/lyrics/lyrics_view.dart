@@ -4,7 +4,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:motor/motor.dart';
+import 'package:motor/motor.dart' hide Track;
 
 import '../../l10n/app_localizations.dart';
 import '../../domain/models/track.dart';
@@ -120,7 +120,7 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
     // 快捷操作栏初始态与宿主传入的可见性一致（收起态歌词区才展开操作栏）。
     _quickActionsExpanded = widget.quickActionsEnabled;
     _quickActionsMotion = SingleMotionController(
-      motion: const MaterialSpringMotion.expressiveSpatialFast(snapToEnd: true),
+      motion: const MaterialSpringMotion.expressiveSpatialFast(),
       vsync: this,
       initialValue: _quickActionsExpanded ? 1 : 0,
     );

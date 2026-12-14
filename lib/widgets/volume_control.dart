@@ -43,7 +43,7 @@ class _VolumeControlState extends ConsumerState<VolumeControl>
   /// 面板入场 / 退场进度：spatial 弹簧驱动缩放，透明度从同一进度截断
   /// 0..1（effects 不过冲）。
   late final SingleMotionController _panelMotion = SingleMotionController(
-    motion: const MaterialSpringMotion.expressiveSpatialFast(snapToEnd: true),
+    motion: const MaterialSpringMotion.expressiveSpatialFast(),
     vsync: this,
   );
 

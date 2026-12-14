@@ -113,7 +113,7 @@ final class ThemeProviderProvider
   }
 }
 
-String _$themeProviderHash() => r'9d916791cad129a63cf35a47842f80e6488cbbd3';
+String _$themeProviderHash() => r'26b54cb1a5e0419567c4ddd7d445b6bc194b8c2a';
 
 /// 应用主题唯一来源：主题模式 + 系统亮度 + 基础配色 + 封面覆盖 + 纯黑。
 ///

@@ -45,7 +45,7 @@ final class TrackInfoControllerProvider
 }
 
 String _$trackInfoControllerHash() =>
-    r'3ae9fcf0bc4ddf35339a159f3b04fdc7d0d8aa3b';
+    r'66b520cb02907d6c67f14c4fd7988b5dbfe5ea4a';
 
 /// 信息页控制器：跟随播放器切歌，转发本地数据 ValueListenable。
 

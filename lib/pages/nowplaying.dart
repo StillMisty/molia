@@ -188,9 +188,7 @@ class _NowPlayingState extends State<NowPlaying>
     _wideLyricsScrollController = ScrollController();
     _wideInfoScrollController = ScrollController();
     _expandController = SingleMotionController(
-      motion: const MaterialSpringMotion.expressiveSpatialDefault(
-        snapToEnd: true,
-      ),
+      motion: const MaterialSpringMotion.expressiveSpatialDefault(),
       vsync: this,
       initialValue: 0,
     )..value = 1.0;

@@ -97,7 +97,7 @@ final class LocalLibraryLibraryProvider
 }
 
 String _$localLibraryLibraryHash() =>
-    r'b68b1c37a39118de39598c6d67cc4735670df0ef';
+    r'2de8676de246f95f573dce12e3d4ecd6aec52199';
 
 @ProviderFor(localLibraryIsolateThreshold)
 final localLibraryIsolateThresholdProvider =
@@ -175,7 +175,7 @@ final class LocalLibraryProviderProvider
 }
 
 String _$localLibraryProviderHash() =>
-    r'b66f13d8892f731b1849c2caf7065168b19d5641';
+    r'365e88ffea2ba1e7ad2f6ae95bd8d30d9c50502c';
 
 abstract class _$LocalLibraryProvider extends $Notifier<LocalLibraryState> {
   LocalLibraryState build();
