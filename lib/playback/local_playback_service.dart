@@ -317,6 +317,17 @@ class LocalPlaybackService
   bool _isPlaying = false;
   bool _isLoading = false;
 
+  /// 已按曲末停住：点播放必须从 0 重播，不能靠播放器当前报告的位置猜。
+  ///
+  /// 曲末错误兜底可能在距时长还有数秒处停住，而界面位置已对齐到曲末；
+  /// 暂停后部分后端报告的位置还会漂移，单看位置会把「从头重播」误走成
+  /// 在 EOF 直接 play()（不出声）。
+  bool _stoppedAtTrackEnd = false;
+
+  /// 正在执行的「停在曲末」异步暂停：新的播放 / 切歌 / seek 先等它落地，
+  /// 避免旧暂停晚到，把用户刚起的播放又按回去。
+  Future<void>? _endStopInFlight;
+
   /// 用户最新的播放意图（播 / 停），与「此刻是否真的在出声」分开。
   ///
   /// 为什么不能复用 [_isPlaying]：取链失败、播放错误、切歌卸载都会先把它置
@@ -497,7 +508,7 @@ class LocalPlaybackService
   }
 
   void _onPlayerPosition(Duration position) {
-    if (_suppressPositionUpdates) return;
+    if (_suppressPositionUpdates || _stoppedAtTrackEnd) return;
     _position = position;
     // 位置首次前进 = 解码时钟真的在走（起播埋点的「首声」代理）。
     if (position > Duration.zero) PlaybackStartTrace.firstProgress();
@@ -508,6 +519,10 @@ class LocalPlaybackService
   /// 后台 1s 轮询：值没变不发通知（暂停 / 缓冲时避免空转唤醒 UI）。
   void _pollPlayerPosition() {
     if (_suppressPositionUpdates) return;
+    if (_stoppedAtTrackEnd) {
+      _lastEndPositionSample = null;
+      return;
+    }
     final position = _player.position;
     // 曲末兜底要先于「值没变」短路：播完后位置本来就不再变化。
     _maybeCompleteFromPosition(position);
@@ -720,6 +735,15 @@ class LocalPlaybackService
     _stopAfterCurrentTrack = enabled;
   }
 
+  /// 等正在进行的曲末暂停落地（没有则为空操作）。
+  ///
+  /// 定时关闭的到点暂停在曲末停止途中走这里：不重复下发底层暂停，但退出
+  /// 应用 / 落盘必须等真正的暂停完成。
+  Future<void> awaitPendingTrackEndStop() async {
+    final pending = _endStopInFlight;
+    if (pending != null) await pending;
+  }
+
   /// 当前是否已武装停止标志（测试 / 断点观察用）。
   @visibleForTesting
   bool get stopAfterCurrentTrack => _stopAfterCurrentTrack;
@@ -786,12 +810,15 @@ class LocalPlaybackService
 
   /// 是否已到曲末（可安全地从头重播）。
   ///
-  /// 不能只看 [ProcessingState.completed]：Windows/Linux 的
+  /// 自己按曲末停过就以 [_stoppedAtTrackEnd] 为准：兜底路径可能在距时长
+  /// 还有数秒处停住，暂停后底层位置也可能继续漂移。
+  /// 其余情况不能只看 [ProcessingState.completed]：Windows/Linux 的
   /// just_audio_media_kit 在暂停中途到达 EOF 时，media_kit 的 pause 会关闭
   /// 播放态广播，`completed` 事件不会上报；此时 processingState 仍是 ready，
   /// 只有位置停在曲末。直接 play() 在 EOF 不会重新出声，表现为最后一秒
   /// 暂停后再点播放没反应。
   bool get _isAtTrackEnd {
+    if (_stoppedAtTrackEnd) return true;
     if (_player.processingState == ProcessingState.completed) return true;
     final duration = _player.duration ?? _duration;
     if (duration <= Duration.zero) return false;
@@ -1146,6 +1173,9 @@ class LocalPlaybackService
     bool fadeIn = false,
   }) async {
     if (index < 0 || index >= _queue.length) return;
+    // 曲末暂停还没落地时先等它：老暂停晚到会把新曲目刚起的播按停。
+    await awaitPendingTrackEndStop();
+    _stoppedAtTrackEnd = false;
     // 装载意图即最新意图：取链失败时仍保留它，失败恢复据此决定重取后要不要
     // 继续出声（[_reloadCurrentStream]）。
     _wantsPlayback = autoplay;
@@ -1499,6 +1529,9 @@ class LocalPlaybackService
 
   Future<void> toggle() async {
     if (_currentTrack == null) return;
+    // 曲末暂停在途时先等它落地，再从 0 起播；否则两步会在平台侧乱序。
+    await awaitPendingTrackEndStop();
+    if (_currentTrack == null) return;
     // 以对外播放态（completed 视为暂停）判断，而不是 just_audio 原始的
     // `playing`：自然播完后 playing 仍会保持 true，按它判断会把「继续播放」
     // 错走成暂停（第一次点没反应，第二次才重启）。
@@ -1532,6 +1565,8 @@ class LocalPlaybackService
 
   Future<void> seek(Duration position) async {
     if (_currentTrack == null) return;
+    await awaitPendingTrackEndStop();
+    if (_currentTrack == null) return;
     if (_sourceUnloaded) {
       await _playIndex(
         _currentIndex,
@@ -1555,6 +1590,7 @@ class LocalPlaybackService
     // 必须在 await 之前清空——播放器的位置事件可能在 seek 返回前就到达。
     _lastEndPositionSample = null;
     await _player.seek(position);
+    _stoppedAtTrackEnd = false;
     _seekRevision++;
     _position = position;
     _scheduleNotify();
@@ -1888,6 +1924,8 @@ class LocalPlaybackService
   /// 系统媒体「停止」与用户停止都属于可感知的动作：先按用户淡变时长收声，
   /// 再真正 stop。被新的播放意图抢走时（快速播放）以最新意图为准，不再停。
   Future<void> stop({bool clear = true}) async {
+    await awaitPendingTrackEndStop();
+    _stoppedAtTrackEnd = false;
     // 停止是独立意图：在途的暂停淡出 / 睡眠淡出都由本次停止接管。
     _pauseIntentPending = false;
     final shouldFade =
@@ -2033,6 +2071,9 @@ class LocalPlaybackService
       // setStopAfterCurrentTrack(false)，不能让这次回调影响本次判定。
       final stopAfterCurrent = _stopAfterCurrentTrack;
       _stopAfterCurrentTrack = false;
+      // 曲目已走到完成态：对外先离开 playing，完成事件监听方（定时关闭）
+      // 随后下发的 pause 才会是幂等空操作，不插进曲末停止里重复暂停。
+      _isPlaying = false;
       final completed = _currentTrack;
       if (completed != null && !_trackCompletions.isClosed) {
         _trackCompletions.add(completed);
@@ -2090,17 +2131,30 @@ class LocalPlaybackService
   /// 定时关闭「播完当前曲」与顺序播放队尾共用。只把 `_isPlaying` 置 false
   /// 不够——just_audio 自然播完后 playing 仍为 true，底层与 UI 状态会分叉，
   /// 下一次点播放会被当成暂停。
-  Future<void> _pauseAtTrackEnd() async {
+  Future<void> _pauseAtTrackEnd() {
+    // 同步锁定曲末停住态：随后的位置事件 / 旧暂停返回都不能把界面拉离
+    // 曲末，点播放也必须立刻识别为「从头重播」。
+    _stoppedAtTrackEnd = true;
     if (_duration > Duration.zero) _position = _duration;
     // 停在曲末是「播完了」而不是「用户暂停」：播放意图一并撤销，失败恢复
     // 的原地重取不会把停在末尾的歌重新拉起来。
     _wantsPlayback = false;
+    _isPlaying = false;
+    notifyChanges();
+    final future = _performPauseAtTrackEnd();
+    _endStopInFlight = future;
+    future.whenComplete(() {
+      if (identical(_endStopInFlight, future)) _endStopInFlight = null;
+    });
+    return future;
+  }
+
+  Future<void> _performPauseAtTrackEnd() async {
     try {
       await _player.pause();
     } catch (e) {
       debugPrint('[LocalPlayback] 曲末暂停失败: $e');
     }
-    _isPlaying = false;
     // 播完停住也是一次暂停：仍给宽限期，避免曲末长时间占着焦点。
     _audioSession.onPaused();
     notifyChanges();

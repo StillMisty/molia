@@ -141,6 +141,9 @@ class PlaybackEngine implements PlaybackFacade {
   Future<void> pause() async {
     if (_service.isPlaying) {
       await _service.toggle();
+    } else {
+      // 曲末已进入暂停态但底层暂停还在途：等它落地，不重复下发暂停。
+      await _service.awaitPendingTrackEndStop();
     }
     _publish();
   }

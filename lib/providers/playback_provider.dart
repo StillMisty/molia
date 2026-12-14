@@ -313,10 +313,10 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
       // 前台屏幕亮着不持 partial wake lock；退后台 / 息屏再持有。
       isForeground: isForeground,
     );
-    // 「播完当前歌曲」的完成处理保持不变：后端按 stopAfterCurrentTrack 在
-    // 曲末自己停住（`_pauseAtTrackEnd` 推 playing→paused 快照），会话协调者
-    // 的快照监听提交一次（payload / cursor 由 store 决定）——那条路径已经
-    // 提交；这里共用 onFire 的 pause 对已在曲末停住的后端是幂等的。
+    // 「播完当前歌曲」：后端按 stopAfterCurrentTrack 在曲末自己停住
+    // （`_pauseAtTrackEnd` 推 playing→paused 快照），完成事件先于暂停落地时
+    // onFire 的 pause 只等这次曲末暂停收尾，不再重复下发。会话提交由
+    // 快照监听完成，退出应用则等暂停真正落地后执行。
     // 订阅协调者的 live 投影（当前实现即 facade 快照通道）：provider 不再
     // 直接认识 facade 的快照对象，恢复态覆盖由协调者负责。
     _session.liveSnapshotChannel.addListener(_onLiveSnapshot);

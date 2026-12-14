@@ -56,6 +56,9 @@ class _FakeAudioPlayer extends AudioPlayer {
   /// 模拟平台拒绝 play（坏源 / 后端错误），下一次 play 抛错。
   bool failPlay = false;
 
+  /// 让下一次 pause 停在半途，用来复现「曲末暂停未返回时用户点播放」。
+  Completer<void>? pauseGate;
+
   /// 下一次 `setAudioSource` 解析出的时长（模拟换源后更短的音频）；用完即清。
   Duration? nextSourceDuration;
 
@@ -120,6 +123,9 @@ class _FakeAudioPlayer extends AudioPlayer {
   @override
   Future<void> pause() async {
     calls.add('pause');
+    final gate = pauseGate;
+    pauseGate = null;
+    if (gate != null) await gate.future;
     if (!_playing) return;
     emitState(false, _processingState);
   }
@@ -967,6 +973,53 @@ void main() {
       playsBefore + 1,
       reason: 'playing 仍为 true 时直接 play() 不会下发平台请求，必须先前置暂停',
     );
+    expect(service.isPlaying, isTrue);
+    expect(service.position, Duration.zero);
+  });
+
+  test('曲末兜底停在曲末后点播放：即使底层位置不足曲末容差也从 0 重播', () async {
+    final (:service, :player) = await start(mode: PlayMode.sequential);
+    service.setStopAfterCurrentTrack(true);
+
+    // 尾帧损坏：距曲末还有 1 秒就按播完处理，界面停在曲末，底层位置停在 29s。
+    player.emitPosition(const Duration(seconds: 29));
+    await pumpEventQueue();
+    player.fail('Error decoding audio');
+    await pumpEventQueue();
+    expect(service.isPlaying, isFalse);
+    expect(service.position, const Duration(seconds: 30));
+
+    player.calls.clear();
+    await service.toggle();
+    await pumpEventQueue();
+
+    expect(player.calls, contains('seek:0'));
+    expect(player.calls, contains('play'));
+    expect(service.position, Duration.zero);
+    expect(service.isPlaying, isTrue);
+  });
+
+  test('曲末暂停未返回时点播放：等暂停落地后再从头起播，不被旧暂停按停', () async {
+    final (:service, :player) = await start(mode: PlayMode.sequential);
+    final gate = Completer<void>();
+    player.pauseGate = gate;
+    service.setStopAfterCurrentTrack(true);
+
+    player.complete();
+    await pumpEventQueue();
+    expect(service.isPlaying, isFalse);
+    expect(player.calls, contains('pause'));
+
+    player.calls.clear();
+    final toggle = service.toggle();
+    await pumpEventQueue();
+    expect(player.calls, isEmpty, reason: '曲末暂停在途时不应提前 seek / play');
+
+    gate.complete();
+    await toggle;
+    await pumpEventQueue();
+
+    expect(player.calls, ['seek:0', 'play']);
     expect(service.isPlaying, isTrue);
     expect(service.position, Duration.zero);
   });
