@@ -189,7 +189,7 @@ void main() {
     await tester.tap(find.byKey(const Key('onboardingNext')));
     await tester.pump();
 
-    await tester.tap(find.byKey(const Key('onboardingQualityDropdown')));
+    await tester.tap(find.byKey(const Key('onboardingQuality')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('192K').last);
     await tester.pumpAndSettle();

@@ -135,7 +135,7 @@ class UpdateState {
   final bool hasDownloadedPackage;
 }
 
-/// 设置页「关于与更新」的状态机：检查 → 下载 → 安装。
+/// 设置 › 关于 › 更新子页的状态机：检查 → 下载 → 安装。
 ///
 /// 职责边界：
 /// - 平台差异（安装方式 / 架构）全部在 `UpdateService` 之下，这里只按

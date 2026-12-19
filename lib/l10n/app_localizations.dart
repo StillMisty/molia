@@ -287,7 +287,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsDataBackupTitle.
   ///
   /// In en, this message translates to:
-  /// **'Data & backup'**
+  /// **'Data & sync'**
   String get settingsDataBackupTitle;
 
   /// No description provided for @settingsGeneralTitle.
@@ -323,7 +323,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsBaseColor.
   ///
   /// In en, this message translates to:
-  /// **'Base colors'**
+  /// **'Color source'**
   String get settingsBaseColor;
 
   /// No description provided for @settingsBaseColorWallpaper.
@@ -505,18 +505,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn’t load the cover. Try again'**
   String get coverLoadFailed;
-
-  /// No description provided for @settingsAdvancedTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Advanced settings'**
-  String get settingsAdvancedTitle;
-
-  /// No description provided for @settingsAdvancedSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Font, cover, window, updates'**
-  String get settingsAdvancedSubtitle;
 
   /// No description provided for @settingsDownloadsAndCacheTitle.
   ///
@@ -827,7 +815,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsDataSaverSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Lower audio quality and load fewer covers on mobile data'**
+  /// **'Only on mobile data: lower quality and load fewer covers'**
   String get settingsDataSaverSubtitle;
 
   /// No description provided for @settingsDataSaverNetworkCellular.
@@ -907,18 +895,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This page is the startup page — change “Startup page” first'**
   String get settingsBottomNavKeepHome;
-
-  /// No description provided for @settingsRestoreLastPageTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Remember last page'**
-  String get settingsRestoreLastPageTitle;
-
-  /// No description provided for @settingsRestoreLastPageSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Open the page you last used'**
-  String get settingsRestoreLastPageSubtitle;
 
   /// No description provided for @settingsStartupPageTitle.
   ///
@@ -7053,7 +7029,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsUpdateTitle.
   ///
   /// In en, this message translates to:
-  /// **'About & updates'**
+  /// **'Update'**
   String get settingsUpdateTitle;
 
   /// No description provided for @settingsUpdateSubtitle.
@@ -9034,18 +9010,6 @@ abstract class AppLocalizations {
   /// **'May have closed unexpectedly ({time})'**
   String diagnosticsAbnormalExitTime(String time);
 
-  /// No description provided for @diagnosticsCheckResultsSection.
-  ///
-  /// In en, this message translates to:
-  /// **'Check results'**
-  String get diagnosticsCheckResultsSection;
-
-  /// No description provided for @diagnosticsCheckResultsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Grouped by app, sources, playback, storage, and account sync. Failed items come first.'**
-  String get diagnosticsCheckResultsHint;
-
   /// No description provided for @diagnosticsCheckResultsEmpty.
   ///
   /// In en, this message translates to:
@@ -9057,12 +9021,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Results appear here after you run a full check.'**
   String get diagnosticsCheckResultsEmptyHint;
-
-  /// No description provided for @diagnosticsCheckNoChannelsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Enable a searchable source first.'**
-  String get diagnosticsCheckNoChannelsHint;
 
   /// No description provided for @diagnosticsOpenDetails.
   ///
@@ -9177,12 +9135,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Playback stream'**
   String get diagnosticsChannelStream;
-
-  /// No description provided for @diagnosticsChannelStatusCancelled.
-  ///
-  /// In en, this message translates to:
-  /// **'Stopped'**
-  String get diagnosticsChannelStatusCancelled;
 
   /// No description provided for @diagnosticsStatusOk.
   ///
@@ -9490,18 +9442,6 @@ abstract class AppLocalizations {
   /// **'Check steps'**
   String get diagnosticsCheckDetailSteps;
 
-  /// No description provided for @diagnosticsActionRetryCheck.
-  ///
-  /// In en, this message translates to:
-  /// **'Check again (all)'**
-  String get diagnosticsActionRetryCheck;
-
-  /// No description provided for @diagnosticsActionRetryCheckHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Runs another full check.'**
-  String get diagnosticsActionRetryCheckHint;
-
   /// No description provided for @diagnosticsActionRestartEngine.
   ///
   /// In en, this message translates to:
@@ -9574,24 +9514,6 @@ abstract class AppLocalizations {
   /// **'Read the latest run records.'**
   String get diagnosticsActionOpenLogsHint;
 
-  /// No description provided for @diagnosticsActionCopyDetails.
-  ///
-  /// In en, this message translates to:
-  /// **'Copy details'**
-  String get diagnosticsActionCopyDetails;
-
-  /// No description provided for @diagnosticsActionCopyDetailsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Paste it into your feedback.'**
-  String get diagnosticsActionCopyDetailsHint;
-
-  /// No description provided for @diagnosticsActionCopied.
-  ///
-  /// In en, this message translates to:
-  /// **'Copied'**
-  String get diagnosticsActionCopied;
-
   /// No description provided for @diagnosticsActionCopyFailed.
   ///
   /// In en, this message translates to:
@@ -9609,24 +9531,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t restart the source engine'**
   String get diagnosticsEngineRestartFailed;
-
-  /// No description provided for @diagnosticsRecentIssuesSection.
-  ///
-  /// In en, this message translates to:
-  /// **'Recent issues'**
-  String get diagnosticsRecentIssuesSection;
-
-  /// No description provided for @diagnosticsRecentIssuesEmpty.
-  ///
-  /// In en, this message translates to:
-  /// **'No issues recorded yet'**
-  String get diagnosticsRecentIssuesEmpty;
-
-  /// No description provided for @diagnosticsRecentIssuesEmptyHint.
-  ///
-  /// In en, this message translates to:
-  /// **'When something goes wrong, the channel and reason appear here.'**
-  String get diagnosticsRecentIssuesEmptyHint;
 
   /// No description provided for @diagnosticsIssueOccurrences.
   ///
@@ -9778,30 +9682,6 @@ abstract class AppLocalizations {
   /// **'The cause is unclear. Check again or open the logs.'**
   String get diagnosticsIssueSuggestionUnknown;
 
-  /// No description provided for @diagnosticsIssueRecheck.
-  ///
-  /// In en, this message translates to:
-  /// **'Check again'**
-  String get diagnosticsIssueRecheck;
-
-  /// No description provided for @diagnosticsIssueRecheckHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Runs another full check.'**
-  String get diagnosticsIssueRecheckHint;
-
-  /// No description provided for @diagnosticsSessionSection.
-  ///
-  /// In en, this message translates to:
-  /// **'This session'**
-  String get diagnosticsSessionSection;
-
-  /// No description provided for @diagnosticsSessionDuration.
-  ///
-  /// In en, this message translates to:
-  /// **'Running for'**
-  String get diagnosticsSessionDuration;
-
   /// No description provided for @diagnosticsDurationLessThanMinute.
   ///
   /// In en, this message translates to:
@@ -9819,90 +9699,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{hours} h {minutes} min'**
   String diagnosticsDurationHoursMinutes(int hours, int minutes);
-
-  /// No description provided for @diagnosticsPreviousExit.
-  ///
-  /// In en, this message translates to:
-  /// **'Last exit'**
-  String get diagnosticsPreviousExit;
-
-  /// No description provided for @diagnosticsPreviousExitClean.
-  ///
-  /// In en, this message translates to:
-  /// **'Clean exit ({time})'**
-  String diagnosticsPreviousExitClean(Object time);
-
-  /// No description provided for @diagnosticsPreviousExitAbnormal.
-  ///
-  /// In en, this message translates to:
-  /// **'Maybe unexpected ({time})'**
-  String diagnosticsPreviousExitAbnormal(Object time);
-
-  /// No description provided for @diagnosticsPreviousExitUnknown.
-  ///
-  /// In en, this message translates to:
-  /// **'No record'**
-  String get diagnosticsPreviousExitUnknown;
-
-  /// No description provided for @diagnosticsResolveSection.
-  ///
-  /// In en, this message translates to:
-  /// **'Playback links (this session)'**
-  String get diagnosticsResolveSection;
-
-  /// No description provided for @diagnosticsResolveHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Counts this session only; resets when the app restarts.'**
-  String get diagnosticsResolveHint;
-
-  /// No description provided for @diagnosticsResolveCalls.
-  ///
-  /// In en, this message translates to:
-  /// **'Requests'**
-  String get diagnosticsResolveCalls;
-
-  /// No description provided for @diagnosticsResolveFailures.
-  ///
-  /// In en, this message translates to:
-  /// **'Failed'**
-  String get diagnosticsResolveFailures;
-
-  /// No description provided for @diagnosticsResolveTimeouts.
-  ///
-  /// In en, this message translates to:
-  /// **'Timed out'**
-  String get diagnosticsResolveTimeouts;
-
-  /// No description provided for @diagnosticsResolveCount.
-  ///
-  /// In en, this message translates to:
-  /// **'{count}'**
-  String diagnosticsResolveCount(int count);
-
-  /// No description provided for @diagnosticsResolveCacheHitRate.
-  ///
-  /// In en, this message translates to:
-  /// **'{percent}% cache hits'**
-  String diagnosticsResolveCacheHitRate(int percent);
-
-  /// No description provided for @diagnosticsResolveNoData.
-  ///
-  /// In en, this message translates to:
-  /// **'No playback link requests this session.'**
-  String get diagnosticsResolveNoData;
-
-  /// No description provided for @diagnosticsResolveFailureKinds.
-  ///
-  /// In en, this message translates to:
-  /// **'Failure types'**
-  String get diagnosticsResolveFailureKinds;
-
-  /// No description provided for @diagnosticsLogStatus.
-  ///
-  /// In en, this message translates to:
-  /// **'Run records'**
-  String get diagnosticsLogStatus;
 
   /// No description provided for @diagnosticsLogRecording.
   ///
@@ -10075,20 +9871,8 @@ abstract class AppLocalizations {
   /// No description provided for @diagnosticsReportSection.
   ///
   /// In en, this message translates to:
-  /// **'Reports & logs'**
+  /// **'Logs & export'**
   String get diagnosticsReportSection;
-
-  /// No description provided for @diagnosticsReportPreview.
-  ///
-  /// In en, this message translates to:
-  /// **'Preview report'**
-  String get diagnosticsReportPreview;
-
-  /// No description provided for @diagnosticsReportPreviewSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Read it before copying or sharing.'**
-  String get diagnosticsReportPreviewSubtitle;
 
   /// No description provided for @diagnosticsCopyReport.
   ///
@@ -10096,47 +9880,17 @@ abstract class AppLocalizations {
   /// **'Copy report'**
   String get diagnosticsCopyReport;
 
-  /// No description provided for @diagnosticsCopyReportSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Conclusion and recent logs only, up to about 128 KB.'**
-  String get diagnosticsCopyReportSubtitle;
-
-  /// No description provided for @diagnosticsSaveReportSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Save the full report on this device, up to 20 MB.'**
-  String get diagnosticsSaveReportSubtitle;
-
   /// No description provided for @diagnosticsShareReport.
   ///
   /// In en, this message translates to:
   /// **'Share report'**
   String get diagnosticsShareReport;
 
-  /// No description provided for @diagnosticsShareReportSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Review it first; it may contain song titles and local paths.'**
-  String get diagnosticsShareReportSubtitle;
-
-  /// No description provided for @diagnosticsReportSheetTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Diagnostic report preview'**
-  String get diagnosticsReportSheetTitle;
-
   /// No description provided for @diagnosticsReportSheetPrivacy.
   ///
   /// In en, this message translates to:
-  /// **'The report is generated on this device. Review it before sharing; it may contain song titles and local paths.'**
+  /// **'The report is generated on this device and is never uploaded automatically. Review it before sharing; it may contain song titles and local paths.'**
   String get diagnosticsReportSheetPrivacy;
-
-  /// No description provided for @diagnosticsReportPreviewTruncated.
-  ///
-  /// In en, this message translates to:
-  /// **'The preview shows up to 64 KB. Save the file to see everything.'**
-  String get diagnosticsReportPreviewTruncated;
 
   /// No description provided for @diagnosticsReportCopied.
   ///
@@ -10159,14 +9913,44 @@ abstract class AppLocalizations {
   /// No description provided for @diagnosticsReportIssue.
   ///
   /// In en, this message translates to:
-  /// **'Report an issue'**
+  /// **'Report on GitHub'**
   String get diagnosticsReportIssue;
 
-  /// No description provided for @diagnosticsReportIssueSubtitle.
+  /// No description provided for @diagnosticsNeedsAttentionSection.
   ///
   /// In en, this message translates to:
-  /// **'Copies the report, then opens a new GitHub issue. Paste it there.'**
-  String get diagnosticsReportIssueSubtitle;
+  /// **'Needs attention'**
+  String get diagnosticsNeedsAttentionSection;
+
+  /// No description provided for @diagnosticsAllChecksTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'All check results'**
+  String get diagnosticsAllChecksTitle;
+
+  /// No description provided for @diagnosticsAllChecksSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Grouped by app, sources, playback, storage and sync'**
+  String get diagnosticsAllChecksSubtitle;
+
+  /// No description provided for @diagnosticsExportEntrySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview, copy, save or share'**
+  String get diagnosticsExportEntrySubtitle;
+
+  /// No description provided for @diagnosticsReportLimitsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview 64 KB · copy 128 KB · save/share 20 MB'**
+  String get diagnosticsReportLimitsHint;
+
+  /// No description provided for @diagnosticsSaveReportAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get diagnosticsSaveReportAction;
 
   /// No description provided for @diagnosticsReportIssueOpened.
   ///
@@ -10201,7 +9985,7 @@ abstract class AppLocalizations {
   /// No description provided for @diagnosticsExportAction.
   ///
   /// In en, this message translates to:
-  /// **'Save diagnostics file'**
+  /// **'Export diagnostics'**
   String get diagnosticsExportAction;
 
   /// No description provided for @diagnosticsExportPrivacy.
@@ -10213,20 +9997,8 @@ abstract class AppLocalizations {
   /// No description provided for @diagnosticsExportWarning.
   ///
   /// In en, this message translates to:
-  /// **'Open and review it before sharing; it may contain song titles and local paths.'**
+  /// **'Review it before sharing; it may contain song titles and local paths.'**
   String get diagnosticsExportWarning;
-
-  /// No description provided for @diagnosticsExporting.
-  ///
-  /// In en, this message translates to:
-  /// **'Preparing…'**
-  String get diagnosticsExporting;
-
-  /// No description provided for @diagnosticsLoading.
-  ///
-  /// In en, this message translates to:
-  /// **'Loading…'**
-  String get diagnosticsLoading;
 
   /// No description provided for @diagnosticsFailureNetwork.
   ///
@@ -10867,13 +10639,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsListeningSyncTitle.
   ///
   /// In en, this message translates to:
-  /// **'Listening sync'**
+  /// **'Listening history'**
   String get settingsListeningSyncTitle;
 
   /// No description provided for @settingsListeningSyncSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Send plays to ListenBrainz or Last.fm'**
+  /// **'Send plays to Last.fm or ListenBrainz'**
   String get settingsListeningSyncSubtitle;
 
   /// No description provided for @listeningSyncTitle.
@@ -11290,47 +11062,41 @@ abstract class AppLocalizations {
   /// **'Done'**
   String get done;
 
-  /// No description provided for @settingsAdvancedAppearanceTitle.
+  /// No description provided for @settingsUpdateSourceTitle.
   ///
   /// In en, this message translates to:
-  /// **'Font & cover'**
-  String get settingsAdvancedAppearanceTitle;
+  /// **'Update source'**
+  String get settingsUpdateSourceTitle;
 
-  /// No description provided for @settingsAdvancedLibraryAddTitle.
+  /// No description provided for @settingsFontCoverTitle.
   ///
   /// In en, this message translates to:
-  /// **'Where added songs go'**
-  String get settingsAdvancedLibraryAddTitle;
+  /// **'Font & default cover'**
+  String get settingsFontCoverTitle;
 
-  /// No description provided for @settingsAdvancedGeneralTitle.
+  /// No description provided for @settingsFontCoverSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Haptics & app name'**
-  String get settingsAdvancedGeneralTitle;
+  /// **'App font and default cover'**
+  String get settingsFontCoverSubtitle;
 
-  /// No description provided for @settingsAdvancedDesktopTitle.
+  /// No description provided for @settingsPlaybackDetailsSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Window'**
-  String get settingsAdvancedDesktopTitle;
+  /// **'Fades, shuffle and lyrics'**
+  String get settingsPlaybackDetailsSubtitle;
 
-  /// No description provided for @settingsAdvancedDataSaverTitle.
+  /// No description provided for @settingsStartupLastPage.
   ///
   /// In en, this message translates to:
-  /// **'Data saver quality'**
-  String get settingsAdvancedDataSaverTitle;
+  /// **'Last used page'**
+  String get settingsStartupLastPage;
 
-  /// No description provided for @settingsAdvancedUpdateSourceTitle.
+  /// No description provided for @settingsAboutTitle.
   ///
   /// In en, this message translates to:
-  /// **'Update source & mirror'**
-  String get settingsAdvancedUpdateSourceTitle;
-
-  /// No description provided for @settingsStartupPageHiddenHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn a hidden entry on under Bottom navigation first, then you can set it as the start page.'**
-  String get settingsStartupPageHiddenHint;
+  /// **'About'**
+  String get settingsAboutTitle;
 
   /// No description provided for @localDataQualityLockedHint.
   ///

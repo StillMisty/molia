@@ -34,7 +34,7 @@ class SourcesUpdateSection extends StatelessWidget {
           ? SettingsSectionHint(text: l10n.sourcesAutoUpdateSilentHint)
           : null,
       children: [
-        SettingsChoiceRow<SourceUpdatePolicy>(
+        SettingsSelectRow<SourceUpdatePolicy>(
           key: const Key('sourcesAutoUpdatePolicy'),
           icon: Icons.schedule_rounded,
           title: l10n.sourcesAutoUpdatePolicyTitle,

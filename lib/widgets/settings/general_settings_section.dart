@@ -1,20 +1,25 @@
 import 'dart:async';
 
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../pages/bottom_nav_settings_page.dart';
 import '../../providers/nav_provider.dart';
+import '../../services/app_branding_service.dart';
+import '../../services/haptics.dart';
 import '../../services/language_service.dart';
 import '../nav_destination_style.dart';
 import 'settings_section_availability.dart';
 import 'settings_tiles.dart';
 
-/// 设置首屏「通用」卡：记住上次页面 / 启动页（关闭恢复时）/ 底部导航 / 语言。
+/// 设置首屏「通用」卡：启动时打开 / 底部导航 / 应用语言 / 震动反馈 /
+/// 应用名称。
 ///
-/// 震动与应用名称收进「高级设置」；桌面托盘、窗口与快捷键在「桌面」卡
-/// （仅桌面出现），更新与问题排查在「关于与更新」卡；本卡只放平台无关的
-/// 日常偏好。
+/// 「启动时打开」把原「记住上次页面」开关与条件启动页行合并成单一选择：
+/// 选项为「上次停留的页面」+ 所有可见一级页面；仍投影到原有的
+/// restoreLastDestination 与 homeDestination 两个键。隐藏页不出现在选项里，
+/// 存储首页指向隐藏页时显示实际生效的兜底页，并在选择时规范化写入。
 class GeneralSettingsSection extends StatefulWidget {
   const GeneralSettingsSection({super.key, required this.availability});
 
@@ -60,31 +65,11 @@ class _GeneralSettingsSectionState extends State<GeneralSettingsSection> {
     final l10n = AppLocalizations.of(context)!;
     // 测试等场景可能不提供 NavProvider：缺省时隐藏导航相关行。
     final nav = widget.availability.nav;
-    // 启动页行只在关闭恢复时存在；卡底提示同理，否则会指向看不见的设置。
-    final showStartupPage = nav != null && !nav.restoreLastDestination;
-    final hasHiddenDestinations =
-        showStartupPage && nav.visibleDestinations.length < nav.order.length;
-
     return SettingsSectionCard(
       title: l10n.settingsGeneralTitle,
-      // 启动页的隐藏目的地保持可选但置灰：卡底说明去哪打开，否则用户只会
-      // 看到一排点不动的选项。
-      footer: hasHiddenDestinations
-          ? SettingsSectionHint(text: l10n.settingsStartupPageHiddenHint)
-          : null,
       children: [
-        // 行序按改动频率与依赖：恢复上次页面（决定落点）→ 启动页（仅关闭
-        // 恢复时）→ 底栏 → 语言。
         if (nav != null) ...[
-          SettingsSwitchTile(
-            switchKey: const Key('settingsRestoreLastPageSwitch'),
-            icon: Icons.history_rounded,
-            title: l10n.settingsRestoreLastPageTitle,
-            subtitle: l10n.settingsRestoreLastPageSubtitle,
-            value: nav.restoreLastDestination,
-            onChanged: nav.setRestoreLastDestination,
-          ),
-          if (!nav.restoreLastDestination) _StartupPageSettings(provider: nav),
+          _StartupDestinationRow(provider: nav),
           SettingsNavTile(
             key: const Key('settingsBottomNavItem'),
             icon: Icons.dashboard_customize_rounded,
@@ -94,7 +79,7 @@ class _GeneralSettingsSectionState extends State<GeneralSettingsSection> {
                 openSettingsSubPage(context, const BottomNavSettingsPage()),
           ),
         ],
-        SettingsChoiceRow<String>(
+        SettingsSelectRow<String>(
           key: const Key('settingsLanguageItem'),
           icon: Icons.language_rounded,
           title: l10n.languageSettingTitle,
@@ -106,20 +91,80 @@ class _GeneralSettingsSectionState extends State<GeneralSettingsSection> {
           ],
           onChanged: _setLanguage,
         ),
+        ValueListenableBuilder<bool>(
+          valueListenable: HapticsService.enabledNotifier,
+          builder: (context, hapticsEnabled, _) => SettingsSwitchTile(
+            switchKey: const Key('settingsHapticsSwitch'),
+            icon: Icons.vibration_rounded,
+            title: l10n.settingsHapticsTitle,
+            subtitle: l10n.settingsHapticsSubtitle,
+            value: hapticsEnabled,
+            onChanged: HapticsService.setEnabled,
+          ),
+        ),
+        ValueListenableBuilder<String>(
+          valueListenable: AppBrandingService.titleNotifier,
+          builder: (context, appTitle, _) => SettingsNavTile(
+            key: const Key('settingsAppTitleItem'),
+            icon: Icons.badge_rounded,
+            title: l10n.settingsAppTitle,
+            subtitle: appTitle,
+            onTap: () => _showAppTitleDialog(context, l10n),
+          ),
+        ),
       ],
     );
   }
+
+  /// 自定义应用名称：文本输入弹层（空白回退默认名称 Molia）。
+  Future<void> _showAppTitleDialog(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) async {
+    final controller = TextEditingController(
+      text: AppBrandingService.titleNotifier.value,
+    );
+    // 弹层 dialog 挂 root navigator（M3EDialog.show 语义），关闭要显式定向。
+    final navigator = Navigator.of(context, rootNavigator: true);
+    await M3EDialog.show<void>(
+      context,
+      dialog: M3EDialog(
+        title: l10n.settingsAppTitleDialogTitle,
+        content: SizedBox(
+          width: settingsDialogWidth(context),
+          child: M3ETextField(
+            controller: controller,
+            placeholder: l10n.settingsAppTitleHint,
+            leading: const Icon(Icons.badge_rounded),
+            maxLength: AppBrandingService.maxLength,
+            autofocus: true,
+          ),
+        ),
+        actions: [
+          M3EButton.text(
+            onPressed: () => navigator.pop(),
+            child: Text(l10n.cancel),
+          ),
+          M3EButton.filled(
+            onPressed: () async {
+              await AppBrandingService.setTitle(controller.text);
+              navigator.pop();
+            },
+            child: Text(l10n.saveChanges),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+  }
 }
 
-/// 启动首页：行内分段选择「打开应用时进入的页面」。
+/// 启动落点单选行：值 null 表示「上次停留的页面」，否则是可见一级页面。
 ///
-/// 仅在关闭「记住上次页面」时由父级挂载：开启时落点由上次停留页决定，这一
-/// 项只在没有记录时兜底，不占用首屏。不可见的目的地不筛掉、只禁用：分段
-/// 布局不随显隐变化（否则改一次显隐选项就会跳位）。存储值可能因同步推来的
-/// 隐藏当前不可见——此时副标题改用
-/// [AppLocalizations.settingsStartupPageHidden] 说明实际进入的兜底页。
-class _StartupPageSettings extends StatelessWidget {
-  const _StartupPageSettings({required this.provider});
+/// 隐藏页不列进选项；存储首页若因同步变隐藏，显示实际生效的兜底页并在
+/// 用户选择时规范化写回。
+class _StartupDestinationRow extends StatelessWidget {
+  const _StartupDestinationRow({required this.provider});
 
   final NavProvider provider;
 
@@ -127,32 +172,33 @@ class _StartupPageSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final nav = provider;
-    final home = nav.homeDestination;
-    final homeVisible = nav.isVisible(home);
-    final subtitle = homeVisible
-        ? l10n.settingsStartupPageSubtitle
-        : l10n.settingsStartupPageHidden(
-            home.label(l10n),
-            nav.effectiveHomeDestination.label(l10n),
-          );
-
-    return SettingsChoiceRow<ShellDestination>(
+    final storedHome = nav.homeDestination;
+    final effectiveHome = nav.effectiveHomeDestination;
+    final restore = nav.restoreLastDestination;
+    final hiddenFallback = !restore && !nav.isVisible(storedHome);
+    final subtitle = hiddenFallback
+        ? l10n.settingsStartupPageHidden(
+            storedHome.label(l10n),
+            effectiveHome.label(l10n),
+          )
+        : l10n.settingsStartupPageSubtitle;
+    return SettingsSelectRow<ShellDestination?>(
       key: const Key('settingsStartupPageItem'),
       icon: Icons.rocket_launch_rounded,
       title: l10n.settingsStartupPageTitle,
       subtitle: subtitle,
-      value: home,
+      value: restore ? null : effectiveHome,
       options: [
-        for (final destination in nav.order)
+        (null, l10n.settingsStartupLastPage),
+        for (final destination in nav.visibleDestinations)
           (destination, destination.label(l10n)),
       ],
-      // 隐藏项禁用（想选先显示）：禁用保持分段布局稳定。
-      optionEnabled: nav.isVisible,
-      onChanged: nav.setHomeDestination,
       icons: {
+        null: Icons.history_rounded,
         for (final destination in ShellDestination.values)
           destination: destination.settingsIcon,
       },
+      onChanged: (value) => unawaited(nav.setStartupDestination(value)),
     );
   }
 }

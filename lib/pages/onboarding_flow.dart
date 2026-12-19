@@ -281,9 +281,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
         const SizedBox(height: 20),
         Text(l10n.onboardingQualityLabel, style: context.typeScale.titleSmall),
         const SizedBox(height: 8),
-        SettingsDropdownRow<String>(
+        SettingsSelectRow<String>(
           key: const Key('onboardingQuality'),
-          dropdownKey: const Key('onboardingQualityDropdown'),
           icon: Icons.high_quality_rounded,
           title: l10n.onboardingQualityLabel,
           value: quality,

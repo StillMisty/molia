@@ -113,7 +113,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsLibraryStorageTitle => '曲库与存储';
 
   @override
-  String get settingsDataBackupTitle => '数据与备份';
+  String get settingsDataBackupTitle => '数据与同步';
 
   @override
   String get settingsGeneralTitle => '通用';
@@ -131,7 +131,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeModeDark => '深色';
 
   @override
-  String get settingsBaseColor => '基础配色';
+  String get settingsBaseColor => '配色来源';
 
   @override
   String get settingsBaseColorWallpaper => '系统壁纸';
@@ -222,12 +222,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get coverLoadFailed => '封面加载失败，请稍后重试';
-
-  @override
-  String get settingsAdvancedTitle => '高级设置';
-
-  @override
-  String get settingsAdvancedSubtitle => '字体、封面、窗口与更新源';
 
   @override
   String get settingsDownloadsAndCacheTitle => '下载与缓存';
@@ -383,7 +377,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsDataSaverTitle => '省流模式';
 
   @override
-  String get settingsDataSaverSubtitle => '使用移动数据时自动降低音质、少加载封面';
+  String get settingsDataSaverSubtitle => '仅在移动数据下降低音质、少加载封面';
 
   @override
   String get settingsDataSaverNetworkCellular => '移动数据 · 已生效';
@@ -423,12 +417,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsBottomNavKeepHome => '该页正在作为启动首页，请先在「启动时打开」中更改';
-
-  @override
-  String get settingsRestoreLastPageTitle => '记住上次页面';
-
-  @override
-  String get settingsRestoreLastPageSubtitle => '打开应用回到上次停留的页面';
 
   @override
   String get settingsStartupPageTitle => '启动时打开';
@@ -3762,7 +3750,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncLogHint => '最近几轮同步结果；失败行可点开查看原因与下一步';
 
   @override
-  String get settingsUpdateTitle => '关于与更新';
+  String get settingsUpdateTitle => '更新';
 
   @override
   String settingsUpdateSubtitle(String version) {
@@ -4861,19 +4849,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get diagnosticsCheckResultsSection => '检查结果';
-
-  @override
-  String get diagnosticsCheckResultsHint => '按应用、音源、播放、存储和账号同步分组；失败项排在最前。';
-
-  @override
   String get diagnosticsCheckResultsEmpty => '还没有检查结果';
 
   @override
   String get diagnosticsCheckResultsEmptyHint => '点「开始全面检查」后，结果会按分组显示。';
-
-  @override
-  String get diagnosticsCheckNoChannelsHint => '先启用一个可搜索的音源。';
 
   @override
   String get diagnosticsOpenDetails => '查看详情';
@@ -4931,9 +4910,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagnosticsChannelStream => '播放流';
-
-  @override
-  String get diagnosticsChannelStatusCancelled => '已停止';
 
   @override
   String get diagnosticsStatusOk => '正常';
@@ -5107,12 +5083,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagnosticsCheckDetailSteps => '检查步骤';
 
   @override
-  String get diagnosticsActionRetryCheck => '重新检查（全部）';
-
-  @override
-  String get diagnosticsActionRetryCheckHint => '重新跑一轮全面检查。';
-
-  @override
   String get diagnosticsActionRestartEngine => '重启音源引擎';
 
   @override
@@ -5149,15 +5119,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagnosticsActionOpenLogsHint => '查看最近的运行记录。';
 
   @override
-  String get diagnosticsActionCopyDetails => '复制详情';
-
-  @override
-  String get diagnosticsActionCopyDetailsHint => '复制后可粘贴到反馈里。';
-
-  @override
-  String get diagnosticsActionCopied => '已复制到剪贴板';
-
-  @override
   String get diagnosticsActionCopyFailed => '复制失败，请重试';
 
   @override
@@ -5165,15 +5126,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagnosticsEngineRestartFailed => '音源引擎重启失败';
-
-  @override
-  String get diagnosticsRecentIssuesSection => '最近问题';
-
-  @override
-  String get diagnosticsRecentIssuesEmpty => '还没有记录到问题';
-
-  @override
-  String get diagnosticsRecentIssuesEmptyHint => '出现问题时会在这里记下渠道与原因。';
 
   @override
   String diagnosticsIssueOccurrences(int count) {
@@ -5255,18 +5207,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagnosticsIssueSuggestionUnknown => '原因不明确。可以重新检查，或查看日志。';
 
   @override
-  String get diagnosticsIssueRecheck => '重新检查';
-
-  @override
-  String get diagnosticsIssueRecheckHint => '重新跑一轮全面检查。';
-
-  @override
-  String get diagnosticsSessionSection => '本次运行';
-
-  @override
-  String get diagnosticsSessionDuration => '运行时长';
-
-  @override
   String get diagnosticsDurationLessThanMinute => '不到 1 分钟';
 
   @override
@@ -5278,56 +5218,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String diagnosticsDurationHoursMinutes(int hours, int minutes) {
     return '$hours 小时 $minutes 分钟';
   }
-
-  @override
-  String get diagnosticsPreviousExit => '上次退出';
-
-  @override
-  String diagnosticsPreviousExitClean(Object time) {
-    return '正常退出（$time）';
-  }
-
-  @override
-  String diagnosticsPreviousExitAbnormal(Object time) {
-    return '可能异常退出（$time）';
-  }
-
-  @override
-  String get diagnosticsPreviousExitUnknown => '没有记录';
-
-  @override
-  String get diagnosticsResolveSection => '播放链接（本次运行）';
-
-  @override
-  String get diagnosticsResolveHint => '只统计本次运行，重启应用后清零。';
-
-  @override
-  String get diagnosticsResolveCalls => '链接请求';
-
-  @override
-  String get diagnosticsResolveFailures => '失败';
-
-  @override
-  String get diagnosticsResolveTimeouts => '超时';
-
-  @override
-  String diagnosticsResolveCount(int count) {
-    return '$count 次';
-  }
-
-  @override
-  String diagnosticsResolveCacheHitRate(int percent) {
-    return '缓存命中 $percent%';
-  }
-
-  @override
-  String get diagnosticsResolveNoData => '本次运行还没有播放链接请求。';
-
-  @override
-  String get diagnosticsResolveFailureKinds => '失败类别';
-
-  @override
-  String get diagnosticsLogStatus => '运行记录';
 
   @override
   String get diagnosticsLogRecording => '正在记录';
@@ -5418,37 +5308,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagnosticsLogsFilteredEmptyHint => '换个级别或关键词再试。';
 
   @override
-  String get diagnosticsReportSection => '报告与日志';
-
-  @override
-  String get diagnosticsReportPreview => '预览报告';
-
-  @override
-  String get diagnosticsReportPreviewSubtitle => '先看一遍，再决定复制或分享。';
+  String get diagnosticsReportSection => '日志与导出';
 
   @override
   String get diagnosticsCopyReport => '复制报告';
 
   @override
-  String get diagnosticsCopyReportSubtitle => '只复制结论和最近日志，最多约 128 KB。';
-
-  @override
-  String get diagnosticsSaveReportSubtitle => '完整报告保存到本机，最多 20 MB。';
-
-  @override
   String get diagnosticsShareReport => '分享报告';
 
   @override
-  String get diagnosticsShareReportSubtitle => '分享前请确认内容；可能包含歌名和本地路径。';
-
-  @override
-  String get diagnosticsReportSheetTitle => '诊断报告预览';
-
-  @override
-  String get diagnosticsReportSheetPrivacy => '报告只在本机生成。分享前请确认内容，可能包含歌名和本地路径。';
-
-  @override
-  String get diagnosticsReportPreviewTruncated => '预览最多显示 64 KB；保存文件可查看完整内容。';
+  String get diagnosticsReportSheetPrivacy =>
+      '报告只在本机生成，不会自动上传。分享前请确认内容，可能包含歌名和本地路径。';
 
   @override
   String get diagnosticsReportCopied => '报告已复制';
@@ -5460,11 +5330,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagnosticsReportShared => '报告已交给系统分享';
 
   @override
-  String get diagnosticsReportIssue => '报告问题';
+  String get diagnosticsReportIssue => '在 GitHub 反馈问题';
 
   @override
-  String get diagnosticsReportIssueSubtitle =>
-      '先复制报告，再打开 GitHub 新建 issue 页面，粘贴即可。';
+  String get diagnosticsNeedsAttentionSection => '需要处理';
+
+  @override
+  String get diagnosticsAllChecksTitle => '全部检查结果';
+
+  @override
+  String get diagnosticsAllChecksSubtitle => '按应用、音源、播放、存储和同步分组';
+
+  @override
+  String get diagnosticsExportEntrySubtitle => '预览、复制、保存或分享';
+
+  @override
+  String get diagnosticsReportLimitsHint =>
+      '预览 64 KB · 复制 128 KB · 保存 / 分享 20 MB';
+
+  @override
+  String get diagnosticsSaveReportAction => '保存';
 
   @override
   String get diagnosticsReportIssueOpened => '报告已复制，已打开 GitHub 新建 issue 页面。';
@@ -5484,19 +5369,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagnosticsReportUnavailable => '报告暂时无法生成';
 
   @override
-  String get diagnosticsExportAction => '保存诊断文件';
+  String get diagnosticsExportAction => '导出诊断信息';
 
   @override
   String get diagnosticsExportPrivacy => '文件只保存在本机，不会自动上传。';
 
   @override
-  String get diagnosticsExportWarning => '分享前请先打开检查；文件可能包含歌名和本地路径。';
-
-  @override
-  String get diagnosticsExporting => '正在准备…';
-
-  @override
-  String get diagnosticsLoading => '读取中…';
+  String get diagnosticsExportWarning => '分享前请确认内容；文件可能包含歌名和本地路径。';
 
   @override
   String get diagnosticsFailureNetwork => '网络问题';
@@ -5841,10 +5720,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get localInfoUpdated => '信息已更新';
 
   @override
-  String get settingsListeningSyncTitle => '听歌同步';
+  String get settingsListeningSyncTitle => '听歌记录';
 
   @override
-  String get settingsListeningSyncSubtitle => '发送播放记录到 ListenBrainz / Last.fm';
+  String get settingsListeningSyncSubtitle => '发送播放记录到 Last.fm / ListenBrainz';
 
   @override
   String get listeningSyncTitle => '听歌同步';
@@ -6072,25 +5951,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get done => '完成';
 
   @override
-  String get settingsAdvancedAppearanceTitle => '字体与封面';
+  String get settingsUpdateSourceTitle => '更新源';
 
   @override
-  String get settingsAdvancedLibraryAddTitle => '曲库加入位置';
+  String get settingsFontCoverTitle => '字体与默认封面';
 
   @override
-  String get settingsAdvancedGeneralTitle => '震动与应用名称';
+  String get settingsFontCoverSubtitle => '应用字体与默认封面';
 
   @override
-  String get settingsAdvancedDesktopTitle => '窗口';
+  String get settingsPlaybackDetailsSubtitle => '淡入淡出、随机与歌词';
 
   @override
-  String get settingsAdvancedDataSaverTitle => '省流音质';
+  String get settingsStartupLastPage => '上次停留的页面';
 
   @override
-  String get settingsAdvancedUpdateSourceTitle => '更新源与镜像';
-
-  @override
-  String get settingsStartupPageHiddenHint => '隐藏的入口要先在「底部导航」里打开，才能设为启动页';
+  String get settingsAboutTitle => '关于';
 
   @override
   String get localDataQualityLockedHint => '删除下载后可重新选择音质';

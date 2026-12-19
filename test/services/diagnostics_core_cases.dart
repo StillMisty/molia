@@ -17,6 +17,7 @@ import 'package:molia/services/diagnostics/diagnostics_session_store.dart';
 import 'package:molia/services/diagnostics/failure_ring_buffer.dart';
 import 'package:molia/services/diagnostics/log_tail_reader.dart';
 import 'package:molia/services/diagnostics/playback_attempt_log.dart';
+import 'package:molia/services/diagnostics/resolve_metrics.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 统一检查 / 会话 / 历史 / 日志读取的核心用例。
@@ -1087,6 +1088,63 @@ void main() {
         ),
       );
       expect(utf8.encode(text).length, lessThanOrEqualTo(4000));
+    });
+
+    test('本次运行证据：会话含运行时长，取链指标含计数与失败类别', () {
+      final startedAt = DateTime(2026, 11, 14, 12);
+      final data = DiagnosticsBundleData(
+        generatedAt: DateTime(2026, 11, 14, 13, 2, 3),
+        timezoneOffset: Duration.zero,
+        app: const DiagnosticsAppInfo(version: '1.2.3'),
+        settings: const DiagnosticsSettingsSnapshot(),
+        sources: const DiagnosticsSourcesSnapshot(),
+        failures: const [],
+        healthRuns: const [],
+        session: DiagnosticSessionInfo(startedAt: startedAt),
+        resolveMetrics: const ResolveMetricsSnapshot(
+          calls: 4,
+          cacheHits: 2,
+          retries: 1,
+          successes: 1,
+          failures: 1,
+          timeouts: 1,
+          failuresByKind: {FailureKind.network: 1},
+        ),
+      );
+      final text = renderDiagnosticsBundle(data);
+      expect(text, contains('## Session'));
+      expect(text, contains('- running for: 1h 2m 3s'));
+      expect(text, contains('## Resolve metrics'));
+      expect(text, contains('- calls: 4'));
+      expect(text, contains('- cache hits: 2 (50%)'));
+      expect(text, contains('- retries: 1'));
+      expect(text, contains('- failures by kind: network=1'));
+    });
+
+    test('导出器把服务当前取链指标带进报告', () async {
+      final service = DiagnosticsService(
+        failures: FailureRingBuffer(),
+        metrics: ResolveMetrics(),
+      );
+      addTearDown(service.dispose);
+      service.metrics
+        ..recordCall()
+        ..recordCacheHit()
+        ..recordCall()
+        ..recordFailure(FailureKind.timeout);
+      final exporter = DiagnosticsExporter(
+        service: service,
+        appInfo: DiagnosticsAppInfoGatherer(),
+        settings: () async => const DiagnosticsSettingsSnapshot(),
+        sources: () async => const DiagnosticsSourcesSnapshot(),
+        database: () async => const DiagnosticsDatabaseCounts(schemaVersion: 2),
+        runInIsolate: false,
+      );
+      final text = await exporter.buildText();
+      expect(text, contains('## Resolve metrics'));
+      expect(text, contains('- calls: 2'));
+      expect(text, contains('- cache hits: 1 (50%)'));
+      expect(text, contains('timeout=1'));
     });
   });
 }

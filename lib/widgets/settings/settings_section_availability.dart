@@ -62,7 +62,7 @@ class SettingsSectionAvailability {
   /// 歌词显示投送面的低频快照（能力决定桌面歌词 / 系统媒体歌词入口）。
   final LyricsDisplayState? lyricsDisplay;
 
-  /// 听歌同步服务（缺省时隐藏入口）。
+  /// 听歌记录（scrobble）服务（缺省时隐藏入口）。
   final ScrobbleService? scrobble;
 
   /// 加入位置偏好（缺省时隐藏「加入位置」行）。

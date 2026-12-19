@@ -115,7 +115,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsLibraryStorageTitle => 'Library & storage';
 
   @override
-  String get settingsDataBackupTitle => 'Data & backup';
+  String get settingsDataBackupTitle => 'Data & sync';
 
   @override
   String get settingsGeneralTitle => 'General';
@@ -133,7 +133,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeModeDark => 'Dark';
 
   @override
-  String get settingsBaseColor => 'Base colors';
+  String get settingsBaseColor => 'Color source';
 
   @override
   String get settingsBaseColorWallpaper => 'System wallpaper';
@@ -226,12 +226,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get coverLoadFailed => 'Couldn’t load the cover. Try again';
-
-  @override
-  String get settingsAdvancedTitle => 'Advanced settings';
-
-  @override
-  String get settingsAdvancedSubtitle => 'Font, cover, window, updates';
 
   @override
   String get settingsDownloadsAndCacheTitle => 'Downloads & cache';
@@ -398,7 +392,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsDataSaverSubtitle =>
-      'Lower audio quality and load fewer covers on mobile data';
+      'Only on mobile data: lower quality and load fewer covers';
 
   @override
   String get settingsDataSaverNetworkCellular => 'Mobile data · active';
@@ -441,12 +435,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsBottomNavKeepHome =>
       'This page is the startup page — change “Startup page” first';
-
-  @override
-  String get settingsRestoreLastPageTitle => 'Remember last page';
-
-  @override
-  String get settingsRestoreLastPageSubtitle => 'Open the page you last used';
 
   @override
   String get settingsStartupPageTitle => 'Startup page';
@@ -3921,7 +3909,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Results of recent sync rounds; tap a failed row for the reason and next steps';
 
   @override
-  String get settingsUpdateTitle => 'About & updates';
+  String get settingsUpdateTitle => 'Update';
 
   @override
   String settingsUpdateSubtitle(String version) {
@@ -5078,22 +5066,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get diagnosticsCheckResultsSection => 'Check results';
-
-  @override
-  String get diagnosticsCheckResultsHint =>
-      'Grouped by app, sources, playback, storage, and account sync. Failed items come first.';
-
-  @override
   String get diagnosticsCheckResultsEmpty => 'No results yet';
 
   @override
   String get diagnosticsCheckResultsEmptyHint =>
       'Results appear here after you run a full check.';
-
-  @override
-  String get diagnosticsCheckNoChannelsHint =>
-      'Enable a searchable source first.';
 
   @override
   String get diagnosticsOpenDetails => 'View details';
@@ -5151,9 +5128,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagnosticsChannelStream => 'Playback stream';
-
-  @override
-  String get diagnosticsChannelStatusCancelled => 'Stopped';
 
   @override
   String get diagnosticsStatusOk => 'Normal';
@@ -5328,12 +5302,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diagnosticsCheckDetailSteps => 'Check steps';
 
   @override
-  String get diagnosticsActionRetryCheck => 'Check again (all)';
-
-  @override
-  String get diagnosticsActionRetryCheckHint => 'Runs another full check.';
-
-  @override
   String get diagnosticsActionRestartEngine => 'Restart source engine';
 
   @override
@@ -5375,15 +5343,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diagnosticsActionOpenLogsHint => 'Read the latest run records.';
 
   @override
-  String get diagnosticsActionCopyDetails => 'Copy details';
-
-  @override
-  String get diagnosticsActionCopyDetailsHint => 'Paste it into your feedback.';
-
-  @override
-  String get diagnosticsActionCopied => 'Copied';
-
-  @override
   String get diagnosticsActionCopyFailed => 'Couldn\'t copy. Try again.';
 
   @override
@@ -5392,16 +5351,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagnosticsEngineRestartFailed =>
       'Couldn\'t restart the source engine';
-
-  @override
-  String get diagnosticsRecentIssuesSection => 'Recent issues';
-
-  @override
-  String get diagnosticsRecentIssuesEmpty => 'No issues recorded yet';
-
-  @override
-  String get diagnosticsRecentIssuesEmptyHint =>
-      'When something goes wrong, the channel and reason appear here.';
 
   @override
   String diagnosticsIssueOccurrences(int count) {
@@ -5494,18 +5443,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The cause is unclear. Check again or open the logs.';
 
   @override
-  String get diagnosticsIssueRecheck => 'Check again';
-
-  @override
-  String get diagnosticsIssueRecheckHint => 'Runs another full check.';
-
-  @override
-  String get diagnosticsSessionSection => 'This session';
-
-  @override
-  String get diagnosticsSessionDuration => 'Running for';
-
-  @override
   String get diagnosticsDurationLessThanMinute => 'Less than a minute';
 
   @override
@@ -5517,58 +5454,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String diagnosticsDurationHoursMinutes(int hours, int minutes) {
     return '$hours h $minutes min';
   }
-
-  @override
-  String get diagnosticsPreviousExit => 'Last exit';
-
-  @override
-  String diagnosticsPreviousExitClean(Object time) {
-    return 'Clean exit ($time)';
-  }
-
-  @override
-  String diagnosticsPreviousExitAbnormal(Object time) {
-    return 'Maybe unexpected ($time)';
-  }
-
-  @override
-  String get diagnosticsPreviousExitUnknown => 'No record';
-
-  @override
-  String get diagnosticsResolveSection => 'Playback links (this session)';
-
-  @override
-  String get diagnosticsResolveHint =>
-      'Counts this session only; resets when the app restarts.';
-
-  @override
-  String get diagnosticsResolveCalls => 'Requests';
-
-  @override
-  String get diagnosticsResolveFailures => 'Failed';
-
-  @override
-  String get diagnosticsResolveTimeouts => 'Timed out';
-
-  @override
-  String diagnosticsResolveCount(int count) {
-    return '$count';
-  }
-
-  @override
-  String diagnosticsResolveCacheHitRate(int percent) {
-    return '$percent% cache hits';
-  }
-
-  @override
-  String get diagnosticsResolveNoData =>
-      'No playback link requests this session.';
-
-  @override
-  String get diagnosticsResolveFailureKinds => 'Failure types';
-
-  @override
-  String get diagnosticsLogStatus => 'Run records';
 
   @override
   String get diagnosticsLogRecording => 'Recording';
@@ -5664,43 +5549,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Try another level or keyword.';
 
   @override
-  String get diagnosticsReportSection => 'Reports & logs';
-
-  @override
-  String get diagnosticsReportPreview => 'Preview report';
-
-  @override
-  String get diagnosticsReportPreviewSubtitle =>
-      'Read it before copying or sharing.';
+  String get diagnosticsReportSection => 'Logs & export';
 
   @override
   String get diagnosticsCopyReport => 'Copy report';
 
   @override
-  String get diagnosticsCopyReportSubtitle =>
-      'Conclusion and recent logs only, up to about 128 KB.';
-
-  @override
-  String get diagnosticsSaveReportSubtitle =>
-      'Save the full report on this device, up to 20 MB.';
-
-  @override
   String get diagnosticsShareReport => 'Share report';
 
   @override
-  String get diagnosticsShareReportSubtitle =>
-      'Review it first; it may contain song titles and local paths.';
-
-  @override
-  String get diagnosticsReportSheetTitle => 'Diagnostic report preview';
-
-  @override
   String get diagnosticsReportSheetPrivacy =>
-      'The report is generated on this device. Review it before sharing; it may contain song titles and local paths.';
-
-  @override
-  String get diagnosticsReportPreviewTruncated =>
-      'The preview shows up to 64 KB. Save the file to see everything.';
+      'The report is generated on this device and is never uploaded automatically. Review it before sharing; it may contain song titles and local paths.';
 
   @override
   String get diagnosticsReportCopied => 'Report copied';
@@ -5712,11 +5571,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diagnosticsReportShared => 'Report handed to system share';
 
   @override
-  String get diagnosticsReportIssue => 'Report an issue';
+  String get diagnosticsReportIssue => 'Report on GitHub';
 
   @override
-  String get diagnosticsReportIssueSubtitle =>
-      'Copies the report, then opens a new GitHub issue. Paste it there.';
+  String get diagnosticsNeedsAttentionSection => 'Needs attention';
+
+  @override
+  String get diagnosticsAllChecksTitle => 'All check results';
+
+  @override
+  String get diagnosticsAllChecksSubtitle =>
+      'Grouped by app, sources, playback, storage and sync';
+
+  @override
+  String get diagnosticsExportEntrySubtitle => 'Preview, copy, save or share';
+
+  @override
+  String get diagnosticsReportLimitsHint =>
+      'Preview 64 KB · copy 128 KB · save/share 20 MB';
+
+  @override
+  String get diagnosticsSaveReportAction => 'Save';
 
   @override
   String get diagnosticsReportIssueOpened =>
@@ -5740,7 +5615,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Report isn\'t available right now';
 
   @override
-  String get diagnosticsExportAction => 'Save diagnostics file';
+  String get diagnosticsExportAction => 'Export diagnostics';
 
   @override
   String get diagnosticsExportPrivacy =>
@@ -5748,13 +5623,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagnosticsExportWarning =>
-      'Open and review it before sharing; it may contain song titles and local paths.';
-
-  @override
-  String get diagnosticsExporting => 'Preparing…';
-
-  @override
-  String get diagnosticsLoading => 'Loading…';
+      'Review it before sharing; it may contain song titles and local paths.';
 
   @override
   String get diagnosticsFailureNetwork => 'Network problem';
@@ -6114,11 +5983,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get localInfoUpdated => 'Info updated';
 
   @override
-  String get settingsListeningSyncTitle => 'Listening sync';
+  String get settingsListeningSyncTitle => 'Listening history';
 
   @override
   String get settingsListeningSyncSubtitle =>
-      'Send plays to ListenBrainz or Last.fm';
+      'Send plays to Last.fm or ListenBrainz';
 
   @override
   String get listeningSyncTitle => 'Listening sync';
@@ -6365,26 +6234,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get done => 'Done';
 
   @override
-  String get settingsAdvancedAppearanceTitle => 'Font & cover';
+  String get settingsUpdateSourceTitle => 'Update source';
 
   @override
-  String get settingsAdvancedLibraryAddTitle => 'Where added songs go';
+  String get settingsFontCoverTitle => 'Font & default cover';
 
   @override
-  String get settingsAdvancedGeneralTitle => 'Haptics & app name';
+  String get settingsFontCoverSubtitle => 'App font and default cover';
 
   @override
-  String get settingsAdvancedDesktopTitle => 'Window';
+  String get settingsPlaybackDetailsSubtitle => 'Fades, shuffle and lyrics';
 
   @override
-  String get settingsAdvancedDataSaverTitle => 'Data saver quality';
+  String get settingsStartupLastPage => 'Last used page';
 
   @override
-  String get settingsAdvancedUpdateSourceTitle => 'Update source & mirror';
-
-  @override
-  String get settingsStartupPageHiddenHint =>
-      'Turn a hidden entry on under Bottom navigation first, then you can set it as the start page.';
+  String get settingsAboutTitle => 'About';
 
   @override
   String get localDataQualityLockedHint =>

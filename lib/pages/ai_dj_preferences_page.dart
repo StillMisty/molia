@@ -156,9 +156,8 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
               onChanged: (value) =>
                   _update(_preferences.copyWith(onlyUnheard: value)),
             ),
-            SettingsDropdownRow<int>(
+            SettingsSelectRow<int>(
               key: const Key('aiDjPrefBatchSizeRow'),
-              dropdownKey: const Key('aiDjPrefBatchSizeDropdown'),
               icon: Icons.layers_rounded,
               title: l10n.aiDjBatchSizeTitle,
               value: prefs.batchSize,
@@ -166,14 +165,8 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
                 for (final size in kAiBatchSizeOptions)
                   (size, l10n.aiDjBatchSize(size)),
               ],
-              onChanged: (value) {
-                // 选择回调里同步 notify 会重建并销毁正在收尾的下拉控制器；
-                // 推迟到本帧结束再写偏好。
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!mounted) return;
-                  _update(_preferences.copyWith(batchSize: value));
-                });
-              },
+              onChanged: (value) =>
+                  _update(_preferences.copyWith(batchSize: value)),
             ),
           ],
         ),

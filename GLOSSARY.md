@@ -51,12 +51,20 @@
   最近失败记录按「同渠道 + 同失败类别」聚合的只读投影（次数、首次 / 最近时间、渠道
   展示名、l10nKey、可重试性；组内描述取最近一条，渠道改名不重写历史）。页面与报告
   只展示组，展开才看单次记录；聚合不改写缓冲，也不新增持久化。
+- **Diagnostic attention item（待处理项）** — `DiagnosticAttentionItem` +
+  `buildDiagnosticAttentionItems`（`lib/providers/diagnostics/diagnostics_view_models.dart`）：
+  问题排查首屏「需要处理」的只读纯投影。只收失败 / 警告检查行；同渠道 + 同失败类别
+  的检查与最近问题合并为一条并保留次数与最近时间，未合并的最近问题单列；正常 / 跳过
+  项只进「全部检查结果」只读列表。每条只给一个按类型映射的建议操作（打开音源 / 账号 /
+  同步 / 通知设置、重启音源引擎或查看日志），详情也只保留这个主操作，不提供全量重跑
+  或复制详情。
 - **Diagnostic report（诊断报告）** — `lib/services/diagnostics/diagnostics_bundle.dart`
-  组装的纯文本报告（环境、自检结论、问题组、数据库计数、日志尾部），
-  `diagnostics_export.dart` 在后台 isolate 读取 / 脱敏 / 生成字节。默认只落本机；
-  预览 / 复制 / 保存 / 分享三档共用同一组装实现与脱敏：预览 64 KB、复制 128 KB
-  （只含结论、问题组与日志末尾）、保存 / 分享沿用 20MB 硬上限；报告是快照，
-  不是实时视图，永不自动上传。
+  组装的纯文本报告（环境、自检结论、问题组、数据库计数、会话运行时长、本次取链
+  `Resolve metrics` 与日志尾部），`diagnostics_export.dart` 在后台 isolate 读取 /
+  脱敏 / 生成字节。默认只落本机；预览 / 复制 / 保存 / 分享三档共用同一组装实现与脱敏：
+  预览 64 KB、复制 128 KB（只含结论、问题组与日志末尾）、保存 / 分享沿用 20MB 硬上限；
+  三档与「在 GitHub 反馈问题」（先复制 128 KB 报告，正文不进 URL）统一从诊断页的导出
+  弹层发起。报告是快照，不是实时视图，永不自动上传。
 - **Session marker（运行标记）** — `DiagnosticSessionInfo` / `DiagnosticSessionPhase`
   （`lib/domain/models/diagnostics.dart`，状态由 `lib/services/diagnostics/` 落盘）：
   启动与前后台切换记录最后可见阶段（前台 / 后台 / 已正常关闭）；下次启动读到上次
@@ -378,7 +386,7 @@
   只在设备本地，不进入 `covers` 同步；归一化唯一实现在 Cover resolution 的
   `coverKeyOf` / `normalizeCoverKey`，是否设备本地见 `local_identity.dart`
   的 `isDeviceLocalCoverKey`。
-- **Default cover（默认封面）** — 设置 › 外观里的全局占位封面：只在歌曲没有
+- **Default cover（默认封面）** — 设置 › 外观 › 字体与默认封面里的全局占位封面：只在歌曲没有
   封面或远端封面加载失败时显示；不参与取色、下载与标签嵌入，也不是一张
   「每曲封面」。
 - **Cover image format（封面格式识别）** — `lib/services/covers/cover_image_format.dart`：
@@ -470,7 +478,7 @@
 
 - **Shell presentation（壳层展示决策）** — `lib/app/shell/shell_presentation.dart::ShellPresentation`：壳层展示状态的唯一所有者（纯判定，不 import widget / page / material）。目的地：存储选中项 / 有效目的地（隐藏时回退首个可见项、恢复后自动回到原选中项）/ 上一目的地（淡出层）；播放页：`expanded` + `miniCapable`（页面在布局 / 动画落定时回写）+ `flightInProgress`（共享封面飞行守卫）与 `expansionVerdict`（不在播放页 / 无收起态 / 飞行中 → 拒绝）；派生 `showsPlayerBar`（顶栏播放条唯一口径）与 `interceptsBack`（播放页 + 可收起 + 歌词整页）；`handleBack({required bool pageClaimsBack})` 先接收调用方给来的页面级占用（生产为 `BackClaims.any`，模块不读进程级登记表），再决定「恢复完整播放页 / 交给系统退出」。目的地枚举在 `lib/domain/models/shell_destination.dart`（`NavProvider` 转出同一类型）。壳层 State 只做渲染（弹簧 / Overlay 飞行 / 骨架），接口级测试可不挂 `MyApp` 直接覆盖判定矩阵（`test/app/shell_test.dart`）。
 
-- **Now-playing lyrics on enter（回到播放页时显示歌词）** — `kShellNowPlayingLyricsOnEnter`（默认开，`SyncCategory.settings` 跟人走），由 `NavProvider.showLyricsOnEnter` 持有；只在「从其它一级页进入播放页」时切到歌词 tab，播放页内部打开的二级页返回不重置当前 tab。设置入口在高级设置 › 播放细节。见 ADR-0039。
+- **Now-playing lyrics on enter（回到播放页时显示歌词）** — `kShellNowPlayingLyricsOnEnter`（默认开，`SyncCategory.settings` 跟人走），由 `NavProvider.showLyricsOnEnter` 持有；只在「从其它一级页进入播放页」时切到歌词 tab，播放页内部打开的二级页返回不重置当前 tab。设置入口在 设置 › 播放 › 播放细节。见 ADR-0039 / ADR-0044。
 
 - **Root destination back（一级页返回）** — 移动端三个一级目的地（资料 / 发现、收藏、播放）是平级根页面：系统返回直接退出应用，不再「回上一目的地」。唯一页内展开态是播放页的歌词整页（播放器高度 0）：第一次返回恢复成正常播放页（封面 + 控制、歌词回到下方），正常播放页再返回才退出应用。页面级 `BackClaims`（多选 / 搜索 / 排序 / 弹层）优先，壳层让位（判定收在 **Shell presentation** 的 `handleBack`）。桌面 Esc 复用「展开态先收起」的判定，但先处理播放页队列（先收队列）；其它一级页保持原命令落点。见 ADR-0039。
 
@@ -482,7 +490,7 @@
 
 - **EmptyState（空态配方）** — `lib/widgets/empty_state.dart`：空态的唯一配方（图标 40 · `onSurfaceVariant` + 12 + `bodyMedium` 居中文案 + 16 + 可选行动，`Column.mainAxisSize.min` 不占满屏）。收藏 / 资料 / 发现共用；居中与外边距（页面级 `Center` + 24、滚动内容 16/16）由调用方包一层，尺寸与间距只在本文件调整。
 
-- **Startup page（启动首页）** — `kShellHomeDestination`（跟人走）+ `NavProvider.homeDestination` / `effectiveHomeDestination`：冷启动落在用户选定的目的地（设置 › 通用 › 启动时打开，默认播放页；「记住上次页面」开启时该设置行隐藏）。存储首页不可见时（跨设备同步推来的 hidden 列表）按导航顺序取第一个可见项兜底且**不改写存储**（避免同步回环）；关闭「记住上次页面」后本地隐藏「正在作为首页的目的地」被拒绝（锁定），开启时首页只是兜底、允许隐藏。
+- **Startup page（启动首页）** — `kShellHomeDestination`（跟人走）+ `NavProvider.homeDestination` / `effectiveHomeDestination` / `setStartupDestination`：设置 › 通用 ›「启动时打开」是单一选择（「上次停留的页面」+ 可见一级页），投影到 `kShellRestoreLastDestination` 与 `kShellHomeDestination` 两个既有键，不新增存储形状。冷启动落在上次停留的一级页（若仍可见）或选定的启动页（默认播放页）。存储首页不可见时（跨设备同步推来的 hidden 列表）按导航顺序取第一个可见项兜底且**读取不改写存储**（避免同步回环）；界面显示生效兜底页，用户显式选择时规范化写回可见页。关闭恢复后本地隐藏「正在作为首页的目的地」被拒绝（锁定），开启时首页只是兜底、允许隐藏。
 
 - **App volume（应用内音量）** — `PlaybackProvider.volume` / `muted` / `setVolume` / `toggleMute`（设备本地持久化，不随同步：音量是设备能力）→ `PlaybackFacade.setVolume` → `LocalPlaybackService`（just_audio；桌面 media_kit 同一播放器）。静音以「有效音量 0」下发；音量不进 `PlaybackSnapshot`（低频快照契约不动）。
 
@@ -1345,7 +1353,7 @@
   构造参数是 `SettingsAccess` / `SettingsScope`，不再各建私有注册表；模块初始
   默认值取自 `SettingsKey.defaultValue`，不在字段里复制字面量。
 - **Settings section availability（设置卡可用性快照）** — `lib/widgets/settings/settings_section_availability.dart::SettingsSectionAvailability`：
-  九张设置卡共用的不可变快照：可选子系统是否已挂载（同步 / 统计 / 听歌同步 /
+  九张设置卡共用的不可变快照：可选子系统是否已挂载（同步 / 统计 / 听歌记录 /
   更新 / 省流 / 换源 / 歌词显示…）与平台能力（iOS 文件夹、桌面音频焦点、托盘、
   歌词输出能力）一次解析成「这一行可见吗」。它只回答有没有，不持有值订阅
   （值仍由行内 `Selector` / `ValueListenable` 订阅）；可无 widget 树构造与断言。

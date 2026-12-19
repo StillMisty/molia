@@ -2,32 +2,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
-import '../domain/models/play_mode.dart';
 import '../providers/app_providers.dart';
 import '../services/window/tray_settings.dart';
 import '../providers/nav_provider.dart';
-import '../providers/theme_provider.dart';
 import '../theme/m3e_context.dart';
-import '../theme/scheme_builder.dart';
-import '../utils/color_hex.dart';
-import '../widgets/labels/data_saver_subtitle.dart';
 import '../widgets/responsive.dart';
-import '../widgets/labels/source_quality_label.dart';
 import '../widgets/adaptive_layout.dart';
-import '../widgets/app_color_picker.dart';
 import '../widgets/settings/about_settings_section.dart';
+import '../widgets/settings/appearance_settings_section.dart';
 import '../widgets/settings/data_backup_section.dart';
 import '../widgets/settings/desktop_settings_section.dart';
 import '../widgets/settings/general_settings_section.dart';
 import '../widgets/settings/library_storage_section.dart';
+import '../widgets/settings/network_settings_section.dart';
+import '../widgets/settings/playback_settings_section.dart';
 import '../widgets/settings/settings_section_availability.dart';
 import '../widgets/settings/settings_section_grid.dart';
 import '../widgets/settings/settings_tiles.dart';
-import 'ai_dj_page.dart';
 import 'lyrics_display/desktop_lyrics_settings_page.dart';
 import 'lyrics_display/lyrics_content_settings_page.dart';
-import 'listening_sync_page.dart';
-import 'sources_page.dart';
 
 /// 宽屏设置弹层宽度（首屏两列画布上限）。
 ///
@@ -129,14 +122,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
               SettingsSectionGrid(
                 twoColumn: twoColumn,
                 // 宽屏按内容量分列：外观 / 歌词 / 曲库 / 通用在左，播放 /
-                // 音源与在线服务 / 数据与备份 / 桌面 / 关于在右；左右各约
-                // 14 行。九张卡按「同一类事情」聚合，同类不跨卡。
+                // 音源与在线服务 / 数据与同步 / 桌面 / 关于在右；九张卡按
+                // 「同一类事情」聚合，同类不跨卡。
                 startColumn: const {0, 2, 4, 6},
                 children: [
-                  _appearanceSection(context, l10n),
-                  _playbackSection(context, l10n, availability: availability),
+                  const AppearanceSettingsSection(),
+                  PlaybackSettingsSection(availability: availability),
                   _lyricsSection(context, l10n, availability: availability),
-                  _networkSection(context, l10n, availability: availability),
+                  NetworkSettingsSection(availability: availability),
                   LibraryStorageSection(availability: availability),
                   DataBackupSection(availability: availability),
                   GeneralSettingsSection(availability: availability),
@@ -149,182 +142,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
           ),
         ),
       ),
-    );
-  }
-
-  /// 外观：主题模式 / 基础配色 / 自定义色（仅自定义时） / 纯黑 / 跟随封面。
-  ///
-  /// 应用字体与默认封面是低频个性化项，收进「高级设置」；本卡只留每天
-  /// 会改的外观开关。
-  Widget _appearanceSection(BuildContext context, AppLocalizations l10n) {
-    final theme = ref.watch(themeProvider);
-    final themeMode = theme.themeMode;
-    final baseColorSource = theme.baseColorSource;
-    final systemColorSource = theme.systemBaseColorSource;
-    final pureBlackEnabled = theme.pureBlackEnabled;
-    final seedColor = theme.seedColor;
-    return SettingsSectionCard(
-      title: l10n.settingsAppearanceTitle,
-      children: [
-        SettingsRows(
-          children: [
-            SettingsChoiceRow<ThemeMode>(
-              key: const Key('settingsThemeModeItem'),
-              icon: Icons.brightness_6_rounded,
-              title: l10n.settingsThemeMode,
-              value: themeMode,
-              options: [
-                (ThemeMode.system, l10n.themeModeSystem),
-                (ThemeMode.light, l10n.themeModeLight),
-                (ThemeMode.dark, l10n.themeModeDark),
-              ],
-              onChanged: (mode) {
-                // 传平台亮度：system 模式下立即按当前系统亮度生效。
-                ref
-                    .read(themeProvider.notifier)
-                    .setThemeMode(
-                      mode,
-                      platformBrightness: MediaQuery.platformBrightnessOf(
-                        context,
-                      ),
-                    );
-              },
-            ),
-            // 基础配色（单选）：壁纸 / 自定义；封面取色见「封面」分区。
-            SettingsChoiceRow<ColorBaseSource>(
-              key: const Key('settingsBaseColorItem'),
-              icon: Icons.palette_rounded,
-              title: l10n.settingsBaseColor,
-              subtitle: _baseColorSubtitle(
-                l10n,
-                baseColorSource,
-                systemColorSource: systemColorSource,
-                seedColor: seedColor,
-              ),
-              value: baseColorSource,
-              options: [
-                (ColorBaseSource.wallpaper, l10n.settingsBaseColorWallpaper),
-                (ColorBaseSource.custom, l10n.settingsBaseColorCustom),
-              ],
-              // 壁纸图 / 强调色都不可用时壁纸项禁用
-              //（仍可显示为选中态，配色回退种子色）。
-              optionEnabled: (source) =>
-                  source != ColorBaseSource.wallpaper ||
-                  systemColorSource != SystemBaseColorSource.unavailable,
-              onChanged: (source) =>
-                  ref.read(themeProvider.notifier).setBaseColorSource(source),
-            ),
-            // 自定义色仅作基础配色时显示，避免与「壁纸」并存产生歧义。
-            SettingsReveal(
-              visible: baseColorSource == ColorBaseSource.custom,
-              child: SettingsColorValueTile(
-                key: const Key('settingsSeedColorItem'),
-                icon: Icons.color_lens_rounded,
-                title: l10n.settingsSeedColor,
-                colorArgb: seedColor.toARGB32(),
-                onTap: () => _pickSeedColor(context),
-              ),
-            ),
-            SettingsSwitchTile(
-              switchKey: const Key('settingsPureBlackSwitch'),
-              icon: Icons.dark_mode_rounded,
-              title: l10n.settingsPureBlack,
-              subtitle: l10n.settingsPureBlackSubtitle,
-              value: pureBlackEnabled,
-              onChanged: (value) =>
-                  ref.read(themeProvider.notifier).setPureBlackEnabled(value),
-            ),
-            // 封面：播放时跟随封面取色。
-            SettingsSwitchTile(
-              switchKey: const Key('settingsFollowArtworkSwitch'),
-              icon: Icons.album_rounded,
-              title: l10n.settingsFollowArtwork,
-              subtitle: l10n.settingsFollowArtworkSubtitle,
-              value: theme.followArtworkEnabled,
-              onChanged: (value) => ref
-                  .read(themeProvider.notifier)
-                  .setFollowArtworkEnabled(value),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  /// 播放：默认播放模式 / 启动恢复 / 与其他应用同时播放。
-  ///
-  /// 淡入淡出与智能随机收进「高级设置」。音质、自动换源与省流属于
-  /// 「音源与在线服务」：同一类事情只在一张卡里出现。
-  Widget _playbackSection(
-    BuildContext context,
-    AppLocalizations l10n, {
-    required SettingsSectionAvailability availability,
-  }) {
-    return SettingsSectionCard(
-      title: l10n.settingsPlaybackTitle,
-      children: [
-        Consumer(
-          builder: (context, ref, _) {
-            final defaultPlayMode = ref.watch(
-              playbackProvider.select((provider) => provider.defaultPlayMode),
-            );
-            return SettingsChoiceRow<PlayMode>(
-              key: const Key('settingsDefaultPlayModeItem'),
-              icon: Icons.play_circle_outline_rounded,
-              title: l10n.settingsDefaultPlayMode,
-              // 「默认」= 新播放会话的初始模式，不打断当前播放。
-              subtitle: l10n.settingsDefaultPlayModeSubtitle,
-              value: defaultPlayMode,
-              options: [
-                (PlayMode.listLoop, l10n.playModeListLoop),
-                (PlayMode.sequential, l10n.playModeSequential),
-                (PlayMode.singleRepeat, l10n.playModeSingleRepeat),
-                (PlayMode.shuffle, l10n.playModeShuffle),
-              ],
-              onChanged: (mode) =>
-                  ref.read(playbackControllerProvider).setDefaultPlayMode(mode),
-            );
-          },
-        ),
-        Consumer(
-          builder: (context, ref, _) {
-            final restoreSession = ref.watch(
-              playbackProvider.select(
-                (provider) => provider.restoreSessionEnabled,
-              ),
-            );
-            return SettingsSwitchTile(
-              switchKey: const Key('settingsRestoreSessionSwitch'),
-              icon: Icons.restore_rounded,
-              title: l10n.settingsRestoreSessionTitle,
-              subtitle: l10n.settingsRestoreSessionSubtitle,
-              value: restoreSession,
-              onChanged: (value) => ref
-                  .read(playbackControllerProvider)
-                  .setRestoreSessionEnabled(value),
-            );
-          },
-        ),
-        // 其他应用播放声音时是否继续播放：桌面没有音频焦点实现，不显示。
-        if (availability.audioFocusRowVisible)
-          Consumer(
-            builder: (context, ref, _) {
-              final playWithOtherApps = ref.watch(
-                maybeAudioFocusSettingsProvider.select(
-                  (enabled) => enabled ?? false,
-                ),
-              );
-              return SettingsSwitchTile(
-                switchKey: const Key('settingsPlayWithOtherAppsSwitch'),
-                icon: Icons.multitrack_audio_rounded,
-                title: l10n.settingsPlayWithOtherApps,
-                subtitle: l10n.settingsPlayWithOtherAppsSubtitle,
-                value: playWithOtherApps,
-                onChanged: availability.audioFocus!.setPlayWithOtherApps,
-              );
-            },
-          ),
-      ],
     );
   }
 
@@ -385,158 +202,5 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
         ),
       ),
     );
-  }
-
-  /// 音源与在线服务：音源管理 / 默认音质 / 自动换源 / 省流 / AI 推歌 /
-  /// 听歌同步。
-  ///
-  /// 同一域只在一张卡出现：音源管理与默认音质、自动换源、省流不再分居两卡。
-  /// 省流开关排在在线服务入口之前，开启时才展开封面省流；音质上限在高级设置。
-  Widget _networkSection(
-    BuildContext context,
-    AppLocalizations l10n, {
-    required SettingsSectionAvailability availability,
-  }) {
-    final dataSaver = availability.dataSaver;
-    final sourceSwapSettings = availability.sourceSwap;
-    final sources = availability.sources;
-    return SettingsSectionCard(
-      title: l10n.settingsNetworkSourcesTitle,
-      children: [
-        SettingsNavTile(
-          key: const Key('settingsSourcesItem'),
-          icon: Icons.library_music_rounded,
-          title: l10n.sourcesTitle,
-          subtitle: l10n.settingsSourcesItemSubtitle,
-          onTap: () => openSettingsSubPage(context, const SourcesPage()),
-        ),
-        // 音源默认音质：设置页唯一入口。
-        if (sources != null)
-          Consumer(
-            builder: (context, ref, _) {
-              final quality = ref.watch(
-                sourcesProvider.select((state) => state.preferredQuality),
-              );
-              return SettingsDropdownRow<String>(
-                key: const Key('settingsDefaultQualityItem'),
-                icon: Icons.high_quality_rounded,
-                title: l10n.sourcesDefaultQuality,
-                subtitle: l10n.sourcesQualityHint,
-                // 音质标签都是短词（无损 / 320K / Hi-Res）：字段从 112 起按最长
-                // 选项自适应加宽（「Hi-Res」不被折行），把其余宽度让给标题与说明。
-                fieldWidth: 112,
-                value: quality,
-                options: [
-                  for (final option in sources.qualityOptions)
-                    (option.value, sourceQualityLabel(l10n, option.value)),
-                ],
-                onChanged: sources.setPreferredQuality,
-              );
-            },
-          ),
-        // 自动换源：播放失败后的跨源找回（手动换源不受此开关控制）。
-        if (sourceSwapSettings != null)
-          Consumer(
-            builder: (context, ref, _) {
-              final autoEnabled = ref.watch(
-                maybeSourceSwapSettingsProvider.select(
-                  (settings) => settings?.autoEnabled ?? false,
-                ),
-              );
-              return SettingsSwitchTile(
-                switchKey: const Key('settingsAutoSourceSwapSwitch'),
-                icon: Icons.swap_horiz_rounded,
-                title: l10n.settingsAutoSourceSwap,
-                subtitle: l10n.settingsAutoSourceSwapSubtitle,
-                value: autoEnabled,
-                onChanged: (value) => ref
-                    .read(sourceSwapSettingsControllerProvider)
-                    ?.setAutoEnabled(value),
-              );
-            },
-          ),
-        // 省流模式：开关行排在在线服务入口之前，开启时才展开跟随子项
-        //（音质上限 / 封面省流）；副标题保留当前网络状态，让「仅移动数据
-        // 生效」对用户透明。
-        if (dataSaver != null) ...[
-          SettingsSwitchTile(
-            switchKey: const Key('settingsDataSaverSwitch'),
-            icon: Icons.data_saver_on_rounded,
-            title: l10n.settingsDataSaverTitle,
-            subtitle: dataSaverSubtitle(
-              l10n,
-              enabled: dataSaver.enabled,
-              detectionAvailable: dataSaver.detectionAvailable,
-              onCellular: dataSaver.onCellular,
-            ),
-            value: dataSaver.enabled,
-            onChanged: (value) =>
-                ref.read(dataSaverServiceControllerProvider)?.setEnabled(value),
-          ),
-          SettingsReveal(
-            visible: dataSaver.enabled,
-            child: SettingsSwitchTile(
-              switchKey: const Key('settingsDataSaverCoversSwitch'),
-              icon: Icons.image_rounded,
-              title: l10n.settingsDataSaverCovers,
-              subtitle: l10n.settingsDataSaverCoversSubtitle,
-              value: dataSaver.coversSaverEnabled,
-              onChanged: (value) => ref
-                  .read(dataSaverServiceControllerProvider)
-                  ?.setCoversSaverEnabled(value),
-            ),
-          ),
-        ],
-        // AI 推歌：配置与开启入口（模式生效后推荐流出在发现页）。
-        SettingsNavTile(
-          key: const Key('settingsAiDjItem'),
-          icon: Icons.auto_awesome_rounded,
-          title: l10n.aiDjTitle,
-          subtitle: l10n.aiDjSettingsSubtitle,
-          onTap: () => openSettingsSubPage(context, const AiDjPage()),
-        ),
-        // 听歌同步：一个入口覆盖 ListenBrainz / Last.fm，默认关闭。
-        if (availability.hasScrobble)
-          SettingsNavTile(
-            key: const Key('settingsListeningSyncItem'),
-            icon: Icons.sync_rounded,
-            title: l10n.settingsListeningSyncTitle,
-            subtitle: l10n.settingsListeningSyncSubtitle,
-            onTap: () =>
-                openSettingsSubPage(context, const ListeningSyncPage()),
-          ),
-      ],
-    );
-  }
-
-  /// 基础配色副标题：壁纸档三态（壁纸 / 强调色 / 都不可用）或当前自定义色 hex。
-  String _baseColorSubtitle(
-    AppLocalizations l10n,
-    ColorBaseSource source, {
-    required SystemBaseColorSource systemColorSource,
-    required Color seedColor,
-  }) {
-    if (source != ColorBaseSource.wallpaper) {
-      return colorHexLabel(seedColor.toARGB32());
-    }
-    return switch (systemColorSource) {
-      SystemBaseColorSource.wallpaper => l10n.settingsBaseColorWallpaperActive,
-      SystemBaseColorSource.accent => l10n.settingsBaseColorAccentActive,
-      SystemBaseColorSource.unavailable => l10n.settingsMonetUnavailable,
-    };
-  }
-
-  /// 主题色：直接打开任意取色器（HSV + Hex）。
-  ///
-  /// 自定义色是「基础配色」的一种；封面覆盖开启时，播放有封面的歌曲
-  /// 期间会被封面取色盖过（设置项文案已说明）。
-  Future<void> _pickSeedColor(BuildContext context) async {
-    final theme = ref.read(themeProvider);
-    final picked = await showAppColorPicker(
-      context,
-      initialColor: theme.seedColor.toARGB32(),
-    );
-    if (picked == null) return;
-    await ref.read(themeProvider.notifier).setSeedColor(Color(picked));
   }
 }

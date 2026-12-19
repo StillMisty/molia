@@ -16,7 +16,7 @@ import '../widgets/lxmc_import.dart' show importLxmcFavoritesFlow;
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 
-/// 设置 › 数据与备份 › 备份与恢复：完整备份导出 / 导入 / 收藏迁移。
+/// 设置 › 数据与同步 › 备份与恢复：完整备份导出 / 导入 / 收藏迁移。
 ///
 /// 低频且带破坏性（导入会合并并以备份为准），从设置首屏下沉一页，避免与
 /// 日常统计 / 同步入口混排。完整备份只经同步引擎的适配器收集 / 合并；引擎

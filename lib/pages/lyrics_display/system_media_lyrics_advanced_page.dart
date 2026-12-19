@@ -27,14 +27,16 @@ class SystemMediaLyricsAdvancedPage extends ConsumerWidget {
         SettingsSectionCard(
           title: l10n.lyricsNotificationTitle,
           children: [
-            SettingsDropdownRow<LyricsMetadataTarget>(
+            SettingsSelectRow<LyricsMetadataTarget>(
+              key: const Key('lyricsNotificationTargetItem'),
               icon: Icons.place_rounded,
               title: l10n.lyricsMetadataTarget,
               value: settings.notificationTarget,
               options: lyricsMetadataTargetOptions(l10n),
               onChanged: (value) => controller?.setNotificationTarget(value),
             ),
-            SettingsChoiceRow<LyricsMetadataFormat>(
+            SettingsSelectRow<LyricsMetadataFormat>(
+              key: const Key('lyricsNotificationFormatItem'),
               icon: Icons.format_quote_rounded,
               title: l10n.lyricsMetadataFormat,
               value: settings.notificationFormat,
@@ -49,7 +51,8 @@ class SystemMediaLyricsAdvancedPage extends ConsumerWidget {
               onChanged: (value) =>
                   controller?.setNotificationIncludeTranslation(value),
             ),
-            SettingsChoiceRow<LyricsPauseBehavior>(
+            SettingsSelectRow<LyricsPauseBehavior>(
+              key: const Key('lyricsNotificationPauseBehaviorItem'),
               icon: Icons.pause_rounded,
               title: l10n.lyricsMetadataPauseBehavior,
               value: settings.notificationPauseBehavior,
@@ -63,14 +66,16 @@ class SystemMediaLyricsAdvancedPage extends ConsumerWidget {
         SettingsSectionCard(
           title: l10n.lyricsBluetoothTitle,
           children: [
-            SettingsDropdownRow<LyricsMetadataTarget>(
+            SettingsSelectRow<LyricsMetadataTarget>(
+              key: const Key('lyricsBluetoothTargetItem'),
               icon: Icons.place_rounded,
               title: l10n.lyricsMetadataTarget,
               value: settings.bluetoothTarget,
               options: lyricsMetadataTargetOptions(l10n),
               onChanged: (value) => controller?.setBluetoothTarget(value),
             ),
-            SettingsChoiceRow<LyricsMetadataFormat>(
+            SettingsSelectRow<LyricsMetadataFormat>(
+              key: const Key('lyricsBluetoothFormatItem'),
               icon: Icons.format_quote_rounded,
               title: l10n.lyricsMetadataFormat,
               value: settings.bluetoothFormat,
@@ -85,7 +90,8 @@ class SystemMediaLyricsAdvancedPage extends ConsumerWidget {
               onChanged: (value) =>
                   controller?.setBluetoothIncludeTranslation(value),
             ),
-            SettingsChoiceRow<int>(
+            SettingsSelectRow<int>(
+              key: const Key('lyricsBluetoothUpdateIntervalItem'),
               icon: Icons.timer_rounded,
               title: l10n.lyricsBluetoothUpdateInterval,
               value: settings.bluetoothUpdateIntervalMs,
@@ -97,7 +103,8 @@ class SystemMediaLyricsAdvancedPage extends ConsumerWidget {
               onChanged: (value) =>
                   controller?.setBluetoothUpdateIntervalMs(value),
             ),
-            SettingsChoiceRow<LyricsPauseBehavior>(
+            SettingsSelectRow<LyricsPauseBehavior>(
+              key: const Key('lyricsBluetoothPauseBehaviorItem'),
               icon: Icons.pause_rounded,
               title: l10n.lyricsMetadataPauseBehavior,
               value: settings.bluetoothPauseBehavior,

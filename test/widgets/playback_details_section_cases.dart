@@ -9,7 +9,6 @@ import 'package:molia/widgets/settings/playback_details_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fakes.dart';
-
 import '../support/provider_test_scope.dart';
 import '../support/settings_test_support.dart';
 
@@ -60,8 +59,11 @@ void main() {
   testWidgets('切换档位与开关立即写回 provider', (tester) async {
     await pumpSection(tester);
 
-    // 宽屏四段放得下：仍是分段（窄屏才会降级为下拉，见下一条用例）。
-    await tester.tap(find.text('0.15 秒'));
+    // 淡入淡出有 4 档：标题 + 当前值行，点开统一单选弹层。
+    expect(find.byType(M3ESegmentedButton<PlaybackFadePreset>), findsNothing);
+    await tester.tap(find.byKey(const Key('settingsFadeItem')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settingsSelectOption-1')));
     await tester.pumpAndSettle();
     expect(playback.state.fadePreset, PlaybackFadePreset.ms150);
 

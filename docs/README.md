@@ -37,9 +37,11 @@
 | 包体积 / 内存 / worktree 工具 | `.agents/skills/molia-perf-tooling/SKILL.md` | 详细口径与踩坑；seed 命令回 `docs/dev_environment.md` |
 | 设备调试（模拟器 / 热重载 / 截图） | `.agents/skills/molia-device-debug/SKILL.md` | 环境细节指向 `docs/dev_environment.md` |
 | Issue、标签、领域文档约定 | `docs/agents/` | GitHub issues 为规格来源 |
-| 界面版式 / 交互取舍（播放页 / 发现页 / 设置 / 收藏 / 移动壳） | `docs/adr/`（0023 / 0024 / 0026 / 0027 / 0028 / 0030 / 0033 / 0039 / 0043） | 做 UI 审查或版式改动前先读；已定型的取舍优先于新审计意见 |
+| 界面版式 / 交互取舍（播放页 / 发现页 / 设置 / 收藏 / 移动壳） | `docs/adr/`（0023 / 0024 / 0026 / 0027 / 0028 / 0030 / 0033 / 0039 / 0043 / 0044） | 做 UI 审查或版式改动前先读；已定型的取舍优先于新审计意见 |
 | 横屏 / 紧凑小窗降级与封面辅助点击区 | `docs/adr/0043-compact-window-and-short-landscape-layout.md` | 派生档位、只显示播放器与圆点展开、渐进式列档位、48dp 侧封面命中区 |
-| 问题排查（支持中心 / 分层自检 / 日志 / 报告） | `docs/adr/0040-troubleshooting-support-center.md` | 结论优先、分层自检、只做可逆修复；报告默认本机，复制 / 预览 / 保存 / 分享三档上限；报告问题正文只走剪贴板 |
+| 设置首屏归位 / 选择控件收敛 | `docs/adr/0044-settings-domain-convergence.md` | 取消全局高级设置、低频项回域卡、启动选择投影原两键、统一单选弹层 |
+| 问题排查（支持中心 / 分层自检 / 日志 / 报告） | `docs/adr/0040-troubleshooting-support-center.md` | 结论优先、分层自检、只做可逆修复；报告默认本机，复制 / 预览 / 保存 / 分享三档上限；报告问题正文只走剪贴板；首屏结构与动作由 ADR-0045 修订 |
+| 问题排查首屏收敛 / 统一导出弹层 | `docs/adr/0045-diagnostics-support-center-convergence.md` | 摘要 / 需要处理 / 日志与导出三段，合并同源问题并只留一个主操作，本次运行进报告证据 |
 | 决策记录（ADR） | `docs/adr/` | 只追加，不重写历史 |
 | 投屏 / Android Auto 范围 | `docs/adr/0025-cast-and-auto-out-of-scope.md` | Android Auto 媒体库已接入；投屏仍为预研 |
 | 收藏页密度 / 封面口径 | `docs/adr/0028-favorites-convergence.md` | 单一入口、桌面宽屏表格行、书脊、动图封面 |

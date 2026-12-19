@@ -79,7 +79,8 @@ class DesktopLyricsAdvancedPage extends ConsumerWidget {
               onChanged: (value) =>
                   controller?.setDesktopShowToggleAnimation(value),
             ),
-            SettingsChoiceRow<LyricsPauseBehavior>(
+            SettingsSelectRow<LyricsPauseBehavior>(
+              key: const Key('lyricsDesktopPauseBehaviorItem'),
               icon: Icons.pause_rounded,
               title: l10n.lyricsDesktopPauseBehavior,
               // 整窗隐藏时回退策略不生效：置灰并说明原因（值保留，关掉开关即恢复可点）。
@@ -95,7 +96,8 @@ class DesktopLyricsAdvancedPage extends ConsumerWidget {
               ],
               onChanged: (value) => controller?.setDesktopPauseBehavior(value),
             ),
-            SettingsChoiceRow<DesktopNoLyricsBehavior>(
+            SettingsSelectRow<DesktopNoLyricsBehavior>(
+              key: const Key('lyricsDesktopNoLyricsItem'),
               icon: Icons.music_off_rounded,
               title: l10n.lyricsDesktopNoLyrics,
               value: settings.desktopNoLyricsBehavior,

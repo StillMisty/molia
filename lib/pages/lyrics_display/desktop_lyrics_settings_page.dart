@@ -137,8 +137,8 @@ class DesktopLyricsSettingsPage extends ConsumerWidget {
               onChangeEnd: (_) => unawaited(flushSettings()),
             ),
             // 显示行数（默认 1 = 只显示当前行）。
-            // 保持 dropdown：选项多、文案是纯数字，下拉比分段更省横向空间。
-            SettingsDropdownRow<int>(
+            // 5 档选项走统一单选弹层。
+            SettingsSelectRow<int>(
               icon: Icons.format_list_numbered_rounded,
               title: l10n.lyricsDesktopMaxLines,
               value: settings.desktopMaxLines,
@@ -149,7 +149,8 @@ class DesktopLyricsSettingsPage extends ConsumerWidget {
             ),
             // 取色来源：决定颜色行「跟随主题角色」用哪套方案（应用主题 /
             // 当前曲目封面）；自定义行不受影响。
-            SettingsChoiceRow<SurfaceColorSource>(
+            SettingsSelectRow<SurfaceColorSource>(
+              key: const Key('desktopSchemeSourceRow'),
               icon: Icons.palette_rounded,
               title: l10n.lyricsDesktopSchemeSource,
               value: settings.desktopSchemeSource,
@@ -209,7 +210,7 @@ class DesktopLyricsSettingsPage extends ConsumerWidget {
               value: settings.desktopLock,
               onChanged: (value) => controller?.setDesktopLock(value),
             ),
-            SettingsChoiceRow<DesktopScrollMode>(
+            SettingsSelectRow<DesktopScrollMode>(
               key: const Key('desktopScrollModeRow'),
               icon: Icons.keyboard_double_arrow_right_rounded,
               title: l10n.lyricsDesktopScrollMode,

@@ -15,7 +15,7 @@ String cachePolicySizeLabel(AppLocalizations l10n, int value) {
 /// 缓存策略数值弹层：只接受 0 或 [min, max] 内的整数。
 ///
 /// 0 沿用 [CacheService] 语义（不限制 / 永不过期）；确认后返回新值，
-/// 取消返回 null。缓存页与高级设置共用同一套校验与预设，避免两处口径漂移。
+/// 取消返回 null。缓存设置的校验与预设集中在这里，避免调用点口径漂移。
 Future<int?> showCachePolicyValueDialog(
   BuildContext context, {
   required String title,

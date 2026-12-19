@@ -65,12 +65,17 @@ void main() {
 
   testWidgets('三档检查频率各自回调', (tester) async {
     await pumpSection(tester, policy: SourceUpdatePolicy.never);
+    final row = find.byKey(const Key('sourcesAutoUpdatePolicy'));
 
-    await tester.tap(find.text('每日'));
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settingsSelectOption-1')));
     await tester.pumpAndSettle();
     expect(backend.sourceUpdatePolicyCalls, [SourceUpdatePolicy.daily]);
 
-    await tester.tap(find.text('每次启动'));
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settingsSelectOption-0')));
     await tester.pumpAndSettle();
     expect(backend.sourceUpdatePolicyCalls, [
       SourceUpdatePolicy.daily,

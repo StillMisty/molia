@@ -376,6 +376,137 @@ void main() {
     expect(await provider.restartSourceEngine(), isTrue);
     expect(calls, 1);
   });
+
+  test('需要处理投影：只收失败 / 警告，同渠道同原因与最近问题合并，跳过正常项', () {
+    final results = [
+      DiagnosticCheckResult(
+        id: DiagnosticCheckId.channelSearch,
+        group: DiagnosticCheckGroup.sources,
+        status: DiagnosticCheckStatus.failed,
+        at: DateTime(2026, 11, 23, 10),
+        channelKey: 'kw',
+        channelDisplayName: '酷我',
+        failure: const HealthFailure(kind: FailureKind.network),
+      ),
+      DiagnosticCheckResult(
+        id: DiagnosticCheckId.databaseSchema,
+        group: DiagnosticCheckGroup.storage,
+        status: DiagnosticCheckStatus.warning,
+        at: DateTime(2026, 11, 23, 10),
+        failure: const HealthFailure(kind: FailureKind.unknown),
+      ),
+      DiagnosticCheckResult(
+        id: DiagnosticCheckId.appVersion,
+        group: DiagnosticCheckGroup.app,
+        status: DiagnosticCheckStatus.ok,
+        at: DateTime(2026, 11, 23, 10),
+        stableValue: '9.9.9',
+      ),
+      DiagnosticCheckResult(
+        id: DiagnosticCheckId.audioBackend,
+        group: DiagnosticCheckGroup.playback,
+        status: DiagnosticCheckStatus.skipped,
+        at: DateTime(2026, 11, 23, 10),
+      ),
+    ];
+    final issues = [
+      DiagnosticIssueGroup(
+        channelKey: 'kw',
+        channelDisplayName: '酷我',
+        kind: FailureKind.network,
+        count: 3,
+        firstAt: DateTime(2026, 11, 23, 1),
+        lastAt: DateTime(2026, 11, 23, 9),
+      ),
+      DiagnosticIssueGroup(
+        channelKey: 'tx',
+        channelDisplayName: 'QQ 音乐',
+        kind: FailureKind.timeout,
+        count: 1,
+        firstAt: DateTime(2026, 11, 23, 2),
+        lastAt: DateTime(2026, 11, 23, 2),
+      ),
+    ];
+    final items = buildDiagnosticAttentionItems(results, issues);
+    expect(items, hasLength(3), reason: '失败检查、警告检查与未合并的最近问题各一条');
+    expect(items[0].check?.rowKey, 'kw');
+    expect(items[0].issue?.count, 3, reason: '合并后保留次数');
+    expect(items[0].issue?.lastAt, DateTime(2026, 11, 23, 9));
+    expect(items[0].key, 'check-kw');
+    expect(items[1].check?.rowKey, 'databaseSchema');
+    expect(items[2].issue?.channelKey, 'tx');
+    expect(items[2].key, 'issue-tx-timeout');
+    expect(
+      items.where((item) => item.issue?.channelKey == 'kw'),
+      hasLength(1),
+      reason: '已并入失败检查的问题组不再单独出行',
+    );
+  });
+
+  test('建议操作按检查类型与问题类别收敛为唯一动作', () {
+    DiagnosticCheckRow row(DiagnosticCheckId id, {String? channelKey}) =>
+        buildDiagnosticCheckGroups([
+          DiagnosticCheckResult(
+            id: id,
+            group: channelKey == null
+                ? DiagnosticCheckGroup.app
+                : DiagnosticCheckGroup.sources,
+            status: DiagnosticCheckStatus.failed,
+            at: DateTime(2026, 11, 23, 10),
+            channelKey: channelKey,
+            channelDisplayName: channelKey,
+            failure: const HealthFailure(kind: FailureKind.unknown),
+          ),
+        ]).single.rows.single;
+
+    expect(
+      suggestedActionForCheckRow(
+        row(DiagnosticCheckId.channelSearch, channelKey: 'kw'),
+      ),
+      DiagnosticSuggestedAction.openSources,
+    );
+    expect(
+      suggestedActionForCheckRow(row(DiagnosticCheckId.sourceEngine)),
+      DiagnosticSuggestedAction.restartEngine,
+    );
+    expect(
+      suggestedActionForCheckRow(row(DiagnosticCheckId.biliAccount)),
+      DiagnosticSuggestedAction.openAccount,
+    );
+    expect(
+      suggestedActionForCheckRow(row(DiagnosticCheckId.syncTransport)),
+      DiagnosticSuggestedAction.openSync,
+    );
+    expect(
+      suggestedActionForCheckRow(row(DiagnosticCheckId.notificationPermission)),
+      DiagnosticSuggestedAction.openNotifications,
+    );
+    expect(
+      suggestedActionForCheckRow(row(DiagnosticCheckId.logWrite)),
+      DiagnosticSuggestedAction.openLogs,
+    );
+
+    DiagnosticIssueGroup issue(FailureKind kind) => DiagnosticIssueGroup(
+      channelKey: 'kw',
+      channelDisplayName: '酷我',
+      kind: kind,
+      count: 1,
+      firstAt: DateTime(2026, 11, 23, 10),
+      lastAt: DateTime(2026, 11, 23, 10),
+    );
+    expect(
+      suggestedActionForIssue(issue(FailureKind.unauthorized)),
+      DiagnosticSuggestedAction.openAccount,
+    );
+    expect(
+      suggestedActionForIssue(issue(FailureKind.scriptError)),
+      DiagnosticSuggestedAction.restartEngine,
+    );
+    expect(
+      suggestedActionForIssue(issue(FailureKind.network)),
+      DiagnosticSuggestedAction.openSources,
+    );
+  });
 }
 
 DiagnosticSessionInfo _abnormalSession() => DiagnosticSessionInfo(

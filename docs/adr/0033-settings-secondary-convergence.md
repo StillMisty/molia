@@ -1,8 +1,8 @@
 # ADR-0033：设置二级收敛——首屏 ≤30 行与统一高级出口
 
-- 状态：已采纳
+- 状态：已采纳（2026-12-19 由 ADR-0044 修订：取消单一高级出口，低频项回域归位）
 - 日期：2026-11-16
-- 相关：`lib/pages/settings_page.dart`、`lib/pages/settings_advanced_page.dart`、
+- 相关：`lib/pages/settings_page.dart`、`lib/pages/font_cover_settings_page.dart`、
   `lib/pages/downloads_and_cache_page.dart`、`lib/pages/lyrics_display/`、
   `docs/architecture.md` §6、`test/widgets/settings_test.dart`
 
@@ -47,3 +47,10 @@ ADR-0027 把首屏按域分成 9 张卡后，桌面首屏仍有约 40 行。继�
   与 `cache_management_page.dart`，系统媒体歌词页改为高级页。
 - 若将来还要压缩首屏，优先把新项放进现有高级页或对应子页，不再往首屏加行；
   重新引入一级目录页需要新的 ADR 与真实使用证据。
+
+## 后续
+
+- 2026-12-19：ADR-0044 取消全局「高级设置」出口，字体 / 默认封面、播放细节、
+  加入位置、震动、应用名称、窗口记忆、省流音质与更新源分别归回域卡或同域子页；
+  选择控件按 2–3 项分段、4 项及以上 / 动态选项统一单选弹层收敛。本文的下载与缓存
+  合并、歌词局部高级页、首屏 ≤30 行与设置键 / 默认值 / 同步类别不变原则仍成立。

@@ -179,6 +179,53 @@ class NavProvider extends _$NavProvider {
     }
   }
 
+  /// 统一「启动时打开」选择：null = 上次停留的页面；否则指定一级页面。
+  ///
+  /// 投影到现有两个键（restoreLastDestination + homeDestination），不改存储
+  /// 形状与同步类别。存储的首页若指向隐藏项，选择时规范化写入当前生效的
+  /// 可见页；选隐藏页本身会被忽略。
+  Future<void> setStartupDestination(ShellDestination? destination) async {
+    if (destination != null && !isVisible(destination)) return;
+    final wasRestore = state.restoreLastDestination;
+    final homeHidden = !isVisible(state.homeDestination);
+    if (destination == null) {
+      final normalizedHome = effectiveHomeDestination;
+      final restoreChanged = !wasRestore;
+      final homeChanged = homeHidden && state.homeDestination != normalizedHome;
+      if (!restoreChanged && !homeChanged) return;
+      state = state.copyWith(
+        restoreLastDestination: true,
+        homeDestination: homeChanged ? normalizedHome : state.homeDestination,
+      );
+      if (homeChanged) await _persist();
+      if (restoreChanged) {
+        try {
+          await _settings.write(kShellRestoreLastDestination, true);
+        } catch (e) {
+          logger.severe('保存「恢复上次页面」偏好失败: $e');
+        }
+      }
+      return;
+    }
+    final restoreChanged = wasRestore;
+    final homeChanged = state.homeDestination != destination;
+    if (!restoreChanged && !homeChanged) return;
+    state = state.copyWith(
+      restoreLastDestination: false,
+      clearLastDestination: true,
+      homeDestination: destination,
+    );
+    if (restoreChanged) {
+      await _deviceSettings.remove(kShellLastDestinationKey);
+      try {
+        await _settings.write(kShellRestoreLastDestination, false);
+      } catch (e) {
+        logger.severe('保存「恢复上次页面」偏好失败: $e');
+      }
+    }
+    if (homeChanged) await _persist();
+  }
+
   Future<void> recordLastDestination(ShellDestination destination) async {
     if (!state.restoreLastDestination || state.lastDestination == destination) {
       return;

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models/diagnostics.dart';
 import '../../domain/models/failure.dart';
 import '../../l10n/app_localizations.dart';
+import '../../providers/diagnostics/diagnostics_view_models.dart';
 import '../../theme/app_semantic_colors.dart';
 
 final DateFormat _shortTimeFormat = DateFormat('MM-dd HH:mm');
@@ -82,6 +83,62 @@ String diagnosticCheckLabel(
   DiagnosticCheckId.syncTransport => l10n.diagnosticsCheckSync,
   DiagnosticCheckId.biliAccount => l10n.diagnosticsCheckBiliAccount,
 };
+
+String diagnosticCheckRowTitle(AppLocalizations l10n, DiagnosticCheckRow row) {
+  final status = diagnosticStatusText(l10n, row.status);
+  return row.isChannel
+      ? '${row.channelDisplayName ?? row.channelKey} · $status'
+      : '${diagnosticCheckLabel(l10n, row.id!)} · $status';
+}
+
+/// 检查行单行证据：渠道显示「搜索 / 取链 / 流」三步与总耗时，非渠道显示
+/// 状态 / 失败原因 / 稳定短值与耗时。
+String diagnosticCheckRowDetail(AppLocalizations l10n, DiagnosticCheckRow row) {
+  final parts = <String>[];
+  if (row.isChannel) {
+    for (final id in const [
+      DiagnosticCheckId.channelSearch,
+      DiagnosticCheckId.channelResolve,
+      DiagnosticCheckId.channelStream,
+    ]) {
+      final step = row.step(id);
+      final label = diagnosticCheckLabel(l10n, id);
+      if (step == null) {
+        parts.add(
+          l10n.diagnosticsCheckStep(label, l10n.diagnosticsStatusSkipped),
+        );
+        continue;
+      }
+      parts.add(
+        l10n.diagnosticsCheckStepLatency(
+          label,
+          diagnosticStatusText(l10n, step.status),
+          step.latencyMs,
+        ),
+      );
+    }
+    if (row.latencyMs > 0) {
+      parts.add(l10n.diagnosticsCheckTotalLatency(row.latencyMs));
+    }
+  } else {
+    final result = row.steps[row.id]!;
+    parts.add(diagnosticStatusText(l10n, result.status));
+    final failure = result.failure;
+    if (failure != null &&
+        (result.status == DiagnosticCheckStatus.failed ||
+            result.status == DiagnosticCheckStatus.warning)) {
+      parts.add(diagnosticFailureReason(l10n, failure.kind));
+    }
+    final stable = diagnosticStableValueText(l10n, result);
+    if (stable != null && result.status != DiagnosticCheckStatus.skipped) {
+      parts.add(stable);
+    }
+    if (row.latencyMs > 0) {
+      parts.add(l10n.diagnosticsCheckTotalLatency(row.latencyMs));
+    }
+  }
+  return parts.join(' · ');
+}
 
 String diagnosticFailureReason(AppLocalizations l10n, FailureKind kind) {
   return switch (kind) {

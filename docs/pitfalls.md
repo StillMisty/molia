@@ -149,7 +149,8 @@
     放松约束的父级（`Align` / `Row` 尾位）会塌成零宽并溢出，必须给显式/紧约束宽度
     （用 `SettingsChoiceRow`）。
     `M3EDropdownMenu` 单选必须设 `fieldStyle.hintText`，否则未选中时显示包内英文兜底
-    `Select`（用 `SettingsDropdownRow`，它统一填标题提示）。
+    `Select`（设置页已用 `SettingsSelectRow` 的统一单选弹层替代下拉行；其它表单若
+    直接用 `M3EDropdownMenu` 仍须填 `hintText`）。
     它的弹层宽度固定等于字段宽度（包内 `SizedBox(width: renderBox.size.width)`），
     item 还默认给右侧打勾预留 24dp；窄屏上长渠道名会只剩「前两个字 + 省略号」。
     要完整名称：字段宽按最长名实测、item 不预留槽（选中行才显示勾），或换
@@ -1166,9 +1167,10 @@
      常见改坏方式：把退避时间算进缓存寿命、或让第二次尝试重新拿满额超时（总耗时
      翻倍）。`LxResolveRejectedException`（脚本返回空串）归为 notFound，**不会**原地
      重试，交给 `SourceManager` 降档。
-     观测入口：诊断页「本次运行」里的播放链接统计（`ResolveMetrics`：链接请求 /
-     缓存命中 / 重试 / 失败（按 FailureKind 分类）/ 预算超时）。只在内存、重启清零；
-     只存数字与失败类别，不存 URL / payload / headers，可安全进诊断包。口径：请求数
+     观测入口：问题排查 › 导出诊断信息（报告预览 / 复制 / 保存）的 `Resolve metrics`
+     段（`ResolveMetrics`：链接请求 / 缓存命中 / 重试 / 失败（按 FailureKind 分类）/
+     预算超时）。只在内存、重启清零；只存数字与失败类别，不存 URL / payload /
+     headers，可安全进诊断包。口径：请求数
      按入口计（单飞等待也算缓存命中），成功 / 失败按**真实取链**计，所以并发合并时
      请求数 > 成功数 + 失败数；预算超时按**截断次数**计（重试后最终成功的也算），
      因此它不要求出现在失败分类里，可能大于 timeout 类别的失败数。
@@ -1178,7 +1180,7 @@
        `LxResolveRejectedException` → notFound → 降档 / 换档），第二次给地址；
        计数器在脚本实例内，引擎重启后重新从「首次」开始；
      - `--fault slow [--delay-ms N]`（默认 2000）：`musicUrl` 延迟 N 毫秒再返回；
-       N 调到 >25000 才能看到 25s 硬预算与诊断页的超时计数；
+       N 调到 >25000 才能看到 25s 硬预算与导出报告里的超时计数；
      - `--fault expire [--expire-after N]`（默认 20）：静态 `http.server` 做不到
        「同一链接几秒后 403」，改用 `tool/agent/mock_source_server.py`（只用标准库，
        按 `?token=` 从该 token 首次请求起计时，超时返回 403）。端口必须独占；

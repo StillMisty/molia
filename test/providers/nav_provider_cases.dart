@@ -242,6 +242,56 @@ void main() {
     expect(nav.isVisible(ShellDestination.nowPlaying), isTrue);
   });
 
+  test('统一启动选择投影到两个既有键，不新增存储键', () async {
+    final nav = await buildProvider();
+    await nav.recordLastDestination(ShellDestination.favorites);
+
+    await nav.setStartupDestination(ShellDestination.library);
+    expect(nav.restoreLastDestination, isFalse);
+    expect(nav.homeDestination, ShellDestination.library);
+    expect(nav.startupDestination, ShellDestination.library);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(kShellRestoreLastDestination.name), isFalse);
+    expect(prefs.getString(kShellLastDestinationKeyName), isNull);
+    expect(jsonDecode(prefs.getString(kShellNavLayout.name)!), {
+      'order': ['library', 'nowPlaying', 'favorites'],
+      'hidden': <String>[],
+      'home': 'library',
+    });
+
+    await nav.setStartupDestination(null);
+    expect(nav.restoreLastDestination, isTrue);
+    expect(nav.homeDestination, ShellDestination.library);
+    expect(prefs.getBool(kShellRestoreLastDestination.name), isTrue);
+  });
+
+  test('隐藏存储首页不可选；统一选择规范化写回可见兜底页', () async {
+    final layout = jsonEncode({
+      'order': ['library', 'nowPlaying', 'favorites'],
+      'hidden': [ShellDestination.nowPlaying.name],
+      'home': ShellDestination.nowPlaying.name,
+    });
+    SharedPreferences.setMockInitialValues({kShellNavLayout.name: layout});
+    final nav = await buildProvider();
+    await nav.setRestoreLastDestination(false);
+    expect(nav.effectiveHomeDestination, ShellDestination.library);
+
+    // 隐藏页不可作为启动选择，选它被忽略。
+    await nav.setStartupDestination(ShellDestination.nowPlaying);
+    expect(nav.homeDestination, ShellDestination.nowPlaying);
+    expect(nav.restoreLastDestination, isFalse);
+
+    // 选择可见兜底页时规范化写回布局。
+    await nav.setStartupDestination(ShellDestination.library);
+    expect(nav.homeDestination, ShellDestination.library);
+    final prefs = await SharedPreferences.getInstance();
+    expect(jsonDecode(prefs.getString(kShellNavLayout.name)!), {
+      'order': ['library', 'nowPlaying', 'favorites'],
+      'hidden': [ShellDestination.nowPlaying.name],
+      'home': 'library',
+    });
+  });
+
   test('旧版三键只读兜底：恢复定制但不迁移写', () async {
     SharedPreferences.setMockInitialValues({
       kShellNavOrder.name: [

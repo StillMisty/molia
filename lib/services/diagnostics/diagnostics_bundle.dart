@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import '../../domain/models/diagnostics.dart';
 import 'redaction.dart';
+import 'resolve_metrics.dart';
 
 /// 诊断包默认硬上限（20 MB）；日志段超限时保留最新内容并声明省略字节。
 const int defaultDiagnosticsBundleMaxBytes = 20 * 1024 * 1024;
@@ -214,6 +215,7 @@ class DiagnosticsBundleData {
     this.logs = const [],
     this.logsNote,
     this.homeDirectories = const [],
+    this.resolveMetrics,
   });
 
   final DateTime generatedAt;
@@ -239,6 +241,9 @@ class DiagnosticsBundleData {
   final List<DiagnosticsLogFile> logs;
   final String? logsNote;
   final List<String> homeDirectories;
+
+  /// 本次运行的取链指标（只含计数与失败类别，不含 URL / payload / 原始异常）。
+  final ResolveMetricsSnapshot? resolveMetrics;
 }
 
 /// 渲染诊断包；确定性输入除时间戳与日志内容外输出稳定。
@@ -289,7 +294,9 @@ String renderDiagnosticsBundle(
   sections.writeln();
   _checksSection(sections, data.checks);
   sections.writeln();
-  _sessionSection(sections, data.session);
+  _sessionSection(sections, data.session, data.generatedAt);
+  sections.writeln();
+  _resolveMetricsSection(sections, data.resolveMetrics);
   sections.writeln();
   _updateSection(sections, data.update);
   sections.writeln();
@@ -545,7 +552,11 @@ void _checksSection(StringBuffer buffer, List<DiagnosticCheckRun> runs) {
   buffer.writeln();
 }
 
-void _sessionSection(StringBuffer buffer, DiagnosticSessionInfo? session) {
+void _sessionSection(
+  StringBuffer buffer,
+  DiagnosticSessionInfo? session,
+  DateTime generatedAt,
+) {
   buffer
     ..writeln('## Session')
     ..writeln();
@@ -553,6 +564,9 @@ void _sessionSection(StringBuffer buffer, DiagnosticSessionInfo? session) {
     buffer.writeln('(unavailable)');
   } else {
     buffer.writeln('- this launch: ${_dateTime(session.startedAt)}');
+    buffer.writeln(
+      '- running for: ${_durationText(generatedAt.difference(session.startedAt))}',
+    );
     final previous = session.previousExitAt;
     buffer.writeln(
       previous == null
@@ -566,6 +580,47 @@ void _sessionSection(StringBuffer buffer, DiagnosticSessionInfo? session) {
     );
   }
   buffer.writeln();
+}
+
+void _resolveMetricsSection(
+  StringBuffer buffer,
+  ResolveMetricsSnapshot? metrics,
+) {
+  buffer
+    ..writeln('## Resolve metrics')
+    ..writeln();
+  if (metrics == null) {
+    buffer.writeln('(unavailable)');
+  } else {
+    final hitRate = metrics.calls == 0
+        ? 0
+        : (metrics.cacheHits * 100 / metrics.calls).round();
+    buffer
+      ..writeln('- calls: ${metrics.calls}')
+      ..writeln('- cache hits: ${metrics.cacheHits} ($hitRate%)')
+      ..writeln('- retries: ${metrics.retries}')
+      ..writeln('- successes: ${metrics.successes}')
+      ..writeln('- failures: ${metrics.failures}')
+      ..writeln('- timeouts: ${metrics.timeouts}');
+    final kinds = metrics.failureKinds;
+    buffer.writeln(
+      '- failures by kind: ${kinds.isEmpty ? 'none' : kinds.map((entry) => '${entry.key.name}=${entry.value}').join(', ')}',
+    );
+  }
+  buffer.writeln();
+}
+
+String _durationText(Duration duration) {
+  final total = duration.isNegative ? Duration.zero : duration;
+  final hours = total.inHours;
+  final minutes = total.inMinutes.remainder(60);
+  final seconds = total.inSeconds.remainder(60);
+  final parts = <String>[
+    if (hours > 0) '${hours}h',
+    if (hours > 0 || minutes > 0) '${minutes}m',
+    '${seconds}s',
+  ];
+  return parts.join(' ');
 }
 
 void _updateSection(StringBuffer buffer, DiagnosticsUpdateSnapshot? update) {

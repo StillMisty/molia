@@ -13,6 +13,7 @@ import 'app_info.dart';
 import 'diagnostics_bundle.dart';
 import '../../domain/models/diagnostics.dart';
 import 'diagnostics_service.dart';
+import 'resolve_metrics.dart';
 
 /// 复制诊断包时使用的独立小上限（ADR-0040）。
 ///
@@ -185,6 +186,7 @@ class DiagnosticsExporter implements DiagnosticsBundleBuilder {
       healthRuns: List<HealthRun>.of(service.healthRuns),
       checks: List<DiagnosticCheckRun>.of(service.checkRuns),
       session: service.sessionInfo,
+      resolveMetrics: service.metrics.snapshot(),
       update: updateSnapshot,
       playbackAttempts: List<PlaybackAttempt>.of(service.playbackAttempts),
       issues: List<DiagnosticIssueGroup>.of(service.issues),
@@ -207,6 +209,7 @@ class _BundleJob {
     required this.healthRuns,
     required this.checks,
     required this.session,
+    required this.resolveMetrics,
     required this.update,
     required this.playbackAttempts,
     required this.issues,
@@ -225,6 +228,7 @@ class _BundleJob {
   final List<HealthRun> healthRuns;
   final List<DiagnosticCheckRun> checks;
   final DiagnosticSessionInfo? session;
+  final ResolveMetricsSnapshot resolveMetrics;
   final DiagnosticsUpdateSnapshot? update;
   final List<PlaybackAttempt> playbackAttempts;
   final List<DiagnosticIssueGroup> issues;
@@ -279,6 +283,7 @@ String _renderJob(_BundleJob job) {
     healthRuns: job.healthRuns,
     checks: job.checks,
     session: job.session,
+    resolveMetrics: job.resolveMetrics,
     update: job.update,
     playbackAttempts: job.playbackAttempts,
     issues: job.issues,

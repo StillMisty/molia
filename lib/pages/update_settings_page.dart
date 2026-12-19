@@ -18,10 +18,10 @@ import '../widgets/settings/settings_tiles.dart';
 final DateFormat _releaseDateFormat = DateFormat('yyyy-MM-dd');
 final DateFormat _checkedAtDateFormat = DateFormat('yyyy-MM-dd HH:mm');
 
-/// 「关于与更新」子页：渠道 / 启动时与每日检查 / 检查更新 / 新版本下载安装 /
-/// 高级 / 关于。
+/// 「更新」子页：渠道 / 启动时与每日检查 / 检查更新 / 新版本下载安装 /
+/// 关于 / 更新源。
 ///
-/// 从设置首屏「通用与数据」进入（入口副标题显示当前版本或可更新版本）。
+/// 从设置首屏「关于 › 检查更新」进入（入口副标题显示当前版本或可更新版本）。
 /// 平台差异（Android 系统安装器 / 桌面替换重启 / iOS 不支持）
 /// 全部由 [UpdateProvider] 与安装策略层消化，这里只按状态渲染。
 class UpdateSettingsPage extends ConsumerWidget {
@@ -55,6 +55,12 @@ class UpdateSettingsPage extends ConsumerWidget {
                 ],
                 const SizedBox(height: kSettingsSectionSpacing),
                 _AboutSection(state: state, l10n: l10n),
+                const SizedBox(height: kSettingsSectionSpacing),
+                _UpdateSourceSection(
+                  state: state,
+                  controller: provider,
+                  l10n: l10n,
+                ),
               ],
             ),
     );
@@ -454,6 +460,98 @@ class _AboutSection extends StatelessWidget {
       Uri.parse('https://github.com/$kUpdateRepository'),
       mode: LaunchMode.externalApplication,
     );
+  }
+}
+
+/// 更新源：更新信息地址与下载镜像前缀（低频，收在页面末尾独立分区）。
+class _UpdateSourceSection extends StatelessWidget {
+  const _UpdateSourceSection({
+    required this.state,
+    required this.controller,
+    required this.l10n,
+  });
+
+  final UpdateState state;
+  final UpdateProvider controller;
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsSectionCard(
+      title: l10n.settingsUpdateSourceTitle,
+      children: [
+        SettingsNavTile(
+          key: const Key('settingsUpdateManifestItem'),
+          icon: Icons.link_rounded,
+          title: l10n.updateManifestOverrideTitle,
+          subtitle: state.manifestUrlOverride.isEmpty
+              ? l10n.updateManifestOverrideDefault
+              : state.manifestUrlOverride,
+          onTap: () => _editText(
+            context,
+            title: l10n.updateManifestOverrideTitle,
+            hint: l10n.updateManifestOverrideHint,
+            initial: state.manifestUrlOverride,
+            onSave: controller.setManifestUrlOverride,
+          ),
+        ),
+        SettingsNavTile(
+          key: const Key('settingsUpdateMirrorItem'),
+          icon: Icons.cloud_download_rounded,
+          title: l10n.updateDownloadPrefixTitle,
+          subtitle: state.downloadPrefix.isEmpty
+              ? l10n.updateDownloadPrefixDefault
+              : state.downloadPrefix,
+          onTap: () => _editText(
+            context,
+            title: l10n.updateDownloadPrefixTitle,
+            hint: l10n.updateDownloadPrefixHint,
+            initial: state.downloadPrefix,
+            onSave: controller.setDownloadPrefix,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _editText(
+    BuildContext context, {
+    required String title,
+    required String hint,
+    required String initial,
+    required Future<void> Function(String value) onSave,
+  }) async {
+    final controller = TextEditingController(text: initial);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    await M3EDialog.show<void>(
+      context,
+      dialog: M3EDialog(
+        title: title,
+        content: SizedBox(
+          width: settingsDialogWidth(context),
+          child: M3ETextField(
+            controller: controller,
+            placeholder: hint,
+            leading: const Icon(Icons.link_rounded),
+            autofocus: true,
+          ),
+        ),
+        actions: [
+          M3EButton.text(
+            onPressed: () => navigator.pop(),
+            child: Text(l10n.cancel),
+          ),
+          M3EButton.filled(
+            onPressed: () async {
+              await onSave(controller.text);
+              navigator.pop();
+            },
+            child: Text(l10n.saveChanges),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
   }
 }
 

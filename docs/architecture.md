@@ -776,7 +776,7 @@
   「删除 vs 播放」按真实时间判定；上次播放会话按 `savedAt` 内容时间变化取新戳
   （本地停止不回传删除），应用后经
   `PlaybackProvider.reloadRestoredSessionFromStore` 重载恢复态。**完整备份**
-  （设置 › 数据与备份 › 备份与恢复的导出/导入）是独立模块（`sync_backup.dart` 的
+  （设置 › 数据与同步 › 备份与恢复的导出/导入）是独立模块（`sync_backup.dart` 的
   `SyncBackup.exportBackupJson` / `importBackupJson`）：复用同一 envelope、
   适配器、版本戳与 **Sync record pipeline**（`SyncEngine.recordPipeline`，
   与一轮同步同一实例），但不构造轮次也不经传输；默认导出全部类别与凭证
@@ -1082,8 +1082,8 @@
   随凭证同步（ADR-0016）；断开连接清空该服务凭证与队列；
 - **组合根与入口**：`lib/app/bootstrap/scrobble_stack.dart` 只做纯构造；
   服务在首帧后 `init()`（幂等），页面打开时再补一次；凭据存本机凭据库。
-  `SettingsModule` 挂两个凭证键并在远端应用后重读；设置 › 音源与在线服务的
-  「听歌同步」页（`lib/pages/listening_sync_page.dart`）负责同意、连接与断开。
+  `SettingsModule` 挂两个凭证键并在远端应用后重读；设置 › 数据与同步的
+  「听歌记录」页（`lib/pages/listening_sync_page.dart`）负责同意、连接与断开。
 
 ### 资料库（library）
 
@@ -1483,24 +1483,35 @@
   目录搜索 / 取链、播放流首字节读取、播放后端能力、数据库计数 / 查询、账号与同步
   状态），生产适配器由组合根装配，测试注入假实现；首字节探针只验证状态码 /
   `PlayableStream.headers` / 可读性，读完立即关闭，不缓存字节，也不得进入播放路径。
-- **provider 与页面**：`lib/providers/diagnostics_provider.dart` 只保留 service 订阅、
-  刷新与动作转发，纯投影 / 报告 / 日志控制面在 `lib/providers/diagnostics/`；对外是
-  窄 `ValueListenable`：`summary` / `checkResults` / `issueGroups` / `session` /
-  `appInfo` / `reportState` / `logsState` / `metrics`。`lib/pages/diagnostics_page.dart`
-  与 `lib/widgets/diagnostics/` 的每张卡片只订阅自己那一份，逐条结果到达只重建对应
-  分区；打开页面不自动跑检查、不读日志（日志子页按需读一次），页面只发用户动作
-  （检查 / 停止 / 重试 / 重启引擎 / 打开设置或日志 / 复制 / 预览 / 保存 / 分享），
+- **provider 与页面（ADR-0045）**：`lib/providers/diagnostics_provider.dart` 只保留
+  service 订阅、刷新与动作转发，纯投影 / 报告 / 日志控制面在
+  `lib/providers/diagnostics/`；对外是窄 `ValueListenable`：`summary` /
+  `checkResults` / `issueGroups` / `session` / `appInfo` / `reportState` /
+  `logsState` / `metrics`。`lib/pages/diagnostics_page.dart` 首屏固定三段：结论摘要
+  （一句话状态 / 最近检查 / 唯一开始或停止主按钮，异常退出提醒与查看日志入口）→
+  「需要处理」→「日志与导出」。需要处理由
+  `buildDiagnosticAttentionItems` 纯投影：只收失败 / 警告检查与未重复的最近问题，
+  同渠道 + 同失败类别合并为一条并附次数与最近时间，正常 / 跳过项与全部检查结果收进
+  `lib/pages/diagnostics_checks_page.dart`（按五域分组的只读列表，可看详情）；无问题
+  时只留紧凑结果。每条只给一个按类型映射的建议操作；`diagnostics_attention_detail.dart`
+  的只读详情展示证据、步骤耗时 / 稳定值、问题次数时间与建议，底部只保留一个主操作
+  （打开音源 / 账号 / 同步 / 通知设置、重启引擎或查看日志），不再提供「重新检查
+  （全部）」或「复制详情」。打开页面不自动跑检查、不读日志（日志子页按需读一次），
   不直接依赖 sources / playback / data 层。
-- **报告三档上限**：`lib/services/diagnostics/diagnostics_export.dart` 在后台 isolate
-  读取日志尾部、脱敏并组装报告，复制 / 预览 / 保存共用同一实现。复制
-  `diagnosticsCopyMaxBytes` 128 KB（只含结论、问题组与日志末尾），预览
+- **报告三档上限与统一导出弹层**：`lib/services/diagnostics/diagnostics_export.dart`
+  在后台 isolate 读取日志尾部、脱敏并组装报告，复制 / 预览 / 保存 / 分享共用同一实现。
+  复制 `diagnosticsCopyMaxBytes` 128 KB（只含结论、问题组与日志末尾），预览
   `diagnosticsReportPreviewMaxBytes` 64 KB，保存 / 分享 `defaultDiagnosticsBundleMaxBytes`
-  20 MB；分享写临时文件走系统分享，平台不支持时退化为保存。页面另有「报告问题」
-  动作：先复制同一份 128 KB 脱敏报告，再打开 GitHub 新建 issue 页面（英文模板
-  title / body），**URL 不含报告正文**，复制失败不打开；结果为
-  `copiedAndOpened` / `copiedButOpenFailed` / `copyFailed` 三态并给类型化提示。
-  报告默认只在本机生成，不自动上传。
-- **日志子页**：`lib/pages/diagnostics_log_page.dart` 是设置 › 问题排查下的只读子页
+  20 MB；分享写临时文件走系统分享，平台不支持时退化为保存。首屏「日志与导出」只留
+  日志行与导出诊断信息行，导出打开统一弹层（`diagnostics_export_section.dart`）：
+  版本 / 平台、脱敏预览、复制、保存 / 分享与「在 GitHub 反馈问题」。反馈先复制同一份
+  128 KB 脱敏报告，再打开 GitHub 新建 issue 页面（英文模板 title / body），**URL 不含
+  报告正文**，复制失败不打开；结果为 `copiedAndOpened` / `copiedButOpenFailed` /
+  `copyFailed` 三态并给类型化提示。报告默认只在本机生成，不自动上传；弹层保留隐私、
+  大小上限与可能含歌名 / 本地路径提醒。首屏不再有独立的本次运行分区：报告 `Session`
+  段含本次运行时长与上次退出，`Resolve metrics` 段含本次取链计数 / 缓存命中 / 重试 /
+  成功 / 失败 / 超时 / 失败类别（只含类型化数字，随报告脱敏与截断）。
+- **日志子页**：`lib/pages/diagnostics_log_page.dart` 是设置 › 关于 › 问题排查下的只读子页
   （不新增一级导航），经 `LogTailReader` 读取当前与轮转文件的有界尾部（512 KB /
   500 条），级别 / 文本筛选只作用于内存结果；落盘与查看共用同一脱敏规则，不提供
   删除 / 清空。日志目录的唯一来源是 `RotatingFileLogSink.directory`（导出器与读取器
@@ -1867,12 +1878,14 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   的点击由宿主宽度内、位于视觉 deck 下层的独立透明命中区承接（`coverDeckHitZonesFor`，
   最小 48×48dp；中心封面优先，每侧仅一份语义 / 光标，拖动 / 动画 / 无邻曲时撤下）。
   页边距：桌面档与平板档同宽（24），内容区宽度由「窗口宽 − 侧栏折叠宽」表达。
-  启动落点由 `NavProvider.startupDestination` 决定：开启「记住上次页面」
-  （设置 › 通用，登记设置、默认开）且上次停留的一级页仍可见时回到该页；
-  否则按启动页（设置 › 通用 › 启动时打开，默认播放页；存储首页被隐藏时按
-  导航顺序兜底且**不改写存储**，避免同步回环）。「记住上次页面」开启时
-  启动页设置行隐藏，底部导航也不锁定首页（首页只是无记录时的兜底）。
-  上次页面记录在设备本地（`shell_last_destination_v1`），不随同步带到其它设备。
+  启动落点由 `NavProvider.startupDestination` 决定：设置 › 通用 ›「启动时打开」是
+  单一选择（「上次停留的页面」+ 所有可见一级页面），投影到登记键
+  `kShellRestoreLastDestination` 与 `kShellHomeDestination`，不新增存储键。选择
+  「上次停留的页面」且上次页仍可见时回到该页；否则按启动页（默认播放页；存储首页
+  被隐藏时按导航顺序取首个可见项兜底且读取不改写存储，避免同步回环；用户在选择时
+  规范化写回实际生效的可见页）。开启恢复时允许隐藏首页（首页只是无记录时的兜底），
+  底部导航不锁定首页；关闭恢复后首页是实际启动落点，隐藏它仍被拒绝。上次页面记录
+  在设备本地（`shell_last_destination_v1`），不随同步带到其它设备。
   应用内音量（`PlaybackState.volume/muted`，经 `PlaybackProvider` 命令改；设备本地持久化、落盘防抖 400ms）
   经 `PlaybackFacade.setVolume` 落到 just_audio（桌面 media_kit 同一播放器）。
   播放手感（`lib/services/playback_feel_store.dart` 单键 JSON，设备本地）：
@@ -2052,20 +2065,20 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   胶囊写 `const BorderRadius.all(Radius.circular(M3EShapes.full))`（包内没有
   `radiusFull` 常量）。由尺寸推导的圆角（`height / 2` 等）不受限；护栏
   `test/architecture/architecture_guards_test.dart`。
-- 设置页：首屏 9 个语义分区（外观 / 播放 / 歌词 / 音源与在线服务 /
-  曲库与存储 / 数据与备份 / 通用 / 桌面〔仅桌面〕/ 关于与更新），不设纯目录
-  子页；同一域只在一张卡，卡内按「常用 → 少用、开关 → 入口」排序，低频长表单
-  与低频旋钮下沉子页（底部导航、备份与恢复、高级设置；见 ADR-0027 / ADR-0033）。
-  首屏目标 ≤30 行：下载设置 / 下载管理 / 缓存管理合并为「下载与缓存」（下载模板 /
-  标签 / 通知与三类缓存保留策略都在该页），通知·锁屏
-  与车机歌词并入「歌词与输出」；字体、默认封面、淡入淡出、智能随机、加入位置、
-  「回到播放页时显示歌词」（默认开、跟人走，只在从其它一级页进入播放页时
-  生效）、震动、应用名称、窗口记忆、省流音质与更新地址收进「高级设置」。高级页
-  分组按内容命名（字体与封面 / 播放细节 / 曲库加入位置 / 震动与应用名称 /
-  窗口 / 省流音质 / 更新源与镜像），不复用首屏一级卡名；「开关打开才出现」的
-  从属行用
-  `SettingsReveal`（AnimatedSize，减弱动效零时长），卡内行形状只按可见行计算。
-  副标题只写状态、后果、权限或不可逆提示，不解释实现。
+- 设置页（ADR-0027 / ADR-0033 由 ADR-0044 修订）：首屏 9 个语义分区（外观 / 播放 /
+  歌词 / 音源与在线服务 / 曲库与存储 / 数据与同步 / 通用 / 桌面〔仅桌面〕/ 关于），
+  不设纯目录子页，也没有全局「高级设置」出口；同一域只在一张卡，卡内按「常用 →
+  少用、开关 → 入口」排序，低频项回域或进同域子页：字体与默认封面进外观子页、
+  淡入淡出 / 智能随机 /「回到播放页时显示歌词」（默认开、跟人走，只在从其它
+  一级页进入播放页时生效）进播放细节子页、加入位置回曲库卡、震动与应用名称回通用
+  卡、窗口记忆回桌面卡、省流音质上限与仅用已缓存封面在省流开关开启时原地展开、
+  更新信息地址与下载镜像进更新子页「更新源」分区。纯黑背景在强制浅色时隐藏行但
+  保留值；「启动时打开」合并原「记住上次页面」与启动页为单一选择（选项为上次停留
+  的页面 + 可见一级页，投影原两个登记键，隐藏首页显示生效兜底页并在选择时规范化
+  写回）。首屏目标 ≤30 行、每卡 ≤7 行：下载设置 / 下载管理 / 缓存管理合并为
+  「下载与缓存」，通知·锁屏与车机歌词并入「歌词与输出」；「开关打开才出现」的
+  从属行用 `SettingsReveal`（AnimatedSize，减弱动效零时长），卡内行形状只按可见行
+  计算。副标题只写状态、后果、权限或不可逆提示，不解释实现。
   各卡的可选子系统与平台能力（同步 / 统计 /
   歌词输出 / 托盘…）由
   `lib/widgets/settings/settings_section_availability.dart::SettingsSectionAvailability`
@@ -2077,21 +2090,21 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   行间 `cardList.gap`、位置由 `SettingsSectionCard` 下发（`SettingsRowPosition`），
   排版走 `M3ETypeScale`、不写死字号字重；统一行组件入口是
   `lib/widgets/settings/settings_tiles.dart`（barrel），实现拆在
-  `lib/widgets/settings/tiles/`（Nav / Switch / Info / Value / Choice /
-  Dropdown / Slider / ColorValue），行骨架（图标 / 标题副标题 / 行尾间距 /
+  `lib/widgets/settings/tiles/`（Nav / Switch / Info / Value / Choice / Select /
+  Slider / ColorValue），行骨架（图标 / 标题副标题 / 行尾间距 /
   禁用态）由 `tiles/settings_tiles_support.dart` 的 `SettingsTileRow` 下发，行尾动作图标统一
   20dp；按值类型选型：bool → Switch、
-  2–5 项短枚举 → Choice（行内分段，显式宽度，防 `M3ESegmentedButton` 零宽溢出；
-  短标签行可配逐项图标——选中段的对勾替换图标，M3E 选中形态；长标签行
-  （Repeat all / Sequential / Single repeat）保持纯文字分段，图标或勾都会挤断文案）、
-  ≥5 项或长文案 → Dropdown（必设 `fieldStyle.hintText`）、区间数值 → Slider、
-  大范围绝对量（缓存上限）→ Value + 输入弹层（带常用预设）；分段行在实测标签
-  放不下时自动降级 Dropdown（不再静默省略），宽屏能放下的 4 段仍保持分段；
+  2–3 项短枚举 → Choice（行内分段，显式宽度，防 `M3ESegmentedButton` 零宽溢出；
+  短标签行可配逐项图标——选中段的对勾替换图标，M3E 选中形态）、
+  4 项及以上或动态选项 → Select（标题 + 当前值行，点开统一单选弹层；默认播放模式 /
+  启动时打开 / 默认音质 / 淡入淡出都走这一形态，不按宽度自动切换形态；极窄宽度 /
+  大字号下当前值换到标题下方）、区间数值 → Slider、
+  大范围绝对量（缓存上限）→ Value + 输入弹层（带常用预设）；
   确认层的危险动作走 `settingsDestructiveAction`（error 文字），取消是普通
   text，危险动作不再占用 filled 主按钮；
-  子页（音源 / 底部导航 / 备份与恢复 / 高级设置 / 歌词与输出〔含通知·锁屏 /
-  车机蓝牙 / 高级〕/ 桌面歌词〔含高级〕/ AI 推歌 / 下载与缓存 / 统计 /
-  同步 / 更新）经设置弹层壳
+  子页（音源 / 底部导航 / 备份与恢复 / 字体与默认封面 / 播放细节 / 歌词与输出〔含
+  通知·锁屏 / 车机蓝牙 / 高级〕/ 桌面歌词〔含高级〕/ AI 推歌 / 下载与缓存 / 统计 /
+  同步 / 更新〔含更新源〕）经设置弹层壳
   （`lib/widgets/settings/settings_sheet.dart`，内部 Navigator 由
   `lib/widgets/modal_page_navigator.dart` 提供）在同一弹层内 push
   （`openSettingsSubPage`）；发现页打开的 AI 页弹层也使用同一个壳，

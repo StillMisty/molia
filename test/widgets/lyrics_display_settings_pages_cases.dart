@@ -6,11 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:molia/l10n/app_localizations.dart';
 import 'package:molia/pages/lyrics_display/desktop_lyrics_settings_page.dart';
 import 'package:molia/pages/lyrics_display/lyrics_content_settings_page.dart';
+import 'package:molia/pages/lyrics_display/system_media_lyrics_advanced_page.dart';
 import 'package:molia/providers/lyrics_display_provider.dart';
 import 'package:molia/utils/snapshot_source.dart';
 import 'package:molia/providers/theme_provider.dart';
 import 'package:molia/services/lyrics_display/lyrics_display_settings.dart';
 import 'package:molia/services/lyrics_display/lyrics_output.dart';
+import 'package:molia/widgets/settings/settings_tiles.dart';
 
 import '../support/provider_test_scope.dart';
 import '../support/settings_test_support.dart';
@@ -40,8 +42,10 @@ void main() {
     WidgetTester tester,
     Widget page, {
     required _FakeLyricsDisplay display,
+    Size size = const Size(900, 1500),
+    Locale locale = const Locale('zh'),
   }) async {
-    tester.view.physicalSize = const Size(900, 1500);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -51,12 +55,12 @@ void main() {
         M3EMaterialApp(
           data: M3EThemeData.fromMaterial(ThemeData.light()),
           theme: ThemeData.light(),
-          locale: const Locale('zh'),
+          locale: locale,
           localizationsDelegates: const [
             AppLocalizations.delegate,
             ...GlobalMaterialLocalizations.delegates,
           ],
-          supportedLocales: const [Locale('zh')],
+          supportedLocales: const [Locale('zh'), Locale('en')],
           home: page,
         ),
       ),
@@ -89,6 +93,40 @@ void main() {
     expect(find.text('显示在'), findsNWidgets(2));
     expect(find.text('格式'), findsNWidgets(2));
     expect(find.text('暂停时'), findsNWidgets(2));
+  });
+
+  testWidgets('360 宽英文：歌词格式走统一单选弹层，不截断分段标签', (tester) async {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    await pump(
+      tester,
+      const SystemMediaLyricsAdvancedPage(),
+      display: _FakeLyricsDisplay(),
+      size: const Size(360, 1600),
+      locale: const Locale('en'),
+    );
+    expect(
+      find.byType(SettingsSelectRow<LyricsMetadataFormat>),
+      findsNWidgets(2),
+    );
+    expect(find.byType(M3ESegmentedButton<LyricsMetadataFormat>), findsNothing);
+    final row = find.byKey(const Key('lyricsNotificationFormatItem'));
+    expect(tester.widget(row), isA<SettingsSelectRow<LyricsMetadataFormat>>());
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final dialog = find.byType(M3EDialog);
+    for (final label in [
+      l10n.lyricsMetadataFormatLyric,
+      l10n.lyricsMetadataFormatLyricTitle,
+      l10n.lyricsMetadataFormatTitleLyric,
+    ]) {
+      expect(
+        find.descendant(of: dialog, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('桌面歌词页只留日常项，行为细节收进高级', (tester) async {

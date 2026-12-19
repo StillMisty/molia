@@ -59,7 +59,8 @@ class LyricsSharedDisplaySection extends ConsumerWidget {
           ),
           onChangeEnd: (_) => unawaited(flushSettings()),
         ),
-        SettingsChoiceRow<UnsyncedBehavior>(
+        SettingsSelectRow<UnsyncedBehavior>(
+          key: const Key('lyricsUnsyncedBehaviorItem'),
           icon: Icons.help_outline_rounded,
           title: l10n.lyricsDisplayUnsynced,
           value: settings.unsyncedBehavior,
