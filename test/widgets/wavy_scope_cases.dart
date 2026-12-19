@@ -106,13 +106,13 @@ void main() {
       ),
     );
 
-    testWidgets('播放中起伏，暂停原地冻结', (tester) async {
+    testWidgets('播放中起伏，暂停滑行后冻结', (tester) async {
       await tester.pumpWidget(indicator(isPlaying: true));
       await tester.pump();
       expect(tester.hasRunningAnimations, isTrue);
 
       await tester.pumpWidget(indicator(isPlaying: false));
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(tester.hasRunningAnimations, isFalse);
     });
 

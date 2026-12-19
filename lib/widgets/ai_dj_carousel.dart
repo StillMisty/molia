@@ -42,7 +42,7 @@ import 'ai_dj_shared.dart';
 import 'ai_dj_waiting.dart';
 import 'discover_layout.dart';
 import 'modal_page_navigator.dart';
-import 'playing_indicator.dart';
+import 'inline_playing_title.dart';
 import 'skeleton.dart';
 import 'track_artwork.dart';
 
@@ -66,15 +66,19 @@ class AiDjCarousel extends ConsumerStatefulWidget {
 ///
 /// 播放态不放在封面角上：contained carousel 的卡片会随槽位缩放，角徽会
 /// 跟着忽大忽小，又贴着卡片圆角与相邻卡缝隙；放进文字行后状态更安静，
-/// 也不会挡住封面。暂停时三柱停在当前相位（由 [AnimatedPlayingIndicator]
-/// 处理），非当前卡只渲染普通歌名。
+/// 也不会挡住封面。显隐过渡与暂停时的相位定格由 [InlinePlayingTitle]
+/// 统一处理，非当前卡退回普通歌名。
 class AiDjCarouselTitle extends StatelessWidget {
   const AiDjCarouselTitle({
     super.key,
+    this.identity,
     required this.title,
     required this.isCurrent,
     required this.isPlaying,
   });
+
+  /// 曲目身份：列表复用换卡时让音柱直接落位并重置相位。
+  final Object? identity;
 
   final String title;
   final bool isCurrent;
@@ -83,26 +87,14 @@ class AiDjCarouselTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final text = Text(
-      title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: context.typeScale.titleSmall.copyWith(
-        color: isCurrent ? scheme.primary : null,
-      ),
-    );
-    if (!isCurrent) return text;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AnimatedPlayingIndicator(
-          isPlaying: isPlaying,
-          size: 12,
-          color: scheme.primary,
-        ),
-        const SizedBox(width: 6),
-        text,
-      ],
+    return InlinePlayingTitle(
+      identity: identity ?? title,
+      title: title,
+      style: context.typeScale.titleSmall,
+      color: scheme.onSurface,
+      currentColor: scheme.primary,
+      isCurrent: isCurrent,
+      isPlaying: isPlaying,
     );
   }
 }
@@ -419,6 +411,7 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
           // 渲染，任何宽度下都保留歌名与歌手。
           image: _carouselCover(context, item),
           title: AiDjCarouselTitle(
+            identity: item.track.id,
             title: item.track.title,
             isCurrent: isCurrent,
             isPlaying: isPlaying,

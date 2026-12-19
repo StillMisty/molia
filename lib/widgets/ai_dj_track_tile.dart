@@ -13,7 +13,7 @@ import '../theme/m3e_context.dart';
 import 'responsive.dart';
 import 'card_list_surface.dart';
 import 'favorite_action.dart';
-import 'playing_indicator.dart';
+import 'inline_playing_title.dart';
 import 'row_actions.dart';
 import 'track_artwork.dart';
 
@@ -130,31 +130,16 @@ class AiDjTrackTile extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (isCurrent) ...[
-                      // 与曲目行 / 推荐卡同一口径：播放态内联在歌名左侧，
-                      // 不往封面角落叠角徽。
-                      AnimatedPlayingIndicator(
-                        isPlaying: isPlaying,
-                        size: 12,
-                        color: scheme.primary,
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    Flexible(
-                      child: Text(
-                        track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.typeScale.titleSmall.copyWith(
-                          // 强调色只给「正在播放」这一状态。
-                          color: isCurrent ? scheme.primary : scheme.onSurface,
-                        ),
-                      ),
-                    ),
-                  ],
+                // 与曲目行 / 推荐卡同一口径：播放态内联在歌名左侧，
+                // 不往封面角落叠角徽。
+                InlinePlayingTitle(
+                  identity: track.id,
+                  title: track.title,
+                  style: context.typeScale.titleSmall,
+                  color: scheme.onSurface,
+                  currentColor: scheme.primary,
+                  isCurrent: isCurrent,
+                  isPlaying: isPlaying,
                 ),
                 if (artist.isNotEmpty)
                   Text(

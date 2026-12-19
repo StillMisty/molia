@@ -9,8 +9,8 @@ import '../theme/motion_policy.dart';
 import '../utils/duration_text.dart';
 import 'responsive.dart';
 import 'card_list_surface.dart';
+import 'inline_playing_title.dart';
 import 'playback_selectors.dart';
-import 'playing_indicator.dart';
 import 'row_extent.dart';
 import 'track_artwork.dart';
 import 'track_row_columns.dart';
@@ -270,11 +270,12 @@ class TrackRow extends ConsumerWidget {
         : selectCurrentTrackState(ref, trackId);
     final bool isCurrent = current.isCurrent;
     final bool isPlaying = current.isPlaying;
-    final Color contentColor = selected
+    final Color baseTitleColor = selected
         ? scheme.onSecondaryContainer
-        : isCurrent
-        ? scheme.primary
         : scheme.onSurface;
+    final Color currentTitleColor = selected
+        ? scheme.onSecondaryContainer
+        : scheme.primary;
     final Color supportingColor = selected
         ? scheme.onSecondaryContainer
         : scheme.onSurfaceVariant;
@@ -317,7 +318,8 @@ class TrackRow extends ConsumerWidget {
                 child: tableSpec == null
                     ? _buildTwoLineText(
                         type: type,
-                        contentColor: contentColor,
+                        color: baseTitleColor,
+                        currentColor: currentTitleColor,
                         supportingColor: supportingColor,
                         artistLinks: artistLinks,
                         isCurrent: isCurrent,
@@ -336,7 +338,8 @@ class TrackRow extends ConsumerWidget {
                           ),
                           child: _buildTitleLine(
                             type: type,
-                            contentColor: contentColor,
+                            color: baseTitleColor,
+                            currentColor: currentTitleColor,
                             isCurrent: isCurrent,
                             isPlaying: isPlaying,
                           ),
@@ -445,7 +448,8 @@ class TrackRow extends ConsumerWidget {
   /// 与收藏页等普通曲目行的作者观感一致。
   Widget _buildTwoLineText({
     required M3ETypeScale type,
-    required Color contentColor,
+    required Color color,
+    required Color currentColor,
     required Color supportingColor,
     required List<TrackRowArtist>? artistLinks,
     required bool isCurrent,
@@ -464,7 +468,8 @@ class TrackRow extends ConsumerWidget {
       children: [
         _buildTitleLine(
           type: type,
-          contentColor: contentColor,
+          color: color,
+          currentColor: currentColor,
           isCurrent: isCurrent,
           isPlaying: isPlaying,
         ),
@@ -487,36 +492,27 @@ class TrackRow extends ConsumerWidget {
 
   /// 标题行：当前曲目在歌名左侧内联三柱均衡器（不压封面角落）。
   ///
-  /// 播放态标识与发现页推荐卡（`AiDjCarouselTitle`）同一做法：裸三柱 +
-  /// 6dp 间距，颜色跟随标题；暂停时停在当前相位。多选勾选态让出位置
-  /// （选中行只留封面蒙版 + 勾选），队列等「selected 只表达高亮」的
-  /// 行（`showCheckWhenSelected == false`）仍显示。
+  /// 播放态标识与发现页推荐卡（`AiDjCarouselTitle`）共用
+  /// [InlinePlayingTitle]：裸三柱 + 6dp 间距，槽位与标题色一起进出；
+  /// 暂停时停在当前相位。多选勾选态让出位置（选中行只留封面蒙版 +
+  /// 勾选），队列等「selected 只表达高亮」的行
+  /// （`showCheckWhenSelected == false`）仍显示。
   Widget _buildTitleLine({
     required M3ETypeScale type,
-    required Color contentColor,
+    required Color color,
+    required Color currentColor,
     required bool isCurrent,
     required bool isPlaying,
   }) {
-    final title = Text(
-      model.title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: type.bodyLarge.copyWith(color: contentColor),
-    );
     final showsCheck = model.selected && surface.showCheckWhenSelected;
-    if (!isCurrent || showsCheck) return title;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AnimatedPlayingIndicator(
-          isPlaying: isPlaying,
-          size: 12,
-          color: contentColor,
-        ),
-        const SizedBox(width: 6),
-        // 长标题在标题格 / 双行剩余宽内省略，不因音柱把行撑宽。
-        Flexible(child: title),
-      ],
+    return InlinePlayingTitle(
+      identity: (model.trackId, model.title, model.artist, model.coverKey),
+      title: model.title,
+      style: type.bodyLarge,
+      color: color,
+      currentColor: currentColor,
+      isCurrent: isCurrent && !showsCheck,
+      isPlaying: isPlaying,
     );
   }
 

@@ -205,6 +205,7 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
 
       final row = find.byKey(const ValueKey<String>('perf:song-0'));
       final indicator = find.descendant(

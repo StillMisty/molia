@@ -43,7 +43,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byType(AnimatedPlayingIndicator), findsNothing);
     expect(tester.hasRunningAnimations, isFalse);

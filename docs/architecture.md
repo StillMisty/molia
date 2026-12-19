@@ -530,7 +530,7 @@
   （`applyDynamicTextContentTransform: false`）：桌面端鼠标拖拽跟手（松手吸附）、
   滚轮翻卡（自接指针信号把 `dy` 转成步进，横向滚动视图默认只吃 `dx`），点卡
   滚到焦点位（`M3ECarouselController.animateToItem`）；当前播放卡的播放态内联
-  在歌名行（三柱起伏、暂停冻结，标题用 `primary` 强调），不再往封面右上角
+  在歌名行（三柱起伏、暂停减速定格，标题用 `primary` 强调），不再往封面右上角
   叠角徽（不遮封面、不贴相邻卡、也不随槽位缩放）；卡片流
   下方信息区只显示焦点卡的推荐理由（歌名 / 歌手由卡片槽位承担，不在信息区
   重复），理由为空 / 焦点越界不渲染（`aiDjReasonPanel`）。「查看全部」进 AI 页的弹层不带关闭 X
@@ -1968,9 +1968,13 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   禁止 `Colors.*`/`Color(0x...)` 字面量、`withAlpha/withOpacity`、
   `scaffoldBackgroundColor/dividerColor` 双源属性（`test/architecture/architecture_guards_test.dart` 扫描强制）。
 - 当前曲目（曲目列表）：标题 `primary` + 歌名左侧内联三柱均衡器
-  （播放中自绘动画（PlayingIndicator 3 柱起伏）/ 暂停同一均衡器原地冻结、
-  不换暂停图标，见 `widgets/playing_indicator.dart`）；减弱动效时静态显示，
-  含播放行的 widget 测试不要 `pumpAndSettle`；`selected`（多选勾选）优先，
+  （播放中自绘动画（PlayingIndicator 3 柱各周期起伏）/ 暂停时减速后停在
+  落定相位，恢复从同一相位平滑加速，不换暂停图标，见
+  `widgets/playing_indicator.dart`）。槽位展开 / 收起与标题变色统一由
+  `widgets/inline_playing_title.dart::InlinePlayingTitle` 驱动（曲目行 / AI
+  轮播卡 / 推歌列表共用）：空间弹簧驱动槽位，透明度与颜色从同一进度派生，
+  离场结束前保留离场层；减弱动效时直接落位并静态显示，含播放行的 widget
+  测试不要 `pumpAndSettle`；`selected`（多选勾选）优先，
   选中时封面保留、其上盖 `secondaryContainer` 蒙版 + 勾选（不替换封面），
   也不叠播放音柱。队列的「正在播放」小节保留既有高亮，当前曲目同样在
   标题左侧显示音柱。
