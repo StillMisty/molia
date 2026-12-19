@@ -33,12 +33,12 @@ abstract interface class AudioPredownloader {
 /// 下载完成（且真的开始过下载）后触发一次 LRU 淘汰。
 class CacheAudioPredownloader implements AudioPredownloader {
   CacheAudioPredownloader({
-    CacheService? cacheService,
+    required CacheService cacheService,
     this._allowed,
     this._platformSupported,
     AudioPredownloadStarter? starter,
     this._onCompleted,
-  }) : _cache = cacheService ?? CacheService.instance,
+  }) : _cache = cacheService,
        _starter = starter ?? startAudioPredownload;
 
   final CacheService _cache;
@@ -73,20 +73,71 @@ class CacheAudioPredownloader implements AudioPredownloader {
       track,
       quality: quality ?? '',
     );
-    final task = _starter(
-      uri: uri,
-      targetPath: audioCacheFilePath(directory, fileName),
-      headers: stream.headers.isEmpty ? null : stream.headers,
+    final targetPath = audioCacheFilePath(directory, fileName);
+    // 写入前登记租约：任务完成 / 失败 / 取消后（含半成品清理）释放。
+    final lease = _cache.acquireAudioCacheLease(targetPath);
+    AudioPredownloadTask? task;
+    try {
+      task = _starter(
+        uri: uri,
+        targetPath: targetPath,
+        headers: stream.headers.isEmpty ? null : stream.headers,
+      );
+    } catch (_) {
+      lease.release();
+      rethrow;
+    }
+    if (task == null) {
+      lease.release();
+      return null;
+    }
+    // 写入开始先登记半成品条目（缓存目录已注入时生效；无 DB 单测 no-op）。
+    unawaited(
+      _cache
+          .markAudioCacheWriting(
+            partialPath: '$targetPath$audioCachePredownloadSuffix',
+            sourceKey: track.sourceKey,
+            songId: track.songId,
+            quality: quality,
+          )
+          .catchError((Object _) {}),
     );
-    if (task == null) return null;
     // LRU 淘汰与完成上报分开监听：淘汰保持原有「任务完成即触发」的时序，
     // 不等待异步文件确认 / 数据库写入（全量测试负载下也稳定）。
-    unawaited(task.done.whenComplete(() => _cache.enforceAudioLimit()));
-    // 只有最终缓存文件确认写完（`.predl` 原子改名成功）才上报索引。
+    unawaited(
+      task.done
+          .whenComplete(() {
+            lease.release();
+            unawaited(_cache.enforceAudioLimit());
+          })
+          .catchError((Object _) {
+            // 任务失败只影响预取，租约已经在 whenComplete 中释放。
+          }),
+    );
+    // 只有最终缓存文件确认写完（`.predl` 原子改名成功）才上报索引；
+    // 缓存目录同口径：成功登记 ready，失败 / 取消移除 writing。
     unawaited(
       task.succeeded
           .then((succeeded) {
-            if (succeeded) _onCompleted?.call(track);
+            if (succeeded) {
+              unawaited(
+                _cache
+                    .markAudioCacheCompleted(
+                      filePath: targetPath,
+                      sourceKey: track.sourceKey,
+                      songId: track.songId,
+                      quality: quality,
+                    )
+                    .catchError((Object _) {}),
+              );
+              _onCompleted?.call(track);
+            } else {
+              unawaited(
+                _cache
+                    .clearAudioCacheWriting(targetPath)
+                    .catchError((Object _) {}),
+              );
+            }
           })
           .catchError((Object e) {
             debugPrint('[AudioPredownload] 缓存完成上报失败: $e');

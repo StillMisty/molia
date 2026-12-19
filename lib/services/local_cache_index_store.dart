@@ -13,11 +13,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../domain/models/cache_catalog.dart';
 import '../domain/models/local_cache_index.dart';
 import '../domain/ports/local_cache_index.dart';
 import '../sources/source_track.dart';
 import '../utils/snapshot_source.dart';
 import 'audio_cache_store.dart';
+import 'cache_catalog.dart';
 
 /// 本机缓存索引的不可变快照（UI 经 `localCacheIndexProvider` 读）。
 @immutable
@@ -41,6 +43,7 @@ class LocalCacheIndexState {
 class LocalCacheIndexStore implements SnapshotSource<LocalCacheIndexState> {
   LocalCacheIndexStore({
     required this._persistence,
+    this._catalog,
     this.maxEntries = defaultMaxEntries,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -49,8 +52,15 @@ class LocalCacheIndexStore implements SnapshotSource<LocalCacheIndexState> {
   static const int defaultMaxEntries = 500;
 
   final LocalCacheIndexPersistence _persistence;
+
+  /// 设备本地缓存目录：对账时的「文件是否还在」由它提供，store 自己不扫描
+  /// 目录、也不保存第二份物理缓存成员事实。
+  final CacheCatalog? _catalog;
   final int maxEntries;
   final DateTime Function() _clock;
+
+  /// 是否由注入的缓存目录提供成员判定。
+  bool get usesCatalog => _catalog != null;
 
   /// 当前索引（键 = `sourceKey:songId`）。
   Map<String, LocalCacheIndexEntry> _entries = const {};
@@ -181,19 +191,25 @@ class LocalCacheIndexStore implements SnapshotSource<LocalCacheIndexState> {
   /// 的索引行。
   ///
   /// [candidates] 是播放历史提供的元数据候选（没有缓存文件的候选永远不会
-  /// 被写入）；[scanCache] 返回完整音频缓存文件表，**返回 null 表示目录列举
-  /// 失败**——此时完全不动索引。重复执行幂等：已经正确的行不会重复写库，
-  /// 也不会重复通知。
+  /// 被写入）；缓存成员由注入的 [CacheCatalog] 或 [scanCache] 提供（返回
+  /// null 表示读取失败）——失败时完全不动索引。重复执行幂等：已经正确的
+  /// 行不会重复写库，也不会重复通知。
   Future<void> reconcile({
     required Iterable<LocalCacheIndexEntry> candidates,
-    required Future<Map<String, int>?> Function() scanCache,
+    Future<Map<String, int>?> Function()? scanCache,
   }) async {
     await init();
     // 扫描期间的完成事件不能被旧扫描结果误删：只清理扫描开始时已经存在、
     // 且扫描期间没有被替换的行。记录对象身份比 cachedAt 更精确——完成事件
     // 总会生成新对象，哪怕同一毫秒内重写也不会被旧结果删掉。
     final before = Map<String, LocalCacheIndexEntry>.of(_entries);
-    final files = await scanCache();
+    final lookup =
+        scanCache ??
+        (_catalog == null
+            ? null
+            : () => _catalog.readyIndex(CacheCatalogPartitions.audio));
+    if (lookup == null) return;
+    final files = await lookup();
     if (files == null) return;
     await _serialize(() async {
       final next = <String, LocalCacheIndexEntry>{..._entries};

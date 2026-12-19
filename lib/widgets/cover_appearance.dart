@@ -18,10 +18,12 @@ library;
 import 'dart:ui' show lerpDouble;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/track.dart';
+import '../providers/app_providers.dart';
 import '../services/artwork/artwork_cache.dart';
 import '../services/covers/local_image_provider.dart';
 import 'playback_cover_decode.dart';
@@ -385,7 +387,7 @@ class CoverFlightLayer extends StatelessWidget {
 /// 避免 FutureBuilder 首帧占位闪烁。
 ///
 /// 顶栏 ⇄ 播放页的共享飞行副本与两端真身共用这一份取图实现。
-class MorphCover extends StatefulWidget {
+class MorphCover extends ConsumerStatefulWidget {
   const MorphCover({
     super.key,
     required this.url,
@@ -409,15 +411,15 @@ class MorphCover extends StatefulWidget {
   /// 默认回退图标尺寸（[fallback] 为空时生效）；不传时为 32。
   final double? fallbackIconSize;
 
-  /// 测试可注入自定义 ArtworkCache（默认全局单例），与 `AppNetworkImage`
-  /// 同款注入点。
+  /// 测试可注入自定义 ArtworkCache；缺省从 `artworkCacheProvider` 取组合根
+  /// 构造的唯一实例，与 `AppNetworkImage` 同款注入点。
   final ArtworkCache? artworkCache;
 
   @override
-  State<MorphCover> createState() => _MorphCoverState();
+  ConsumerState<MorphCover> createState() => _MorphCoverState();
 }
 
-class _MorphCoverState extends State<MorphCover> {
+class _MorphCoverState extends ConsumerState<MorphCover> {
   ImageProvider? _provider;
 
   /// 当前解析用的有界解码边长；DPR / 窗口尺寸变化时重算。
@@ -454,7 +456,8 @@ class _MorphCoverState extends State<MorphCover> {
         ? primary
         : (fallback != null && fallback.isNotEmpty ? fallback : null);
     _usingFallback = !hasPrimary && url != null;
-    final cache = widget.artworkCache ?? ArtworkCache.instance;
+    final ArtworkCache cache =
+        widget.artworkCache ?? ref.read(artworkCacheProvider);
     if (url == null) {
       _provider = null;
       return;

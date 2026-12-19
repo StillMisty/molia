@@ -143,7 +143,7 @@ class NextTrackPreloader {
   /// [reuseInFlight] 只在桌面 / 后退到直接流播的会话传 true：目标正是
   /// [track] 时把在途任务保留为「当前曲目缓存写入」，返回 true，调用方
   /// **不得**再启动 `PlayingTrackCacheWriter`。任务落位后缓存文件可供本次
-  /// 播放之后的 `localUriFor` 命中。
+  /// 播放之后的 `LocalMediaLookup` 命中。
   ///
   /// 移动端边播边缓存（`LockCachingAudioSource`）自己写同一文件，必须传
   /// false：起播前取消预取，避免双写互相破坏。

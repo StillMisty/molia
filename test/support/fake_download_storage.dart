@@ -30,6 +30,10 @@ class FakeDownloadStorage implements DownloadStorage {
   /// 已删除过的路径（含重复删除尝试）。
   final List<String> deleted = [];
 
+  /// true（默认）模拟可覆盖目标的 rename；false 模拟目标已存在时失败的
+  /// 平台（如部分桌面文件系统），用于验证提交 / 恢复 / 回滚先删再换。
+  bool renameOverwrites = true;
+
   /// 最近一次写流进度回调的累计字节数（测试等待分片被消费用）。
   int? lastProgressReceived;
 
@@ -140,6 +144,9 @@ class FakeDownloadStorage implements DownloadStorage {
 
   @override
   Future<void> rename(String from, String to) async {
+    if (!renameOverwrites && files.containsKey(to)) {
+      throw StateError('rename 目标已存在: $to');
+    }
     final bytes = files.remove(from);
     if (bytes != null) files[to] = bytes;
   }

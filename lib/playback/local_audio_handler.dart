@@ -11,6 +11,7 @@ import '../domain/models/play_mode.dart';
 import '../services/cast/car_media_library.dart';
 import '../services/lyrics_display/media_lyric_composer.dart';
 import '../sources/source_track.dart';
+import 'artwork_cache_resolver.dart';
 import 'car_media_session_bridge.dart';
 import 'local_playback_service.dart';
 import 'media_artwork_uri.dart';
@@ -78,16 +79,15 @@ const Map<bool, String> favoriteActionIcons = {
 /// [commands] 是播放写入口（组合根注入 `PlaybackSessionCoordinator`）：
 /// handler 只把系统动作翻译成命令，恢复态路由与落盘时机都由命令面负责。
 /// [copy] 是界面文案来源（默认跟随全局语言）；handler 不读全局 locale。
-/// [artworkBlocked] 为省流模式封面网关：返回 true 时媒体项不带封面。
-/// 封面不直接交给平台下载（网易云等 CDN 对默认 UA 返回 403）：先复用
-/// [ArtworkCache] 带浏览器 UA + Referer 落到本地文件，再以本地 URI 补发；
-/// 未命中本地缓存时先发远程 URL 兜底。
+/// [artworkBlocked] 为省流模式封面网关；[artworkCache] 为组合根注入的唯一
+/// 封面缓存（带 UA + Referer 落到本地文件后补发，未命中回落远程 URL）。
 Future<LocalAudioHandler?> initSystemMediaSession(
   LocalPlaybackService service, {
   required PlaybackCommandPort commands,
   ValueListenable<MediaSessionCopy>? copy,
   bool Function()? artworkBlocked,
   CoverResolver? coverResolver,
+  ArtworkCache? artworkCache,
 }) async {
   if (!isSystemMediaSessionSupported) {
     return null;
@@ -103,6 +103,7 @@ Future<LocalAudioHandler?> initSystemMediaSession(
       backend: backend,
       artworkBlocked: artworkBlocked,
       coverResolver: coverResolver,
+      artworkCache: artworkCache,
     );
     markStartupStep('sub.mediaSession.build', buildWatch);
     final activateWatch = Stopwatch()..start();
@@ -113,15 +114,6 @@ Future<LocalAudioHandler?> initSystemMediaSession(
     debugPrint('[Molia] 系统媒体会话初始化失败，降级为应用内播放: $e');
     return null;
   }
-}
-
-/// 默认封面本地化：`ArtworkCache` 命中或下载后返回平台可用的本地地址。
-///
-/// Windows 的 WinRT `StorageFile` 分支要求裸路径；其余平台用 `file://` URI。
-Future<String?> _artworkUriFromCache(String url) async {
-  final path = await ArtworkCache.instance.cachedFilePath(url);
-  if (path == null) return null;
-  return mediaArtworkUriForPath(path);
 }
 
 /// 把媒体会话读取面（[MediaSessionReadModel]）的状态映射为系统媒体会话所需
@@ -144,6 +136,7 @@ class LocalAudioHandler {
     MediaSessionBackend? backend,
     bool Function()? artworkBlocked,
     this._coverResolver,
+    ArtworkCache? artworkCache,
     Future<String?> Function(String url)? artworkUriResolver,
     bool? periodicPositionStateUpdates,
   }) : _backend =
@@ -151,7 +144,8 @@ class LocalAudioHandler {
            createSystemMediaSessionBackend() ??
            const NoopMediaSessionBackend(),
        _artworkBlocked = artworkBlocked ?? (() => false),
-       _artworkUriResolver = artworkUriResolver ?? _artworkUriFromCache,
+       _artworkUriResolver =
+           artworkUriResolver ?? artworkUriResolverFor(artworkCache),
        _periodicPositionStateUpdates =
            periodicPositionStateUpdates ??
            defaultTargetPlatform != TargetPlatform.android {

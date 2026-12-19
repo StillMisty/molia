@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -13,9 +14,11 @@ import 'package:molia/data/molia_database.dart';
 import 'package:molia/domain/models/download.dart';
 import 'package:molia/domain/models/failure.dart';
 import 'package:molia/domain/models/track.dart';
+import 'package:molia/domain/ports/music_source.dart';
 import 'package:molia/services/audio_cache_store.dart';
 import 'package:molia/services/cache_service.dart';
 import 'package:molia/services/cache_storage.dart';
+import 'package:molia/services/cache_storage_io.dart';
 import 'package:molia/data/downloads/downloads_publisher.dart';
 import 'package:molia/services/covers/cover_resolution.dart';
 import 'package:molia/services/download/download_journal.dart';
@@ -69,6 +72,7 @@ void main() {
     DownloadNotifications? notifications,
     CacheService? cacheService,
     int Function()? clock,
+    DownloadConcurrencyConfig concurrency = const DownloadConcurrencyConfig(),
   }) {
     final registry = FakeSourceRegistry({'kw': kwSource, 'tx': txSource});
     return DownloadService(
@@ -87,6 +91,7 @@ void main() {
       cacheService: cacheService,
       preferredQuality: () => '320k',
       clock: clock ?? () => 1000,
+      concurrency: concurrency,
     );
   }
 
@@ -127,7 +132,7 @@ void main() {
     ...service.taskGroups.failed,
   ];
 
-  test('下载成功：音频落盘 + 记录入库 + 离线歌词/封面 + 本地副本优先取链', () async {
+  test('下载成功：音频落盘 + 记录入库 + 离线歌词/封面', () async {
     final dio = mockDio((options) {
       if (options.uri.path.endsWith('.mp3')) {
         return bytesResponse(
@@ -177,8 +182,6 @@ void main() {
     expect(kwSource.lastResolveQuality?.type, '320k');
     // 落库（重新读库确认）。
     expect(await repository.findByOrigin('kw', '1'), isNotNull);
-    // 播放取链优先命中本地副本。
-    expect(await service.localUriFor(track), Uri.file(record.filePath!));
     // 已下载状态与本地曲目还原。
     expect(service.records.recordForTrack(track)!.key, 'kw:1');
     final local = record.localTrack!;
@@ -595,6 +598,45 @@ void main() {
     expect(await journal.readAll(), isEmpty);
   });
 
+  test('崩溃恢复：清单 marker 补完未完成 rename 后落库并删 marker', () async {
+    final journal = DownloadJournal(storage);
+    final pending = DownloadedTrack(
+      originSourceKey: 'kw',
+      originSongId: 'recover-manifest',
+      title: '清单恢复',
+      filePath: '/downloads/清单恢复.mp3',
+      sizeBytes: 2,
+      quality: '320k',
+      lyricPath: '/downloads/lyrics/清单恢复.lrc',
+      downloadedAt: 700,
+    );
+    storage.files[pending.filePath!] = [1, 2];
+    storage.files['${pending.lyricPath}.tok.part'] = utf8.encode('[00:01]词');
+    expect(
+      await journal.writeManifest(pending, [
+        DownloadJournalRename(
+          from: '${pending.filePath}.tok.part',
+          to: pending.filePath!,
+        ),
+        DownloadJournalRename(
+          from: '${pending.lyricPath}.tok.part',
+          to: pending.lyricPath!,
+        ),
+      ]),
+      isTrue,
+    );
+
+    final service = makeService();
+    await service.init();
+
+    final record = service.records.recordFor('kw', 'recover-manifest')!;
+    expect(record.filePath, pending.filePath);
+    expect(record.lyricPath, pending.lyricPath);
+    expect(storage.files[pending.lyricPath], utf8.encode('[00:01]词'));
+    expect(storage.files.keys.where((path) => path.endsWith('.part')), isEmpty);
+    expect(await journal.readAll(), isEmpty);
+  });
+
   test('崩溃恢复：marker 无最终文件时只清理 marker', () async {
     final journal = DownloadJournal(storage);
     await journal.write(
@@ -923,6 +965,74 @@ void main() {
     expect(record.sizeBytes, 3);
   });
 
+  test('音频缓存命中拷贝期间持租约保护源文件，拷贝完成释放后可清缓存', () async {
+    final dir = await Directory.systemTemp.createTemp('molia_download_lease');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final cacheDir = '${dir.path}/audio_cache';
+    final cacheService = CacheService(
+      storage: IoCacheStorage(audioDirOverride: cacheDir),
+      settings: DeviceSettings(preferences: prefs),
+      audioProtectAge: Duration.zero,
+    );
+    final leaseStorage = _LeaseCheckingDownloadStorage()
+      ..cacheService = cacheService;
+    storage = leaseStorage;
+
+    final service = DownloadService(
+      catalog: CatalogService(registry: FakeSourceRegistry({'kw': kwSource})),
+      repository: repository,
+      storage: storage,
+      dio: mockDio(
+        (options) => textResponse('should not be requested', statusCode: 500),
+      ),
+      cacheService: cacheService,
+      preferredQuality: () => '320k',
+      clock: () => 1000,
+    );
+    await service.init();
+
+    final cacheName = AudioCacheStore.key(
+      sourceKey: 'kw',
+      songId: '1',
+      quality: '320k',
+    );
+    final cachePath = '$cacheDir/$cacheName';
+    await File(cachePath).parent.create(recursive: true);
+    await File(cachePath).writeAsBytes(const [7, 7, 7]);
+    leaseStorage.files[cachePath] = [7, 7, 7];
+
+    await service.download(
+      makeTrack(),
+      includeLyrics: false,
+      includeCover: false,
+    );
+
+    expect(leaseStorage.clearResults, hasLength(1));
+    expect(leaseStorage.clearResults.single.skipped, 1);
+    expect(leaseStorage.clearResults.single.protectedSkipped, 1);
+    expect(
+      cacheService.cacheLeases.activeLeaseCount,
+      0,
+      reason: '拷贝结束即释放源缓存租约',
+    );
+    expect(await File(cachePath).exists(), isTrue, reason: '拷贝期间源文件受保护');
+    final record = service.records.recordFor('kw', '1')!;
+    expect(
+      storage.files[record.filePath]!.sublist(
+        storage.files[record.filePath]!.length - 3,
+      ),
+      [7, 7, 7],
+    );
+
+    final cleared = await cacheService.clear(CachePartition.audio);
+    expect(cleared.deleted.count, 1);
+    expect(await File(cachePath).exists(), isFalse);
+  });
+
   test('音频缓存半成品（同名 .part）：不视为命中，回退网络下载', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -953,84 +1063,7 @@ void main() {
     final record = service.records.recordFor('kw', '1')!;
     final downloaded = storage.files[record.filePath]!;
     expect(downloaded.sublist(downloaded.length - 2), [1, 2], reason: '回退网络下载');
-  });
-
-  test('缓存 = 已下载：完整缓存命中本地取链（音质回退），.part 不算', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final cacheStorage = _FakeCacheStorage(audioDir: '/cache/audio');
-    final cacheService = CacheService(
-      storage: cacheStorage,
-      settings: DeviceSettings(preferences: prefs),
-    );
-    final service = makeService(cacheService: cacheService);
-    await service.init();
-
-    final track = makeTrack();
-    final name320 = AudioCacheStore.key(
-      sourceKey: 'kw',
-      songId: '1',
-      quality: '320k',
-    );
-    final name128 = AudioCacheStore.key(
-      sourceKey: 'kw',
-      songId: '1',
-      quality: '128k',
-    );
-
-    expect(await service.localUriFor(track), isNull);
-
-    // 只有 128k 完整缓存：探测顺序（偏好 320k 在前）回退到 128k。
-    storage.files['/cache/audio/$name128'] = [1, 2, 3];
-    final hit = await service.localUriFor(track);
-    expect(hit, isNotNull);
-    expect(hit!.toFilePath(), '/cache/audio/$name128');
-
-    // 320k 出现完整文件但仍有 `.part` 半成品：不视为命中，仍回退 128k。
-    storage.files['/cache/audio/$name320'] = [7, 7, 7, 7];
-    storage.files['/cache/audio/$name320.part'] = [7];
-    expect(
-      (await service.localUriFor(track))!.toFilePath(),
-      '/cache/audio/$name128',
-    );
-
-    // 指定音质同样走回退链；精确命中 128k。
-    expect(
-      (await service.localUriFor(track, quality: '128k'))!.toFilePath(),
-      '/cache/audio/$name128',
-    );
-  });
-
-  test('缓存 = 已下载：localUriFor 下载记录优先，其次完整缓存（离线可播）', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final cacheStorage = _FakeCacheStorage(audioDir: '/cache/audio');
-    final cacheService = CacheService(
-      storage: cacheStorage,
-      settings: DeviceSettings(preferences: prefs),
-    );
-    final service = makeService(cacheService: cacheService);
-    await service.init();
-
-    final track = makeTrack();
-    expect(await service.localUriFor(track), isNull);
-
-    // 完整缓存：直接 file://（不触网、不要求下载记录）。
-    final cacheName = AudioCacheStore.key(
-      sourceKey: 'kw',
-      songId: '1',
-      quality: '320k',
-    );
-    storage.files['/cache/audio/$cacheName'] = [1, 2, 3];
-    final cachedUri = await service.localUriFor(track, quality: '320k');
-    expect(cachedUri!.isScheme('file'), isTrue);
-    expect(cachedUri.toFilePath(), '/cache/audio/$cacheName');
-
-    // 已有下载记录：记录优先于缓存。
-    await service.download(track, includeLyrics: false, includeCover: false);
-    final record = service.records.recordFor('kw', '1')!;
-    final downloadedUri = await service.localUriFor(track, quality: '320k');
-    expect(downloadedUri!.toFilePath(), record.filePath);
+    expect(cacheService.cacheLeases.activeLeaseCount, 0);
   });
 
   test('分项下载：先歌词 / 封面，再音频补齐且不丢分项', () async {
@@ -1164,36 +1197,37 @@ void main() {
   });
 
   test('文件维护：运行中任务的输出不算孤儿，也不会被残留清理删除', () async {
-    final controller = StreamController<Uint8List>();
-    final lyricsGate = Completer<DownloadLyrics?>();
+    final gated = _GatedDownloadStorage();
+    storage = gated;
+    const audioPath = '/downloads/歌手 - 测试歌曲.mp3';
+    gated.renameGate = Completer<void>();
+    gated.renameGateTarget = audioPath;
     final dio = mockDio(
-      (options) => ResponseBody(
-        controller.stream,
-        200,
+      (options) => bytesResponse(
+        [1, 2],
         headers: {
           'content-length': ['2'],
         },
       ),
     );
-    final service = makeService(dio: dio, lyrics: (track) => lyricsGate.future);
+    final service = makeService(
+      dio: dio,
+      lyrics: (track) async => const DownloadLyrics(lyric: '[00:01]原文'),
+    );
     await service.init();
 
     final track = makeTrack();
     final future = service.download(track);
-    await waitForRunningTask(service, track);
-    const audioPath = '/downloads/歌手 - 测试歌曲.mp3';
-    // 网络流收尾后音频改名；歌词解析仍被挂起，记录尚未落库：此时文件只能
-    // 靠活跃输出集合保护。
-    controller.add(Uint8List.fromList([1, 2]));
-    await controller.close();
-    for (var i = 0; i < 100 && !storage.files.containsKey(audioPath); i++) {
+    for (var i = 0; i < 100 && gated.renameGateDonePath != audioPath; i++) {
       await Future<void>.delayed(Duration.zero);
     }
+    expect(gated.renameGateDonePath, audioPath, reason: '音频 rename 后、落库前暂停');
     expect(storage.files.containsKey(audioPath), isTrue);
+    expect(service.records.recordFor('kw', '1'), isNull, reason: '尚未落库');
     expect(
       service.taskForTrack(track)?.status,
       DownloadTaskStatus.running,
-      reason: '歌词解析仍被挂起',
+      reason: '提交段尚未落库',
     );
 
     expect(await service.orphanFiles(), isNot(contains(audioPath)));
@@ -1208,7 +1242,7 @@ void main() {
     expect(await service.deleteOrphanFiles(paths: ['/downloads/notes.txt']), 0);
     expect(storage.files.containsKey('/downloads/notes.txt'), isTrue);
 
-    lyricsGate.complete(const DownloadLyrics(lyric: '[00:01]原文'));
+    gated.renameGate!.complete();
     await future;
 
     expect(await service.orphanFiles(), isEmpty);
@@ -1259,7 +1293,6 @@ void main() {
   });
 
   test('产物写入：音频与独立分项共用登记，落库前受孤儿保护', () async {
-    final publisher = _GatedDownloadsPublisher();
     final gated = _GatedDownloadStorage();
     storage = gated;
     final dio = mockDio((options) {
@@ -1275,7 +1308,6 @@ void main() {
     });
     final service = makeService(
       dio: dio,
-      publisher: publisher,
       lyrics: (track) async =>
           const DownloadLyrics(lyric: '[00:01]原文', translation: '[00:01]译文'),
       artwork: (track) async => 'https://img.example.com/cover.jpg',
@@ -1290,18 +1322,35 @@ void main() {
       expect(read(), isNotNull, reason: reason);
     }
 
-    // 1) 音频：歌词 / 翻译 / 封面已写、记录尚未落库的窗口里，四类产物都
-    //    只能靠活跃输出集合保护。
-    final audioFuture = service.download(makeTrack());
-    await waitForPending(() => publisher.pendingSourcePath, '应进入公共副本发布前的窗口');
+    // 1) 音频：全部最终文件已按清单 rename、记录尚未落库的窗口里，四类产物
+    //    只能靠活跃输出集合保护；提交清单 marker 仍在。
     const audioPath = '/downloads/歌手 - 测试歌曲.mp3';
     const lyricPath = '/downloads/lyrics/歌手 - 测试歌曲.lrc';
     const translationPath = '/downloads/lyrics/歌手 - 测试歌曲.t.lrc';
     const coverPath = '/downloads/covers/歌手 - 测试歌曲.jpg';
+    gated.renameGate = Completer<void>();
+    gated.renameGateTarget = coverPath;
+    final audioFuture = service.download(makeTrack());
+    await waitForPending(
+      () => gated.renameGateDonePath == coverPath ? coverPath : null,
+      '应进入全部最终文件已 rename、尚未落库的窗口',
+    );
     expect(service.records.recordFor('kw', '1'), isNull, reason: '尚未落库');
     expect(
       storage.files.keys,
       containsAll([audioPath, lyricPath, translationPath, coverPath]),
+    );
+    expect(
+      storage.files.keys.where((path) => path.endsWith('.part')),
+      isEmpty,
+      reason: '清单 rename 已完成，无暂存残留',
+    );
+    expect(
+      storage.files.keys.where(
+        (path) =>
+            path.startsWith('/download_journal/') && path.endsWith('.json'),
+      ),
+      hasLength(1),
     );
     expect(await service.orphanFiles(), isEmpty, reason: '活跃输出不算孤儿');
     expect(
@@ -1316,12 +1365,17 @@ void main() {
       containsAll([audioPath, lyricPath, translationPath, coverPath]),
     );
 
-    publisher.gate.complete();
+    gated.renameGate!.complete();
     await audioFuture;
     final audioRecord = service.records.recordFor('kw', '1')!;
     expect(audioRecord.lyricPath, lyricPath);
     expect(audioRecord.translationLyricPath, translationPath);
     expect(audioRecord.coverPath, coverPath);
+    expect(
+      storage.files.keys.where((path) => path.startsWith('/download_journal/')),
+      isEmpty,
+      reason: '落库后清除 marker',
+    );
     expect(await service.orphanFiles(), isEmpty);
 
     // 2) 独立歌词：写第一笔前就登记歌词 + 翻译期望路径；此时还没有任何
@@ -2129,6 +2183,116 @@ void main() {
       expect(storage.deleted, isNot(contains('/music/a.mp3')));
     });
   });
+
+  test('分项下载可与运行中音频并行（默认分项并发 2）', () async {
+    final gate = Completer<void>();
+    kwSource.onResolve = (track, quality) async {
+      await gate.future;
+      return PlayableStream(Uri.parse('https://cdn.example.com/a.mp3'));
+    };
+    final dio = mockDio(
+      (options) => bytesResponse(
+        [1, 2, 3, 4],
+        headers: {
+          'content-length': ['4'],
+        },
+      ),
+    );
+    final service = makeService(
+      dio: dio,
+      lyrics: (track) async => const DownloadLyrics(lyric: '[00:01]词'),
+    );
+    addTearDown(service.dispose);
+    await service.init();
+    final audio = makeTrack(sourceKey: 'kw', songId: '1');
+    service.download(audio, includeLyrics: false, includeCover: false).ignore();
+    await waitForRunningTask(service, audio);
+
+    final part = makeTrack(sourceKey: 'tx', songId: '2', title: '第二首');
+    await service.downloadLyrics(part);
+
+    expect(service.records.recordFor('tx', '2')?.hasLyrics, isTrue);
+    expect(
+      service.taskForTrack(audio)?.status,
+      DownloadTaskStatus.running,
+      reason: '长音频未结束时其它曲目分项可完成',
+    );
+    gate.complete();
+    for (var i = 0; i < 200 && service.taskForTrack(audio) != null; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    await service.pendingTaskWrites;
+    expect(service.records.recordFor('kw', '1'), isNotNull);
+  });
+
+  test('批量并发音频：共享一条「N/N」通知并在全部完成后收尾', () async {
+    final gates = <String, Completer<void>>{};
+    kwSource.onResolve = (track, quality) async {
+      final gate = gates.putIfAbsent(track.id.id, Completer<void>.new);
+      await gate.future;
+      return PlayableStream(
+        Uri.parse('https://cdn.example.com/${track.id.id}.mp3'),
+      );
+    };
+    final dio = mockDio(
+      (options) => bytesResponse(
+        [1, 2],
+        headers: {
+          'content-length': ['2'],
+        },
+      ),
+    );
+    final notifications = FakeDownloadNotifications();
+    final service = makeService(
+      dio: dio,
+      notifications: notifications,
+      concurrency: const DownloadConcurrencyConfig(audioConcurrency: 2),
+    );
+    addTearDown(service.dispose);
+    await service.init();
+    final tracks = [
+      for (var i = 1; i <= 3; i++) makeTrack(songId: '$i', title: '歌曲 $i'),
+    ];
+    final batch = service.downloadBatch(tracks, onEnqueued: (_) {});
+    for (var i = 0; i < 200 && gates.length < 2; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(gates.keys, containsAll(['1', '2']));
+    expect(
+      [for (final task in audioTasksOf(service)) task.status],
+      [
+        DownloadTaskStatus.running,
+        DownloadTaskStatus.running,
+        DownloadTaskStatus.queued,
+      ],
+    );
+    expect(notifications.events.first.id, 'batch');
+    expect(notifications.events.first.method, 'start');
+    expect(
+      notifications.events.where((event) => event.id.startsWith('track:')),
+      isEmpty,
+    );
+
+    gates['1']!.complete();
+    for (var i = 0; i < 200 && !gates.containsKey('3'); i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(gates.containsKey('3'), isTrue);
+    gates['2']!.complete();
+    gates['3']!.complete();
+    expect(await batch, (3, 0));
+    expect(service.records.downloads, hasLength(3));
+    expect(
+      notifications.events.where(
+        (event) => event.method == 'stop' && event.id == 'batch',
+      ),
+      hasLength(1),
+    );
+    expect(
+      notifications.events.where((event) => event.id.startsWith('track:')),
+      isEmpty,
+    );
+  });
 }
 
 /// 假缓存存储：音频目录可控（音频缓存命中测试用）。
@@ -2139,6 +2303,9 @@ class _FakeCacheStorage implements CacheStorage {
 
   /// 目录列举结果（缓存索引测试注入）：文件名 → 字节数。
   Map<String, int> files = const {};
+
+  /// 命中刷新访问时间的调用记录。
+  final List<String> touched = [];
 
   @override
   Future<String?> audioCacheDir() async => audioDir;
@@ -2156,27 +2323,38 @@ class _FakeCacheStorage implements CacheStorage {
   Future<Map<String, int>> listFiles(String dirPath) async => files;
 
   @override
-  Future<int> deleteWhere(
+  Future<CacheDeleteResult> deleteWhere(
     String dirPath, {
     required bool Function(String fileName) test,
-  }) async => 0;
+    CachePathProtection? protection,
+  }) async => const CacheDeleteResult();
 
   @override
   Future<CacheDeleteResult> deleteMatching(
     String dirPath, {
     required String prefix,
     Duration protectAge = Duration.zero,
+    CachePathProtection? protection,
   }) async => const CacheDeleteResult();
 
   @override
-  Future<void> clear(String dirPath) async {}
+  Future<CacheDeleteResult> clear(
+    String dirPath, {
+    CachePathProtection? protection,
+  }) async => const CacheDeleteResult();
 
   @override
-  Future<int> enforceAudioLimit(
+  Future<CacheDeleteResult> enforceAudioLimit(
     String dirPath, {
     required int maxBytes,
     required Duration protectAge,
-  }) async => 0;
+    CachePathProtection? protection,
+  }) async => const CacheDeleteResult();
+
+  @override
+  Future<void> touch(String path, {DateTime? modifiedAt}) async {
+    touched.add(path);
+  }
 
   @override
   Future<CacheSweepResult> sweepArtwork(
@@ -2186,33 +2364,29 @@ class _FakeCacheStorage implements CacheStorage {
   }) async => CacheSweepResult.failed;
 }
 
-/// 可暂停的公共目录发布器：观察「边车已写、记录未落库」的保护窗口。
-class _GatedDownloadsPublisher extends FakeDownloadsPublisher {
-  final Completer<void> gate = Completer<void>();
-  String? pendingSourcePath;
+/// 下载拷贝期间尝试清空音频缓存，验证源文件受租约保护。
+class _LeaseCheckingDownloadStorage extends FakeDownloadStorage {
+  CacheService? cacheService;
+  final List<CacheDeleteResult> clearResults = [];
 
   @override
-  Future<String?> publish({
-    required String sourcePath,
-    required String displayName,
-    required String mimeType,
-    String relativeDir = '',
-  }) async {
-    pendingSourcePath = sourcePath;
-    await gate.future;
-    return super.publish(
-      sourcePath: sourcePath,
-      displayName: displayName,
-      mimeType: mimeType,
-      relativeDir: relativeDir,
-    );
+  Future<void> copyFile(String from, String to) async {
+    final cache = cacheService;
+    if (cache != null) {
+      clearResults.add(await cache.clear(CachePartition.audio));
+    }
+    await super.copyFile(from, to);
   }
 }
 
-/// 可暂停的下载存储：观察「期望路径已登记、文件尚未写完」的保护窗口。
+/// 可暂停的下载存储：观察「期望路径已登记、文件尚未写完」的保护窗口，
+/// 以及「最终文件已 rename、记录尚未落库」的提交窗口。
 class _GatedDownloadStorage extends FakeDownloadStorage {
   Completer<void>? gate;
   String? pendingWritePath;
+  Completer<void>? renameGate;
+  String? renameGateTarget;
+  String? renameGateDonePath;
 
   @override
   Future<void> writeString(String path, String content) async {
@@ -2226,5 +2400,14 @@ class _GatedDownloadStorage extends FakeDownloadStorage {
     pendingWritePath = path;
     await gate?.future;
     await super.writeBytes(path, bytes);
+  }
+
+  @override
+  Future<void> rename(String from, String to) async {
+    await super.rename(from, to);
+    if (to == renameGateTarget) {
+      renameGateDonePath = to;
+      await renameGate?.future;
+    }
   }
 }

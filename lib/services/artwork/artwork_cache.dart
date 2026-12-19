@@ -34,18 +34,15 @@ String _normalizeRelativePath(String path) => path.replaceAll('\\', '/');
 ///   flutter_cache_manager 默认的临时目录 FileSystem（`IOFileSystem`）。
 class ArtworkCache {
   ArtworkCache({
-    CacheService? cacheService,
+    required this._cacheService,
     this._managerOverride,
     CacheInfoRepository? repoOverride,
-  }) : _cacheService = cacheService ?? CacheService.instance,
-       _repoOverride = repoOverride {
+    this.networkImageBlocked,
+  }) : _repoOverride = repoOverride {
     _repo = repoOverride;
     _cacheService.addPolicyListener(_onPolicyChanged);
     _cacheService.addClearListener(_onPartitionCleared);
   }
-
-  /// 全局单例（UI 组件默认入口）。
-  static final ArtworkCache instance = ArtworkCache();
 
   /// 省流模式网关（composition root 注入）：返回 true 时封面只用本地缓存，
   /// 不发起任何网络请求。null / false 表示不限制（默认行为不变）。
@@ -478,18 +475,15 @@ class ArtworkCache {
   }
 }
 
-/// 封面 ImageProvider 快捷入口（等价于 `ArtworkCache.instance.imageProvider`）。
+/// 封面 ImageProvider 入口：由调用方注入组合根构造的唯一 [ArtworkCache]。
 ///
 /// 统一携带浏览器 UA + 平台 Referer 与共享持久 CacheManager。
 Future<ImageProvider> artworkImageProvider(
   String url, {
+  required ArtworkCache cache,
   int? maxWidth,
   int? maxHeight,
-}) => ArtworkCache.instance.imageProvider(
-  url,
-  maxWidth: maxWidth,
-  maxHeight: maxHeight,
-);
+}) => cache.imageProvider(url, maxWidth: maxWidth, maxHeight: maxHeight);
 
 /// 省流模式拦截封面网络请求时抛出的错误：由 `CachedNetworkImage` 的
 /// errorWidget 回退为占位图标（本地无缓存时的预期路径）。

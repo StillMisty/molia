@@ -31,6 +31,7 @@ import '../domain/models/track.dart';
 import '../domain/ports/library_store.dart';
 import '../domain/ports/playback_facade.dart';
 import '../platform/pigeon/widget_adapter.dart' as widget_adapter;
+import 'artwork/artwork_cache.dart';
 import 'artwork/image_preload_manager.dart';
 import '../playback/playback_power_policy.dart';
 import 'covers/cover_resolution.dart';
@@ -63,6 +64,7 @@ class PlaybackObserver {
     this._libraryRepository,
     PlaybackWidgetUpdater? widgetUpdater,
     AlbumArtPreloadStrategy? albumArtPreloader,
+    ArtworkCache? artworkCache,
     this._artworkResolver,
     CoverResolver? coverResolver,
     this._navigatorKey,
@@ -73,6 +75,7 @@ class PlaybackObserver {
        _albumArtPreloader =
            albumArtPreloader ??
            AlbumArtPreloadStrategy(
+             artworkCache: artworkCache,
              coverUrlResolver: coverResolver == null
                  ? null
                  : (track) => coverResolver.displayOf(track).url,

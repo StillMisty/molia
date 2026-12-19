@@ -22,6 +22,7 @@ import 'package:molia/playback/playing_track_cache_writer.dart';
 import 'package:molia/sources/source_track.dart';
 import 'package:molia/services/audio_cache_store.dart';
 import 'package:molia/services/cache_service.dart';
+import 'package:molia/services/cache_storage_io.dart';
 import 'package:path/path.dart' as p;
 
 import '../support/fake_platform_audio_port.dart';
@@ -2157,6 +2158,89 @@ void main() {
       expect(registry.isWriting('/tmp/a'), isFalse);
       expect(registry.acquire('/tmp/a', secondHandle), isTrue);
     });
+
+    test('完整缓存命中刷新 LRU 不等待 touch IO，不阻塞起播', () async {
+      final dir = await tempCacheDir();
+      final track = _track(index: 0);
+      final complete = File(
+        p.join(dir.path, AudioCacheStore.keyForSource(track)),
+      )..writeAsBytesSync(const [1, 2, 3]);
+      final player = _FakeAudioPlayer();
+      final cache = _HangingTouchCacheService(audioDir: dir.path);
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) async =>
+            PlayableStream(Uri.parse('https://cdn.example/${track.id}.mp3')),
+        player: player,
+        cacheService: cache,
+        audioCachePlatformSupported: () => true,
+        cachingAudioSourceFactory: (uri, path, {headers = const {}}) =>
+            throw StateError('完整缓存命中不应创建 writer'),
+      );
+      addTearDown(service.dispose);
+
+      await service.playTracks([track], 0).timeout(const Duration(seconds: 1));
+      expect(cache.touchStarted.isCompleted, isTrue);
+      final source = player.lastAudioSource;
+      expect(source, isA<UriAudioSource>());
+      expect(
+        (source! as UriAudioSource).uri.toFilePath(),
+        complete.path,
+        reason: 'touch IO 挂起期间播放源仍应立即落位',
+      );
+      cache.touchGate.complete();
+      await pumpEventQueue();
+    });
+
+    test('边播边缓存源登记共享租约：清扫跳过 .part，完成释放后可清扫', () async {
+      final dir = await tempCacheDir();
+      final cache = _CompletionCacheService(audioDir: dir.path);
+      final completers = <Completer<bool>>[];
+      final player = _FakeAudioPlayer();
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) async =>
+            PlayableStream(Uri.parse('https://cdn.example/${track.id}.mp3')),
+        player: player,
+        cacheService: cache,
+        audioCachePlatformSupported: () => true,
+        cachingAudioSourceFactory: (uri, path, {headers = const {}}) {
+          final completer = Completer<bool>();
+          completers.add(completer);
+          return CachingAudioSourceHandle(
+            source: AudioSource.uri(uri),
+            completed: completer.future,
+            cancel: () {
+              if (!completer.isCompleted) completer.complete(false);
+            },
+          );
+        },
+      );
+      addTearDown(service.dispose);
+
+      final track = _track(index: 0);
+      await service.playTracks([track], 0);
+      await pumpEventQueue();
+      expect(completers, hasLength(1));
+      final cachePath = p.join(dir.path, AudioCacheStore.keyForSource(track));
+      final part = File('$cachePath.part')..writeAsBytesSync(const [1, 2]);
+      expect(cache.cacheLeases.isProtected(cachePath), isTrue);
+
+      final store = AudioCacheStore(
+        storage: IoCacheStorage(audioDirOverride: dir.path),
+        leases: cache.cacheLeases,
+      );
+      final blocked = await store.cleanupPartialsResult();
+      expect(blocked.deleted.count, 0);
+      expect(blocked.skipped, 1);
+      expect(blocked.protectedSkipped, 1);
+      expect(part.existsSync(), isTrue);
+
+      completers[0].complete(false);
+      await pumpEventQueue();
+      expect(cache.cacheLeases.isProtected(cachePath), isFalse);
+      final cleaned = await store.cleanupPartialsResult();
+      expect(cleaned.deleted.count, 1);
+      expect(part.existsSync(), isFalse);
+    });
   });
 }
 
@@ -2180,6 +2264,20 @@ class _CompletionCacheService extends CacheService {
 
   @override
   Future<int> enforceAudioLimit({bool force = false}) async => 0;
+}
+
+/// touch 挂起的假缓存服务：验证命中完整缓存时起播不等待 mtime 刷新。
+class _HangingTouchCacheService extends _CompletionCacheService {
+  _HangingTouchCacheService({super.audioDir});
+
+  final Completer<void> touchStarted = Completer<void>();
+  final Completer<void> touchGate = Completer<void>();
+
+  @override
+  Future<void> touchAudioCache(String cacheFilePath) {
+    if (!touchStarted.isCompleted) touchStarted.complete();
+    return touchGate.future;
+  }
 }
 
 String trackIdOf(String sourceKey, int index) => '$sourceKey:a$index';

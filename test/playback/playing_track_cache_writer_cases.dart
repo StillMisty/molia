@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/domain/ports/music_source.dart' show PlayableStream;
 import 'package:molia/playback/audio_predownload.dart';
 import 'package:molia/playback/audio_predownloader.dart';
 import 'package:molia/playback/playing_track_cache_writer.dart';
+import 'package:molia/services/cache_service.dart';
+import 'package:molia/services/cache_storage_io.dart';
 import 'package:molia/sources/source_track.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 记录调用的假预下载器：任务永不完成，取消时记录序号。
 class _RecordingPredownloader implements AudioPredownloader {
@@ -45,6 +49,10 @@ SourceTrack _track(String id) => SourceTrack(
 );
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   test('起播写入：直链 / 音质原样交给预下载器', () async {
     final predownloader = _RecordingPredownloader();
     final writer = PlayingTrackCacheWriter(predownloader: predownloader);
@@ -135,5 +143,56 @@ void main() {
       stream: PlayableStream(Uri.parse('https://cdn.example/1.mp3')),
     );
     writer.cancel();
+  });
+
+  test('写入任务持有租约保护半成品，取消完成并释放后清扫可删', () async {
+    final dir = await Directory.systemTemp.createTemp('molia_writer_lease');
+    addTearDown(() => dir.delete(recursive: true));
+    final cache = CacheService(
+      storage: IoCacheStorage(audioDirOverride: dir.path),
+      audioProtectAge: Duration.zero,
+    );
+    final targetPaths = <String>[];
+    final done = Completer<void>();
+    final predownloader = CacheAudioPredownloader(
+      cacheService: cache,
+      platformSupported: () => true,
+      starter: ({required uri, required targetPath, headers}) {
+        targetPaths.add(targetPath);
+        File('$targetPath$audioCachePredownloadSuffix')
+            .writeAsBytesSync(const [1]);
+        return AudioPredownloadTask(
+          done: done.future,
+          onCancel: () {
+            if (!done.isCompleted) done.complete();
+          },
+        );
+      },
+    );
+    final writer = PlayingTrackCacheWriter(predownloader: predownloader);
+
+    await writer.start(
+      _track('1'),
+      stream: PlayableStream(Uri.parse('https://cdn.example/1.mp3')),
+      quality: '320k',
+    );
+    expect(targetPaths, hasLength(1));
+    final targetPath = targetPaths.single;
+    final part = File('$targetPath$audioCachePredownloadSuffix');
+    expect(cache.cacheLeases.isProtected(targetPath), isTrue);
+    expect(part.existsSync(), isTrue);
+
+    final blocked = await cache.clear(CachePartition.audio);
+    expect(blocked.deleted.count, 0);
+    expect(blocked.skipped, 1);
+    expect(blocked.protectedSkipped, 1);
+    expect(part.existsSync(), isTrue);
+
+    writer.cancel();
+    await pumpEventQueue();
+    expect(cache.cacheLeases.isProtected(targetPath), isFalse);
+    final cleaned = await cache.cleanupAudioPartialsResult();
+    expect(cleaned.deleted.count, 1);
+    expect(part.existsSync(), isFalse);
   });
 }

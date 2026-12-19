@@ -36,6 +36,8 @@ import 'package:molia/providers/sources_backend.dart';
 import 'package:molia/providers/sources_provider.dart';
 import 'package:molia/providers/theme_provider.dart';
 import 'package:molia/services/back_claims.dart';
+import 'package:molia/services/artwork/artwork_cache.dart';
+import 'package:molia/services/cache_service.dart';
 import 'package:molia/services/covers/custom_cover_store.dart';
 import 'package:molia/services/download/download_records.dart';
 import 'package:molia/services/escape_claims.dart';
@@ -49,6 +51,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'fake_library_repository.dart';
 import 'fake_music_source.dart';
 import 'fakes.dart';
+import 'artwork_test_support.dart';
+import 'memory_cache_storage.dart';
 import 'memory_database.dart';
 import 'settings_test_support.dart';
 import 'sync_test_support.dart';
@@ -249,6 +253,15 @@ Future<FakePlaybackFacade> pumpPerfApp(
     ..put<LyricsDisplaySettings>(lyricsDisplay)
     ..put<CustomCoverStore>(CustomCoverStore());
   configureRuntime?.call(runtime);
+  // 组合根默认依赖：测试可按需在 configureRuntime 里先注入；未注入时补
+  // 一份内存测试实例（不触碰平台目录），与生产「唯一组合根实例」同构。
+  final CacheService cacheService =
+      runtime.maybe<CacheService>() ??
+      CacheService(storage: MemoryCacheStorage());
+  runtime.put<CacheService>(cacheService);
+  if (runtime.maybe<ArtworkCache>() == null) {
+    runtime.put<ArtworkCache>(testArtworkCache(cacheService: cacheService));
+  }
   final container = ProviderContainer(
     overrides: [
       appRuntimeProvider.overrideWithValue(runtime),

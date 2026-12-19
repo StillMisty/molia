@@ -4397,6 +4397,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get downloadsRetryAll => '全部重试';
 
   @override
+  String get downloadsResume => '恢复';
+
+  @override
   String get downloadsRemove => '移除';
 
   @override
@@ -4404,6 +4407,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get downloadStatusQueued => '等待中';
+
+  @override
+  String get downloadStatusPaused => '已暂停';
 
   @override
   String downloadsQueued(int count) {

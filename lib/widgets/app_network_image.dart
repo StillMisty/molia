@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 // flutter_cache_manager 是 cached_network_image 的传递依赖；图片组件需要
 // 直接引用 CacheManager 类型。
 // ignore: depend_on_referenced_packages
@@ -6,6 +7,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../providers/app_providers.dart';
 import '../services/artwork/artwork_cache.dart';
 import '../theme/motion_policy.dart';
 import '../services/covers/local_image_provider.dart';
@@ -19,7 +21,7 @@ import 'molia_mark.dart';
 /// - `file://` 地址（本地下载封面）直接走 [FileImage]，不经过网络缓存；
 /// - 占位 / 失败默认回退到 Molia 标志，调用方可覆盖；
 /// - [borderRadius] 非空时内部做圆角裁剪（避免各处重复 ClipRRect）。
-class AppNetworkImage extends StatelessWidget {
+class AppNetworkImage extends ConsumerWidget {
   const AppNetworkImage({
     super.key,
     required this.url,
@@ -63,35 +65,40 @@ class AppNetworkImage extends StatelessWidget {
   final double? fallbackIconSize;
   final Color? fallbackColor;
 
-  /// 测试可注入自定义 ArtworkCache（默认全局单例）。
+  /// 测试可注入自定义 ArtworkCache；缺省从 `artworkCacheProvider` 取组合根
+  /// 构造的唯一实例。
   final ArtworkCache? artworkCache;
 
   /// 加载失败回调（错误对象原样传出）；在帧后触发，调用方可在其中重建图片。
   final void Function(Object error)? onError;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final imageUrl = url;
     final fallback = fallbackUrl;
     final radius = borderRadius;
+    final ArtworkCache cache = artworkCache ?? ref.read(artworkCacheProvider);
     Widget wrap(Widget child) =>
         radius == null ? child : ClipRRect(borderRadius: radius, child: child);
 
     // 主图缺失：先显示回退图（全局默认封面），没有回退图才用 Molia 标志。
     if (imageUrl == null || imageUrl.isEmpty) {
       if (fallback != null && fallback.isNotEmpty) {
-        return wrap(_buildFor(context, fallback, isFallback: true));
+        return wrap(
+          _buildFor(context, fallback, isFallback: true, cache: cache),
+        );
       }
       return wrap(_fallback(context));
     }
 
-    return wrap(_buildFor(context, imageUrl, isFallback: false));
+    return wrap(_buildFor(context, imageUrl, isFallback: false, cache: cache));
   }
 
   Widget _buildFor(
     BuildContext context,
     String imageUrl, {
     required bool isFallback,
+    required ArtworkCache cache,
   }) {
     // 本地文件（下载封面 / 自定义封面）：FileImage 直读，不经过网络缓存与
     // 省流网关。
@@ -114,18 +121,23 @@ class AppNetworkImage extends StatelessWidget {
         fit: fit,
         errorBuilder: (_, error, _) {
           if (!isFallback) _notifyError(error);
-          return _errorFallback(context, isFallback: isFallback);
+          return _errorFallback(context, isFallback: isFallback, cache: cache);
         },
       );
     }
 
-    final cache = artworkCache ?? ArtworkCache.instance;
     // 启动后 manager 已解析（常态）：直接构建，命中 ImageCache 时同步出帧。
     // 不能无条件走 FutureBuilder——它在 future 身份变化时会回到 waiting 渲染
     // 占位；切歌动画会逐帧重建封面，导致整个动画期间显示深色占位（「切歌黑图」）。
     final manager = cache.managerSync;
     if (manager != null) {
-      return _buildImage(context, imageUrl, manager, isFallback: isFallback);
+      return _buildImage(
+        context,
+        imageUrl,
+        manager,
+        isFallback: isFallback,
+        cache: cache,
+      );
     }
     return FutureBuilder<CacheManager?>(
       // future 由 ArtworkCache 缓存、身份稳定，仅启动早期处于 waiting。
@@ -139,6 +151,7 @@ class AppNetworkImage extends StatelessWidget {
           imageUrl,
           snapshot.data,
           isFallback: isFallback,
+          cache: cache,
         );
       },
     );
@@ -149,6 +162,7 @@ class AppNetworkImage extends StatelessWidget {
     String imageUrl,
     CacheManager? manager, {
     required bool isFallback,
+    required ArtworkCache cache,
   }) {
     final bounds = _decodeBounds(context);
     return CachedNetworkImage(
@@ -173,7 +187,7 @@ class AppNetworkImage extends StatelessWidget {
       placeholder: (_, _) => placeholder ?? _placeholder(context),
       errorWidget: (_, _, error) {
         if (!isFallback) _notifyError(error);
-        return _errorFallback(context, isFallback: isFallback);
+        return _errorFallback(context, isFallback: isFallback, cache: cache);
       },
     );
   }
@@ -222,13 +236,17 @@ class AppNetworkImage extends StatelessWidget {
 
   /// 主图失败时的回退：优先调用方给的 [errorWidget]，否则尝试 [fallbackUrl]，
   /// 最后才是 Molia 标志。回退图失败不会再递归（[isFallback] 守卫）。
-  Widget _errorFallback(BuildContext context, {required bool isFallback}) {
+  Widget _errorFallback(
+    BuildContext context, {
+    required bool isFallback,
+    required ArtworkCache cache,
+  }) {
     final custom = errorWidget;
     if (custom != null) return custom;
     final fallback = fallbackUrl;
     if (!isFallback && fallback != null && fallback.isNotEmpty) {
       // 外层已经做过圆角裁剪，这里不再重复 ClipRRect。
-      return _buildFor(context, fallback, isFallback: true);
+      return _buildFor(context, fallback, isFallback: true, cache: cache);
     }
     return _fallback(context);
   }

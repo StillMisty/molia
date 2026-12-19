@@ -8,7 +8,7 @@ library;
 /// 公共 Downloads 发布器（Android MediaStore）。
 ///
 /// **公共副本是发布副本，不是播放源**：应用目录里的下载文件仍是唯一播放
-/// 取链目标（`DownloadService.localUriFor`），公共目录里的拷贝只让用户在
+/// 取链目标（`LocalMediaLookup`），公共目录里的拷贝只让用户在
 /// 文件管理器 / 其它播放器里能直接看到、导出歌；删除下载时经本端口一并
 /// 删除公共副本，避免残留。
 ///

@@ -18,6 +18,7 @@ import '../../providers/sync_provider.dart';
 import '../../providers/update_provider.dart';
 import '../../services/ai/ai_recommendation_service.dart';
 import '../../services/ai/ai_settings_store.dart';
+import '../../services/artwork/artwork_cache.dart';
 import '../../services/artwork_palette_service.dart';
 import '../../services/audio_focus_settings.dart';
 import '../../services/bili_account_service.dart';
@@ -84,7 +85,8 @@ void wireCoreRuntime(AppRuntime runtime, CoreStacks core) {
   runtime.put<LocalCacheIndexStore>(local.localCacheIndex);
   runtime.put(local.lyricsService);
   runtime.put<CustomCoverStore>(local.customCovers);
-  runtime.put(CacheService.instance);
+  runtime.put<CacheService>(local.cacheService);
+  runtime.put<ArtworkCache>(local.artworkCache);
 
   runtime.put(library.libraryRepository);
   runtime.put(library.playStatisticsRepository);

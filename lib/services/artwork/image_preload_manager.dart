@@ -14,9 +14,15 @@ typedef _PreloadKey = ({String url, int? memCacheWidth});
 
 /// 图片预加载管理器：优先级队列、并发控制与 LRU 去重。
 class ImagePreloadManager {
-  static final ImagePreloadManager _instance = ImagePreloadManager._internal();
-  factory ImagePreloadManager() => _instance;
-  ImagePreloadManager._internal();
+  ImagePreloadManager._(this._artworkCache);
+
+  /// 组合根注入封面缓存时构造独立服务；未注入（旧测试）复用无缓存实例。
+  factory ImagePreloadManager({ArtworkCache? artworkCache}) =>
+      artworkCache == null ? _shared : ImagePreloadManager._(artworkCache);
+
+  static final ImagePreloadManager _shared = ImagePreloadManager._(null);
+
+  final ArtworkCache? _artworkCache;
 
   final Logger _logger = Logger('molia.image_preload_manager');
 
@@ -179,7 +185,13 @@ class ImagePreloadManager {
   Future<void> _loadImage(_PreloadTask task) async {
     if (!task.context.mounted) return;
 
-    final imageProvider = await artworkImageProvider(task.key.url);
+    final cache = _artworkCache;
+    final imageProvider = cache == null
+        ? NetworkImage(
+            task.key.url,
+            headers: ArtworkCache.headersFor(task.key.url),
+          )
+        : await artworkImageProvider(task.key.url, cache: cache);
     if (!task.context.mounted) return;
     final provider = ResizeImage.resizeIfNeeded(
       task.key.memCacheWidth,
@@ -223,9 +235,10 @@ class _PreloadTask {
 
 /// 专辑封面预加载策略
 class AlbumArtPreloadStrategy {
-  AlbumArtPreloadStrategy({this.coverUrlResolver});
+  AlbumArtPreloadStrategy({this.coverUrlResolver, ArtworkCache? artworkCache})
+    : _manager = ImagePreloadManager(artworkCache: artworkCache);
 
-  final ImagePreloadManager _manager = ImagePreloadManager();
+  final ImagePreloadManager _manager;
 
   /// 封面 URL 解析（自定义封面优先）；null = 只用曲目自带 artwork。
   final String? Function(Track? track)? coverUrlResolver;

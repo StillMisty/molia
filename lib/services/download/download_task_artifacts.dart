@@ -1,10 +1,10 @@
-/// 下载任务产物写入器：输出登记与歌词 / 封面边车的唯一写入路径。
+/// 下载任务产物写入器：输出登记与独立歌词 / 封面任务的 sidecar 写入。
 ///
-/// 为什么独立成模块：同一套 sidecar 约定（`lyrics/` 下的 `.lrc` + `.t.lrc`
-/// 翻译、`covers/`）被音频下载与独立的歌词 / 封面下载共用。三条 runner 各写一份
-/// 「先登记期望路径、再写、失败归一」时，改边车命名或孤儿保护策略必然漏一处；
-/// 这里把登记与写入绑成一条路径，runner 只保留自己的基名来源与失败语义
-/// （音频 best-effort；独立分项写失败即 typed failure）。
+/// 为什么独立成模块：输出登记、sidecar 命名 / 写入与独立分项任务
+/// （`partBaseName` → 写 → 分项落库 → 补标签）共用同一套端口；音频事务也经
+/// 同一个 `DownloadOutputRegistry` 登记最终 / 暂存路径，路径约定仍只由
+/// `DownloadFileLayout` 维护一份。独立的歌词 / 封面任务写失败即 typed failure，
+/// 音频 sidecar 的 best-effort（失败为 null）由事务负责。
 ///
 /// 依赖全部经端口注入（活跃输出 / 文件布局 / 记录读写 / 标签补写），写入器
 /// 不持有下载服务，可脱离完整下载链路构造与测试。
@@ -75,7 +75,7 @@ class DownloadResolvedCover {
   final String mimeType;
 }
 
-/// 单个下载任务的产物写入器（由 `DownloadService` 按任务构造）。
+/// 单个分项下载任务的产物写入器（由 `DownloadService` 按任务构造）。
 class DownloadTaskArtifacts {
   DownloadTaskArtifacts({
     required this._outputs,

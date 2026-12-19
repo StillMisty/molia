@@ -47,11 +47,11 @@ class LocalPlaybackChain {
     Track track,
     AudioQuality? quality,
   ) async {
-    final uri = await local.downloadService.localUriFor(
+    final source = await local.localMediaLookup.resolve(
       track,
       quality: quality?.type,
     );
-    if (uri != null) return PlayableStream(uri);
+    if (source != null) return PlayableStream(source.uri);
     return catalog.catalogService.resolve(track, quality: quality);
   }
 
@@ -88,6 +88,7 @@ class LocalPlaybackChain {
     playWithOtherApps: playWithOtherApps,
     audioSession: audioSession,
     recentTrackIds: recentTrackIds,
+    cacheService: local.cacheService,
     // 下一首预载：起播后预热直链（命中取链缓存）+ 音频字节预取到缓存。
     nextTrackPreloader: NextTrackPreloader(
       resolver: resolveSourceStream,
@@ -106,6 +107,21 @@ class LocalPlaybackChain {
     cacheCompletionRecorder: AudioCacheCompletionRecorder(
       onCompleted: (track) =>
           unawaited(local.localCacheIndex.recordCompleted(track)),
+      onFinished: (track, {required completed, cacheFilePath, quality}) {
+        if (cacheFilePath == null) return;
+        if (completed) {
+          unawaited(
+            local.cacheService.markAudioCacheCompleted(
+              filePath: cacheFilePath,
+              sourceKey: track.sourceKey,
+              songId: track.songId,
+              quality: quality,
+            ),
+          );
+        } else {
+          unawaited(local.cacheService.clearAudioCacheWriting(cacheFilePath));
+        }
+      },
     ),
   );
 

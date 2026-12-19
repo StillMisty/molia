@@ -11,7 +11,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../services/cache_service.dart';
 import 'ai_stack.dart';
 import 'catalog_stack.dart';
 import 'desktop_stack.dart';
@@ -72,7 +71,9 @@ void initAfterFirstFrame({
   );
   unawaited(() async {
     // 半成品清扫只可能清理本进程启动前的残留；放在首帧后不影响下载语义。
-    await CacheService.instance.cleanupAudioPartials();
+    // 清扫同时以目录对账缓存目录：登记旧版本遗留完整文件、移除缺失 /
+    // 崩溃遗留的 writing 条目，并通知本地歌曲与本地数据刷新。
+    await local.cacheService.cleanupAudioPartials();
   }());
 
   // 设备本地缓存索引：只做最小装载，让收藏页「本地歌曲」退出加载态。

@@ -123,10 +123,17 @@ void main() {
       settings: DeviceSettings(preferences: prefs),
     );
     await settings.init();
+    final cache = CacheService(
+      settings: DeviceSettings(preferences: prefs),
+      storage: MemoryCacheStorage(),
+    );
     await pump(
       tester,
       const DownloadsAndCachePage(),
-      configure: (scope) => scope.put<DownloadSettings>(settings),
+      configure: (scope) {
+        scope.put<DownloadSettings>(settings);
+        scope.put<CacheService>(cache);
+      },
     );
     await tester.tap(find.byKey(const Key('downloadFilenameTemplateItem')));
     await tester.pumpAndSettle();

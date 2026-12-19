@@ -6,7 +6,7 @@
 /// 破坏（见 `AudioCacheStore.keyForSource`）。
 ///
 /// 播放仍走网络；整个文件落成（`.predl` → 原子改名）后，下一次播放经
-/// `DownloadService.localUriFor` 命中 `file://` —— 桌面同样「听过就有缓存、
+/// `LocalMediaLookup` 命中 `file://` —— 桌面同样「听过就有缓存、
 /// 重播离线」。切歌 / 停止 / 销毁时取消未完成的写入。
 library;
 

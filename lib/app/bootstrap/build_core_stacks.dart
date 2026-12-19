@@ -97,6 +97,7 @@ Future<CoreStacks> buildCoreStacks({
       // handler 只翻译动作；恢复态回落、阶段路由与提交都在会话命令面。
       commands: session,
       artworkBlocked: () => local.dataSaver.blockNetworkArtwork,
+      artworkCache: local.artworkCache,
       // 自定义 → 原始 → 默认封面；本地文件由 handler 按平台转裸路径 / URI。
       coverResolver: local.customCovers.resolution,
     ),

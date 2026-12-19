@@ -35,7 +35,10 @@ class CoverImageIdentity {
   /// 只 `stat()` 取元数据，不读图片字节：启动命中 seed 时整条路径不应再碰
   /// 封面内容。`file://`（下载封面 / 自定义封面）直接看本地文件；网络封面
   /// 看共享封面缓存里的文件。
-  static Future<CoverImageIdentity?> resolve(String url) async {
+  static Future<CoverImageIdentity?> resolve(
+    String url, {
+    ArtworkCache? cache,
+  }) async {
     if (url.isEmpty) return null;
     try {
       if (localFileImageProvider(url) != null) {
@@ -47,7 +50,7 @@ class CoverImageIdentity {
           modifiedMs: stat.modified.millisecondsSinceEpoch,
         );
       }
-      final cached = await ArtworkCache.instance.cachedFileInfo(url);
+      final cached = await cache?.cachedFileInfo(url);
       if (cached == null) return null;
       return CoverImageIdentity(
         url: url,

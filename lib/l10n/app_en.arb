@@ -2502,9 +2502,11 @@
   "downloadsFailedSection": "Failed",
   "downloadsRetry": "Retry",
   "downloadsRetryAll": "Retry all",
+  "downloadsResume": "Resume",
   "downloadsRemove": "Remove",
   "downloadsCancelAll": "Cancel all",
   "downloadStatusQueued": "Waiting",
+  "downloadStatusPaused": "Paused",
   "downloadsQueued": "Added {count} track(s) to the download queue",
   "@downloadsQueued": {
     "placeholders": {

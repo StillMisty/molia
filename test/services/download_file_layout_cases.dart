@@ -234,6 +234,15 @@ void main() {
       '/downloads/A.flac.part',
     );
     expect(
+      DownloadFileLayout.stagingPath('/downloads/A.flac', 't1'),
+      '/downloads/A.flac.t1.part',
+    );
+    expect(
+      DownloadFileLayout.stagingPath('/downloads/A.flac', 't2'),
+      isNot(DownloadFileLayout.stagingPath('/downloads/A.flac', 't1')),
+      reason: '任务唯一 token 避免暂存重名',
+    );
+    expect(
       DownloadFileLayout.lyricsPath('/downloads', 'A'),
       '/downloads/lyrics/A.lrc',
     );

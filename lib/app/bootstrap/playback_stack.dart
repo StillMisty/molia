@@ -162,6 +162,7 @@ Future<PlaybackStack> buildPlaybackStack({
     // 移动端退后台不预取封面（应用内没有展示面）；桌面仍由 AppPresence
     // 管托盘 / 最小化，两条信号互不覆盖。
     mobilePowerPolicy: policy,
+    artworkCache: local.artworkCache,
     // 封面补取：曲目起播无封面时先走本渠道原生取图，失败后按名字跨渠道
     // 严格匹配兜底；省流模式不发请求。取到后原地回写队列曲目。
     artworkResolver: (track) async {

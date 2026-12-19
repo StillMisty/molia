@@ -21,7 +21,7 @@ typedef TrackLyricLoader = Future<LyricsResult?> Function(Track track);
 class LyricsService {
   final Logger _logger = Logger('molia.lyrics_service');
   final List<LyricProvider> _providers;
-  final CacheService _cacheService;
+  final CacheService? _cacheService;
   final LyricsCache _lyricsCache;
   final TrackLyricLoader? _trackLyricLoader;
 
@@ -49,7 +49,7 @@ class LyricsService {
   LyricsService({
     required List<LyricProvider> providers,
     SharedPreferences? prefs,
-    CacheService? cacheService,
+    this._cacheService,
     LyricsCache? lyricsCache,
     this._trackLyricLoader,
     this._networkFallbackAllowed,
@@ -58,8 +58,7 @@ class LyricsService {
   })
     // ignore: prefer_initializing_formals
     : _providers = providers,
-       _lyricsCache = lyricsCache ?? LyricsCache(prefs: prefs),
-       _cacheService = cacheService ?? CacheService.instance;
+       _lyricsCache = lyricsCache ?? LyricsCache(prefs: prefs);
 
   /// 获取歌词（原文 + 可选翻译 / 罗马音 / 逐字）。
   ///
@@ -97,7 +96,9 @@ class LyricsService {
         if (!preferNative) {
           final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
           // TTL 从统一缓存策略读取（0 = 永不过期），修改后无需重启。
-          final ttlDays = await _cacheService.lyricsTtlDays();
+          final ttlDays =
+              await _cacheService?.lyricsTtlDays() ??
+              CacheService.defaultLyricsTtlDays;
           final ttlSeconds = ttlDays * 24 * 60 * 60;
           if (ttlDays <= 0 || now - cached.timestamp < ttlSeconds) {
             _logger.info('从缓存获取歌词: $trackId (来源: ${cached.provider})');

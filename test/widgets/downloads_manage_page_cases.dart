@@ -28,12 +28,16 @@ DownloadTask _queuedTask(int index) => DownloadTask(
   quality: '320k',
 );
 
-/// 只实现管理页需要的命令面：任务分组 + 取消；其它命令不应被页面触发。
+/// 只实现管理页需要的命令面：任务分组 + 取消 / 恢复 / 移除；其它命令不应被页面触发。
 class _FakeDownloads extends DownloadManager {
-  _FakeDownloads(this.queued);
+  _FakeDownloads(this.queued, {List<DownloadTask>? paused})
+    : paused = paused ?? [];
 
   final List<DownloadTask> queued;
+  final List<DownloadTask> paused;
   final List<Track> cancelled = [];
+  final List<DownloadTask> retried = [];
+  final List<DownloadTask> dismissed = [];
   final SnapshotSignal _changes = SnapshotSignal();
 
   @override
@@ -58,8 +62,12 @@ class _FakeDownloads extends DownloadManager {
   Listenable get changes => _changes;
 
   @override
-  DownloadTaskGroups get taskGroups =>
-      (running: const [], queued: List.unmodifiable(queued), failed: const []);
+  DownloadTaskGroups get taskGroups => (
+    running: const [],
+    queued: List.unmodifiable(queued),
+    paused: List.unmodifiable(paused),
+    failed: const [],
+  );
 
   @override
   DownloadManagerState get state => DownloadManagerState(
@@ -74,10 +82,18 @@ class _FakeDownloads extends DownloadManager {
   DownloadTask? taskForTrack(Track track) => null;
 
   @override
-  Future<void> retryTask(DownloadTask task) async {}
+  Future<void> retryTask(DownloadTask task) async {
+    retried.add(task);
+    paused.removeWhere((item) => item.key == task.key);
+    _changes.notify();
+  }
 
   @override
-  void dismissTask(DownloadTask task) {}
+  void dismissTask(DownloadTask task) {
+    dismissed.add(task);
+    paused.removeWhere((item) => item.key == task.key);
+    _changes.notify();
+  }
 
   @override
   void cancelTrack(Track track) {
@@ -136,9 +152,6 @@ class _FakeDownloads extends DownloadManager {
 
   @override
   String defaultQualityFor(Track track) => '320k';
-
-  @override
-  Future<Uri?> localUriFor(Track track, {String? quality}) async => null;
 }
 
 Future<void> _pumpPage(WidgetTester tester, DownloadManager downloads) async {
@@ -238,5 +251,54 @@ void main() {
 
     expect(downloads.cancelled, hasLength(21));
     expect(downloads.queued, isEmpty);
+  });
+
+  testWidgets('暂停任务在任务区显示「已暂停」+ 恢复 / 移除', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final paused = _queuedTask(7)..markPaused();
+    final downloads = _FakeDownloads([], paused: [paused]);
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pumpPage(tester, downloads);
+
+    expect(find.byKey(const Key('downloadsTasksEmpty')), findsNothing);
+    expect(find.byKey(const Key('downloadsTask_wy:7')), findsOneWidget);
+    expect(find.text('Song 7'), findsOneWidget);
+    expect(find.text('已暂停 · 320K'), findsOneWidget);
+
+    final resume = find.byKey(const Key('downloadsPausedResume_wy:7'));
+    final remove = find.byKey(const Key('downloadsPausedRemove_wy:7'));
+    expect(resume, findsOneWidget);
+    expect(remove, findsOneWidget);
+    expect(tester.widget<M3EIconButton>(resume).semanticLabel, '恢复');
+    expect(tester.widget<M3EIconButton>(remove).semanticLabel, '移除');
+
+    await tester.tap(resume);
+    await tester.pumpAndSettle();
+    expect(downloads.retried.map((task) => task.key), ['wy:7']);
+    expect(find.byKey(const Key('downloadsTask_wy:7')), findsNothing);
+    expect(downloads.paused, isEmpty);
+  });
+
+  testWidgets('暂停任务可移除且不触发重试', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final paused = _queuedTask(8)..markPaused();
+    final downloads = _FakeDownloads([], paused: [paused]);
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pumpPage(tester, downloads);
+    await tester.tap(find.byKey(const Key('downloadsPausedRemove_wy:8')));
+    await tester.pumpAndSettle();
+
+    expect(downloads.dismissed.map((task) => task.key), ['wy:8']);
+    expect(downloads.retried, isEmpty);
+    expect(find.byKey(const Key('downloadsTask_wy:8')), findsNothing);
+    expect(find.byKey(const Key('downloadsTasksEmpty')), findsOneWidget);
   });
 }

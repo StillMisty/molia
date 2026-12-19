@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:molia/services/cache_lease_registry.dart';
 import 'package:molia/services/cache_storage_io.dart';
 import 'package:molia/services/cache_types.dart';
 
@@ -123,13 +124,14 @@ void main() {
 
       // 300 字节 > 200：只删最旧的 100 字节即可回到上限；fresh 在
       // protectAge 内（正在写入），即使更旧也不能删。
-      final deleted = await storage.enforceAudioLimit(
+      final result = await storage.enforceAudioLimit(
         dir,
         maxBytes: 200,
         protectAge: const Duration(minutes: 5),
       );
 
-      expect(deleted, 1);
+      expect(result.deleted, const CacheUsage(bytes: 100, count: 1));
+      expect(result.skipped, 0);
       expect(await oldest.exists(), isFalse);
       expect(await middle.exists(), isTrue);
       expect(await fresh.exists(), isTrue);
@@ -145,7 +147,7 @@ void main() {
           maxBytes: 1000,
           protectAge: Duration.zero,
         ),
-        0,
+        const CacheDeleteResult(),
       );
       expect(
         await storage.enforceAudioLimit(
@@ -153,7 +155,7 @@ void main() {
           maxBytes: 0,
           protectAge: Duration.zero,
         ),
-        0,
+        const CacheDeleteResult(),
       );
       expect(
         await storage.enforceAudioLimit(
@@ -161,9 +163,215 @@ void main() {
           maxBytes: 1,
           protectAge: Duration.zero,
         ),
-        0,
+        const CacheDeleteResult(),
       );
       expect(await file.exists(), isTrue);
+    });
+
+    test('租约保护的活动文件跳过淘汰；释放后清理；过期残留半成品仍可淘汰', () async {
+      final dir = '${tempRoot.path}/audio_cache';
+      final protectedTarget = await writeFile(
+        'audio_cache/active',
+        150,
+        age: const Duration(hours: 3),
+      );
+      await writeFile(
+        'audio_cache/active.part',
+        50,
+        age: const Duration(hours: 3),
+      );
+      final stalePart = await writeFile(
+        'audio_cache/old.part',
+        150,
+        age: const Duration(hours: 2),
+      );
+      final idle = await writeFile(
+        'audio_cache/idle',
+        150,
+        age: const Duration(hours: 1),
+      );
+
+      final leases = CacheLeaseRegistry();
+      final lease = leases.acquire(protectedTarget.path);
+      final result = await storage.enforceAudioLimit(
+        dir,
+        maxBytes: 300,
+        protectAge: const Duration(minutes: 5),
+        protection: leases,
+      );
+      expect(result.deleted.count, 2, reason: '删除过期半成品与未受保护的旧文件');
+      expect(result.skipped, 2, reason: '目标与 .part 都受租约保护');
+      expect(result.protectedSkipped, 2);
+      expect(await protectedTarget.exists(), isTrue);
+      expect(await File('${protectedTarget.path}.part').exists(), isTrue);
+      expect(await stalePart.exists(), isFalse);
+      expect(await idle.exists(), isFalse);
+
+      lease.release();
+      final afterRelease = await storage.enforceAudioLimit(
+        dir,
+        maxBytes: 100,
+        protectAge: const Duration(minutes: 5),
+        protection: leases,
+      );
+      expect(afterRelease.protectedSkipped, 0);
+      expect(await protectedTarget.exists(), isFalse);
+    });
+  });
+
+  group('路径保护（租约）', () {
+    test('clear 跳过受保护条目及其半成品，返回删除与跳过明细', () async {
+      final dir = '${tempRoot.path}/audio_cache';
+      final complete = await writeFile('audio_cache/a', 100);
+      final part = await writeFile('audio_cache/a.part', 50);
+      final plain = await writeFile('audio_cache/b', 20);
+      final leases = CacheLeaseRegistry();
+      final lease = leases.acquire(complete.path);
+
+      final blocked = await storage.clear(dir, protection: leases);
+      expect(blocked.deleted, const CacheUsage(bytes: 20, count: 1));
+      expect(blocked.skipped, 2);
+      expect(blocked.protectedSkipped, 2);
+      expect(await complete.exists(), isTrue);
+      expect(await part.exists(), isTrue);
+      expect(await plain.exists(), isFalse);
+
+      lease.release();
+      final cleared = await storage.clear(dir, protection: leases);
+      expect(cleared.deleted, const CacheUsage(bytes: 150, count: 2));
+      expect(cleared.skipped, 0);
+      expect(await complete.exists(), isFalse);
+      expect(await part.exists(), isFalse);
+    });
+
+    test('deleteWhere 跳过受保护半成品，仍清扫其它残留', () async {
+      final dir = '${tempRoot.path}/audio_cache';
+      final activePart = await writeFile('audio_cache/a.part', 100);
+      final stalePart = await writeFile('audio_cache/b.part', 50);
+      final complete = await writeFile('audio_cache/c', 20);
+      final leases = CacheLeaseRegistry();
+      final lease = leases.acquire(activePart.path.replaceFirst('.part', ''));
+
+      final result = await storage.deleteWhere(
+        dir,
+        test: (name) => name.endsWith(audioCachePartSuffix),
+        protection: leases,
+      );
+      expect(result.deleted, const CacheUsage(bytes: 50, count: 1));
+      expect(result.skipped, 1);
+      expect(result.protectedSkipped, 1);
+      expect(await activePart.exists(), isTrue);
+      expect(await stalePart.exists(), isFalse);
+      expect(await complete.exists(), isTrue);
+
+      lease.release();
+      final cleaned = await storage.deleteWhere(
+        dir,
+        test: (name) => name.endsWith(audioCachePartSuffix),
+        protection: leases,
+      );
+      expect(cleaned.deleted, const CacheUsage(bytes: 100, count: 1));
+      expect(await activePart.exists(), isFalse);
+    });
+
+    test('deleteMatching 跳过受保护文件，protectAge 跳过计入 skipped 但不算租约保护', () async {
+      final dir = '${tempRoot.path}/audio_cache';
+      final leased = await writeFile(
+        'audio_cache/ac_a_320k',
+        100,
+        age: const Duration(days: 2),
+      );
+      final fresh = await writeFile(
+        'audio_cache/ac_a_128k',
+        80,
+        age: Duration.zero,
+      );
+      final old = await writeFile(
+        'audio_cache/ac_a_auto',
+        60,
+        age: const Duration(days: 2),
+      );
+      final leases = CacheLeaseRegistry();
+      final lease = leases.acquire(leased.path);
+
+      final result = await storage.deleteMatching(
+        dir,
+        prefix: 'ac_a_',
+        protectAge: const Duration(hours: 1),
+        protection: leases,
+      );
+      expect(result.deleted, const CacheUsage(bytes: 60, count: 1));
+      expect(result.skipped, 2);
+      expect(result.protectedSkipped, 1);
+      expect(await leased.exists(), isTrue);
+      expect(await fresh.exists(), isTrue);
+      expect(await old.exists(), isFalse);
+
+      lease.release();
+      final afterRelease = await storage.deleteMatching(
+        dir,
+        prefix: 'ac_a_',
+        protectAge: Duration.zero,
+        protection: leases,
+      );
+      expect(afterRelease.deleted, const CacheUsage(bytes: 180, count: 2));
+      expect(afterRelease.skipped, 0);
+      expect(await leased.exists(), isFalse);
+      expect(await fresh.exists(), isFalse);
+    });
+
+    test('长度读取失败不阻止 clear / deleteWhere 删除，字节按 0 计', () async {
+      final dir = '${tempRoot.path}/audio_cache';
+      final complete = await writeFile('audio_cache/a', 100);
+      final part = await writeFile('audio_cache/b.part', 50);
+      final failing = IoCacheStorage(
+        audioDirOverride: dir,
+        artworkDirOverride: '${tempRoot.path}/artwork_cache',
+        fileLengthReader: (file) async {
+          throw FileSystemException('长度读取失败', file.path);
+        },
+      );
+
+      final whereResult = await failing.deleteWhere(
+        dir,
+        test: (name) => name.endsWith(audioCachePartSuffix),
+      );
+      expect(whereResult.deleted, const CacheUsage(bytes: 0, count: 1));
+      expect(await part.exists(), isFalse);
+
+      final clearResult = await failing.clear(dir);
+      expect(clearResult.deleted, const CacheUsage(bytes: 0, count: 1));
+      expect(await complete.exists(), isFalse);
+    });
+
+    test('构造时注入的默认保护同样生效', () async {
+      final dir = '${tempRoot.path}/audio_cache';
+      final file = await writeFile('audio_cache/a', 100);
+      final leases = CacheLeaseRegistry();
+      final guarded = IoCacheStorage(audioDirOverride: dir, protection: leases);
+      final lease = leases.acquire(file.path);
+      final result = await guarded.clear(dir);
+      expect(result.skipped, 1);
+      expect(await file.exists(), isTrue);
+      lease.release();
+      expect((await guarded.clear(dir)).deleted.count, 1);
+    });
+  });
+
+  group('touch', () {
+    test('按显式 modifiedAt 刷新 mtime；文件缺失不抛出', () async {
+      final file = await writeFile(
+        'audio_cache/a',
+        10,
+        age: const Duration(days: 2),
+      );
+      final target = DateTime(2030, 1, 2, 3, 4, 5);
+      await storage.touch(file.path, modifiedAt: target);
+      expect(
+        file.lastModifiedSync().millisecondsSinceEpoch,
+        target.millisecondsSinceEpoch,
+      );
+      await storage.touch('${tempRoot.path}/missing');
     });
   });
 

@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/mapping/track_mapper.dart';
 import 'package:molia/domain/models/track.dart';
 import 'package:molia/services/audio_cache_store.dart';
+import 'package:molia/services/cache_lease_registry.dart';
 import 'package:molia/services/cache_storage_io.dart';
+import 'package:path/path.dart' as p;
 
 import '../support/memory_cache_storage.dart';
 
@@ -77,22 +79,50 @@ void main() {
   );
 
   group('命名', () {
-    test('key 默认 quality=auto，特殊字符替换且带哈希后缀（不碰撞）', () {
+    test('key 用稳定 SHA-256 分组前缀 + 质量后缀；空质量回退 auto', () {
+      const wyPrefix =
+          'ac_2dd3bc51c986fb674ca649265c0d752c13b40f6ce1de0880f03e327877bcff71_';
       expect(
         AudioCacheStore.key(sourceKey: 'wy', songId: '123'),
-        'wy_123_auto',
+        '${wyPrefix}auto',
       );
       expect(
         AudioCacheStore.key(sourceKey: 'wy', songId: '123', quality: '320k'),
-        'wy_123_320k',
+        '${wyPrefix}320k',
       );
       expect(
         AudioCacheStore.key(sourceKey: 'wy', songId: '123', quality: '  '),
-        'wy_123_auto',
+        '${wyPrefix}auto',
       );
+      // 同一身份跨调用稳定，不依赖运行时 String.hashCode。
+      expect(
+        AudioCacheStore.key(sourceKey: 'wy', songId: '123', quality: '320k'),
+        AudioCacheStore.key(sourceKey: 'wy', songId: '123', quality: '320k'),
+      );
+    });
+
+    test('长 ID / 特殊字符 / 不同身份不碰撞，文件名安全且不截断匹配', () {
+      final longA = 'x' * 500;
+      final longB = '${'x' * 499}y';
+      final keyLongA = AudioCacheStore.key(sourceKey: 'kw', songId: longA);
+      final keyLongB = AudioCacheStore.key(sourceKey: 'kw', songId: longB);
+      expect(keyLongA, isNot(keyLongB));
+      expect(
+        AudioCacheStore.keyPrefix(sourceKey: 'kw', songId: longA),
+        isNot(AudioCacheStore.keyPrefix(sourceKey: 'kw', songId: longB)),
+      );
+      expect(keyLongA.length, lessThan(255));
+      expect(keyLongA, startsWith('ac_'));
+      expect(keyLongA.contains(':'), isFalse);
+      expect(keyLongA.contains('/'), isFalse);
 
       final special = AudioCacheStore.key(sourceKey: 'lx', songId: 'lx:abc/1');
-      expect(special, startsWith('lx_lx_abc_1_auto_'));
+      expect(
+        special,
+        startsWith(
+          AudioCacheStore.keyPrefix(sourceKey: 'lx', songId: 'lx:abc/1'),
+        ),
+      );
       expect(special.contains(':'), isFalse);
       expect(special.contains('/'), isFalse);
       // 替换前后不同的原串不会映射到同一文件名。
@@ -100,9 +130,28 @@ void main() {
         AudioCacheStore.key(sourceKey: 's', songId: 'a:b'),
         isNot(AudioCacheStore.key(sourceKey: 's', songId: 'a_b')),
       );
+      // 拼接歧义（sourceKey/songId 边界不同）也使用不同摘要。
+      expect(
+        AudioCacheStore.keyPrefix(sourceKey: 'a_b', songId: 'c'),
+        isNot(AudioCacheStore.keyPrefix(sourceKey: 'a', songId: 'b_c')),
+      );
+      // 特殊质量同样用安全文件名且互不碰撞。
+      final weirdQuality = AudioCacheStore.key(
+        sourceKey: 's',
+        songId: 'a',
+        quality: '320:k/1',
+      );
+      expect(weirdQuality.contains(':'), isFalse);
+      expect(weirdQuality.contains('/'), isFalse);
+      expect(
+        weirdQuality,
+        isNot(
+          AudioCacheStore.key(sourceKey: 's', songId: 'a', quality: '320_k_1'),
+        ),
+      );
     });
 
-    test('keyPrefix 与 key 同源：文件名以前缀开头（含哈希后缀路径）', () {
+    test('keyPrefix 与 key 同源：文件名以前缀开头（含特殊字符路径）', () {
       for (final songId in ['123', 'lx:abc/1']) {
         final prefix = AudioCacheStore.keyPrefix(
           sourceKey: 'lx',
@@ -148,18 +197,21 @@ void main() {
     });
 
     test('isCompleteFileName 排除 .part / .predl / .mime（大小写不敏感）', () {
-      expect(AudioCacheStore.isCompleteFileName('kw_1_320k'), isTrue);
-      expect(AudioCacheStore.isCompleteFileName('kw_1_320k.mp3'), isTrue);
+      final name = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: '1',
+        quality: '320k',
+      );
+      expect(AudioCacheStore.isCompleteFileName(name), isTrue);
+      expect(AudioCacheStore.isCompleteFileName('$name.mp3'), isTrue);
       for (final suffix in [
         audioCachePartSuffix,
         audioCachePredownloadSuffix,
         audioCacheMimeSuffix,
       ]) {
-        expect(AudioCacheStore.isCompleteFileName('kw_1_320k$suffix'), isFalse);
+        expect(AudioCacheStore.isCompleteFileName('$name$suffix'), isFalse);
         expect(
-          AudioCacheStore.isCompleteFileName(
-            'kw_1_320k${suffix.toUpperCase()}',
-          ),
+          AudioCacheStore.isCompleteFileName('$name${suffix.toUpperCase()}'),
           isFalse,
         );
       }
@@ -176,13 +228,18 @@ void main() {
       await writeFile(complete, 400);
       await writeFile('$complete$audioCachePartSuffix', 900);
       await writeFile('$complete$audioCacheMimeSuffix', 7);
-      await writeFile('kw_9_flac$audioCachePredownloadSuffix', 500);
+      final flac = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: '9',
+        quality: 'flac',
+      );
+      await writeFile('$flac$audioCachePredownloadSuffix', 500);
 
       expect(await store.files(), {
         complete: 400,
         '$complete$audioCachePartSuffix': 900,
         '$complete$audioCacheMimeSuffix': 7,
-        'kw_9_flac$audioCachePredownloadSuffix': 500,
+        '$flac$audioCachePredownloadSuffix': 500,
       });
       expect(await store.index(), {complete: 400});
     });
@@ -196,7 +253,12 @@ void main() {
       await writeFile(complete, 400);
       await writeFile('$complete$audioCachePartSuffix', 900);
       await writeFile('$complete$audioCacheMimeSuffix', 7);
-      await writeFile('kw_9_flac$audioCachePredownloadSuffix', 500);
+      final flac = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: '9',
+        quality: 'flac',
+      );
+      await writeFile('$flac$audioCachePredownloadSuffix', 500);
 
       expect(
         await store.usageForTrack(sourceKey: 'kw', songId: '9'),
@@ -343,7 +405,12 @@ void main() {
       await writeFile(complete, 400);
       await writeFile('$complete$audioCachePartSuffix', 900);
       await writeFile('$complete$audioCacheMimeSuffix', 7);
-      await writeFile('kw_9_flac$audioCachePredownloadSuffix', 500);
+      final flac = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: '9',
+        quality: 'flac',
+      );
+      await writeFile('$flac$audioCachePredownloadSuffix', 500);
 
       expect(await store.cleanupPartials(), 2);
       expect(
@@ -389,6 +456,234 @@ void main() {
       expect(result.deleted, const CacheUsage(bytes: 200, count: 1));
       expect(result.skipped, 1);
       expect(await namesIn(audioDir()), [writing]);
+    });
+
+    test('clearForTrack 跳过租约保护文件，释放后可清理且不误伤其他曲目', () async {
+      final a = track(id: 'a');
+      final b = track(id: 'b');
+      final keyA320 = AudioCacheStore.keyForTrack(a, quality: '320k');
+      final keyAFlac = AudioCacheStore.keyForTrack(a, quality: 'flac');
+      final keyB = AudioCacheStore.keyForTrack(b, quality: '320k');
+      await writeFile(keyA320, 100);
+      await writeFile(keyAFlac, 200);
+      await writeFile(keyB, 300);
+
+      final lease = store.leases.acquire('${audioDir()}/$keyA320');
+      final blocked = await store.clearForTrack(sourceKey: 'kw', songId: 'a');
+      expect(blocked.deleted, const CacheUsage(bytes: 200, count: 1));
+      expect(blocked.skipped, 1);
+      expect(blocked.protectedSkipped, 1);
+      expect(await namesIn(audioDir()), [keyA320, keyB]..sort());
+
+      lease.release();
+      final cleared = await store.clearForTrack(sourceKey: 'kw', songId: 'a');
+      expect(cleared.deleted, const CacheUsage(bytes: 100, count: 1));
+      expect(cleared.skipped, 0);
+      expect(await namesIn(audioDir()), [keyB]);
+    });
+
+    test('长 ID / 相似前缀曲目按曲目清理互不误删', () async {
+      final longA = 'x' * 300;
+      final longB = '${'x' * 299}y';
+      final keyA = AudioCacheStore.key(sourceKey: 'kw', songId: longA);
+      final keyB = AudioCacheStore.key(sourceKey: 'kw', songId: longB);
+      await writeFile(keyA, 100);
+      await writeFile(keyB, 200);
+
+      final result = await store.clearForTrack(sourceKey: 'kw', songId: longA);
+      expect(result.deleted, const CacheUsage(bytes: 100, count: 1));
+      expect(result.skipped, 0);
+      expect(await namesIn(audioDir()), [keyB]);
+      expect(
+        await store.usageForTrack(sourceKey: 'kw', songId: longB),
+        const CacheUsage(bytes: 200, count: 1),
+      );
+    });
+
+    test('cleanupPartials 跳过租约保护的活动半成品，保留残留清扫能力', () async {
+      final active = AudioCacheStore.key(sourceKey: 'kw', songId: 'active');
+      final stalePart = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: 'stale',
+        quality: '320k',
+      );
+      final stalePredl = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: 'stale',
+        quality: 'flac',
+      );
+      await writeFile(
+        '$active$audioCachePartSuffix',
+        900,
+        age: const Duration(days: 1),
+      );
+      await writeFile(
+        '$stalePart$audioCachePartSuffix',
+        500,
+        age: const Duration(days: 2),
+      );
+      await writeFile(
+        '$stalePredl$audioCachePredownloadSuffix',
+        400,
+        age: const Duration(days: 2),
+      );
+
+      final lease = store.leases.acquire('${audioDir()}/$active');
+      final result = await store.cleanupPartialsResult();
+      expect(result.deleted, const CacheUsage(bytes: 900, count: 2));
+      expect(result.skipped, 1);
+      expect(result.protectedSkipped, 1);
+      expect(await namesIn(audioDir()), ['$active$audioCachePartSuffix']);
+
+      lease.release();
+      expect(await store.cleanupPartials(), 1);
+      expect(await namesIn(audioDir()), isEmpty);
+    });
+
+    test('leaseHitPathForTrack 先登记租约再探测：未命中释放，命中期间清理跳过', () async {
+      final t = track(qualities: const [AudioQuality(type: '320k')]);
+      final name = AudioCacheStore.keyForTrack(t, quality: '320k');
+      final path = '${audioDir()}/$name';
+      final leaseDuringProbe = <bool>[];
+      Future<bool> probe(String candidate) async {
+        leaseDuringProbe.add(store.leases.isProtected(path));
+        return File(candidate).exists();
+      }
+
+      final missingTrack = track(
+        id: 'missing',
+        qualities: const [AudioQuality(type: '320k')],
+      );
+      expect(
+        await store.leaseHitPathForTrack(
+          missingTrack,
+          quality: '320k',
+          fileExists: probe,
+        ),
+        isNull,
+      );
+      expect(store.leases.activeLeaseCount, 0, reason: '未命中不持有租约');
+
+      await writeFile(name, 400);
+      leaseDuringProbe.clear();
+      final hit = await store.leaseHitPathForTrack(
+        t,
+        quality: '320k',
+        fileExists: probe,
+      );
+      expect(hit, isNotNull);
+      expect(hit!.path, path);
+      expect(leaseDuringProbe, everyElement(isTrue), reason: '探测前已持租约');
+      expect(store.leases.isProtected(path), isTrue);
+      expect(store.leases.isProtected('$path$audioCachePartSuffix'), isTrue);
+      expect(store.leases.isProtected('$path$audioCacheMimeSuffix'), isTrue);
+
+      final blocked = await store.clearForTrack(sourceKey: 'kw', songId: 'a');
+      expect(blocked.deleted.count, 0);
+      expect(blocked.skipped, 1);
+      expect(blocked.protectedSkipped, 1);
+      expect(File(path).existsSync(), isTrue);
+
+      hit.lease.release();
+      expect(store.leases.activeLeaseCount, 0);
+
+      // 有同名 .part：不算命中，租约也必须释放。
+      await writeFile('$name$audioCachePartSuffix', 100);
+      expect(
+        await store.leaseHitPathForTrack(
+          t,
+          quality: '320k',
+          fileExists: fileExists,
+        ),
+        isNull,
+      );
+      expect(store.leases.activeLeaseCount, 0);
+    });
+
+    test('受保护路径归一化：边车后缀与绝对路径差异统一 O(1) 匹配', () {
+      final dir = '${tempRoot.path}/audio_cache';
+      final base = p.join(dir, 'ac_123');
+      final protected = normalizeProtectedCachePaths([
+        '$dir//nested/../ac_123.part',
+        '$dir/ac_456.mime',
+      ]);
+      expect(protected, {base, p.join(dir, 'ac_456')});
+      expect(isCachePathProtectedBy(base, protected), isTrue);
+      expect(
+        isCachePathProtectedBy(
+          '$dir/./ac_123$audioCachePredownloadSuffix',
+          protected,
+        ),
+        isTrue,
+      );
+      expect(
+        isCachePathProtectedBy('$dir//ac_123$audioCacheMimeSuffix', protected),
+        isTrue,
+      );
+      expect(isCachePathProtectedBy('$dir/ac_456', protected), isTrue);
+      expect(isCachePathProtectedBy('$dir/ac_456.predl', protected), isTrue);
+      expect(isCachePathProtectedBy('$dir/ac_999', protected), isFalse);
+
+      final registry = CacheLeaseRegistry();
+      final lease = registry.acquire('$dir//./ac_123.part');
+      expect(registry.isProtected(base), isTrue);
+      expect(registry.isProtected('$dir/ac_123$audioCacheMimeSuffix'), isTrue);
+      expect(registry.snapshotProtectedPaths(), {base});
+      lease.release();
+      expect(registry.isProtected(base), isFalse);
+    });
+
+    test('写入提交后命中：租约覆盖目标与半成品，释放后完整文件可命中', () async {
+      final t = track(qualities: const [AudioQuality(type: '320k')]);
+      final name = AudioCacheStore.keyForTrack(t, quality: '320k');
+      final target = '${audioDir()}/$name';
+      final part = '$target$audioCachePartSuffix';
+      final lease = store.leases.acquire(target);
+
+      await writeFile('$name$audioCachePartSuffix', 400, age: Duration.zero);
+      expect(store.leases.isProtected(part), isTrue);
+      expect(store.leases.isProtected('$target$audioCacheMimeSuffix'), isTrue);
+      final blockedCleanup = await store.cleanupPartialsResult();
+      expect(blockedCleanup.skipped, 1);
+      expect(File(part).existsSync(), isTrue);
+
+      // 写者原子改名落成后释放租约：完整文件可命中。
+      await File(part).rename(target);
+      lease.release();
+      expect(
+        await store.hitPathForTrack(t, quality: '320k', fileExists: fileExists),
+        target,
+      );
+      expect(store.leases.isProtected(target), isFalse);
+    });
+  });
+
+  group('访问刷新（touch）', () {
+    test('同一路径在节流窗口内只刷新一次，窗口后可再次刷新', () async {
+      var now = DateTime.now();
+      final timed = AudioCacheStore(storage: storage, clock: () => now);
+      final name = AudioCacheStore.key(sourceKey: 'kw', songId: 'touch');
+      final file = await writeFile(name, 100, age: const Duration(days: 2));
+      final old = file.lastModifiedSync();
+
+      await timed.touch('${audioDir()}/$name');
+      final firstTouch = file.lastModifiedSync();
+      expect(firstTouch.isAfter(old), isTrue);
+
+      await file.setLastModified(old);
+      now = now.add(const Duration(minutes: 1));
+      await timed.touch('${audioDir()}/$name');
+      expect(file.lastModifiedSync(), old, reason: '节流窗口内的重复命中不应重复写 mtime');
+
+      now = now.add(const Duration(minutes: 5));
+      await timed.touch('${audioDir()}/$name');
+      expect(file.lastModifiedSync().isAfter(old), isTrue);
+    });
+
+    test('文件不存在 / 存储失败不抛出（不阻塞播放与下载）', () async {
+      await store.touch('${audioDir()}/missing');
+      final noFs = AudioCacheStore(storage: MemoryCacheStorage());
+      await noFs.touch('/missing');
     });
   });
 }

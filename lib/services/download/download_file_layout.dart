@@ -124,6 +124,11 @@ class DownloadFileLayout {
   /// 半成品路径（`.part` 后缀；完成后原子改名成 [audioPath]）。
   static String partPath(String audioPath) => '$audioPath$downloadPartSuffix';
 
+  /// 同目录暂存路径：带任务唯一 [token]，仍以 `.part` 结尾，启动清扫按既有
+  /// 后缀识别；sidecar 与音频共用同一命名规则，改名前不污染最终路径。
+  static String stagingPath(String finalPath, String token) =>
+      '$finalPath.$token$downloadPartSuffix';
+
   /// 歌词路径（`lyrics/` 子目录，长期存储）；翻译边车由
   /// `translationLyricPathOf` 从本路径派生。
   static String lyricsPath(String root, String base) =>

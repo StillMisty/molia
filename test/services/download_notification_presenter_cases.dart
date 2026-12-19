@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:molia/data/downloads/download_notifications.dart';
 import 'package:molia/domain/models/track.dart';
 import 'package:molia/services/download/download_notification_presenter.dart';
 import 'package:molia/services/download/download_settings.dart';
@@ -180,4 +181,149 @@ void main() {
     presenter.endBatch();
     expect(port.methods.last, 'stop');
   });
+
+  test('并发单任务：通知 id 独立，进度节流与收尾互不影响', () {
+    presenter.startTask('kw:1', makeTrack(title: '一'));
+    presenter.startTask('tx:2', makeTrack(title: '二'));
+    expect(port.events.map((event) => event.id), ['track:kw:1', 'track:tx:2']);
+
+    presenter.reportProgress('kw:1', 10, 100);
+    presenter.reportProgress('tx:2', 20, 200);
+    final updates = updatesOf(port);
+    expect(updates.map((event) => event.id), ['track:kw:1', 'track:tx:2']);
+    expect(updates.map((event) => event.progress), [10, 20]);
+
+    // kw 的节流窗口不影响 tx 的进度。
+    presenter.reportProgress('kw:1', 30, 100);
+    expect(updatesOf(port), hasLength(2));
+    now += 600;
+    presenter.reportProgress('kw:1', 40, 100);
+    expect(updatesOf(port), hasLength(3));
+
+    presenter.stopTask('kw:1');
+    expect(port.methods.last, 'stop');
+    expect(port.events.last.id, 'track:kw:1');
+    presenter.reportProgress('kw:1', 50, 100);
+    expect(updatesOf(port), hasLength(3), reason: '收尾后迟到进度不复活通知');
+    presenter.stopTask('tx:2');
+    expect(port.events.last.id, 'track:tx:2');
+  });
+
+  test('并发批量任务：同批多任务共享批量上下文，收尾只收一次', () {
+    expect(presenter.beginBatch(3), isTrue);
+    presenter.enterBatch(
+      index: 1,
+      key: 'kw:1',
+      track: makeTrack(title: '一'),
+    );
+    presenter.enterBatch(
+      index: 2,
+      key: 'tx:2',
+      track: makeTrack(title: '二'),
+    );
+    expect(port.events.first.method, 'start');
+    expect(port.events.first.id, 'batch');
+    expect(port.events.last.method, 'update');
+    expect(port.events.last.id, 'batch');
+    expect(port.events.last.index, 2);
+
+    // 两个批内任务都在跑：进度都路由到批量通知，单任务收尾被抑制。
+    presenter.reportProgress('kw:1', 100, 1000);
+    now += 600;
+    presenter.reportProgress('tx:2', 200, 2000);
+    final batchUpdates = [
+      for (final event in updatesOf(port))
+        if (event.id == 'batch') event,
+    ];
+    expect(
+      batchUpdates.map((event) => event.progress),
+      containsAll([100, 200]),
+    );
+    presenter.stopTask('kw:1');
+    presenter.stopTask('tx:2');
+    expect(port.methods.where((method) => method == 'stop'), isEmpty);
+
+    presenter.endBatch();
+    expect(
+      port.events.where(
+        (event) => event.method == 'stop' && event.id == 'batch',
+      ),
+      hasLength(1),
+    );
+    final count = port.events.length;
+    presenter.reportProgress('kw:1', 300, 1000);
+    presenter.stopTask('kw:1');
+    expect(port.events.length, count, reason: '收尾后的迟到事件被忽略');
+
+    expect(presenter.beginBatch(1), isTrue);
+    presenter.enterBatch(index: 1, key: 'kw:3', track: makeTrack());
+    presenter.endBatch();
+    expect(
+      port.events.where(
+        (event) => event.method == 'stop' && event.id == 'batch',
+      ),
+      hasLength(2),
+    );
+  });
+
+  test('通知端口同步 / 异步抛错一律 no-op，不向上抛出', () async {
+    final throwing = _ThrowingNotifications();
+    final safe = DownloadNotificationPresenter(
+      notifications: throwing,
+      clock: () => now,
+    );
+    expect(() => safe.startTask('kw:1', makeTrack()), returnsNormally);
+    expect(() => safe.reportProgress('kw:1', 10, 100), returnsNormally);
+    expect(() => safe.stopTask('kw:1'), returnsNormally);
+    expect(() => safe.beginBatch(2), returnsNormally);
+    expect(
+      () => safe.enterBatch(index: 1, key: 'kw:2', track: makeTrack()),
+      returnsNormally,
+    );
+    expect(() => safe.reportProgress('kw:2', 10, 100), returnsNormally);
+    expect(() => safe.endBatch(), returnsNormally);
+    await Future<void>.delayed(Duration.zero);
+    expect(throwing.calls, greaterThan(0));
+  });
+}
+
+class _ThrowingNotifications extends FakeDownloadNotifications {
+  _ThrowingNotifications() : super(supported: true);
+
+  int calls = 0;
+
+  @override
+  Future<void> start({
+    required String id,
+    required String title,
+    String subtitle = '',
+    int? index,
+    int? total,
+    int? progress,
+    int? max,
+    DownloadNotificationChannel channel = DownloadNotificationChannel.downloads,
+  }) {
+    calls++;
+    throw StateError('sync start failure');
+  }
+
+  @override
+  Future<void> update({
+    required String id,
+    String? title,
+    String? subtitle,
+    int? index,
+    int? total,
+    int? progress,
+    int? max,
+  }) {
+    calls++;
+    return Future.error(StateError('async update failure'));
+  }
+
+  @override
+  Future<void> stop(String id) {
+    calls++;
+    throw StateError('sync stop failure');
+  }
 }
