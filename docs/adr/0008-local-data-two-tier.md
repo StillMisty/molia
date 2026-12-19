@@ -19,7 +19,7 @@
    （`{sourceKey}:{songId}` 复合 id）当 songId 写缓存文件名
    （`kw_kw:…_320k_<hash>`），而所有读取路径按 `TrackId.id`（raw songId）
    的前缀 `kw_…_` 查找——写入侧与读取侧永不同名。于是「缓存 = 已下载」整条链
-   （信息页状态、弹层标记、转存、`localUriFor` 离线取链、本地歌曲缓存行）
+   （信息页状态、弹层标记、转存、`LocalMediaLookup` 离线取链、本地歌曲缓存行）
    全部静默失效，用户看到的是「播放完歌曲后单曲缓存页仍显示无缓存」。
 2. **同一批数据被两个面各说各话**：信息页拆成「下载」行（只看下载记录 +
    音频缓存）与「缓存」行（四项缓存占用），下载弹层的歌词 / 封面行只认下载
@@ -54,7 +54,7 @@
 6. **桌面端也「听过就有缓存」**：播放侧不能边播边缓存的平台
    （`platformSupportsAudioCaching` 为假）由 `PlayingTrackCacheWriter` 起播后
    后台下载当前曲目字节（`platformSupportsAudioPrefetch`，IO 非 Web；
-   `.predl` → 原子改名 → LRU），播放仍走网络，重播经 `localUriFor` 命中
+   `.predl` → 原子改名 → LRU），播放仍走网络，重播经 `LocalMediaLookup` 命中
    `file://`；与移动端 LockCaching 互斥（同一文件不双写），省流 / 开关 / 上限
    规则共用。
 
@@ -79,7 +79,7 @@
 
 ## 取舍
 
-- **缓存命中仍会离线可播**（`localUriFor` 回退）与**转存不触网**保留 #22 的
+- **缓存命中仍会离线可播**（`LocalMediaLookup` 回退）与**转存不触网**保留 #22 的
   用户价值，只改呈现与词表：不把易失副本说成「已下载」。
 - **代价是多一次目录列举 / prefs 读**：`load` 用一次 `audioCacheIndex` 列举
   完成「占用 + 命中音质」，不作 N 次文件探测。
@@ -163,3 +163,78 @@
 - 字节预取（`audio_predownload_io.dart`）按目标路径去重，并在改名落位前复查
   目标文件 / `.part`：播放侧已经接手同一文件时删掉自己的 `.predl`，不与
   `.part` 并存，也不覆盖刚写好的完整缓存。
+
+## 2026-12-19 修订：稳定缓存身份、活跃租约与访问刷新
+
+缓存文件命名由 `{sourceKey}_{songId}_{quality}` 收敛为
+`ac_<sha256(json([sourceKey, songId]))>_<quality>`：曲目身份用完整 SHA-256 摘要
+分组（质量作为可变体后缀，特殊字符 / 过长质量改用摘要后缀），写入、读取与按曲目
+清理共用同一组入口，不再依赖 `String.hashCode` 或截断前缀。旧命名不迁移，旧文件
+无法被任何读取路径命中（缓存是易失数据）。
+
+新增 `CacheLeaseRegistry` 保护活跃缓存：播放缓存源、桌面预下载 / 当前曲目缓存写入
+与下载命中拷贝在写入 / 拷贝前登记租约，完成 / 失败 / 取消后释放；分区清空、单曲
+清理、半成品清扫与 LRU 淘汰跳过受保护文件并返回 `CacheDeleteResult`
+（`skipped` / `protectedSkipped`），`protectAge` 只作兜底。缓存命中用于播放或下载
+拷贝时刷新条目最近访问时间（同路径节流，可注入时钟，失败不阻塞），LRU 淘汰按真实
+访问后的 mtime 执行。细节见 `docs/architecture.md` 与
+`lib/services/cache_lease_registry.dart` / `lib/services/audio_cache_store.dart`。
+
+## 2026-12-19 修订：下载事务与提交清单
+
+下载音频任务收口到 `lib/services/download/download_transaction.dart`：音频、歌词、
+翻译边车与封面先写同目录带任务唯一 token 的 `.part` 暂存（启动 `.part` 清扫可
+识别），标签在暂存音频上嵌入；构建最终记录后用清单 journal（最终记录 + 暂存→最终
+rename 对）作为提交点，提交段不可取消，按清单幂等 rename 后落库并清 marker。
+提交段失败回滚已 rename 文件、暂存与 marker；回滚不完整时保留 marker 供启动恢复
+补完 rename 再落库。旧平铺 `DownloadedTrack` marker 继续可读、可恢复；同 key 已有
+音频记录仍只清 marker。公共目录发布移到落库之后，best-effort 成功才更新记录
+`publicUri`，失败 / 取消不产生半记录，崩溃窗口由补发布回收。细节见
+`docs/architecture.md` 与 `lib/services/download/download_transaction.dart`。
+
+
+## 2026-12-19 修订：设备本地缓存目录与去单例接线
+
+缓存目录与索引的事实源进一步收口，并移除运行期单例：
+
+- **新增 drift 表 `cache_entries`**（`schemaVersion = 5`，`from4To5` 建表，
+  快照 `drift_schemas/molia/drift_schema_v5.json`）：设备本地物理缓存条目
+  （`partition` / `fileName` / `bytes` / `state = ready|writing` / `createdAt` /
+  `lastAccessAt` + 可选 `sourceKey` / `songId` / `quality`，主键
+  `(partition, fileName)`）。与 `local_cache_index` 同属本机派生数据：没有 sync
+  版本三列、不写同步日志、不参与全库最大戳扫描与完整备份；迁移不回填。
+- **窄端口与仓库**：`CacheCatalogPersistence`（领域端口）+ `CacheCatalogEntry`
+  （领域模型）+ `CacheCatalogRepository`（drift 实现）+ `CacheCatalog`
+  （内存视图 / 写串行 / 分区对账替换）。`AudioCacheStore` / `CacheService` 可注入
+  `CacheCatalog`；未注入的无 DB 单测保留目录列举兼容路径，生产组合根必须注入
+  drift 仓库。
+- **目录作为音频缓存主查询来源**：`audioCacheIndex` / `usageForTrack` /
+  `cachedQualities` / `TrackLocalDataService.loadMany` / 本地歌曲缓存行只读
+  catalog 的 `ready` 条目，不再每次全目录列举。写者启动登记 `writing` 半成品
+  条目，完成事件在文件原子落位后转 `ready`（记录字节数与曲目身份），失败 /
+  取消 / 超时清除 `writing`；启动首帧后清扫半成品并做一次低优先级对账（登记
+  旧版本完整文件、外部删文件缺失自愈、提升状态滞后的 writing 并移除崩溃遗留
+  writing），手动「核对本地缓存」也先对账目录。只有完整文件计入缓存占用 /
+  命中音质，半成品与 `.mime` 边车按 `writing` 单独统计。
+- **`LocalCacheIndexStore` 保留展示元数据快照**：仍是本机确认写完曲目的展示
+  快照（失败保留已有行、加载态、500 行上限、手动核对语义不变），但成员判定
+  与对账改由注入的 `CacheCatalog`（或缓存服务返回的目录索引）提供，不再自己
+  依赖目录扫描；`LocalSongsCollection` 消费同一目录查询结果，避免双事实源。
+- **移除 `CacheService.instance` / `attachLyricsCache` 与
+  `ArtworkCache.instance`**：`buildLocalDataStack` 构造唯一 `CacheService`
+  （显式注入 `LyricsCache.appSupport()`、drift 缓存目录、存储与设置）与唯一
+  `ArtworkCache`（共享同一 `CacheService`、注入省流网关），经
+  `LocalDataStack` / `AppRuntime` 显式注入 `LyricsService`、`DownloadService`、
+  `LocalMediaLookup`、`CacheAudioPredownloader`、`LocalPlaybackChain`、
+  `TrackLocalDataService`、`CoverImageFetcher`、`ArtworkPaletteService`、
+  `PlaybackObserver` 与系统媒体会话；UI 通过
+  `cacheServiceProvider` / `artworkCacheProvider` 消费同一实例。构造函数不再
+  以 `.instance` 作缺省值，测试显式构造或注入临时 / 内存实例；封面管理器、
+  ImageProvider 快捷入口与系统媒体会话封面本地化全部改为显式传入依赖。
+- **影响**：`lib/data/molia_database.dart`（v5 表 / 迁移）、
+  `lib/data/cache_catalog_repository.dart`、`lib/domain/models/cache_catalog.dart`、
+  `lib/domain/ports/cache_catalog.dart`、`lib/services/cache_catalog.dart`、
+  `lib/services/audio_cache_store.dart`、`lib/services/cache_service.dart`、
+  `lib/services/local_cache_index_store.dart`、`lib/playback/*`、
+  `lib/services/artwork/*`、`lib/services/covers/*`、`lib/services/artwork_palette_service.dart`、
+  `lib/app/bootstrap/*`、`lib/providers/app_providers.dart`、`docs/architecture.md`。

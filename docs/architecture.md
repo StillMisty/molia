@@ -763,11 +763,14 @@
   排除回环 / link-local / zone，私网优先排序；过滤判定
   `isRoutablePeerAddress` 与服务 / 传输共用）是地址列表、附近设备探测与探测
   `addrs` 候选的同一口径。
-  主库 schema（drift，`schemaVersion = 4`，库文件 `molia_database_v2.sqlite`；
+  主库 schema（drift，`schemaVersion = 5`，库文件 `molia_database_v2.sqlite`；
   旧 `molia_database.sqlite` 保留但不读、不迁移）含播放会话两表
   （`playback_session_payloads` / `playback_session_cursors`）、
-  设备本地缓存索引 `local_cache_index`（只存本机确认写完的音频缓存曲目，
-  不参与同步 / 同步日志 / 全库最大戳扫描，展示前仍实时扫描缓存目录）、
+  设备本地缓存索引 `local_cache_index`（只存本机确认写完的音频缓存曲目展示
+  元数据，不参与同步 / 同步日志 / 全库最大戳扫描；成员判定不再自己扫目录）、
+  设备本地缓存目录 `cache_entries`（各缓存分区实际落盘条目的物理目录：
+  分区 / 文件名 / 字节 / `ready|writing` / 时间戳 / 可选曲目身份；同样不参与
+  同步、同步日志、备份与全库最大戳扫描）、
   `playlists.syncId` / 行级
   `versionPhysical + versionCounter + deviceId` / `sync_tombstones`（版本三列 +
   真实删除时间）/ `sync_known`（已知版本登记）/ `play_events`（syncKey +
@@ -1164,12 +1167,13 @@
 
 ### 本地下载（downloads）
 
-`lib/services/download/download_service.dart` 是单曲下载的唯一编排实现
-（下载一首 / 一批：取链 / 缓存拷贝 / 分项 / 标签 / 发布 / 落库），
-`download_queue.dart` 是任务队列（严格串行 FIFO / 去重 / 取消 / 重试 /
-进度通道）；组合根（`lib/app/bootstrap/local_data_stack.dart`）注入取链 / 取词 /
-取图 / 缓存 / 设置与省流上限；任务队列、命名 / 放置、任务产物、记录装配、记录写入、文件维护、提交
-日志与通知 presenter 是独立 module（见下）：
+`lib/services/download/download_service.dart` 是下载的对外入口（记录 / 队列
+快照、命令入口、初始化与恢复、删除下载、文件维护），单任务执行与本地文件
+写入拆到独立模块；`download_queue.dart` 是任务队列（严格串行 FIFO / 去重 /
+取消 / 重试 / 进度通道）；组合根（`lib/app/bootstrap/local_data_stack.dart`）
+注入取链 / 取词 / 取图 / 缓存 / 设置与省流上限；任务执行、本地文件、公共
+发布、命名 / 放置、任务产物、记录装配、记录写入、文件维护、提交日志与通知
+presenter 是独立 module（见下）：
 
 - **状态面**：记录 / 队列 / 命令面 / 请求 / 设置都是「快照 + `changes`」形态
   （ADR-0041）：UI watch 快照（记录列表、任务结构、能力位、设置开关），命令与
@@ -1181,7 +1185,22 @@
   `unsupported`）；曲目菜单 / 分享 / 本地数据页（音频 + 歌词 + 封面）/ 批量
   管理只表达请求并按类型化结果渲染，资格规则、等待方式与失败文案不再散在
   调用点。下载队列、记录与文件布局仍是既有管道。
-- **模块拆分**：`DownloadService` 只做编排，各 module 各有一份唯一实现——
+- **模块拆分**：`DownloadService` 只做入口与维护，各 module 各有一份唯一实现——
+  `lib/services/download/download_task_runner.dart`（单任务执行：取链 / 缓存
+  租约拷贝与 touch / 网络流与进度 / 分项解析 / 调用下载事务 / 通知 per-task
+  启停；不持有 `DownloadService`，协作者显式注入，对外 `run` /
+  `cancelRunning` / `cancelAll`）、
+  `lib/services/download/download_transaction.dart`（音频下载事务：全部产物
+  写同目录带唯一 token 的 `.part` 暂存 → 暂存音频上嵌标签 → 装配最终记录 →
+  写提交清单 → 清单驱动幂等 rename → 落库 → 落库后 best-effort 公共发布并
+  更新 `publicUri`；提交点前取消清理暂存、提交段忽略取消，失败回滚或保留
+  marker；`DownloadTransactionRecovery` 在启动时恢复旧 marker 与清单）、
+  `lib/services/download/download_local_library.dart`（本地文件串行写路径：
+  手动导入 / 扫描端口 `LocalScanTarget` / 标签刷新 / 缺文件标记 / 重定位；
+  依赖 `LocalWriteGate` / `DownloadRecordStore` / `DownloadStorage` /
+  `DownloadRecordAssembler` / `ensureReady` 显式注入，不反向依赖服务）、
+  `lib/services/download/download_public_publisher.dart`（公共 Downloads 副本
+  发布 / 回收与音频 MIME 映射；音频下载完成与补发布 / 删除共用）、
   `lib/services/download/download_records.dart`（记录只读面：记录表 / 排序
   列表 / `initialized` / `supported` / `revision` 的唯一持有者；收藏、单曲
   本地数据与分享只依赖它，下载进度不经过这里）、
@@ -1190,40 +1209,44 @@
   残留 marker；不是 `ChangeNotifier`，读模型仍是 `DownloadRecords`）、
   `lib/services/download/download_manager.dart`（命令面：管理页 / 本地数据页 /
   分享 / 导入使用的窄接口，只含任务与下载命令，唯一实现是 `DownloadService`）、
+  `lib/services/local_media_lookup.dart`（本地可直接播放副本解析：下载 / 导入
+  记录（文件存在）优先，其次完整音频缓存（显式 → 偏好 → 可用音质去重保序，
+  零字节 / 半成品不命中，命中 fire-and-forget 刷新 LRU）；只依赖注入的
+  `DownloadRecords` / `ensureReady` / `DownloadStorage` / `CacheService` /
+  偏好音质回调，不依赖 `DownloadService`；播放取链与后续本地数据页共用）、
   `lib/services/download/download_maintenance.dart`（文件维护面：目录展示 /
   `.part` 清扫 / 孤儿回收 / 补发布的窄接口，唯一实现也是 `DownloadService`；
   与命令面分开注册，页面按需读取）、
   `lib/services/download/download_queue.dart`（下载任务队列：`DownloadTask`
   进度 / 状态、单 worker FIFO、同 key 去重、排队 / 运行取消、失败保留重试；
   不持久化、无跨重启恢复）、
-  `lib/services/download/download_journal.dart`（提交日志：rename 前写 pending、
-  启动恢复音频记录；详见下文「下载提交日志 / 崩溃恢复」）、
+  `lib/services/download/download_journal.dart`（提交日志：清单格式
+  `record + renames` 与旧平铺 `DownloadedTrack` 格式共存，写失败在 rename
+  前中止；详见下文「下载提交日志 / 崩溃恢复」）、
   `lib/services/download/download_file_layout.dart`（命名 / 放置：文件名模板 →
   基名 → sanitize → 磁盘与记录双重查重的 ` (2)` 去重 → 音频 / `.part` /
-  `lyrics/` + `.t.lrc` 翻译边车 / `covers/` 路径约定与 sidecar 写入回滚 →
-  扩展名推断（B 站 `.m4s` 音频归一为 `.m4a`） → 记录引用文件集，删除 / 失败清理 / 孤儿判定共用）、
+  同目录唯一暂存 `stagingPath` / `lyrics/` + `.t.lrc` 翻译边车 / `covers/`
+  路径约定与 sidecar 写入回滚 → 扩展名推断（B 站 `.m4s` 音频归一为 `.m4a`）
+  → 记录引用文件集，删除 / 失败清理 / 孤儿判定共用）、
   `lib/services/download/download_task_artifacts.dart`（任务产物：活跃输出登记 +
-  歌词 / 封面 sidecar 写入、独立分项的基名 → 写 → 分项落库 → 补标签骨架；
+  独立分项的歌词 / 封面 sidecar 写入、基名 → 写 → 分项落库 → 补标签骨架；
   输出登记 / 布局 / 记录 / 标签端口都可注入，不依赖完整下载服务）、
   `lib/services/download/download_record_assembler.dart`（记录装配：部分状态 →
-  `DownloadedTrack` 16 字段的唯一装配点，四种形态各一个意图方法）、
+  `DownloadedTrack` 16 字段的唯一装配点，五种形态各一个意图方法：完整下载 /
+  分项更新 / 本地导入 / 补发布 / 恢复时裁剪 sidecar）、
   `lib/services/download/download_notification_presenter.dart`（通知 presenter：
   单任务 / 批量 id 分配、批量共享一条「N/N」、500ms 系统频率节流、收尾只收自己
   起过的；端口 / 设置 / 时钟可注入）。命名不再有「测试双胞胎」，测试直接打生产
   实现；
-- **任务产物写入（sidecar 唯一入口）**：`download_task_artifacts.dart` 的
-  `DownloadTaskArtifacts` 是单个下载任务登记 / 写产物的唯一实现——音频任务与独立
-  歌词 / 封面任务共用「登记期望路径 → `DownloadFileLayout.writeLyrics` /
-  `writeCover`」；登记覆盖未来会出现的音频最终文件 / `.part`、歌词 +
-  `.t.lrc` 翻译边车与封面，任务收尾（成功 / 失败 / 取消）只撤销本任务登记的那些，
-  落库前孤儿扫描只认这份活跃输出（落库后由记录引用接管）。依赖经
-  `DownloadOutputRegistry` / `DownloadFileLayout` / `DownloadArtifactRecords` /
-  `DownloadTagEmbedder` 注入，写入器不持有 `DownloadService`；独立分项任务的
-  「`partBaseName` → 写 → 分项落库 → 补标签」骨架也在这里；音频的
-  best-effort（写失败返回 null，不阻断音频）与独立任务的 typed failure
-  （`downloadFailed`）、基名来源（音频路径 vs 既有记录）仍留在 runner。
-  为什么：sidecar 命名 / 孤儿保护 / 标签补写若在三条 runner 各写一份，
-  改一处必然漏另外两处；
+- **任务产物与活跃输出**：独立歌词 / 封面任务经
+  `download_task_artifacts.dart` 的 `DownloadTaskArtifacts` 完成「登记期望路径 →
+  `DownloadFileLayout.writeLyrics` / `writeCover` → 分项落库 → 补标签」，写失败
+  抛 `downloadFailed`；音频事务把音频最终路径、暂存路径与 sidecar 最终 / 暂存
+  路径登记到同一 `DownloadOutputRegistry`，任务收尾只撤销本任务登记的那些。
+  落库前孤儿扫描只认这份活跃输出（落库后由记录引用接管），所以提交段 rename
+  后、落库前的最终文件仍受保护。依赖经 `DownloadOutputRegistry` /
+  `DownloadFileLayout` / `DownloadArtifactRecords` / `DownloadTagEmbedder`
+  注入，写入器不持有 `DownloadService`；
 - **任务队列与进度通道**：音频 / 歌词 / 封面共用同一条队列，全局严格串行
   （单 worker、FIFO），`enqueue` 同步进入等待列表（批量一次入队全部，页面
   立即看到等待列表）；同 key 已有排队 / 运行任务时返回同一 future，失败 /
@@ -1235,7 +1258,9 @@
   送达），队列只在任务增删 / 状态变化时通知；系统通知仍逐分块上报（presenter
   自己 500ms 节流）。严格串行同时消除了同名 `.part` 竞争与分项记录并发覆盖；
 - **取消**：`cancelTrack` 先撤排队任务（队列移除并抛 `cancelled`），运行中再
-  取消 dio `CancelToken`；半成品清理后统一以 `cancelled` 失败收尾（UI 静默）；
+  取消 dio `CancelToken`；提交清单写入前取消会清理全部暂存并以 `cancelled`
+  失败收尾（UI 静默），清单写入后进入不可取消提交段，即使收到取消也完成
+  rename / 落库；
 - **目录与位置**：下载根目录按平台解析（`IoDownloadStorage`）——桌面 =
   系统公共下载目录下 `Molia/`（Windows 走 Known Folder，OneDrive 重定向时
   不会写到 `%USERPROFILE%\Downloads`；Linux 读 XDG `XDG_DOWNLOAD_DIR`，回退
@@ -1247,9 +1272,11 @@
   永不触碰下载，「删除下载」是独立动作；`DownloadStorage` 是平台 seam
   （`dart:io` + `path_provider`，Android 的 `content://` 由 SAF 装饰器路由；
   存储不可用时 `supported=false`，UI 隐藏全部入口）；
-- **Android 公共目录发布**（issue #17）：下载完成后把音频 best-effort 拷进
+- **Android 公共目录发布**（issue #17）：下载落库后把音频 best-effort 拷进
   MediaStore 的 Downloads 集合（`Download/Molia/`，与桌面同构），用户在文件
-  管理器 / 其它播放器里可见。**公共副本是发布副本，不参与播放取链**：应用
+  管理器 / 其它播放器里可见；发布成功再经 `DownloadRecordStore` 更新记录的
+  `publicUri`，失败 / 取消只留完整记录不产生半记录，记录已落库但发布未完成
+  的崩溃窗口由「补发布到公共目录」回收。**公共副本是发布副本，不参与播放取链**：应用
   目录里的 `filePath` 仍是唯一播放源，`publicUri`（drift 列）只用于删除时
   回收副本；API 29+ `insert + openOutputStream`（应用自己创建的行无需存储
   权限，`IS_PENDING` 防半成品可见），< 29 返回 null 不支持；平台 seam
@@ -1266,15 +1293,42 @@
   回退直接写。布局：音频在 `Molia/` 根下，备份 / 听歌统计进 `exports/`，海报
   PNG 进 `posters/`，封面原图进 `covers/`；导出文件不落库、不参与同步；
 - **缓存优先**：所选音质的完整音频缓存（`AudioCacheStore.hitPathForTrack` /
-  `keyForTrack`，不含 `.part`）命中时直接拷贝不触网；歌词经注入的 `LyricsService`（缓存 →
-  原生取词 → 跨平台回退，与播放页同一链路）；封面经 `ArtworkCache.bytesOf`
-  命中直读、未命中取图后 `putBytes` 回填；
+  `keyForTrack`，不含 `.part`）命中时直接拷贝不触网，拷贝期间持租约保护源文件并
+  刷新其 LRU 访问时间；歌词经注入的 `LyricsService`（缓存 →
+  原生取词 → 跨平台回退，与播放页同一链路）；封面经组合根注入的
+  `ArtworkCache.bytesOf` 命中直读、未命中取图后 `putBytes` 回填；
+- **设备本地缓存目录（cache catalog）**：`lib/domain/models/cache_catalog.dart` +
+  `lib/domain/ports/cache_catalog.dart`（窄持久化端口 `CacheCatalogPersistence`）
+  + `lib/data/cache_catalog_repository.dart`（drift `cache_entries` 仓库）+
+  `lib/services/cache_catalog.dart`（内存视图 + 写串行）。缓存策略/文件服务
+  `CacheService` / `AudioCacheStore` 可注入 `CacheCatalog`：生产组合根注入
+  drift 仓库，`audioCacheIndex` / 单曲占用 / 命中音质 / `TrackLocalDataService`
+  批量读取与本地歌曲缓存行只读目录条目，不再每次全目录列举；未注入目录的
+  无 DB 单测保留原目录列举兼容路径。写入开始登记 `writing`（`.part` /
+  `.predl`），完成事件确认落位后转 `ready` 并记录字节数，失败 / 取消清
+  `writing`；启动首帧后清扫半成品并做一次低优先级目录对账（登记旧版本遗留
+  完整文件、把状态滞后 / 缺失条目自愈、移除崩溃遗留 `writing`），手动
+  「核对本地缓存」也先对账目录。目录只认完整文件，半成品 / `.mime` 边车按
+  `writing` 单独统计；
+  `LocalCacheIndexStore` 仍是展示元数据快照，但成员判定 / 对账可由注入的
+  `CacheCatalog` 或缓存服务提供的目录索引完成（失败不动已有行），不再自己
+  扫描目录；本地歌曲合集直接消费目录查询结果；
+- **缓存依赖唯一组合根**：`CacheService` 与 `ArtworkCache` 不再有进程级静态
+  单例或运行期 `attach`；`buildLocalDataStack` 构造唯一实例（`CacheService`
+  显式注入 `LyricsCache.appSupport()`、drift 缓存目录、存储与设置，`ArtworkCache`
+  共享同一 `CacheService` 并注入省流网关），经 `LocalDataStack` / `AppRuntime`
+  显式传给 `LyricsService` / `DownloadService` / `LocalMediaLookup` /
+  `CacheAudioPredownloader` / `LocalPlaybackChain` / `TrackLocalDataService` /
+  `CoverImageFetcher` / `ArtworkPaletteService` / 播放观察者与系统媒体会话，
+  UI 经 `cacheServiceProvider` / `artworkCacheProvider` 读取同一实例；测试
+  注入自己的临时 / 内存实例；
 - **两档本地数据（ADR-0008）**：缓存（易失）与下载（持久）分开命名、合在一个
   页面（`lib/pages/track_local_data_page.dart`）呈现。完整音频缓存按「已缓存」
   识别——信息页「本地数据」行与页内状态（体积 · 音质 · 可离线使用），动作是
-  「转存到本地文件夹」（拷贝成持久副本，不触网）；播放取链在下载记录之后回退
-  缓存（`localUriFor`：精确音质优先、未命中用其它已缓存音质）→ `file://`
-  离线可播；收藏页「本地歌曲」合集按设备本地缓存完成索引 × 缓存目录确认
+  「转存到本地文件夹」（拷贝成持久副本，不触网）；播放取链由
+  `LocalMediaLookup` 解析（下载记录之后回退完整缓存：精确音质优先、未命中用
+  其它已缓存音质）→ `file://` 离线可播；收藏页「本地歌曲」合集按设备本地缓存
+  完成索引 × 设备本地缓存目录（catalog）成员判定
   列出缓存行（保留原曲身份，删除 = 清缓存；索引只在缓存文件真正写完时写入，
   播放历史清空 / 删除 / 同步墓碑都不影响它；旧缓存 / 丢失的完成事件由合集
   ⋮ 的「核对本地缓存」显式补齐，启动与删除历史都不再做隐性扫描；索引读取
@@ -1290,13 +1344,32 @@
   `selectLocalDataQuality` 唯一实现（显式 → 已下载 → 命中缓存 → 偏好 → 首个可用）；
 - **音频缓存只认完整文件**：`CacheService.audioCacheIndex` /
   `audioUsageForTrack` 排除半成品（`.part` / `.predl`）与 MIME 边车
-  （`.mime`）：占用展示、命中探测、「缓存曲目」列表同一口径；半成品单独统计
-  （页内「写入中」）。启动清扫中断残留半成品；磁盘约定（命名 / 完整判据 /
-  索引 / 清扫）的唯一实现在
-  `lib/services/audio_cache_store.dart`（Audio cache store），`CacheService`
-  的同名实例方法是薄委托；缓存文件名写入侧（`SourceTrack.songId`）与读取侧
-  （`TrackId.id`）必须同名（回归测试见
-  `test/services/misc_services_test.dart`）；
+  （`.mime`）：占用展示、命中探测、「缓存曲目」列表同一口径；半成品只在目录里
+  以 `writing` 条目单独统计（页内「写入中」）。启动清扫会跳过受租约保护的活动
+  半成品、清理中断残留并同步缓存目录；磁盘约定（命名 / 完整判据 / 索引 /
+  清扫 / 访问刷新）的唯一实现在 `lib/services/audio_cache_store.dart`
+  （Audio cache store），`CacheService` 的同名实例方法是薄委托；目录模式下
+  查询走 `CacheCatalog`，不再扫目录；
+- **稳定缓存身份**：文件名统一为
+  `ac_<sha256(json([sourceKey, songId]))>_<quality>`（写入 / 读取 / 按曲目清理
+  共用 `AudioCacheStore.keyForSource` / `keyForTrack` / `keyPrefix`）：曲目身份
+  完整摘要做分组前缀，质量作为可变体后缀（含特殊字符或过长时走全摘要后缀），
+  不再用 `String.hashCode` 或截断前缀，长 ID / 特殊字符不碰撞且不同曲目的清理
+  范围不重叠。按 ADR-0008 缓存属易失数据，旧命名不迁移也无法命中；
+- **活跃缓存租约**：`lib/services/cache_lease_registry.dart` 的
+  `CacheLeaseRegistry` 由 `CacheService.cacheLeases` 共享（可注入）：播放缓存源
+  （`AudioCacheWriterRegistry`）、桌面当前曲目 / 下一首预下载
+  （`CacheAudioPredownloader` / `PlayingTrackCacheWriter`）与下载命中拷贝在写入
+  / 拷贝前登记（下载拷贝经 `AudioCacheStore.leaseHitPathForTrack` 先登记租约
+  再探测完整缓存）、完成 / 失败 / 取消后释放。`CacheStorage.clear` /
+  `enforceAudioLimit` / `deleteWhere` / `deleteMatching` 一律跳过租约保护文件并
+  在 `CacheDeleteResult` 返回删除用量、`skipped` 与 `protectedSkipped`（保留
+  `int` 便捷入口并新增 Result 明细方法）；`protectAge` 继续作为进程外写入兜底，
+  不永久豁免新文件，过期的残留半成品仍会被 LRU 淘汰；
+- **LRU 按真实访问淘汰**：缓存命中用于播放（`LocalMediaLookup` 与
+  播放侧完整缓存命中）或下载拷贝时，经 `CacheService.touchAudioCache` /
+  `AudioCacheStore.touch` 刷新条目 mtime（同一路径在节流窗口内只刷新一次，可注入
+  时钟；失败静默不阻塞播放 / 下载），淘汰按 mtime 从旧到新执行；
 - **落库**：drift `downloads` 表（`filePath` 可空——记录可以只含
   歌词或只含封面；`publicUri` 存 Android 公共副本定位；`imported` 标记
   **本地导入**：就地引用用户文件、删除只移行）存原音源曲目键 +
@@ -1304,20 +1377,27 @@
   `DownloadsRepository` 负责行 ↔ `DownloadedTrack` 映射；所有写入统一经
   `DownloadRecordStore`（先写仓库再更新内存记录，完成 / 恢复后清 marker，
   删除时连残留 marker 一起清），服务不再自己拼这三步；
-  半成品 `.part` → 原子改名 → 落库，播放取链只认数据库记录；启动时先恢复
-  提交日志，再清扫崩溃遗留 `.part`；
+  音频事务里所有产物先写同目录 `.part` 暂存（sidecar 带任务唯一 token），
+  清单写入成功后按清单逐个幂等 rename，再落库；播放取链只认数据库记录；
+  启动时先恢复提交日志，再清扫崩溃遗留 `.part`；
 - **下载提交日志 / 崩溃恢复**：`lib/services/download/download_journal.dart`
   是文件型 write-ahead journal（**不新增 DB 表、不迁移 drift**）。位置 =
   应用数据目录 `download_journal/`（Windows LocalAppData，其余平台应用支持
   目录；`DownloadStorage.journalRoot()`，与下载根
   解耦：改保存位置 / 清公共目录不影响恢复；它也不是用户文件，不放进下载夹）。
-  音频 `.part` 写完后、rename 前写一条 pending `DownloadedTrack`（仅音频，
-  继承旧 sidecar / publicUri；文件名 `<md5(key)>.json`，`.tmp` 写 + rename
-  原子替换）；**写失败会在 rename 前中止下载**，不留下没有恢复保障的最终文件；
-  rename 后继续歌词 / 封面 / 标签 / 发布，最终落库后删除 marker。
-  启动 `init` 在加载记录后、`.part` 清扫前恢复：已有**音频**记录或最终文件不存在
-  只删 marker；只有分项记录（歌词 / 封面）不算已落库，文件存在则补库 + 删 marker；
-  补库失败保留 marker 下次再试。
+  每个键一个 `<md5(key)>.json`（`.tmp` 写 + rename 原子替换），两种格式共存：
+  **清单格式**记录最终 `DownloadedTrack` + 按序暂存→最终 rename 对（音频、
+  歌词、翻译边车、封面）；**旧平铺格式**（仅 `DownloadedTrack`）继续可读、
+  可恢复。音频任务完成全部暂存 / sidecar / 标签后才写清单，**写入成功即
+  提交点**：此前取消或失败清理暂存；此后不再响应取消，按清单 rename 并落库
+  清 marker。提交段失败时回滚已 rename 的最终文件、清暂存与 marker；任一步
+  回滚失败则保留 marker 与现物供下次恢复。启动 `init` 在加载记录后、`.part`
+  清扫前恢复：已有**音频**记录只删 marker；清单模式按顺序补完未完成 rename
+  （源不存在且目标存在视为已完成；目标已存在先删旧目标再换，兼容不覆盖已有
+  文件的平台），音频目标存在则落库（缺失的 sidecar 路径
+  经装配器清空）并删 marker，补库失败保留 marker 下次再试；音频目标不存在且
+  无法补完时清理 marker 与清单残留文件、不产生记录；旧格式无最终文件只删
+  marker，只有分项记录（歌词 / 封面）不算已落库，文件存在则补库 + 删 marker。
   journal 只包裹单个音频提交，**不是队列持久化**（排队 / 失败任务重启仍清空）；
 - **本地导入**：`DownloadService.importLocalFiles`（收藏页「本地歌曲」合集 →
   「导入本地歌曲」：多选音频文件）**不复制文件**——记录以
@@ -1325,10 +1405,11 @@
   标签读 `lib/data/downloads/audio_tag_reader.dart`（mp3 ID3v2 / flac Vorbis
   Comment + 时长），其余格式按 `歌手 - 歌名` 文件名兜底。删除导入项只移除
   记录（原文件保留），补发布 / 孤儿清理都跳过导入项；
-- **标签嵌入**：音频就绪后把标题 / 歌手 / 专辑 / 歌词 / 封面写进文件标签
-  （`lib/data/downloads/audio_tag_writer.dart`：自写 MP3 ID3v2.3
-  UTF-16+BOM 文本 / USLT / APIC 与 FLAC Vorbis Comment + PICTURE，ffprobe
-  验证可读；不引入 FFI/TagLib 依赖），失败保留 sidecar；开关在下载设置；
+- **标签嵌入**：在提交前的暂存音频上把标题 / 歌手 / 专辑 / 歌词 / 封面写进
+  文件标签（`lib/data/downloads/audio_tag_writer.dart`：自写 MP3 ID3v2.3
+  UTF-16+BOM 文本 / USLT / APIC 与 FLAC Vorbis Comment + PICTURE，暂存路径以
+  `.part` 结尾时由最终路径显式传容器扩展名；ffprobe 验证可读；不引入
+  FFI/TagLib 依赖），失败保留 sidecar；开关在下载设置；
 - **`local` 音源**：`lib/data/catalog/local_music_source.dart`
   （capabilities 只有 `resolveUrl`，读 payload.path → `Uri.file`；
   文件缺失归一化 `notFound` + `downloadFileMissing`）；
@@ -1336,7 +1417,7 @@
   不出现在搜索 / 发现 / 渠道排序；本地曲目 `origin = localFile`，
   自动换源与「换源」入口都按来源跳过；
 - **本地副本优先取链**：组合根在 `LocalPlaybackChain.resolveStream` 外层
-  装饰（`DownloadService.localUriFor`：下载记录 → 完整缓存 → `file://`），
+  装饰（`LocalMediaLookup`：下载 / 导入记录 → 完整缓存 → `file://`），
   未命中回落 `CatalogService.resolve`，取链缓存策略不变；
 - **缓存写入分平台**（ADR-0008）：移动端由 just_audio 的
   `LockCachingAudioSource` 边播边写（`platformSupportsAudioCaching`，写入请求带
@@ -1350,7 +1431,7 @@
   writer 会互相截断并在完成时各自 rename。`LocalPlaybackService` 用
   `AudioCacheWriterRegistry` 按缓存文件路径登记在途 writer，重复起播宁可本次直接
   流播也不并行写；创建缓存源前先探测落位状态（`audioCacheFileState`），完整文件
-  已在位时直接 `file://`（不看音频缓存开关，读取侧 `localUriFor` 同样不看）并清掉
+  已在位时直接 `file://`（不看音频缓存开关，读取侧 `LocalMediaLookup` 同样不看）并清掉
   没有 writer 认领的 `.part` 残留（否则命中判定会被残留半成品永久挡住）；字节预取
   同样按目标路径去重，落位前复查目标文件 / `.part`，播放侧接手后不再改名覆盖；
 - **离线播放**：封面走本地文件（`AppNetworkImage` / `ArtworkCache` 对
