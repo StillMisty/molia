@@ -11,7 +11,7 @@ library;
 import 'dart:io';
 
 /// 扫描范围：仓库入口文档 + docs/ + 本仓 molia-* 技能。
-/// 第三方技能（dart-* / flutter-*）由 skills-lock.json 管理，不在此检查。
+/// 第三方技能（dart-*）由 skills-lock.json 管理，不在此检查。
 const List<String> _rootDocs = ['AGENTS.md', 'README.md', 'GLOSSARY.md'];
 
 const List<String> _pathPrefixes = [

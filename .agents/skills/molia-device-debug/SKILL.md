@@ -54,7 +54,7 @@ dart run tool/agent/cli.dart emu stop    # 停止模拟器（app.sh stop 只停 
 
 ## UI 视觉改动
 
-改共享工具栏 / 选择器 / 弹层时，先渲染 **360 和 640** 两个宽度（`flutter-add-widget-preview`
+改共享工具栏 / 选择器 / 弹层时，先渲染 **360 和 640** 两个宽度（`tool/agent/ui_preview.sh`
 或 app + 截图），确认：当前渠道名完整、弹层不只剩「前两个字 + 省略号」、chip 不把输入区挤窄、
 选中 / 未选中行高稳定。评审或提交时附 compact + wide 两张图；只靠 `didExceedMaxLines`
 发现不了视觉问题。

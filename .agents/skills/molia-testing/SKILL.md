@@ -29,8 +29,8 @@ description: 新增、修改或精简 Molia 测试（test/**、integration_test/
 
 - 不要在 `testWidgets` 里用 `RenderRepaintBoundary.toImage` /
   `tester.binding.takeScreenshot`：本仓实测会卡到测试超时（一次 236s）。
-  视觉基线用 `matchesGoldenFile`；组件预览用 `flutter-add-widget-preview`；
-  实机截图走 `molia-device-debug` 的 Android / Linux 流程。
+  视觉基线用 `matchesGoldenFile`；组件预览走 `tool/agent/ui_preview.sh`
+  （`test/preview/ui_preview.dart`）；实机截图走 `molia-device-debug` 的 Android / Linux 流程。
 - 临时截图 / 诊断测试放 `test/tmp_*.dart`，必须带 timeout，用完删除，不提交。
 
 ## 迭代与验证
