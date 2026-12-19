@@ -32,6 +32,7 @@ typedef _PreparedTags = ({Uint8List prefix, int audioStart});
 Future<bool> embedDownloadTags({
   required DownloadStorage storage,
   required String filePath,
+  String? containerExtension,
   required String title,
   required String artist,
   required String album,
@@ -39,7 +40,12 @@ Future<bool> embedDownloadTags({
   Uint8List? coverBytes,
   String coverMimeType = 'image/jpeg',
 }) async {
-  final extension = p.extension(filePath).toLowerCase();
+  // 暂存音频以 `.part` 结尾（崩溃清扫识别），格式选择必须由调用方传最终
+  // 容器的扩展名，不能从暂存路径后缀推断。
+  var extension = (containerExtension ?? p.extension(filePath)).toLowerCase();
+  if (extension.isNotEmpty && !extension.startsWith('.')) {
+    extension = '.$extension';
+  }
   if (extension != '.mp3' && extension != '.flac') return false;
   final text = lyrics?.trim();
   final lyricText = (text == null || text.isEmpty) ? null : text;

@@ -158,7 +158,4 @@ abstract class DownloadManager implements SnapshotSource<DownloadManagerState> {
 
   /// 缺省下载音质：偏好音质 × 曲目可用音质。
   String defaultQualityFor(Track track);
-
-  /// 播放取链优先命中本地副本（下载记录 → 完整缓存）。
-  Future<Uri?> localUriFor(Track track, {String? quality});
 }

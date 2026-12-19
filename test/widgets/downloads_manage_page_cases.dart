@@ -136,9 +136,6 @@ class _FakeDownloads extends DownloadManager {
 
   @override
   String defaultQualityFor(Track track) => '320k';
-
-  @override
-  Future<Uri?> localUriFor(Track track, {String? quality}) async => null;
 }
 
 Future<void> _pumpPage(WidgetTester tester, DownloadManager downloads) async {

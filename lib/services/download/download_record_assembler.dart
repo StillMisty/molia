@@ -99,6 +99,17 @@ class DownloadRecordAssembler {
   /// 补发布：只补公共副本定位，其余字段原样保留。
   DownloadedTrack republished(DownloadedTrack record, String publicUri) =>
       (_RecordDraft.of(record)..publicUri = publicUri).build();
+
+  /// 崩溃恢复：按实际补完的 sidecar 保留 / 清空歌词与封面路径（其余字段原样）。
+  DownloadedTrack withSidecars(
+    DownloadedTrack record, {
+    required String? lyricPath,
+    required String? coverPath,
+  }) =>
+      (_RecordDraft.of(record)
+            ..lyricPath = lyricPath
+            ..coverPath = coverPath)
+          .build();
 }
 
 /// 装配草稿：16 字段与 [DownloadedTrack] 同形，[build] 是唯一把字段写进

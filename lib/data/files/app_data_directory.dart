@@ -150,7 +150,7 @@ const List<String> legacyCacheDirectoryNames = [
 /// Windows 升级：把旧 Roaming 缓存目录移到 LocalAppData。
 ///
 /// 为什么缓存也要迁移：音频缓存里是整首已下载的音频（FLAC 24–40MB）。只换
-/// 路径不迁移会让 `localUriFor` 未命中并重新下载整首，形成持续写盘 / 流量
+/// 路径不迁移会让 `LocalMediaLookup` 未命中并重新下载整首，形成持续写盘 / 流量
 /// 回归。目标目录不存在时优先 `Directory.rename`（同卷零内容写），失败才
 /// 回退逐个复制；目标已存在时补齐缺失文件（优先 rename，失败 copy），不覆盖
 /// 新数据，并删掉目标已有的重复源文件。只要没有源文件被迫留下（copy 回退或

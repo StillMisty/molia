@@ -12,6 +12,8 @@ import 'download_task_artifacts_cases.dart' as services_download_task_artifacts;
 import 'audio_cache_store_cases.dart' as services_audio_cache_store;
 import 'download_services_cases.dart' as services_download_services;
 import 'download_service_cases.dart' as services_download_service;
+import 'download_transaction_cases.dart' as services_download_transaction;
+import 'local_media_lookup_cases.dart' as services_local_media_lookup;
 
 void main() {
   group('download file layout', services_download_file_layout.main);
@@ -27,4 +29,6 @@ void main() {
   group('audio cache store', services_audio_cache_store.main);
   group('download services', services_download_services.main);
   group('download service', services_download_service.main);
+  group('download transaction', services_download_transaction.main);
+  group('local media lookup', services_local_media_lookup.main);
 }

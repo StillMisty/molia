@@ -40,7 +40,6 @@ const Set<String> _sizeWhitelist = {
   'lib/providers/playback_provider.dart',
   'lib/services/ai/ai_recommendation_service.dart',
   'lib/services/covers/custom_cover_store.dart',
-  'lib/services/download/download_service.dart',
   'lib/services/lyrics_display/lyrics_display_settings.dart',
   'lib/services/window/window_chrome_io.dart',
   'lib/sources/builtin/tx_qrc.dart',

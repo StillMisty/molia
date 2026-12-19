@@ -492,7 +492,4 @@ class _FakeDownloadManager extends DownloadManager {
 
   @override
   String defaultQualityFor(Track track) => '320k';
-
-  @override
-  Future<Uri?> localUriFor(Track track, {String? quality}) async => null;
 }
