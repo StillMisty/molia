@@ -12,7 +12,7 @@ import 'dart:io' show exit;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+    show TargetPlatform, defaultTargetPlatform, visibleForTesting;
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -187,7 +187,7 @@ Future<DesktopStack> buildDesktopStack({
       flushStatistics: playStatisticsService.flush,
       beforeQuit: beforeQuit,
       onBeforeQuitWindow: onBeforeQuitWindow,
-      quitWindow: _quitPlatformApp,
+      quitWindow: quitPlatformApp,
     ),
   );
   final quitApp = quitController.quit;
@@ -367,21 +367,29 @@ Future<DesktopStack> buildDesktopStack({
 /// 平台最终退出动作（落盘由 [commitBeforeQuit] 在此之前完成）。
 ///
 /// - 桌面：销毁窗口（Linux / Windows / macOS）；
-/// - Android：结束当前 Activity；
+/// - Android：先结束 Activity，再结束进程。`flutter_media_session` 的
+///   `background_engine` 让共享 FlutterEngine 在 Activity finish 后仍驻留在
+///   `FlutterEngineCache`；退出路径已释放播放器 / 音频会话，下次打开若复用
+///   同一 Dart 状态就无法再播放，必须用新进程重跑 `main()`；
 /// - iOS：程序化退出（`SystemNavigator.pop` 对根 FlutterViewController 是
 ///   no-op，必须 `exit(0)` 才能让「退出应用」真正生效）；
 /// - 其它平台：只完成落盘与暂停，不做强制退出。
-Future<void> _quitPlatformApp() async {
+@visibleForTesting
+Future<void> quitPlatformApp({
+  TargetPlatform? platform,
+  Future<void> Function()? finishActivity,
+  Never Function(int code)? exitProcess,
+}) async {
+  final target = platform ?? defaultTargetPlatform;
+  if (target == TargetPlatform.android) {
+    await (finishActivity ?? SystemNavigator.pop)();
+    (exitProcess ?? exit)(0);
+  }
+  if (target == TargetPlatform.iOS) {
+    (exitProcess ?? exit)(0);
+  }
   if (WindowChrome.isSupported) {
     await WindowChrome.quit();
-    return;
-  }
-  if (defaultTargetPlatform == TargetPlatform.android) {
-    await SystemNavigator.pop();
-    return;
-  }
-  if (defaultTargetPlatform == TargetPlatform.iOS) {
-    exit(0);
   }
 }
 

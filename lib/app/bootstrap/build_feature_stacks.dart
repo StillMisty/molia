@@ -33,8 +33,13 @@ Future<FeatureStacks> buildFeatureStacks({
     playback: playback.playbackProvider,
     libraryProvider: core.libraryProvider,
     playStatisticsService: library.playStatisticsService,
-    // 退出前先让音频设备停下来，再销毁窗口（Windows 上避免爆音）。
-    shutdownAudio: playback.localPlaybackService?.shutdownAudioForQuit,
+    // 退出前先释放系统媒体会话（停止 Android 前台服务，避免进程退出后
+    // 被系统按 START_STICKY 重启），再让音频设备停下来，最后销毁窗口
+    // （Windows 上避免爆音）。
+    shutdownAudio: () async {
+      await playback.audioHandler?.deactivate();
+      await playback.localPlaybackService?.shutdownAudioForQuit();
+    },
     // 桌面正常退出不一定触发生命周期 `onDetach`（托盘退出 / 更新重启 /
     // 系统退出请求）；在销毁窗口前补写「已正常关闭」，避免下次启动误报
     // 异常退出。`onDetach` 仍保留兜底。

@@ -1,10 +1,37 @@
 import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/app/bootstrap/desktop_stack.dart';
 
+class _ProcessExitCalled implements Exception {
+  const _ProcessExitCalled();
+}
+
+Never _recordExit(int code, List<String> calls) {
+  calls.add('exit:$code');
+  throw const _ProcessExitCalled();
+}
+
 void main() {
+  test('Android 退出：结束 Activity 后结束进程，避免复用共享引擎里已释放的播放栈', () async {
+    final calls = <String>[];
+    Object? thrown;
+    try {
+      await quitPlatformApp(
+        platform: TargetPlatform.android,
+        finishActivity: () async => calls.add('finish'),
+        exitProcess: (code) => _recordExit(code, calls),
+      );
+    } on _ProcessExitCalled catch (e) {
+      thrown = e;
+    }
+
+    expect(thrown, isA<_ProcessExitCalled>());
+    expect(calls, ['finish', 'exit:0']);
+  });
+
   test('系统退出请求空闲时先取消并启动落盘，销毁阶段才放行', () async {
     final windowQuit = Completer<void>();
     var committed = false;

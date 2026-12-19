@@ -268,7 +268,8 @@
   自动退化为纯 Dart timer。定时关闭默认勾选「退出应用」与「本曲播完再停」：
   倒计时到点后先等当前曲目自然播完（无曲目 / 已暂停 / 曲目已播完则立即），
   再暂停并提交会话，勾选退出时走组合根统一退出路径（桌面销毁窗口 / Android
-  结束 Activity / iOS `exit(0)`）；两个勾选都仅本次运行，不落盘、不参与同步。
+  结束 Activity 后 `exit(0)` 结束进程，避免共享 `FlutterEngine` 复用已释放的
+  播放栈 / iOS `exit(0)`）；两个勾选都仅本次运行，不落盘、不参与同步。
   「本曲播完再停」不靠进度通道判定曲末：`LocalPlaybackService` 在
   `ProcessingState.completed` 时先发 `trackCompletions`，并通过
   `setStopAfterCurrentTrack` 在自动切歌前停住；熄屏时位置 tick 被节流也不会

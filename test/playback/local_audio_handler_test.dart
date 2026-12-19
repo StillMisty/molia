@@ -1177,6 +1177,16 @@ void main() {
       expect(backend.lastResumption?.item?.id, 'wy:186016');
     });
 
+    test('deactivate 释放平台媒体会话（退出前停止 Android 前台服务）', () async {
+      final service = FakeMediaSessionReadModel();
+      addTearDown(service.dispose);
+      final (handler, backend) = await _handler(service);
+
+      await handler.deactivate();
+
+      expect(backend.deactivateCalls, 1);
+    });
+
     test('解绑后关闭浏览，回调不再返回节点', () async {
       final service = FakeMediaSessionReadModel();
       addTearDown(service.dispose);

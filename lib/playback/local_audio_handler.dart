@@ -255,8 +255,10 @@ class LocalAudioHandler {
     if (subscription != null) unawaited(subscription.cancel());
   }
 
-  // 上次广播的状态，用于去重：位置每 400ms 都会变化，但系统媒体会话只需要
-  // 在曲目切换 / 播放状态变化 / 真实跳转（seek）时收到更新。
+  /// 退出前释放平台媒体会话（停止 Android 前台服务 / SMTC / MPRIS）。
+  Future<void> deactivate() => _backend.deactivate();
+
+  // 上次广播状态（位置 400ms 变化，但只需在切歌 / 状态变化 / seek 时更新）。
   String? _lastTrackId;
   bool? _lastPlaying;
   bool? _lastLoading;
@@ -266,8 +268,7 @@ class LocalAudioHandler {
   /// 上次广播时的服务 seek 版本号（Android 只认它判断真实跳转）。
   int _lastSeekRevision = 0;
 
-  /// 上次广播的曲目时长（播放器解析完成后要补发元数据，否则通知进度条
-  /// 会用元数据时长）。
+  /// 上次广播的曲目时长（解析出真实时长后补发元数据）。
   Duration _lastMediaDuration = Duration.zero;
 
   /// 上次广播的封面 URL（音源补图回写队列后需刷新通知/锁屏封面）。
