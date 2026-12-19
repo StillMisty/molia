@@ -158,7 +158,7 @@ void main() {
   });
 
   group('展开守卫', () {
-    test('播放页 + 可收起 + 无飞行才接受请求', () {
+    test('播放页 + 可收起即接受请求（共享封面飞行中不锁按钮）', () {
       final presentation = build(selected: nowPlaying);
       presentation.setMiniCapable(true);
       expect(
@@ -169,8 +169,10 @@ void main() {
       presentation.setFlightInProgress(true);
       expect(
         presentation.state.expansionVerdict,
-        ShellExpansionVerdict.flightInProgress,
+        ShellExpansionVerdict.accepted,
+        reason: '飞行中的反向切换由壳层取消旧飞行并重起，不能靠守卫忽略点击',
       );
+      expect(presentation.state.flightInProgress, isTrue);
       presentation.setFlightInProgress(false);
       expect(
         presentation.state.expansionVerdict,
@@ -197,7 +199,7 @@ void main() {
       );
     });
 
-    test('只有展开态 / 布局能力变化才通知，飞行守卫不触发重建', () {
+    test('只有展开态 / 布局能力变化才通知，飞行状态不触发重建', () {
       final presentation = build(selected: nowPlaying);
       var notifications = 0;
       presentation.changes.addListener(() => notifications++);
@@ -209,7 +211,7 @@ void main() {
       expect(notifications, 2);
       presentation.setFlightInProgress(true);
       presentation.setFlightInProgress(false);
-      expect(notifications, 2, reason: '飞行守卫不参与渲染，不应 setState');
+      expect(notifications, 2, reason: '飞行状态不参与渲染，不应 setState');
     });
   });
 

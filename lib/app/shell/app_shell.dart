@@ -193,6 +193,11 @@ class _MyAppState extends ConsumerState<MyApp>
   /// 动画落定时把 `expanded` / `miniCapable` 回写进来。
   late final ShellPresentation _presentation;
 
+  /// 当前展开 / 收起意图的目标态（同步写入，清空时回退到展示模块的
+  /// `expanded`）。共享封面飞行不再锁按钮：飞行中再次点播放目的地 / 顶栏
+  /// 按这个目标值取反，壳层取消当前飞行并反向起新飞行；同向重复请求不重飞。
+  bool? _expansionTarget;
+
   /// 页面实例固定（key 稳定），顺序/显隐只影响底栏映射与分层透明度，
   /// 页面状态（滚动/搜索词等）天然保持。
   late final Map<ShellDestination, Widget> _pages = {
@@ -290,6 +295,7 @@ class _MyAppState extends ConsumerState<MyApp>
     );
     if (!effectiveChanged) return;
     _completeMorph();
+    _expansionTarget = null;
     _morph.setPageHeaderHidden(false);
     _morph.setBarHeaderHidden(!_presentation.state.showsPlayerBar);
   }
@@ -332,8 +338,8 @@ class _MyAppState extends ConsumerState<MyApp>
   /// - 已选中播放页 → 在展开 / 收起之间切换（顶栏 ⇄ 页内封面继续走同一套
   ///   飞行）；资料库 / 收藏回到列表顶部。
   ///
-  /// 进入播放页的飞行期间忽略重复点击：此刻切换会与飞行副本抢封面，
-  /// 等飞行落定（~0.4s）再切换。
+  /// 动画过程中不锁按钮：已选中播放页时按当前意图目标取反，即使封面飞行
+  /// 正在途中也能直接反向切换（收起动画中点底栏播放 = 立刻回到播放器）。
   void _onDestinationSelected(ShellDestination destination) {
     if (destination != _presentation.state.effectiveDestination) {
       _selectDestination(destination);
@@ -345,7 +351,9 @@ class _MyAppState extends ConsumerState<MyApp>
         return;
       }
       HapticsService.lightImpact();
-      _requestPlayerExpansion(!_presentation.state.expanded);
+      final bool desiredExpanded =
+          _expansionTarget ?? _presentation.state.expanded;
+      _requestPlayerExpansion(!desiredExpanded);
       return;
     }
     // 重复点击是一次真实的点按（列表回顶是肉眼可见的动作），给一次轻震：
@@ -390,6 +398,11 @@ class _MyAppState extends ConsumerState<MyApp>
     );
     final bool enteringPlayer = destination == ShellDestination.nowPlaying;
     final bool leavingPlayer = current == ShellDestination.nowPlaying;
+    if (enteringPlayer) {
+      _expansionTarget = true;
+    } else if (leavingPlayer) {
+      _expansionTarget = null;
+    }
     // 从其它一级页进入播放页：总是展开完整播放页。播放页可能停在收起态
     // （上一轮手动收起后离开），直接切过去会让用户落在一个「空的播放页」
     // 上。歌词请求先发；展开请求要等飞行起点抓好之后再发。
@@ -464,16 +477,31 @@ class _MyAppState extends ConsumerState<MyApp>
   ///
   /// 页面只消费 [NowPlayingController] 的意图并跑高度动画；共享封面飞行
   /// 在这里发起，保证「页内手势」与「进入播放页」走同一套 Spring / 副本，
-  /// 不新增第二套动画系统。守卫（页面 / 布局能力 / 飞行）由
-  /// [ShellPresentation.expansionVerdict] 裁决。
+  /// 不新增第二套动画系统。飞行中不锁按钮：请求方向与当前目标相反时取消
+  /// 在途飞行并反向起新飞行；同向重复请求只保证页面弹簧在目标方向。
   void _requestPlayerExpansion(bool expand) {
-    if (_presentation.state.expansionVerdict !=
-        ShellExpansionVerdict.accepted) {
+    final state = _presentation.state;
+    if (state.expansionVerdict != ShellExpansionVerdict.accepted) {
       return;
     }
-    final bool wasExpanded = _presentation.state.expanded;
+    final bool flying = state.flightInProgress;
+    final bool targetExpanded = _expansionTarget ?? state.expanded;
+    if (targetExpanded == expand) {
+      // 已在目标态 / 正朝同方向飞行：不重起飞行；非飞行时仍同步页面弹簧
+      // （保持旧入口「展开态再请求 expand 会确保页面落位」的语义）。
+      if (!flying) {
+        if (expand) {
+          _nowPlaying.expand();
+        } else {
+          _nowPlaying.collapse();
+        }
+      }
+      return;
+    }
+    _expansionTarget = expand;
+    final bool wasExpanded = state.expanded;
     if (expand) {
-      if (wasExpanded) {
+      if (!flying && wasExpanded) {
         _nowPlaying.expand();
         return;
       }
@@ -484,14 +512,14 @@ class _MyAppState extends ConsumerState<MyApp>
         return;
       }
       // 先抓顶栏封面再发展开请求：expand 会立刻让顶栏隐藏，顺序反过来会
-      // 先淡出再起飞。目的地没有变化也要走正常撤销检查——同一帧切走时
-      // post-frame 会按「已离开播放页」放弃这次飞行。
+      // 先淡出再起飞。反向切换时 _startMorphToPage 内部先收掉旧飞行副本，
+      // 再按当前布局抓新终点（目的地没有变化也不跳过撤销检查）。
       _startMorphToPage();
       _nowPlaying.expand();
       return;
     }
     _nowPlaying.collapse();
-    if (!wasExpanded) return;
+    if (!flying && !wasExpanded) return;
     if (reduceMotionOf(context)) {
       _completeMorph();
       _alignMorphEnds(onPlayerPage: false);
@@ -501,14 +529,16 @@ class _MyAppState extends ConsumerState<MyApp>
   }
 
   /// 顶栏曲目区点击：不在播放页走目的地切换（含歌词偏好 + 展开 + 飞行），
-  /// 已在播放页收起态则就地展开。
+  /// 已在播放页且当前目标为收起态则就地展开（收起飞行中点击也能反向）。
   void _openPlayerFromBar() {
     if (_presentation.state.effectiveDestination !=
         ShellDestination.nowPlaying) {
       _selectDestination(ShellDestination.nowPlaying);
       return;
     }
-    if (_presentation.state.expanded) return;
+    final bool targetExpanded =
+        _expansionTarget ?? _presentation.state.expanded;
+    if (targetExpanded) return;
     _requestPlayerExpansion(true);
   }
 

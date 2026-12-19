@@ -17,10 +17,11 @@ import '../../utils/snapshot_source.dart';
 
 /// 一次展开 / 收起请求此刻能否执行。
 ///
-/// 三个拒绝原因与 ADR-0039 的「点了必须有反应」口径一一对应：不在播放页、
-/// 版式没有收起态、共享封面正在飞行。调用方只在 [accepted] 时继续跑动画。
+/// 拒绝原因只与位置 / 版式能力有关：不在播放页、版式没有收起态。共享封面
+/// 飞行不再拒绝请求——反向点击由壳层取消当前飞行并反向续跑弹簧，同向重复
+/// 请求不重起飞；调用方只在 [accepted] 时继续跑动画。
 enum ShellExpansionVerdict {
-  /// 可以执行：目的地是播放页、版式可收起、没有飞行在途。
+  /// 可以执行：目的地是播放页、版式可收起。
   accepted,
 
   /// 当前不在播放页：页内手势 / 返回键不应改变播放器高度。
@@ -28,9 +29,6 @@ enum ShellExpansionVerdict {
 
   /// 宽版式 / 桌面骨架没有收起态（`miniCapable == false`）。
   layoutCannotCollapse,
-
-  /// 顶栏 ⇄ 播放页的共享封面飞行正在途中，切换会与副本抢同一份几何。
-  flightInProgress,
 }
 
 /// 壳层级返回（Android back）的裁决。
@@ -77,7 +75,7 @@ class ShellPresentationState {
   /// 当前布局是否有收起态（窄单栏 = true，桌面 / 移动宽版式 = false）。
   final bool miniCapable;
 
-  /// 顶栏 ⇄ 播放页的共享封面飞行是否在途（只作同步守卫）。
+  /// 顶栏 ⇄ 播放页的共享封面飞行是否在途（渲染同步用；不拒绝再次切换）。
   final bool flightInProgress;
 
   /// 当前目的地是否是播放页。
@@ -101,10 +99,12 @@ class ShellPresentationState {
   bool get interceptsBack => onPlayerPage && miniCapable && !expanded;
 
   /// 展开 / 收起请求的裁决；调用方只在 [ShellExpansionVerdict.accepted] 时执行。
+  ///
+  /// 共享封面飞行在途不影响裁决：再次点击播放页 / 顶栏播放条应能反向切换
+  /// （壳层取消当前飞行并反向起新飞行），不能把动画中的按钮锁住。
   ShellExpansionVerdict get expansionVerdict {
     if (!onPlayerPage) return ShellExpansionVerdict.notOnPlayerPage;
     if (!miniCapable) return ShellExpansionVerdict.layoutCannotCollapse;
-    if (flightInProgress) return ShellExpansionVerdict.flightInProgress;
     return ShellExpansionVerdict.accepted;
   }
 
@@ -123,7 +123,7 @@ class ShellPresentationState {
 /// - [state].expanded / [state].miniCapable 由播放页在布局或动画落定时回写
 ///   （[setExpanded] / [setMiniCapable]）；
 /// - [state].flightInProgress 由壳层在共享封面起飞 / 落定时写
-///   （[setFlightInProgress]）。
+///   （[setFlightInProgress]；只作渲染同步，不拒绝切换请求）。
 ///
 /// 通知只在 expanded / miniCapable 变化时发出：它们是页面异步回写的渲染
 /// 输入，壳层要据此重算 `PopScope.canPop` 与顶栏。目的地变化不通知，由壳层
@@ -228,6 +228,6 @@ class ShellPresentation implements SnapshotSource<ShellPresentationState> {
     _changes.notify();
   }
 
-  /// 壳层回写共享封面飞行状态（只作同步守卫，不发通知）。
+  /// 壳层回写共享封面飞行状态（渲染同步用，不发通知）。
   void setFlightInProgress(bool value) => _flightInProgress = value;
 }

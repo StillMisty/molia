@@ -86,6 +86,19 @@ void main() {
       )
       .at(index);
 
+  /// 底栏「播放」目的地（已选中时是实心音符）。
+  Finder navPlayerDestination() => find
+      .descendant(
+        of: find.byType(M3ENavigationBar),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Icon &&
+              (widget.icon == Icons.music_note_rounded ||
+                  widget.icon == Icons.music_note_outlined),
+        ),
+      )
+      .first;
+
   Finder inNowPlaying(Finder matching) =>
       find.descendant(of: find.byType(NowPlaying), matching: matching);
 
@@ -545,6 +558,45 @@ void main() {
       );
       expect(tester.getSize(find.byType(Player)).height, greaterThan(0));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('收起动画中再点底栏播放：立即反向展开，不锁按钮', (tester) async {
+      await pumpShellOnPlayer(tester, size: const Size(222, 350));
+
+      await tester.tap(dotFinder(1));
+      // 刚进入收起动画（共享封面飞行仍在途中）就点底栏「播放」。
+      await pumpFrames(tester, frames: 6);
+      await tester.tap(navPlayerDestination());
+      await pumpFrames(tester, frames: 240);
+
+      expect(tester.takeException(), isNull);
+      expect(
+        inNowPlaying(find.byType(PageView)),
+        findsNothing,
+        reason: '反向请求应取消收起飞行，回到只显示播放器',
+      );
+      expect(tester.getSize(find.byType(Player)).height, greaterThan(0));
+      expect(find.byKey(const Key('shellBarPlayPause')), findsNothing);
+    });
+
+    testWidgets('展开动画中再点底栏播放：立即反向收起回内容态，不锁按钮', (tester) async {
+      await pumpShellOnPlayer(tester, size: const Size(222, 350));
+
+      await tester.tap(dotFinder(1));
+      await pumpFrames(tester, frames: 180);
+      expect(inNowPlaying(find.byType(PageView)), findsOneWidget);
+      expect(find.byKey(const Key('shellBarPlayPause')), findsOneWidget);
+
+      await tester.tap(navPlayerDestination());
+      // 展开动画刚起就再点一次底栏「播放」，应反向回到内容态。
+      await pumpFrames(tester, frames: 6);
+      await tester.tap(navPlayerDestination());
+      await pumpFrames(tester, frames: 240);
+
+      expect(tester.takeException(), isNull);
+      expect(inNowPlaying(find.byType(PageView)), findsOneWidget);
+      expect(tester.getSize(find.byType(Player)).height, closeTo(0, 1));
+      expect(find.byKey(const Key('shellBarPlayPause')), findsOneWidget);
     });
 
     testWidgets('点歌词圆点展开内容页并出现顶栏迷你播放器', (tester) async {
