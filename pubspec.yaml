@@ -20,12 +20,12 @@ dependencies:
   image: ^4.13.1
 
   crypto: ^3.0.8
-  cached_network_image: ^4.1.1
+  cached_network_image: ^4.1.2
   shared_preferences: ^2.5.6
   url_launcher: ^6.3.3
   drift: ^2.36.0
   sqlite3: ^3.9.3
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
   audio_session: ^0.2.4
   share_plus: ^13.3.1
   file_picker: ^13.6.3
@@ -40,11 +40,11 @@ dependencies:
   media_kit_libs_linux: ^1.2.1
   media_kit_libs_windows_audio: ^1.0.9
   flutter_media_session: ^3.3.1
-  material_ui: ^1.13.0
+  material_ui: ^1.14.0
   material_3_expressive: ^1.2.5
   # motor 2.x：单 ticker 多轨引擎、速度追踪与逐帧分配减少；M3E 1.2.5 起适配。
   motor: ^2.0.0
-  quickjs_engine: ^0.1.7
+  quickjs_engine: ^0.3.0
   dio: ^5.11.1
   package_info_plus: ^10.2.2
   tray_manager: ^0.9.2
@@ -56,10 +56,10 @@ dependencies:
   # 原生互操作（ADR-0038）：只有 lib/platform/ 直接使用；jni / jni_flutter
   # 原先经 shared_preferences_android / path_provider_android 传递，改为显式
   # 依赖，避免上游调整插件依赖时被静默移除。
-  jni: ^1.2.1
-  jni_flutter: ^1.1.0
+  jni: ^1.3.0
+  jni_flutter: ^1.1.1
   # Pigeon 生成的 channel 文件会 import package:meta（即使当前 schema 没有
-  # 数据类，pigeon 30 仍无条件生成该 import）；显式依赖避免 lint
+  # 数据类，pigeon 31 仍无条件生成该 import）；显式依赖避免 lint
   # depend_on_referenced_packages。上游修正后删除。
   meta: ^1.19.0
   win32: ^6.4.0
@@ -74,13 +74,13 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   icons_launcher: ^3.1.0
   drift_dev: ^2.36.0
-  build_runner: ^2.17.1
+  build_runner: ^2.17.2
   fake_async: ^1.3.3
   shared_preferences_platform_interface: ^2.4.2
   # 生成期工具（ADR-0038）：只在 tool/ 下运行，不随应用打包。
   jnigen: ^1.1.1
   ffigen: ^23.0.0
-  pigeon: ^30.0.4
+  pigeon: ^31.1.0
   riverpod_generator: ^4.0.10
   riverpod: ^3.5.0
 

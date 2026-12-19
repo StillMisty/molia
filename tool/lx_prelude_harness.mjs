@@ -42,6 +42,8 @@ on(EVENT_NAMES.request, ({ source, action, info }) => {
   switch (action) {
     case 'musicUrl':
       return httpRequest('http://example.com/api', { method: 'GET' }).then(data => data.url)
+    case 'emptyMusicUrl':
+      return Promise.resolve('')
     case 'lyric':
       return Promise.resolve({ lyric: '[00:00.00]test', tlyric: null, rlyric: null, lxlyric: null })
     case 'search':
@@ -66,7 +68,7 @@ on(EVENT_NAMES.request, ({ source, action, info }) => {
       })
   }
 })
-send(EVENT_NAMES.inited, { openDevTools: false, sources: { kw: { name: '酷我音乐', type: 'music', actions: ['musicUrl', 'search', 'httpProbe', 'httpFollowProbe'], qualitys: ['128k','320k','flac'] } } })
+send(EVENT_NAMES.inited, { openDevTools: false, sources: { kw: { name: '酷我音乐', type: 'music', actions: ['musicUrl', 'emptyMusicUrl', 'search', 'httpProbe', 'httpFollowProbe'], qualitys: ['128k','320k','flac'] } } })
 if (utils.crypto.md5('a') !== '0cc175b9c0f1b6a831c399e269772661') throw new Error('md5 bridge broken')
 if (utils.buffer.bufToString(utils.buffer.from('hello'), 'base64') !== 'aGVsbG8=') throw new Error('buffer bridge broken')
 console.log('script init done')
@@ -95,6 +97,14 @@ await new Promise((r) => setImmediate(r));
 const searchResp = sent.filter((m) => m.type === 'response').find((m) => m.data.reqId === 'r2');
 if (!searchResp || !searchResp.data.ok) throw new Error('search response failed: ' + JSON.stringify(searchResp));
 if (searchResp.data.data.list[0].name !== '歌曲') throw new Error('search payload wrong');
+
+// musicUrl 空串是明确拒绝当前档位，原样回传给宿主（不能被 prelude 改写成 failed）
+vm.runInContext(`__lxDeliver(${JSON.stringify({ type: 'invoke', reqId: 'r3', payload: { source: 'kw', action: 'emptyMusicUrl', info: {} } })})`, sandbox);
+await new Promise((r) => setImmediate(r));
+const emptyUrlResp = sent.filter((m) => m.type === 'response').find((m) => m.data.reqId === 'r3');
+if (!emptyUrlResp || !emptyUrlResp.data.ok || emptyUrlResp.data.data !== '') {
+  throw new Error('empty musicUrl should pass through as rejection: ' + JSON.stringify(emptyUrlResp));
+}
 
 // —— HTTP 桥细节：raw-only / 非 JSON / 空 body / 回调第三参数与 resp.body 同一对象 ——
 

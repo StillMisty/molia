@@ -51,7 +51,7 @@ lib/platform/
 - Android widget（阶段 4 试点，issue #78）：`tool/pigeon/generate.sh` 生成
   `pigeon/widget*.dart` + Kotlin `WidgetApi.g.kt`；`widget_adapter.dart` 优先
   native interop，失败回退旧 `top.stillmisty.molia/widget` 通道，非 Android
-  no-op。jnigen 1.1.0 生成的绑定要求 `package:jni` ≥ 1.2，本仓已升到 1.2.1，
+  no-op。jnigen 1.1.1 生成的绑定要求 `package:jni` ≥ 1.2，本仓使用 1.3.0，
   不再需要兼容垫片（ADR-0038 §9）。
 
 线程规则、R8 keep、生成流程与明确不做的项目见

@@ -135,7 +135,7 @@ lib/playback/
   `activeSources`（修复「引擎已死但源列表还在」）；连续失败进入 `failed` 并暂停自动重启，
   冷却 60s 后由下一次请求半开恢复，`retryNow` 供 UI / 网络恢复立即重试；
 - **请求缓存**：搜索 5min、取链 10min（失败不缓存，single-flight 并发去重）；
-- **引擎选型**：JS 运行时为 quickjs_engine（QuickJS-NG 0.14.0）。依据：API 与 flutter_js
+- **引擎选型**：JS 运行时为 quickjs_engine（QuickJS-NG 0.18.0）。依据：API 与 flutter_js
   同源（`evaluate(sourceUrl:)` / `JsEvalResult` / `JSInvokable` / `executePendingJob`），
   JSInvokable 是**同步** FFI 调用，满足脚本侧 `lx.utils.crypto` 的同步语义（fjs 仅异步
   bridge、lemon_js API 不同，均不兼容）；QuickJS-NG 支持 `Symbol.iterator` / `Proxy` /

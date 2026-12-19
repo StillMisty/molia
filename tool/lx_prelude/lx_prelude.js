@@ -396,12 +396,17 @@
 
   function __lxValidateResponse(action, response) {
     if (action === 'musicUrl') {
-      if (typeof response !== 'string' || !/^https?:/.test(response)) throw new Error('failed');
+      // 空串表示脚本明确拒绝当前档位，原样回传让宿主归为「音源拒绝」而不是引擎错误。
+      if (typeof response !== 'string') throw new Error('failed');
+      if (response === '') return response;
+      if (!/^https?:/.test(response)) throw new Error('failed');
       if (response.length > 4096) throw new Error('failed');
       return response;
     }
     if (action === 'pic') {
-      if (typeof response !== 'string' || !/^https?:/.test(response)) throw new Error('failed');
+      if (typeof response !== 'string') throw new Error('failed');
+      if (response === '') return response;
+      if (!/^https?:/.test(response)) throw new Error('failed');
       return response;
     }
     if (action === 'lyric') {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,6 +37,13 @@ ThemeData buildAppThemeData(
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
+    // Material 3 Expressive 基线排版（material_ui 1.14）：baseline 字号 / 行高
+    // 与 2021 规格一致，额外提供各字阶的 emphasized 变体；M3E 侧仍由
+    // buildM3EThemeData 同步字体，Material 基础件也拿到同一套 expressive 字阶。
+    typography: Typography.material2025(
+      platform: defaultTargetPlatform,
+      colorScheme: scheme,
+    ),
     // 自定义字体优先，其次系统 UI 字体，最后引擎默认（null）。
     fontFamily: fontFamily ?? platformDefaultFontFamily,
     fontFamilyFallback: useSystemFont ? platformDefaultFontFallbacks : null,

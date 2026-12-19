@@ -1692,7 +1692,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
 - 壳：`M3EMaterialApp(data: buildM3EThemeData(themedData), theme: themedData, ...)`；
   `ThemeProvider` 是唯一主题源（`autoTheming/dynamicColoring` 关闭）。
   `buildM3EThemeData` 把应用字体同步到 baseline + emphasized 两套 typeScale
-  （`M3EThemeData.fromMaterial` 只映射 baseline）。
+  （`M3EThemeData.fromMaterial` 只映射 baseline）。`buildAppThemeData` 同时给
+  Material 基础主题启用 `Typography.material2025`（baseline 与 2021 同规格，
+  额外带 emphasized 字阶），应用字体经 `ThemeData` 的 `fontFamily` 覆盖两套字阶。
 - 页面主题边界：页面内容统一用 `lib/widgets/m3e_page_route.dart` 的
   `M3EPageRoute` / `M3ERouteTheme`，在 Navigator 之下、路由内容之上再挂一层
   `M3ETheme`；App 级 `M3EMaterialApp` 的 `M3ETheme` 只服务 Navigator 之上的
