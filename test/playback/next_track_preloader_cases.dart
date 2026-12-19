@@ -70,30 +70,39 @@ class _FakeCacheStorage implements CacheStorage {
   Future<Map<String, int>> listFiles(String dirPath) async => const {};
 
   @override
-  Future<int> deleteWhere(
+  Future<CacheDeleteResult> deleteWhere(
     String dirPath, {
     required bool Function(String fileName) test,
-  }) async => 0;
+    CachePathProtection? protection,
+  }) async => const CacheDeleteResult();
 
   @override
   Future<CacheDeleteResult> deleteMatching(
     String dirPath, {
     required String prefix,
     Duration protectAge = Duration.zero,
+    CachePathProtection? protection,
   }) async => const CacheDeleteResult();
 
   @override
-  Future<void> clear(String dirPath) async {}
+  Future<CacheDeleteResult> clear(
+    String dirPath, {
+    CachePathProtection? protection,
+  }) async => const CacheDeleteResult();
 
   @override
-  Future<int> enforceAudioLimit(
+  Future<CacheDeleteResult> enforceAudioLimit(
     String dirPath, {
     required int maxBytes,
     required Duration protectAge,
+    CachePathProtection? protection,
   }) async {
     enforceCalls++;
-    return 0;
+    return const CacheDeleteResult();
   }
+
+  @override
+  Future<void> touch(String path, {DateTime? modifiedAt}) async {}
 
   @override
   Future<CacheSweepResult> sweepArtwork(
@@ -572,10 +581,11 @@ void main() {
       final targetPaths = <String>[];
       final completers = <Completer<void>>[];
       final successes = <Completer<bool>>[];
+      final cache = CacheService(
+        storage: _FakeCacheStorage(audioDir: dir.path),
+      );
       final downloader = CacheAudioPredownloader(
-        cacheService: CacheService(
-          storage: _FakeCacheStorage(audioDir: dir.path),
-        ),
+        cacheService: cache,
         platformSupported: () => true,
         starter: ({required uri, required targetPath, headers}) {
           targetPaths.add(targetPath);
@@ -597,14 +607,16 @@ void main() {
         stream: PlayableStream(Uri.parse('https://cdn.example/$id.mp3')),
       );
 
-      // 成功：最终文件落位后才上报。
+      // 成功：最终文件落位后才上报；租约在完成前保护目标，完成后释放。
       final ok = await start('ok');
       expect(completed, isEmpty);
+      expect(cache.cacheLeases.isProtected(targetPaths[0]), isTrue);
       await File(targetPaths[0]).writeAsBytes(const [1, 2, 3]);
       completers[0].complete();
       successes[0].complete(true);
       await ok!.done;
       await pumpEventQueue();
+      expect(cache.cacheLeases.isProtected(targetPaths[0]), isFalse);
       expect(completed, ['wy:ok']);
 
       // 失败 / 取消：只有半成品 `.predl`、没有最终文件 → 不上报。

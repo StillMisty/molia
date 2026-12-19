@@ -200,7 +200,7 @@ class PlayHistory extends Table with TableInfo<PlayHistory, PlayHistoryData> {
   }
 
   @override
-  List<String> get customConstraints => const ['UNIQUE(sourceKey, songId)'];
+  List<String> get customConstraints => const ['UNIQUE (sourceKey, songId)'];
   @override
   bool get dontWriteConstraints => true;
 }
@@ -1210,8 +1210,8 @@ class PlaylistTracks extends Table
 
   @override
   List<String> get customConstraints => const [
-    'UNIQUE(playlistId, sourceKey, songId)',
-    'FOREIGN KEY(playlistId)REFERENCES playlists(id)ON DELETE CASCADE',
+    'UNIQUE (playlistId, sourceKey, songId)',
+    'FOREIGN KEY (playlistId) REFERENCES playlists(id) ON DELETE CASCADE',
   ];
   @override
   bool get dontWriteConstraints => true;
@@ -1777,7 +1777,7 @@ class SyncTombstones extends Table
   }
 
   @override
-  List<String> get customConstraints => const ['PRIMARY KEY(category, "key")'];
+  List<String> get customConstraints => const ['PRIMARY KEY (category, "key")'];
   @override
   bool get dontWriteConstraints => true;
 }
@@ -2117,7 +2117,7 @@ class SyncKnown extends Table with TableInfo<SyncKnown, SyncKnownData> {
   }
 
   @override
-  List<String> get customConstraints => const ['PRIMARY KEY(category, "key")'];
+  List<String> get customConstraints => const ['PRIMARY KEY (category, "key")'];
   @override
   bool get dontWriteConstraints => true;
 }
@@ -2481,7 +2481,7 @@ class SyncJournal extends Table with TableInfo<SyncJournal, SyncJournalData> {
   }
 
   @override
-  List<String> get customConstraints => const ['PRIMARY KEY(seq)'];
+  List<String> get customConstraints => const ['PRIMARY KEY (seq)'];
   @override
   bool get dontWriteConstraints => true;
 }
@@ -2852,7 +2852,7 @@ class SyncJournalState extends Table
   }
 
   @override
-  List<String> get customConstraints => const ['PRIMARY KEY(id)'];
+  List<String> get customConstraints => const ['PRIMARY KEY (id)'];
   @override
   bool get dontWriteConstraints => true;
 }
@@ -3172,7 +3172,7 @@ class PlayTracks extends Table with TableInfo<PlayTracks, PlayTracksData> {
   }
 
   @override
-  List<String> get customConstraints => const ['UNIQUE(sourceKey, songId)'];
+  List<String> get customConstraints => const ['UNIQUE (sourceKey, songId)'];
   @override
   bool get dontWriteConstraints => true;
 }
@@ -3525,7 +3525,8 @@ class PlayEvents extends Table with TableInfo<PlayEvents, PlayEventsData> {
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL REFERENCES play_tracks(id)ON DELETE RESTRICT',
+    $customConstraints:
+        'NOT NULL REFERENCES play_tracks(id) ON DELETE RESTRICT',
   );
   late final GeneratedColumn<int> startedAt = GeneratedColumn<int>(
     'startedAt',
@@ -4303,7 +4304,7 @@ class Downloads extends Table with TableInfo<Downloads, DownloadsData> {
 
   @override
   List<String> get customConstraints => const [
-    'UNIQUE(originSourceKey, originSongId)',
+    'UNIQUE (originSourceKey, originSongId)',
   ];
   @override
   bool get dontWriteConstraints => true;

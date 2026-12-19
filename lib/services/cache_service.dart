@@ -6,13 +6,17 @@ import 'package:logging/logging.dart';
 import '../data/settings/device_settings.dart';
 import '../data/settings/device_settings_keys.dart';
 import 'audio_cache_store.dart';
+import 'cache_catalog.dart';
+import 'cache_lease_registry.dart';
 import 'cache_storage.dart';
 import 'lyrics_cache.dart';
 
+export 'cache_lease_registry.dart' show CacheLease, CacheLeaseRegistry;
 export 'cache_storage.dart'
     show
         CacheDeleteResult,
         CachePartition,
+        CachePathProtection,
         CacheSweepResult,
         CacheUsage,
         audioCacheMimeSuffix,
@@ -22,8 +26,8 @@ export 'cache_storage.dart'
 /// 统一缓存门面：音频 / 歌词 / 封面三个分区的策略、统计与清理。
 ///
 /// 设计要点：
-/// - **不依赖 provider**：策略读写都直接走本服务；`main.dart` 以单例
-///   [instance] 注册为 Provider 供 UI 使用；
+/// - **不依赖 provider**：策略读写都直接走本服务；生产组合根构造唯一实例
+///   并登记进 `AppRuntime`，UI 与各服务都消费同一实例（不再有进程级单例）；
 /// - **策略持久化**（设备本地设置，键名固定）：所有 getter 每次从
 ///   `DeviceSettings` 读取，setter 写入后立即触发对应动作，因此**无需重启**：
 ///   - 音频开关：播放时读取；
@@ -32,35 +36,39 @@ export 'cache_storage.dart'
 ///   - 封面上限/过期：setter 通知监听者（`ArtworkCache`）立即 sweep；
 /// - **平台文件操作**走 [CacheStorage]（`dart:io` 只在实现层），策略逻辑与
 ///   文件系统解耦；
-/// - **音频缓存磁盘约定**（文件名 / 完整判据 / 索引 / 命中 / 清扫）
-///   唯一实现在 [AudioCacheStore]：本服务只做策略与通知，避免写入侧与读取侧
-///   再次分叉（见 ADR-0008）；
-/// - **歌词缓存**：默认实例是 prefs-only；生产组合根启动时经
-///   [attachLyricsCache] 接入文件后端，取词与缓存页统计共享同一实例。
+/// - **音频缓存磁盘约定**（文件名 / 完整判据 / 索引 / 命中 / 清扫 / 访问
+///   刷新）唯一实现在 [AudioCacheStore]：本服务只做策略、租约共享与通知，
+///   避免写入侧与读取侧再次分叉（见 ADR-0008）；
+/// - **活跃缓存租约**：写入 / 拷贝期间由 [CacheLeaseRegistry] 保护源文件，
+///   分区清空、单曲清理、半成品清扫与 LRU 淘汰都跳过受保护文件；
+/// - **歌词缓存**：生产组合根在构造时注入 `LyricsCache.appSupport()` 文件
+///   后端，取词与缓存页统计共享同一实例；未注入时保持 prefs-only。
+/// - **缓存目录**：可注入 [CacheCatalog]（生产注入 drift 仓库）作为音频缓存
+///   查询主来源；未注入时保留目录列举兼容路径。
 class CacheService {
-  /// [settings] / [lyricsCache] 仅测试注入；生产各自构造自己的入口。
+  /// [settings] / [lyricsCache] / [cacheLeases] / [clock] / [catalog] 可注入；
+  /// 生产组合根构造唯一实例并共享同一存储 / 租约 / 缓存目录。
   CacheService({
     DeviceSettings? settings,
     CacheStorage? storage,
     LyricsCache? lyricsCache,
+    CacheCatalog? catalog,
     this._audioProtectAge = const Duration(minutes: 10),
+    CacheLeaseRegistry? cacheLeases,
+    DateTime Function()? clock,
+    Duration audioTouchMinInterval = AudioCacheStore.defaultTouchMinInterval,
   }) : _settings = settings ?? DeviceSettings(),
        _storage = storage ?? createPlatformCacheStorage(),
-       _lyricsCache = lyricsCache ?? LyricsCache() {
-    _audioStore = AudioCacheStore(storage: _storage);
-  }
-
-  /// 全局单例（main.dart 注册前的默认入口）。
-  static final CacheService instance = CacheService();
-
-  /// 由组合根接入生产歌词缓存（文件后端）。
-  ///
-  /// [instance] 在静态初始化时创建，此时还没有 `path_provider` / 文件系统
-  /// 上下文，因此默认实例保持 prefs-only。组合根在启动早期用
-  /// `LyricsCache.appSupport()` 替换，让取词与缓存页统计共享同一实例。
-  /// 不要在运行期反复替换（会丢掉已持有的引用）。
-  void attachLyricsCache(LyricsCache cache) {
-    _lyricsCache = cache;
+       _lyricsCache = lyricsCache ?? LyricsCache(),
+       _leases = cacheLeases ?? CacheLeaseRegistry(),
+       _clock = clock ?? DateTime.now {
+    _audioStore = AudioCacheStore(
+      storage: _storage,
+      catalog: catalog,
+      leases: _leases,
+      clock: _clock,
+      touchMinInterval: audioTouchMinInterval,
+    );
   }
 
   /// 缓存内容版本号：写入 / 清理 / 淘汰后递增，供「占用展示」跨页刷新。
@@ -106,13 +114,37 @@ class CacheService {
 
   final DeviceSettings _settings;
   final CacheStorage _storage;
-  LyricsCache _lyricsCache;
+  final LyricsCache _lyricsCache;
   final Duration _audioProtectAge;
+  final CacheLeaseRegistry _leases;
+  final DateTime Function() _clock;
   late final AudioCacheStore _audioStore;
   final Logger _logger = Logger('molia.cache_service');
 
   /// 音频缓存目录约定（命名 / 完整性 / 索引 / 命中 / 清扫）的唯一实现。
   AudioCacheStore get audioStore => _audioStore;
+
+  /// 当前缓存目录是否启用（生产组合根注入 drift 仓库后为 true）。
+  bool get usesAudioCacheCatalog => _audioStore.usesCatalog;
+
+  /// 注入的设备本地缓存目录（未注入为 null）。
+  CacheCatalog? get audioCatalog => _audioStore.catalog;
+
+  /// 共享的活跃缓存租约注册表：播放 / 预取 / 下载拷贝写入前登记。
+  CacheLeaseRegistry get cacheLeases => _leases;
+
+  /// 为音频缓存条目登记租约（释放由调用方保证）。
+  CacheLease acquireAudioCacheLease(String cacheFilePath) =>
+      _leases.acquire(cacheFilePath);
+
+  /// 刷新音频缓存条目的最近访问时间（LRU 用，节流且失败不抛出）。
+  Future<void> touchAudioCache(String cacheFilePath) async {
+    try {
+      await _audioStore.touch(cacheFilePath);
+    } catch (e) {
+      _logger.fine('刷新音频缓存访问时间失败: $e');
+    }
+  }
 
   final List<void Function(CachePartition)> _policyListeners = [];
   final List<void Function(CachePartition)> _clearListeners = [];
@@ -207,19 +239,35 @@ class CacheService {
   }
 
   /// 清理单个分区；完成后通知 [addClearListener]（用于封面索引等联动清理）。
-  Future<void> clear(CachePartition partition) async {
+  ///
+  /// 音频分区受租约保护的文件跳过并计入返回结果（调用方不会误以为已清空）。
+  Future<CacheDeleteResult> clear(CachePartition partition) async {
+    var result = const CacheDeleteResult();
     switch (partition) {
       case CachePartition.lyrics:
+        final before = await _lyricsCache.usage();
         await _lyricsCache.clear();
+        result = CacheDeleteResult(deleted: before);
       case CachePartition.audio:
         final dir = await _safeDir(_storage.audioCacheDir);
-        if (dir != null) await _storage.clear(dir);
+        if (dir != null) {
+          result = await _storage.clear(dir, protection: _leases);
+          if (_audioStore.usesCatalog) {
+            await _audioStore.reconcileCatalog();
+          }
+        }
       case CachePartition.artwork:
         final dir = await _safeDir(_storage.artworkCacheDir);
-        if (dir != null) await _storage.clear(dir);
+        if (dir != null) {
+          result = await _storage.clear(dir);
+        }
+    }
+    if (result.skipped > 0) {
+      _logger.info('缓存分区 ${partition.name} 清理跳过 ${result.skipped} 个活动文件');
     }
     _notifyCleared(partition);
     notifyCacheChanged();
+    return result;
   }
 
   /// 清理全部分区。
@@ -240,32 +288,51 @@ class CacheService {
   /// 音频 LRU 淘汰（每次播放写入后 / 修改上限后调用）。
   ///
   /// [force] 用于「用户刚改了容量上限」这类必须立即生效的场景。
-  Future<int> enforceAudioLimit({bool force = false}) async {
-    if (_audioEnforcing) return 0;
-    final now = DateTime.now();
+  Future<int> enforceAudioLimit({bool force = false}) async =>
+      (await enforceAudioLimitResult(force: force)).deleted.count;
+
+  /// 音频 LRU 淘汰明细：删除用量 + 受保护 / 保护期跳过数量。
+  ///
+  /// 与 [enforceAudioLimit] 共用节流与执行状态；受租约保护的文件不会删，
+  /// 返回结果供调用方区分「已压到上限」与「活动文件暂不可删」。
+  Future<CacheDeleteResult> enforceAudioLimitResult({
+    bool force = false,
+  }) async {
+    if (_audioEnforcing) return const CacheDeleteResult();
+    final now = _clock();
     if (!force && now.difference(_lastAudioEnforce) < audioEnforceMinInterval) {
-      return 0;
+      return const CacheDeleteResult();
     }
     _audioEnforcing = true;
     _lastAudioEnforce = now;
     try {
       final maxMb = await audioMaxMb();
-      if (maxMb <= 0) return 0; // 0 = 不限制
+      if (maxMb <= 0) return const CacheDeleteResult(); // 0 = 不限制
       final dir = await _safeDir(_storage.audioCacheDir);
-      if (dir == null) return 0;
-      final deleted = await _storage.enforceAudioLimit(
+      if (dir == null) return const CacheDeleteResult();
+      final result = await _storage.enforceAudioLimit(
         dir,
         maxBytes: maxMb * _mbBytes,
         protectAge: _audioProtectAge,
+        protection: _leases,
       );
-      if (deleted > 0) {
-        _logger.info('音频缓存 LRU 淘汰 $deleted 个文件（上限 ${maxMb}MB）');
+      if (result.deleted.count > 0) {
+        _logger.info('音频缓存 LRU 淘汰 ${result.deleted.count} 个文件（上限 ${maxMb}MB）');
+        if (_audioStore.usesCatalog) {
+          await _audioStore.reconcileCatalog();
+        }
         notifyCacheChanged();
       }
-      return deleted;
+      if (result.skipped > 0) {
+        _logger.info(
+          '音频缓存 LRU 跳过 ${result.skipped} 个活动文件'
+          '（租约保护 ${result.protectedSkipped} 个）',
+        );
+      }
+      return result;
     } catch (e) {
       _logger.warning('音频缓存淘汰失败: $e');
-      return 0;
+      return const CacheDeleteResult();
     } finally {
       _audioEnforcing = false;
     }
@@ -309,6 +376,69 @@ class CacheService {
   Future<Map<String, int>?> audioCacheCompleteIndexOrNull() =>
       _audioStore.completeIndexOrNull();
 
+  /// 以文件系统列举核对缓存目录（启动 / 手动核对 / 清理后调用）。
+  ///
+  /// 目录不可用 / 列举失败返回 false 且保留已有目录条目；成功返回 true 并
+  /// 通知缓存修订，使本地歌曲 / 本地数据行按新目录收敛。
+  Future<bool> reconcileAudioCacheCatalog() async {
+    final result = await _audioStore.reconcileCatalog();
+    if (result && _audioStore.usesCatalog) notifyCacheChanged();
+    return result;
+  }
+
+  /// 写者启动时登记半成品条目（文件尚未落成）。
+  Future<void> markAudioCacheWriting({
+    required String partialPath,
+    String? sourceKey,
+    String? songId,
+    String? quality,
+  }) async {
+    if (!_audioStore.usesCatalog) return;
+    try {
+      await _audioStore.recordWritingPath(
+        partialPath,
+        sourceKey: sourceKey,
+        songId: songId,
+        quality: quality,
+      );
+    } catch (e) {
+      _logger.fine('登记缓存写入中条目失败: $e');
+    }
+  }
+
+  /// 文件原子落位后登记完整条目并刷新缓存修订。
+  Future<void> markAudioCacheCompleted({
+    required String filePath,
+    int? bytes,
+    String? sourceKey,
+    String? songId,
+    String? quality,
+  }) async {
+    if (!_audioStore.usesCatalog) return;
+    try {
+      await _audioStore.recordReadyPath(
+        filePath,
+        bytes: bytes,
+        sourceKey: sourceKey,
+        songId: songId,
+        quality: quality,
+      );
+      notifyCacheChanged();
+    } catch (e) {
+      _logger.fine('登记缓存完成条目失败: $e');
+    }
+  }
+
+  /// 写入失败 / 取消 / 超时：移除该目标路径的半成品条目。
+  Future<void> clearAudioCacheWriting(String targetPath) async {
+    if (!_audioStore.usesCatalog) return;
+    try {
+      await _audioStore.clearWritingPath(targetPath);
+    } catch (e) {
+      _logger.fine('清理缓存写入中条目失败: $e');
+    }
+  }
+
   /// 单曲音频缓存占用（所有音质变体；只认完整文件）。
   Future<CacheUsage> audioUsageForTrack({
     required String sourceKey,
@@ -345,17 +475,28 @@ class CacheService {
     return result;
   }
 
-  /// 启动清扫音频缓存半成品（`.part` / `.predl`）。
-  ///
-  /// 半成品只可能由本进程写出，重启后残留的一律是中断产物；`.mime` 是完整
-  /// 文件的边车，不在这里单独删（见 [AudioCacheStore.cleanupPartials]）。
-  Future<int> cleanupAudioPartials() async {
-    final deleted = await _audioStore.cleanupPartials();
-    if (deleted > 0) {
-      _logger.info('清扫音频缓存半成品 $deleted 个');
+  /// 启动清扫音频缓存半成品（`.part` / `.predl`），返回删除数量。
+  Future<int> cleanupAudioPartials() async =>
+      (await cleanupAudioPartialsResult()).deleted.count;
+
+  /// 启动清扫音频缓存半成品明细（受租约保护的活动半成品跳过并计数）。
+  Future<CacheDeleteResult> cleanupAudioPartialsResult() async {
+    final result = await _audioStore.cleanupPartialsResult();
+    if (_audioStore.usesCatalog) {
+      // 启动清扫同时承担一次低优先级目录对账：登记旧版本遗留完整文件、
+      // 移除外删 / 崩溃遗留 writing 条目。
+      await _audioStore.reconcileCatalog();
+    }
+    if (result.deleted.count > 0) {
+      _logger.info('清扫音频缓存半成品 ${result.deleted.count} 个');
+    }
+    if (result.deleted.count > 0 || _audioStore.usesCatalog) {
       notifyCacheChanged();
     }
-    return deleted;
+    if (result.skipped > 0) {
+      _logger.info('半成品清扫跳过 ${result.skipped} 个活动文件');
+    }
+    return result;
   }
 
   /// 单曲歌词缓存占用。

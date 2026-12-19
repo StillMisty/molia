@@ -410,9 +410,13 @@ void main() {
       expect(await cache.usageOf('missing'), CacheUsage.zero);
     });
 
-    test('CacheService.attachLyricsCache 后统计与清理走同一个文件实例', () async {
+    test('构造时注入文件歌词缓存后统计与清理走同一个文件实例', () async {
       final cache = LyricsCache(prefs: prefs, directory: tempRoot);
-      cacheService.attachLyricsCache(cache);
+      final cacheService = CacheService(
+        settings: DeviceSettings(preferences: prefs),
+        storage: MemoryCacheStorage(),
+        lyricsCache: cache,
+      );
       await cache.write(
         'attached',
         LyricCacheData(provider: 'p', lyric: '[00:01]attached', timestamp: 6),

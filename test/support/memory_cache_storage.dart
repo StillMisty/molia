@@ -22,27 +22,36 @@ class MemoryCacheStorage implements CacheStorage {
   Future<Map<String, int>> listFiles(String dirPath) async => const {};
 
   @override
-  Future<int> deleteWhere(
+  Future<CacheDeleteResult> deleteWhere(
     String dirPath, {
     required bool Function(String fileName) test,
-  }) async => 0;
+    CachePathProtection? protection,
+  }) async => const CacheDeleteResult();
 
   @override
   Future<CacheDeleteResult> deleteMatching(
     String dirPath, {
     required String prefix,
     Duration protectAge = Duration.zero,
+    CachePathProtection? protection,
   }) async => const CacheDeleteResult();
 
   @override
-  Future<void> clear(String dirPath) async {}
+  Future<CacheDeleteResult> clear(
+    String dirPath, {
+    CachePathProtection? protection,
+  }) async => const CacheDeleteResult();
 
   @override
-  Future<int> enforceAudioLimit(
+  Future<CacheDeleteResult> enforceAudioLimit(
     String dirPath, {
     required int maxBytes,
     required Duration protectAge,
-  }) async => 0;
+    CachePathProtection? protection,
+  }) async => const CacheDeleteResult();
+
+  @override
+  Future<void> touch(String path, {DateTime? modifiedAt}) async {}
 
   @override
   Future<CacheSweepResult> sweepArtwork(

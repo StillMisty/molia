@@ -68,6 +68,7 @@ Future<FeatureStacks> buildFeatureStacks({
     audioHandler: playback.audioHandler,
     powerPolicy: platform.powerPolicy,
     customCovers: local.customCovers,
+    artworkCache: local.artworkCache,
     container: container,
   );
   final desktop = await desktopFuture;

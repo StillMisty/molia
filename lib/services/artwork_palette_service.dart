@@ -68,22 +68,34 @@ class ArtworkPaletteService {
   // （那会把命名参数变成私有的 `_seedStore`）。
   ArtworkPaletteService({
     this._maxCacheEntries = 8,
-    this._providerFor = artworkImageProvider,
-    this._cachedBytesFor = _cachedBytesFromStore,
+    ArtworkCache? artworkCache,
+    Future<ImageProvider> Function(String url)? providerFor,
+    Future<Uint8List?> Function(String url)? cachedBytesFor,
     this._localFileBytesFor = _localFileBytesFromDisk,
     ArtworkPaletteSeedStore? seedStore,
     Future<CoverImageIdentity?> Function(String url)? identityFor,
   }) : _seedStore = seedStore, // ignore: prefer_initializing_formals
-       _identityFor = identityFor ?? CoverImageIdentity.resolve;
+       _providerFor =
+           providerFor ??
+           ((url) {
+             final cache = artworkCache;
+             if (cache != null) return cache.imageProvider(url);
+             final local = localFileImageProvider(url);
+             if (local != null) return Future<ImageProvider>.value(local);
+             return Future<ImageProvider>.value(
+               NetworkImage(url, headers: ArtworkCache.headersFor(url)),
+             );
+           }),
+       _cachedBytesFor =
+           cachedBytesFor ?? ((url) async => artworkCache?.bytesOf(url)),
+       _identityFor =
+           identityFor ??
+           ((url) => CoverImageIdentity.resolve(url, cache: artworkCache));
 
   static const int _quantizeColorCount = 128;
 
   /// 像素采样目标边长：取色只需色调，100x100 足够且快。
   static const int _sampleTargetSize = 100;
-
-  /// 默认本地缓存字节读取（共享封面 CacheManager 的文件缓存）。
-  static Future<Uint8List?> _cachedBytesFromStore(String url) =>
-      ArtworkCache.instance.bytesOf(url);
 
   /// 默认本地文件读取（系统壁纸：路径 → 字节；不存在 / 不可读返回 null）。
   static Future<Uint8List?> _localFileBytesFromDisk(String path) async {

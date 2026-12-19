@@ -82,9 +82,17 @@ class CoverViewerPage extends ConsumerStatefulWidget {
 }
 
 class _CoverViewerPageState extends ConsumerState<CoverViewerPage> {
-  late final CoverOriginalSource _source = widget.source ?? CoverImageFetcher();
+  late final CoverOriginalSource _source;
 
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _source =
+        widget.source ??
+        CoverImageFetcher(cache: ref.read(artworkCacheProvider));
+  }
 
   AppLocalizations _l10n(BuildContext context) =>
       AppLocalizations.of(context) ??

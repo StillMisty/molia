@@ -4,6 +4,7 @@ import 'ai_settings_store_cases.dart' as services_ai_settings_store;
 import 'annual_poster_service_cases.dart' as services_annual_poster_service;
 import 'auto_source_swap_service_cases.dart'
     as services_auto_source_swap_service;
+import 'cache_catalog_cases.dart' as services_cache_catalog;
 import 'cache_service_cases.dart' as services_cache_service;
 import 'cast_cases.dart' as services_cast;
 import 'cast_media_library_cases.dart' as services_cast_media_library;
@@ -33,6 +34,7 @@ void main() {
   group('ai settings store', services_ai_settings_store.main);
   group('annual poster service', services_annual_poster_service.main);
   group('auto source swap service', services_auto_source_swap_service.main);
+  group('cache catalog', services_cache_catalog.main);
   group('cache service', services_cache_service.main);
   group('cast', services_cast.main);
   group('cast media library', services_cast_media_library.main);

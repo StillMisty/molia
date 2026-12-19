@@ -27,10 +27,17 @@ abstract interface class CoverOriginalSource {
 
 /// 生产实现：本地 / data URL 直读，网络直连原 URL。
 class CoverImageFetcher implements CoverOriginalSource {
-  CoverImageFetcher({this.downloadBytes, this.maxBytes = defaultCoverMaxBytes});
+  CoverImageFetcher({
+    this.downloadBytes,
+    this._cache,
+    this.maxBytes = defaultCoverMaxBytes,
+  });
 
   /// 网络下载实现（测试注入；null = 直连原 URL）。
   final CoverBytesReader? downloadBytes;
+
+  /// 组合根注入的封面缓存（回填用）；null = 只读不写缓存。
+  final ArtworkCache? _cache;
   final int maxBytes;
   final Logger _logger = Logger('molia.cover_image_fetcher');
 
@@ -59,7 +66,7 @@ class CoverImageFetcher implements CoverOriginalSource {
   Future<Uint8List?> _downloadOriginal(String url) => downloadCoverBytes(
     _dio ??= createAppDio(),
     url,
-    cache: ArtworkCache.instance,
+    cache: _cache,
     maxBytes: maxBytes,
   );
 

@@ -1,6 +1,7 @@
 /// 本地数据库（drift）：资料库（播放历史 / 用户列表 / 删除墓碑 / 同步已知版本）
 /// + 跨设备增量日志（sync_journal / sync_journal_state）+ 听歌统计
-/// （play_events / play_tracks）+ 本地下载 + 播放会话 + 设备本地缓存索引。
+/// （play_events / play_tracks）+ 本地下载 + 播放会话 + 设备本地缓存索引
+/// + 设备本地缓存目录（cache_entries）。
 ///
 /// `schemaVersion = 1` 是 fresh 基线（库文件名见 [moliaDatabaseFileName]，
 /// 不迁移历史数据）；`2` 新增播放会话两表并保留 v1 数据（见
@@ -8,7 +9,8 @@
 /// `3` 是其后的共享一次迁移：导入文件稳定 id（`downloads.localKey`）
 /// + 扫描 / 缺文件字段 + 列表描述 / 封面 / 分组列（见
 /// docs/adr/0021-local-library-identity.md）；`4` 新增设备本地缓存索引
-/// （`local_cache_index`，见 docs/adr/0008-local-data-two-tier.md）。
+/// （`local_cache_index`）；`5` 新增设备本地缓存目录（`cache_entries`），
+/// 见 docs/adr/0008-local-data-two-tier.md。
 ///
 /// 文件复制 / 目录迁移收在 [appDataDirectory] 旁边的 helper 里（带 `dart:io`），
 /// 本文件仍只做库声明、路径选择与连接配置；测试可用内存库
@@ -241,6 +243,33 @@ class LocalCacheIndex extends Table {
   List<String> get customConstraints => const ['UNIQUE (sourceKey, songId)'];
 }
 
+/// 设备本地缓存目录：各缓存分区实际落盘的物理条目（文件名 / 字节 / 状态 /
+/// 时间 + 可选的曲目身份）。
+///
+/// 音频缓存的索引、单曲占用与命中音质查询以这张表为主来源，避免每次全目录
+/// 列举；`state` 区分完整可播放条目（`ready`）与半成品 / 未校验条目
+/// （`writing`）。与 `local_cache_index` 一样是设备本地派生数据：没有同步
+/// 版本三列、不写同步日志、不参与全库最大戳扫描与备份，也不单独保存展示
+/// 元数据（展示快照仍由 `LocalCacheIndexStore` 持有）。
+@DataClassName('CacheEntryRow')
+class CacheEntries extends Table {
+  @override
+  String get tableName => 'cache_entries';
+
+  TextColumn get partition => text()();
+  TextColumn get fileName => text()();
+  IntColumn get bytes => integer().withDefault(const Constant(0))();
+  TextColumn get state => text()();
+  IntColumn get createdAt => integer()();
+  IntColumn get lastAccessAt => integer()();
+  TextColumn get sourceKey => text().withDefault(const Constant(''))();
+  TextColumn get songId => text().withDefault(const Constant(''))();
+  TextColumn get quality => text().withDefault(const Constant(''))();
+
+  @override
+  Set<Column> get primaryKey => {partition, fileName};
+}
+
 /// 本地下载（持久副本，不参与缓存 LRU 淘汰）。
 ///
 /// 行内保存曲目自包含快照（元数据 + 原音源 raw 取链参数），供「本地歌曲」
@@ -435,6 +464,7 @@ const String moliaDatabaseFileName = 'molia_database_v2';
     PlaybackSessionPayloads,
     PlaybackSessionCursors,
     LocalCacheIndex,
+    CacheEntries,
   ],
 )
 class MoliaDatabase extends _$MoliaDatabase {
@@ -533,18 +563,19 @@ class MoliaDatabase extends _$MoliaDatabase {
 
   /// 当前 schema 版本：`1` 为 fresh 基线，`2` 新增播放会话两表，`3` 是本地
   /// 曲库 / 列表增强共享的迁移（见 [LocalIdentityMigration]），`4` 新增设备
-  /// 本地缓存索引（不参与同步，不从历史回填）。
+  /// 本地缓存索引（不参与同步，不从历史回填），`5` 新增设备本地缓存目录
+  /// `cache_entries`（物理缓存条目，不参与同步 / 备份）。
   ///
   /// 后续结构变更必须写增量迁移：提版本号 → `dart run drift_dev make-migrations`
   /// 生成 schema 快照 → 用 `stepByStep` 写迁移并保留数据（见 ADR-0005）。
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
     onUpgrade: (m, from, to) async {
-      await _snapshotBeforeMigration();
+      await _snapshotBeforeMigration(from);
       // 整步迁移放在一个事务里：结构变更与身份重写要么一起生效，要么都回滚
       // 留在旧版本（drift 默认不包事务，见 ADR-0005 / ADR-0021）。
       await transaction(() async {
@@ -573,6 +604,11 @@ class MoliaDatabase extends _$MoliaDatabase {
             await m.createTable(schema.localCacheIndex);
             await m.createIndex(schema.idxLocalCacheIndexCachedAt);
           },
+          from4To5: (m, schema) async {
+            // 缓存目录只存本机派生数据；迁移不回填，启动后的低优先级对账
+            // 负责把旧文件一次性登记并把崩溃遗留 writing 条目收敛。
+            await m.createTable(schema.cacheEntries);
+          },
         )(m, from, to);
       });
     },
@@ -584,8 +620,8 @@ class MoliaDatabase extends _$MoliaDatabase {
 
   /// 迁移前快照：库文件 + `-wal`（+ `-shm` 可选）。失败只记日志，不阻断。
   ///
-  /// 旧版本无法打开 v4；快照只是给人工排查 / 手工回退用，不自动恢复。
-  Future<void> _snapshotBeforeMigration() async {
+  /// 旧版本无法打开 v5；快照只是给人工排查 / 手工回退用，不自动恢复。
+  Future<void> _snapshotBeforeMigration(int fromVersion) async {
     final path = _snapshotPath;
     if (path == null) return;
     try {
@@ -595,7 +631,7 @@ class MoliaDatabase extends _$MoliaDatabase {
           .toIso8601String()
           .replaceAll(':', '-')
           .replaceAll('.', '-');
-      final target = '$path.pre-v4-$stamp.bak';
+      final target = '$path.pre-v$fromVersion-$stamp.bak';
       await source.copy(target);
       for (final suffix in const ['-wal', '-shm']) {
         final sidecar = File('$path$suffix');

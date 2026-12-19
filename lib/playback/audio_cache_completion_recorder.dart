@@ -17,9 +17,18 @@ import 'dart:collection';
 import '../sources/source_track.dart';
 import 'audio_cache_completion.dart';
 
+/// 完成 / 失败收口时的附加元数据（组合根据此更新设备缓存目录）。
+typedef AudioCacheCompletionFinished = void Function(
+  SourceTrack track, {
+  required bool completed,
+  String? cacheFilePath,
+  String? quality,
+});
+
 class AudioCacheCompletionRecorder {
   AudioCacheCompletionRecorder({
     required this._onCompleted,
+    this._onFinished,
     this.timeout = const Duration(minutes: 10),
     this.maxPending = 32,
   }) : assert(maxPending > 0),
@@ -27,6 +36,9 @@ class AudioCacheCompletionRecorder {
 
   /// 缓存最终文件确认写完后的上报口（组合根接 `LocalCacheIndexStore`）。
   final void Function(SourceTrack track) _onCompleted;
+
+  /// 完成 / 失败 / 超时 / 淘汰的统一收口：组合根据此维护缓存目录状态。
+  final AudioCacheCompletionFinished? _onFinished;
 
   /// 单个 handle 的最长等待时间；超时取消并丢弃。
   final Duration timeout;
@@ -39,13 +51,28 @@ class AudioCacheCompletionRecorder {
   final LinkedHashMap<CachingAudioSourceHandle, Timer> _pending =
       LinkedHashMap<CachingAudioSourceHandle, Timer>();
 
+  /// pending handle → 完成时需要一并上报的缓存文件信息。
+  final Map<
+    CachingAudioSourceHandle,
+    ({String? cacheFilePath, String? quality})
+  >
+  _meta = {};
+
   bool _disposed = false;
 
   /// 当前仍在等待完成的 handle 数（测试 / 诊断用）。
   int get pendingCount => _pending.length;
 
   /// 记录一次缓存源完成。切歌 / 卸载源不需要、也不应该取消它。
-  void record(SourceTrack track, CachingAudioSourceHandle handle) {
+  ///
+  /// [cacheFilePath] / [quality] 是可选的缓存落位元数据，仅用于完成 / 失败
+  /// 时同步更新设备缓存目录，不影响原有完成回调语义。
+  void record(
+    SourceTrack track,
+    CachingAudioSourceHandle handle, {
+    String? cacheFilePath,
+    String? quality,
+  }) {
     if (_disposed) {
       handle.cancel();
       return;
@@ -55,26 +82,68 @@ class AudioCacheCompletionRecorder {
     // 有界：超出上限先取消最旧的 pending（它通常已经被用户跳过）。
     while (_pending.length >= maxPending) {
       final oldest = _pending.keys.first;
+      final meta = _meta.remove(oldest);
       _settle(oldest);
+      _notifyFinished(
+        track,
+        completed: false,
+        cacheFilePath: meta?.cacheFilePath,
+        quality: meta?.quality,
+      );
       oldest.cancel();
     }
 
     late final Timer timer;
     timer = Timer(timeout, () {
       if (!_pending.containsKey(handle)) return;
+      final meta = _meta.remove(handle);
       _settle(handle);
+      _notifyFinished(
+        track,
+        completed: false,
+        cacheFilePath: meta?.cacheFilePath,
+        quality: meta?.quality,
+      );
       handle.cancel();
     });
     _pending[handle] = timer;
+    _meta[handle] = (cacheFilePath: cacheFilePath, quality: quality);
 
     unawaited(
       handle.completed.then((completed) {
         // 已被超时 / dispose / 上限淘汰：迟到的完成不再上报。
         if (!_pending.containsKey(handle)) return;
+        final meta = _meta.remove(handle);
         _settle(handle);
         if (completed && !_disposed) _onCompleted(track);
+        if (!_disposed) {
+          _notifyFinished(
+            track,
+            completed: completed,
+            cacheFilePath: meta?.cacheFilePath,
+            quality: meta?.quality,
+          );
+        }
       }),
     );
+  }
+
+  void _notifyFinished(
+    SourceTrack track, {
+    required bool completed,
+    String? cacheFilePath,
+    String? quality,
+  }) {
+    try {
+      _onFinished?.call(
+        track,
+        completed: completed,
+        cacheFilePath: cacheFilePath,
+        quality: quality,
+      );
+    } catch (_) {
+      // 目录维护失败不影响缓存完成记录。
+    }
   }
 
   void _settle(CachingAudioSourceHandle handle) {
@@ -90,6 +159,7 @@ class AudioCacheCompletionRecorder {
       timer.cancel();
     }
     _pending.clear();
+    _meta.clear();
     for (final handle in handles) {
       handle.cancel();
     }

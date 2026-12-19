@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../data/files/app_data_directory.dart';
 import '../platform/android/system_interop_adapter.dart' as android_interop;
+import 'cache_lease_registry.dart';
 import 'cache_types.dart';
 
 /// IO 平台（Android/iOS/桌面）缓存存储：`dart:io` + 应用数据目录 helper。
@@ -19,14 +20,18 @@ import 'cache_types.dart';
 ///
 /// 测试可注入 [audioDirOverride] / [artworkDirOverride] 指向临时目录，
 /// 或注入 [supportDirectory] 替换 path_provider。
-class IoCacheStorage implements CacheStorage {
+class IoCacheStorage implements CacheStorage, CacheFileStatSource {
   IoCacheStorage({
     this._audioDirOverride,
     this._artworkDirOverride,
     Future<Directory> Function()? supportDirectory,
     Future<int?> Function()? totalSpaceReader,
+    Future<int> Function(File file)? fileLengthReader,
+    CachePathProtection? protection,
   }) : _supportDirectory = supportDirectory ?? appDataDirectory,
-       _totalSpaceReader = totalSpaceReader ?? _readDeviceTotalSpace;
+       _totalSpaceReader = totalSpaceReader ?? _readDeviceTotalSpace,
+       _fileLengthReader = fileLengthReader ?? _readFileLength,
+       _defaultProtection = protection;
 
   static const String audioDirName = 'audio_cache';
   static const String artworkDirName = 'artwork_cache';
@@ -42,6 +47,12 @@ class IoCacheStorage implements CacheStorage {
 
   /// 容量读取 seam：默认 Android 走 JNI，失败回退通道；测试注入假 reader。
   final Future<int?> Function() _totalSpaceReader;
+
+  /// 文件长度读取 seam（测试注入失败场景）；删除本身不依赖长度读取成功。
+  final Future<int> Function(File file) _fileLengthReader;
+
+  /// 存储实例级默认保护（调用方未显式传 [CachePathProtection] 时使用）。
+  final CachePathProtection? _defaultProtection;
 
   String? _resolvedAudioDir;
   String? _resolvedArtworkDir;
@@ -121,58 +132,69 @@ class IoCacheStorage implements CacheStorage {
   }
 
   @override
-  Future<void> clear(String dirPath) async {
+  Future<CacheDeleteResult> clear(
+    String dirPath, {
+    CachePathProtection? protection,
+  }) async {
     final files = await _listFiles(dirPath);
+    final activeProtection = protection ?? _defaultProtection;
+    var bytes = 0;
+    var deleted = 0;
+    var skipped = 0;
+    var protectedSkipped = 0;
     for (final file in files) {
+      if (activeProtection?.isProtected(file.path) ?? false) {
+        skipped++;
+        protectedSkipped++;
+        continue;
+      }
+      var size = 0;
+      try {
+        size = await _fileLengthReader(file);
+      } catch (_) {
+        // 长度只用于用量统计：读取失败按 0 计，不能阻止删除。
+      }
       try {
         await file.delete();
+        bytes += size;
+        deleted++;
       } catch (_) {
         // 忽略单个文件删除失败（可能被其它进程占用）。
       }
     }
+    return CacheDeleteResult(
+      deleted: CacheUsage(bytes: bytes, count: deleted),
+      skipped: skipped,
+      protectedSkipped: protectedSkipped,
+    );
   }
 
   @override
-  Future<int> deleteWhere(
+  Future<CacheDeleteResult> deleteWhere(
     String dirPath, {
     required bool Function(String fileName) test,
+    CachePathProtection? protection,
   }) async {
     final files = await _listFiles(dirPath);
-    var deleted = 0;
-    for (final file in files) {
-      if (!test(file.uri.pathSegments.last)) continue;
-      try {
-        await file.delete();
-        deleted++;
-      } catch (_) {
-        // 忽略单个文件失败：占用/提示按实际删除结果计。
-      }
-    }
-    return deleted;
-  }
-
-  @override
-  Future<CacheDeleteResult> deleteMatching(
-    String dirPath, {
-    required String prefix,
-    Duration protectAge = Duration.zero,
-  }) async {
-    final matches = _matchFiles(await _listFiles(dirPath), prefix);
-    if (matches.isEmpty) return const CacheDeleteResult();
-    final now = DateTime.now();
+    final activeProtection = protection ?? _defaultProtection;
     var bytes = 0;
     var deleted = 0;
     var skipped = 0;
-    for (final file in matches) {
+    var protectedSkipped = 0;
+    for (final file in files) {
+      if (!test(file.uri.pathSegments.last)) continue;
+      if (activeProtection?.isProtected(file.path) ?? false) {
+        skipped++;
+        protectedSkipped++;
+        continue;
+      }
+      var size = 0;
       try {
-        if (protectAge > Duration.zero) {
-          final modified = (await file.stat()).modified;
-          if (now.difference(modified) < protectAge) {
-            skipped++;
-            continue;
-          }
-        }
-        final size = await file.length();
+        size = await _fileLengthReader(file);
+      } catch (_) {
+        // 长度只用于用量统计：读取失败按 0 计，不能阻止删除。
+      }
+      try {
         await file.delete();
         bytes += size;
         deleted++;
@@ -183,6 +205,61 @@ class IoCacheStorage implements CacheStorage {
     return CacheDeleteResult(
       deleted: CacheUsage(bytes: bytes, count: deleted),
       skipped: skipped,
+      protectedSkipped: protectedSkipped,
+    );
+  }
+
+  @override
+  Future<CacheDeleteResult> deleteMatching(
+    String dirPath, {
+    required String prefix,
+    Duration protectAge = Duration.zero,
+    CachePathProtection? protection,
+  }) async {
+    final matches = _matchFiles(await _listFiles(dirPath), prefix);
+    if (matches.isEmpty) return const CacheDeleteResult();
+    final activeProtection = protection ?? _defaultProtection;
+    final now = DateTime.now();
+    var bytes = 0;
+    var deleted = 0;
+    var skipped = 0;
+    var protectedSkipped = 0;
+    for (final file in matches) {
+      if (activeProtection?.isProtected(file.path) ?? false) {
+        skipped++;
+        protectedSkipped++;
+        continue;
+      }
+      if (protectAge > Duration.zero) {
+        try {
+          final modified = (await file.stat()).modified;
+          if (now.difference(modified) < protectAge) {
+            skipped++;
+            continue;
+          }
+        } catch (_) {
+          // stat 失败（并发删除等）：跳过该文件，交给下次清理。
+          continue;
+        }
+      }
+      var size = 0;
+      try {
+        size = await _fileLengthReader(file);
+      } catch (_) {
+        // 长度只用于用量统计：读取失败按 0 计，不能阻止删除。
+      }
+      try {
+        await file.delete();
+        bytes += size;
+        deleted++;
+      } catch (_) {
+        // 忽略单个文件失败：占用/提示按实际删除结果计。
+      }
+    }
+    return CacheDeleteResult(
+      deleted: CacheUsage(bytes: bytes, count: deleted),
+      skipped: skipped,
+      protectedSkipped: protectedSkipped,
     );
   }
 
@@ -193,22 +270,55 @@ class IoCacheStorage implements CacheStorage {
   ];
 
   @override
-  Future<int> enforceAudioLimit(
+  Future<CacheDeleteResult> enforceAudioLimit(
     String dirPath, {
     required int maxBytes,
     required Duration protectAge,
+    CachePathProtection? protection,
   }) async {
-    if (maxBytes <= 0) return 0; // 0 = 不限制
+    if (maxBytes <= 0) return const CacheDeleteResult(); // 0 = 不限制
+    final activeProtection = protection ?? _defaultProtection;
+    // 租约注册表在内存中，只把受保护路径快照作为基础类型带进子 isolate。
+    final protectedPaths =
+        activeProtection?.snapshotProtectedPaths() ?? const <String>{};
     // 递归列举 + 逐文件 stat / delete 是 O(文件数) 的串行 IO，且每次起播后
     // 都可能触发；和封面 sweep 一样整体丢给短命 isolate，主 isolate 只等
-    // 删除数（删文件本身也是阻塞调用，没有理由留在 UI 线程）。
-    return Isolate.run(
+    // 结果（删文件本身也是阻塞调用，没有理由留在 UI 线程）。
+    final result = await Isolate.run(
       () => _enforceAudioLimitSync(
         dirPath,
         maxBytes: maxBytes,
         protectAge: protectAge,
+        protectedPaths: protectedPaths,
       ),
     );
+    return CacheDeleteResult(
+      deleted: CacheUsage(bytes: result.deletedBytes, count: result.deleted),
+      skipped: result.skipped,
+      protectedSkipped: result.protectedSkipped,
+    );
+  }
+
+  @override
+  Future<int?> fileSize(String path) async {
+    try {
+      final file = File(path);
+      if (!await file.exists()) return null;
+      return await file.length();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> touch(String path, {DateTime? modifiedAt}) async {
+    try {
+      final file = File(path);
+      if (!await file.exists()) return;
+      await file.setLastModified(modifiedAt ?? DateTime.now());
+    } catch (_) {
+      // 访问时间刷新只是 LRU 优化：失败不阻塞播放 / 下载。
+    }
   }
 
   @override
@@ -321,19 +431,42 @@ typedef _CacheFileScan = ({List<File> files, bool rootReadable});
 /// `relativePath` 可能写 `/`；比较前两边都要归一化，否则会误判整份索引缺失。
 String _normalizeRelativePath(String path) => path.replaceAll('\\', '/');
 
+class _EnforceAudioLimitResult {
+  const _EnforceAudioLimitResult({
+    required this.deleted,
+    required this.deletedBytes,
+    required this.skipped,
+    required this.protectedSkipped,
+  });
+
+  final int deleted;
+  final int deletedBytes;
+  final int skipped;
+  final int protectedSkipped;
+}
+
 /// 音频缓存 LRU（在短命 isolate 中执行，必须是顶层函数）。
 ///
-/// 按 mtime 从旧到新删除，直到总量不超过 [maxBytes]；[protectAge] 内的文件
-/// 视为正在写入（`LockCachingAudioSource` 边下边播），跳过。目录不存在或
-/// 单文件 stat / 删除失败时按「无需处理 / 跳过该文件」降级，与主体逻辑一致。
-int _enforceAudioLimitSync(
+/// 按 mtime 从旧到新删除，直到总量不超过 [maxBytes]；[protectedPaths] 中的
+/// 活跃条目与 [protectAge] 内的文件跳过。`protectAge` 是进程外写入的兜底，
+/// 到期后仍可淘汰残留半成品；目录不存在或单文件 stat / 删除失败按「无需
+/// 处理 / 跳过该文件」降级。
+_EnforceAudioLimitResult _enforceAudioLimitSync(
   String dirPath, {
   required int maxBytes,
   required Duration protectAge,
+  required Set<String> protectedPaths,
 }) {
+  const empty = _EnforceAudioLimitResult(
+    deleted: 0,
+    deletedBytes: 0,
+    skipped: 0,
+    protectedSkipped: 0,
+  );
   final root = Directory(dirPath);
-  if (!root.existsSync()) return 0;
+  if (!root.existsSync()) return empty;
 
+  final protectedBases = normalizeProtectedCachePaths(protectedPaths);
   final entries = <_FileEntry>[];
   var total = 0;
   for (final file in _listCacheFilesSync(root).files) {
@@ -345,23 +478,40 @@ int _enforceAudioLimitSync(
       // 文件可能正被删除 / 替换：不计入总量。
     }
   }
-  if (total <= maxBytes) return 0;
+  if (total <= maxBytes) return empty;
 
   entries.sort((a, b) => a.modified.compareTo(b.modified));
   final now = DateTime.now();
   var deleted = 0;
+  var deletedBytes = 0;
+  var skipped = 0;
+  var protectedSkipped = 0;
   for (final entry in entries) {
     if (total <= maxBytes) break;
-    if (now.difference(entry.modified) < protectAge) continue;
+    if (isCachePathProtectedBy(entry.file.path, protectedBases)) {
+      skipped++;
+      protectedSkipped++;
+      continue;
+    }
+    if (now.difference(entry.modified) < protectAge) {
+      skipped++;
+      continue;
+    }
     try {
       entry.file.deleteSync();
       total -= entry.size;
       deleted++;
+      deletedBytes += entry.size;
     } catch (_) {
       // 占用 / 权限：交给下次 LRU。
     }
   }
-  return deleted;
+  return _EnforceAudioLimitResult(
+    deleted: deleted,
+    deletedBytes: deletedBytes,
+    skipped: skipped,
+    protectedSkipped: protectedSkipped,
+  );
 }
 
 /// 封面缓存 sweep（在短命 isolate 中执行，必须是顶层函数）。
@@ -449,6 +599,8 @@ class _FileEntry {
   final DateTime modified;
   final int size;
 }
+
+Future<int> _readFileLength(File file) => file.length();
 
 /// 工厂：`cache_storage.dart` 的唯一入口。
 CacheStorage createCacheStorage() => IoCacheStorage();

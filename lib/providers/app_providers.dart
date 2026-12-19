@@ -452,10 +452,10 @@ final lyricsSourceRegistryProvider = Provider<LyricsSourceRegistry>(
   (ref) => _require<LyricsSourceRegistry>(ref),
 );
 final cacheServiceProvider = Provider<CacheService>(
-  // 旧组合根始终注册进程级单例；测试 / 独立预览未登记时沿用同一单例。
-  (ref) =>
-      ref.read(appRuntimeProvider).maybe<CacheService>() ??
-      CacheService.instance,
+  (ref) => _require<CacheService>(ref),
+);
+final artworkCacheProvider = Provider<ArtworkCache>(
+  (ref) => _require<ArtworkCache>(ref),
 );
 final localMetadataServiceProvider = Provider<LocalMetadataService>(
   (ref) => _require<LocalMetadataService>(ref),
@@ -578,7 +578,7 @@ final trackLocalDataServiceProvider = Provider<TrackLocalDataService?>((ref) {
   if (catalog == null) return null;
   return TrackLocalDataService(
     cacheService: ref.read(cacheServiceProvider),
-    artworkCache: ArtworkCache.instance,
+    artworkCache: ref.read(artworkCacheProvider),
     catalogService: catalog,
     downloadRecords: ref.read(downloadRecordsControllerProvider),
   );

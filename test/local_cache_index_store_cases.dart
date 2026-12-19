@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/library_repository.dart';
 import 'package:molia/data/local_cache_index_repository.dart';
+import 'package:molia/domain/models/cache_catalog.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/domain/models/library.dart';
 import 'package:molia/domain/models/local_cache_index.dart';
 import 'package:molia/domain/ports/local_cache_index.dart';
 import 'package:molia/providers/local_songs_collection.dart';
 import 'package:molia/services/audio_cache_store.dart';
+import 'package:molia/services/cache_catalog.dart';
 import 'package:molia/services/local_cache_index_store.dart';
 import 'package:molia/sources/source_track.dart';
 
@@ -276,6 +278,37 @@ void main() {
       expect(store.entries, hasLength(1));
       expect(store.revision, revision);
       expect(persistence.upserts, hasLength(upserts));
+    });
+
+    test('对账可由 catalog 提供成员，不传 scanCache 也不扫目录', () async {
+      final persistence = _FakePersistence();
+      final catalog = CacheCatalog.inMemory();
+      final store = LocalCacheIndexStore(
+        persistence: persistence,
+        catalog: catalog,
+      );
+      addTearDown(store.dispose);
+      await store.init();
+      final fileName = AudioCacheStore.key(sourceKey: 'wy', songId: '1');
+      await catalog.upsertAll([
+        CacheCatalogEntry(
+          partition: CacheCatalogPartitions.audio,
+          fileName: fileName,
+          bytes: 1024,
+          state: CacheEntryState.ready,
+          createdAt: 1,
+          lastAccessAt: 1,
+        ),
+      ]);
+
+      await store.reconcile(candidates: [entry('1')]);
+      expect(store.entries.map((row) => row.songId), ['1']);
+
+      await catalog.removeAll([
+        (partition: CacheCatalogPartitions.audio, fileName: fileName),
+      ]);
+      await store.reconcile(candidates: const []);
+      expect(store.entries, isEmpty);
     });
 
     test('并发完成事件串行落库，不丢行', () async {

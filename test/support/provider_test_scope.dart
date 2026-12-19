@@ -11,8 +11,13 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:molia/app/bootstrap/app_runtime.dart';
 import 'package:molia/app/bootstrap/runtime_providers.dart';
 import 'package:molia/data/settings/settings_registry.dart';
+import 'package:molia/providers/app_providers.dart';
 import 'package:molia/providers/theme_provider.dart';
+import 'package:molia/services/artwork/artwork_cache.dart';
+import 'package:molia/services/cache_service.dart';
 
+import 'artwork_test_support.dart';
+import 'memory_cache_storage.dart';
 import 'settings_test_support.dart';
 
 class ProviderTestScope {
@@ -20,10 +25,19 @@ class ProviderTestScope {
     SettingsRegistry? registry,
     List<Override> overrides = const [],
   }) : registry = registry ?? testSettingsRegistry() {
+    if (runtime.maybe<ArtworkCache>() == null) {
+      runtime.put<ArtworkCache>(testArtworkCache());
+    }
+    // 展示用例不一定逐条登记 CacheService：未登记时给一份仅本 scope 内的
+    // 内存测试实例；显式 put 的实例优先（Provider 读取时再取 runtime）。
+    final fallbackCache = CacheService(storage: MemoryCacheStorage());
     container = ProviderContainer(
       overrides: [
         appRuntimeProvider.overrideWithValue(runtime),
         settingsRegistryProvider.overrideWithValue(this.registry),
+        cacheServiceProvider.overrideWith(
+          (ref) => runtime.maybe<CacheService>() ?? fallbackCache,
+        ),
         ...overrides,
       ],
     );

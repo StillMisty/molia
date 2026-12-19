@@ -37,7 +37,7 @@ class _SpyIndexStore extends LocalCacheIndexStore {
   @override
   Future<void> reconcile({
     required Iterable<LocalCacheIndexEntry> candidates,
-    required Future<Map<String, int>?> Function() scanCache,
+    Future<Map<String, int>?> Function()? scanCache,
   }) {
     checks++;
     return super.reconcile(candidates: candidates, scanCache: scanCache);

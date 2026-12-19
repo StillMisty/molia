@@ -214,6 +214,35 @@ void main() {
       expect(await service.usage(CachePartition.artwork), CacheUsage.zero);
       expect(await service.usage(CachePartition.lyrics), CacheUsage.zero);
     });
+
+    test('clear 音频分区跳过租约保护文件并返回跳过明细，释放后可清空', () async {
+      final audioDir = '${tempRoot.path}/audio_cache';
+      final protectedName = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: 'protected',
+      );
+      await writeFile(audioDir, protectedName, 100);
+      await writeFile(audioDir, '$protectedName$audioCachePartSuffix', 50);
+      await writeFile(audioDir, 'plain', 20);
+
+      final lease = service.acquireAudioCacheLease('$audioDir/$protectedName');
+      final blocked = await service.clear(CachePartition.audio);
+      expect(blocked.deleted, const CacheUsage(bytes: 20, count: 1));
+      expect(blocked.skipped, 2);
+      expect(blocked.protectedSkipped, 2);
+      expect(File('$audioDir/$protectedName').existsSync(), isTrue);
+      expect(
+        File('$audioDir/$protectedName$audioCachePartSuffix').existsSync(),
+        isTrue,
+      );
+      expect(File('$audioDir/plain').existsSync(), isFalse);
+
+      lease.release();
+      final cleared = await service.clear(CachePartition.audio);
+      expect(cleared.deleted, const CacheUsage(bytes: 150, count: 2));
+      expect(cleared.skipped, 0);
+      expect(await service.usage(CachePartition.audio), CacheUsage.zero);
+    });
   });
 
   group('音频 LRU 淘汰', () {
@@ -280,6 +309,129 @@ void main() {
       );
       await service.setAudioMaxMb(0);
       expect(await file.exists(), isTrue);
+    });
+
+    test('租约保护的活动文件跳过淘汰，释放后可继续淘汰', () async {
+      await prefs.setInt(CacheService.keyAudioMaxMb, 1);
+      final audioDir = '${tempRoot.path}/audio_cache';
+      final active = await writeFile(
+        audioDir,
+        'active',
+        (1220 * 1024),
+        age: const Duration(days: 2),
+      );
+      final idle = await writeFile(
+        audioDir,
+        'idle',
+        300 * 1024,
+        age: const Duration(days: 1),
+      );
+
+      final lease = service.acquireAudioCacheLease(active.path);
+      final blocked = await service.enforceAudioLimitResult(force: true);
+      expect(blocked.deleted.count, 1);
+      expect(blocked.skipped, 1);
+      expect(blocked.protectedSkipped, 1);
+      expect(await active.exists(), isTrue);
+      expect(await idle.exists(), isFalse);
+
+      lease.release();
+      final continued = await service.enforceAudioLimitResult(force: true);
+      expect(continued.deleted.count, 1);
+      expect(continued.skipped, 0);
+      expect(await active.exists(), isFalse);
+    });
+
+    test('过期的残留半成品仍按 LRU 清理（protectAge 只是兜底）', () async {
+      await prefs.setInt(CacheService.keyAudioMaxMb, 1);
+      final audioDir = '${tempRoot.path}/audio_cache';
+      final guarded = CacheService(
+        settings: DeviceSettings(preferences: prefs),
+        lyricsCache: LyricsCache(prefs: prefs),
+        storage: storage,
+        audioProtectAge: const Duration(hours: 1),
+      );
+      final stalePart = await writeFile(
+        audioDir,
+        'abandoned$audioCachePartSuffix',
+        600 * 1024,
+        age: const Duration(days: 2),
+      );
+      final complete = await writeFile(
+        audioDir,
+        'complete',
+        400 * 1024,
+        age: const Duration(days: 1),
+      );
+      final fresh = await writeFile(
+        audioDir,
+        'fresh$audioCachePredownloadSuffix',
+        600 * 1024,
+        age: Duration.zero,
+      );
+
+      // 1.8MB > 1MB：先删最旧的残留半成品即可回到上限，完整文件与
+      // protectAge 内的新写入都保留。
+      final result = await guarded.enforceAudioLimitResult(force: true);
+      expect(result.deleted.count, 1);
+      expect(await stalePart.exists(), isFalse);
+      expect(await complete.exists(), isTrue);
+      expect(await fresh.exists(), isTrue);
+    });
+
+    test('命中刷新访问时间改变 LRU 淘汰顺序（可控时钟 + 节流）', () async {
+      var now = DateTime.now();
+      final timed = CacheService(
+        settings: DeviceSettings(preferences: prefs),
+        lyricsCache: LyricsCache(prefs: prefs),
+        storage: storage,
+        audioProtectAge: Duration.zero,
+        clock: () => now,
+      );
+      final audioDir = '${tempRoot.path}/audio_cache';
+      const size = 600 * 1024;
+      final hit = await writeFile(
+        audioDir,
+        'hit',
+        size,
+        age: const Duration(hours: 3),
+      );
+      final middle = await writeFile(
+        audioDir,
+        'middle',
+        size,
+        age: const Duration(hours: 2),
+      );
+      final newest = await writeFile(
+        audioDir,
+        'newest',
+        size,
+        age: const Duration(hours: 1),
+      );
+
+      // 命中最早的条目刷新 mtime，使其比另外两个都新。
+      await timed.touchAudioCache(hit.path);
+      final touched = hit.lastModifiedSync();
+      expect(touched.isAfter(newest.lastModifiedSync()), isTrue);
+
+      // 节流窗口内再命中不刷新 mtime。
+      await hit.setLastModified(
+        DateTime.now().subtract(const Duration(hours: 4)),
+      );
+      now = now.add(const Duration(minutes: 1));
+      await timed.touchAudioCache(hit.path);
+      expect(
+        hit.lastModifiedSync().isBefore(touched),
+        isTrue,
+        reason: 'touch 节流窗口内不应重复写 mtime',
+      );
+
+      // 恢复第一次刷新后的时间，让 LRU 按真实访问排序淘汰。
+      await hit.setLastModified(touched);
+      await timed.setAudioMaxMb(1);
+      expect(await hit.exists(), isTrue, reason: '刚命中的条目不应被淘汰');
+      expect(await middle.exists(), isFalse);
+      expect(await newest.exists(), isFalse);
     });
   });
 
@@ -407,6 +559,51 @@ void main() {
       expect(File('${tempRoot.path}/audio_cache/$idle').existsSync(), isFalse);
     });
 
+    test('单曲清理跳过租约保护文件，释放后可清理', () async {
+      final audioDir = '${tempRoot.path}/audio_cache';
+      final protectedName = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: '7',
+        quality: '320k',
+      );
+      final otherQuality = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: '7',
+        quality: '128k',
+      );
+      await writeFile(
+        audioDir,
+        protectedName,
+        100,
+        age: const Duration(days: 2),
+      );
+      await writeFile(
+        audioDir,
+        otherQuality,
+        200,
+        age: const Duration(days: 2),
+      );
+
+      final lease = service.acquireAudioCacheLease('$audioDir/$protectedName');
+      final blocked = await service.clearAudioForTrack(
+        sourceKey: 'kw',
+        songId: '7',
+      );
+      expect(blocked.deleted, const CacheUsage(bytes: 200, count: 1));
+      expect(blocked.skipped, 1);
+      expect(blocked.protectedSkipped, 1);
+      expect(File('$audioDir/$protectedName').existsSync(), isTrue);
+
+      lease.release();
+      final cleared = await service.clearAudioForTrack(
+        sourceKey: 'kw',
+        songId: '7',
+      );
+      expect(cleared.deleted, const CacheUsage(bytes: 100, count: 1));
+      expect(cleared.skipped, 0);
+      expect(File('$audioDir/$protectedName').existsSync(), isFalse);
+    });
+
     test('无缓存 / 无目录（无文件系统）：zero 与空结果', () async {
       expect(
         await service.audioUsageForTrack(sourceKey: 'kw', songId: 'missing'),
@@ -479,7 +676,12 @@ void main() {
       await writeFile(audioDir, complete, 400);
       await writeFile(audioDir, '$complete$audioCachePartSuffix', 900);
       await writeFile(audioDir, '$complete$audioCacheMimeSuffix', 7);
-      await writeFile(audioDir, 'kw_9_flac$audioCachePredownloadSuffix', 500);
+      final flac = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: '9',
+        quality: 'flac',
+      );
+      await writeFile(audioDir, '$flac$audioCachePredownloadSuffix', 500);
 
       expect(await service.audioCacheIndex(), {complete: 400});
       expect(
@@ -502,7 +704,12 @@ void main() {
       await writeFile(audioDir, complete, 400);
       await writeFile(audioDir, '$complete$audioCachePartSuffix', 900);
       await writeFile(audioDir, '$complete$audioCacheMimeSuffix', 7);
-      await writeFile(audioDir, 'kw_9_flac$audioCachePredownloadSuffix', 500);
+      final flac = AudioCacheStore.key(
+        sourceKey: 'kw',
+        songId: '9',
+        quality: 'flac',
+      );
+      await writeFile(audioDir, '$flac$audioCachePredownloadSuffix', 500);
 
       expect(await service.cleanupAudioPartials(), 2);
       final remaining =

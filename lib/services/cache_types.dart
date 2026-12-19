@@ -55,27 +55,48 @@ class CacheUsage {
   String toString() => 'CacheUsage(bytes: $bytes, count: $count)';
 }
 
-/// 按前缀删除的结果：实际删除的用量 + 因“正在写入”被跳过的文件数。
+/// 删除 / 清理的结果：实际删除的用量 + 因活动写入被跳过的文件数。
 ///
-/// 单曲清理（见 `CacheService.clearAudioForTrack`）用 [skipped] 区分
-/// 「本来就没缓存」与「正在边播边缓存、暂时不能删」两种空结果。
+/// [skipped] 包含 `protectAge` 兜底与显式租约保护跳过的全部文件；
+/// [protectedSkipped] 单独记录其中被活跃租约保护的数量，调用方不必把
+/// 「播放中暂不能删」误报成「本来没缓存」。
 class CacheDeleteResult {
-  const CacheDeleteResult({this.deleted = CacheUsage.zero, this.skipped = 0});
+  const CacheDeleteResult({
+    this.deleted = CacheUsage.zero,
+    this.skipped = 0,
+    this.protectedSkipped = 0,
+  });
 
   final CacheUsage deleted;
   final int skipped;
+  final int protectedSkipped;
 
   @override
   bool operator ==(Object other) =>
       other is CacheDeleteResult &&
       other.deleted == deleted &&
-      other.skipped == skipped;
+      other.skipped == skipped &&
+      other.protectedSkipped == protectedSkipped;
 
   @override
-  int get hashCode => Object.hash(deleted, skipped);
+  int get hashCode => Object.hash(deleted, skipped, protectedSkipped);
 
   @override
-  String toString() => 'CacheDeleteResult($deleted, skipped: $skipped)';
+  String toString() =>
+      'CacheDeleteResult($deleted, skipped: $skipped, '
+      'protectedSkipped: $protectedSkipped)';
+}
+
+/// 清理时的活动路径保护端口（由 `CacheLeaseRegistry` 实现）。
+abstract interface class CachePathProtection {
+  /// [filePath] 本身或其条目（去掉 `.part` / `.predl` / `.mime`）是否活跃。
+  bool isProtected(String filePath);
+
+  /// 当前受保护条目路径的快照（规范化后的主文件路径）。
+  ///
+  /// 淘汰扫描在短命 isolate 中执行，必须先把保护集合作为可发送基础类型
+  /// 传进去，不能在子 isolate 里回调主 isolate 的注册表。
+  Set<String> snapshotProtectedPaths();
 }
 
 /// 封面策略 sweep 的结果：删除数 + 扫描后存活文件集合。
@@ -104,6 +125,15 @@ class CacheSweepResult {
       'remaining: ${remainingRelativePaths?.length})';
 }
 
+/// 可选的文件元数据读取能力：目录列举之外，完成事件只需读取单个文件的
+/// 大小即可更新缓存目录，不必再扫整个缓存目录。
+///
+/// 仅 IO 存储实现；测试假件未实现时调用方回退 `listFiles` 或显式字节数。
+abstract interface class CacheFileStatSource {
+  /// 文件字节数；文件不存在 / 读取失败返回 null。
+  Future<int?> fileSize(String path);
+}
+
 /// 分区存储抽象：策略/统计逻辑（[CacheService]）与平台文件操作解耦。
 ///
 /// IO 实现走 `path_provider` + `dart:io`（`cache_storage_io.dart`）；
@@ -129,39 +159,51 @@ abstract class CacheStorage {
   /// 一次目录枚举供「缓存曲目」列表按前缀匹配与状态探测复用（避免逐曲探测）。
   Future<Map<String, int>> listFiles(String dirPath);
 
-  /// 删除目录内文件名满足 [test] 的文件，返回删除数量。
+  /// 删除目录内文件名满足 [test] 的文件，返回删除与跳过的数量。
   ///
   /// 只用于「按文件名特征清扫」（如启动时清理中断残留的半成品）；
-  /// 按前缀删除走 [deleteMatching]。
-  Future<int> deleteWhere(
+  /// 按前缀删除走 [deleteMatching]。[protection] 命中的文件即使符合
+  /// [test] 也跳过，不干扰正在写入的半成品。
+  Future<CacheDeleteResult> deleteWhere(
     String dirPath, {
     required bool Function(String fileName) test,
+    CachePathProtection? protection,
   });
 
   /// 删除目录内文件名以 [prefix] 开头的文件，返回删除与跳过的数量。
   ///
-  /// [protectAge] 内修改过的文件视为“正在写入”跳过（同
-  /// [enforceAudioLimit] 的语义：`LockCachingAudioSource` 边下载边写，
-  /// 删活动文件会破坏本次播放/写入）。
+  /// [protection] 命中或 [protectAge] 内修改过的文件视为“正在写入”跳过
+  /// （同 [enforceAudioLimit]：`LockCachingAudioSource` 边下载边写，删活动
+  /// 文件会破坏本次播放 / 写入）。
   Future<CacheDeleteResult> deleteMatching(
     String dirPath, {
     required String prefix,
     Duration protectAge = Duration.zero,
+    CachePathProtection? protection,
   });
 
-  /// 删除目录内所有缓存文件（保留目录本身）。
-  Future<void> clear(String dirPath);
+  /// 删除目录内所有未受保护缓存文件（保留目录本身）；受保护文件跳过并计数。
+  Future<CacheDeleteResult> clear(
+    String dirPath, {
+    CachePathProtection? protection,
+  });
 
   /// 音频 LRU 淘汰：按文件 mtime 从旧到新删除，直到总量 <= [maxBytes]。
   ///
-  /// [maxBytes] <= 0 表示不限制；[protectAge] 内修改过的文件视为“正在写入”
-  /// 跳过（`LockCachingAudioSource` 边下载边写，不能删活动文件）。
-  /// 返回删除的文件数。
-  Future<int> enforceAudioLimit(
+  /// [maxBytes] <= 0 表示不限制；[protection] 命中或 [protectAge] 内修改过
+  /// 的文件跳过（`LockCachingAudioSource` 边下载边写，不能删活动文件）。
+  /// 返回删除用量与跳过数量（含被租约保护的计数）。
+  Future<CacheDeleteResult> enforceAudioLimit(
     String dirPath, {
     required int maxBytes,
     required Duration protectAge,
+    CachePathProtection? protection,
   });
+
+  /// 刷新缓存文件的最近访问时间（LRU 按真实访问淘汰）；失败不抛出。
+  ///
+  /// [modifiedAt] 供缓存模块用可注入时钟驱动，缺省写当前时间。
+  Future<void> touch(String path, {DateTime? modifiedAt});
 
   /// 封面策略 sweep：先删 mtime 超过 [staleDays] 的文件，再按 mtime LRU
   /// 删到 [maxObjects] 以内。0 表示对应维度不限制。

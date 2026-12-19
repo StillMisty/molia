@@ -20,6 +20,7 @@ import '../../playback/local_audio_handler.dart';
 import '../../playback/playback_power_policy.dart';
 import '../../data/settings/settings_keys.dart';
 import '../../data/settings/settings_module.dart';
+import '../../services/artwork/artwork_cache.dart';
 import '../../services/artwork_palette_seed_store.dart';
 import '../../services/artwork_palette_service.dart';
 import '../../services/covers/custom_cover_store.dart';
@@ -60,6 +61,7 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
   required LocalAudioHandler? audioHandler,
   required PlaybackPowerPolicy powerPolicy,
   required CustomCoverStore customCovers,
+  required ArtworkCache artworkCache,
   required ProviderContainer container,
 }) async {
   final covers = customCovers.resolution;
@@ -75,6 +77,7 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
   // seed 持久化按封面内容身份（URL + 文件大小 + 修改时间），设备本地派生
   // 缓存，不参与同步；启动命中时不必再解码封面。
   final artworkPaletteService = ArtworkPaletteService(
+    artworkCache: artworkCache,
     seedStore: ArtworkPaletteSeedStore(),
   );
   final artworkThemeSync = ArtworkThemeSync(

@@ -170,7 +170,7 @@ class LocalPlaybackService
   /// 避免省流下缓存的 128k 文件在 Wi-Fi 上被当作标准音质复用。
   final String Function()? _preferredQuality;
 
-  /// 统一缓存门面（默认全局单例；测试可注入临时目录实现）。
+  /// 统一缓存门面（组合根注入；null = 不启用边播边缓存 / 租约）。
   final CacheService? _cacheService;
 
   /// 下一首预载器（组合根注入；null = 关闭预载）。
@@ -203,7 +203,8 @@ class LocalPlaybackService
   ///
   /// 同一缓存文件（含 `.part`）在任一时刻只能有一个 writer；重播 / 失败
   /// 重取 / 换队列重播时宁可本次不写缓存，也不与在途 writer 抢同一路径。
-  final AudioCacheWriterRegistry _cacheWriters = AudioCacheWriterRegistry();
+  /// 构造时接入 [CacheService.cacheLeases]，清理会跳过在途写入文件。
+  late final AudioCacheWriterRegistry _cacheWriters;
 
   /// 已知平台后端不支持 StreamAudioSource（如桌面 media_kit）：
   /// 本会话内不再尝试边播边缓存，直接流播。
@@ -397,7 +398,7 @@ class LocalPlaybackService
 
   LocalPlaybackService({
     required this._resolver,
-    CacheService? cacheService,
+    this._cacheService,
     this._preferredQuality,
     math.Random? random,
     this._nextTrackPreloader,
@@ -422,7 +423,6 @@ class LocalPlaybackService
        _playerFactory = player == null
            ? (playerFactory ?? _newAudioPlayer)
            : null,
-       _cacheService = cacheService ?? CacheService.instance,
        _cacheWriter = audioCacheWriter,
        _createCachingAudioSource =
            cachingAudioSourceFactory ?? createCachingAudioSource,
@@ -438,6 +438,9 @@ class LocalPlaybackService
        // ignore: prefer_initializing_formals
        _smartShuffleEnabled = smartShuffleEnabled,
        _shuffleOrder = PlaybackShuffleOrder(random: random) {
+    _cacheWriters = AudioCacheWriterRegistry(
+      leases: _cacheService?.cacheLeases,
+    );
     _audioSession =
         audioSession ??
         AudioSessionLifecycle(
@@ -1265,7 +1268,7 @@ class LocalPlaybackService
       );
 
       // 播放侧没有写缓存（平台不支持边播边缓存 / 后端拒绝后退到直接流播）：
-      // 由后台字节下载补上缓存——重播经 `localUriFor` 命中 file://。
+      // 由后台字节下载补上缓存——重播经 `LocalMediaLookup` 命中 file://。
       // 目标此刻仍由在途预取负责时不再起第二个 writer（任务可能在上面的
       // setAudioSource 期间刚好落位：writer 会因完整缓存已存在而自动跳过）。
       final prefetchInFlight =
@@ -1389,11 +1392,15 @@ class LocalPlaybackService
             // 文件旁边写出第二个 `.part`（issue #60），命中判定也会因为残留
             // 半成品永远落空。同路径有本进程 writer 时不动半成品。
             //
-            // 与「音频缓存」开关无关：命中已有文件不产生新写入，`localUriFor`
+            // 与「音频缓存」开关无关：命中已有文件不产生新写入，`LocalMediaLookup`
             // 的读取侧同样不看这个开关。
             if (!_cacheWriters.isWriting(cacheFilePath)) {
               discardAudioCachePartial(cacheFilePath);
             }
+            // 命中完整缓存也刷新 LRU 最近使用时间；不等待 IO，失败不阻塞播放。
+            unawaited(
+              cache.touchAudioCache(cacheFilePath).catchError((Object _) {}),
+            );
             _sourceRegistrations++;
             await _player
                 .setAudioSource(AudioSource.uri(Uri.file(cacheFilePath)))
@@ -1413,6 +1420,16 @@ class LocalPlaybackService
               );
               if (source != null &&
                   _cacheWriters.acquire(cacheFilePath, source)) {
+                unawaited(
+                  cache
+                      .markAudioCacheWriting(
+                        partialPath: '$cacheFilePath$audioCachePartSuffix',
+                        sourceKey: track.sourceKey,
+                        songId: track.songId,
+                        quality: quality,
+                      )
+                      .catchError((Object _) {}),
+                );
                 try {
                   _sourceRegistrations++;
                   await _player
@@ -1420,7 +1437,12 @@ class LocalPlaybackService
                       .timeout(const Duration(seconds: 30));
                   // 源已落位才交给 app 生命周期的 recorder：之后切歌 / 卸载
                   // 旧源都不会取消完成监听，缓存真正写完仍会写索引。
-                  _cacheCompletionRecorder.record(track, source);
+                  _cacheCompletionRecorder.record(
+                    track,
+                    source,
+                    cacheFilePath: cacheFilePath,
+                    quality: quality,
+                  );
                   // 写入开始后执行一次 LRU 淘汰（策略上限）。
                   unawaited(cache.enforceAudioLimit());
                   return PlaybackCachePath.caching;
@@ -1428,9 +1450,19 @@ class LocalPlaybackService
                   // 防御性兜底：平台后端不支持 StreamAudioSource 时本会话停用。
                   _audioCacheUnsupported = true;
                   source.cancel();
+                  unawaited(
+                    cache
+                        .clearAudioCacheWriting(cacheFilePath)
+                        .catchError((Object _) {}),
+                  );
                   debugPrint('[LocalPlayback] 平台不支持音频缓存，改用直接流播: $e');
                 } catch (e) {
                   source.cancel();
+                  unawaited(
+                    cache
+                        .clearAudioCacheWriting(cacheFilePath)
+                        .catchError((Object _) {}),
+                  );
                   debugPrint('[LocalPlayback] 音频缓存源失败，回退直接流播: $e');
                 }
               } else {

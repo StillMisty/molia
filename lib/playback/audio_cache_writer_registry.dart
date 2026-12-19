@@ -12,11 +12,18 @@ library;
 
 import 'dart:async';
 
+import '../services/cache_lease_registry.dart';
 import 'audio_cache_completion.dart';
 
 class AudioCacheWriterRegistry {
+  AudioCacheWriterRegistry({this._leases});
+
   /// 路径 → 当前写入者。登记顺序无关，同一路径最多一项。
   final Map<String, CachingAudioSourceHandle> _writers = {};
+
+  /// 与写入者同生命周期的活跃缓存租约（清理时保护正在写的 `.part`）。
+  final CacheLeaseRegistry? _leases;
+  final Map<String, CacheLease> _pathLeases = {};
 
   /// 当前写入者数量（诊断 / 测试用）。
   int get count => _writers.length;
@@ -31,6 +38,10 @@ class AudioCacheWriterRegistry {
   bool acquire(String cacheFilePath, CachingAudioSourceHandle handle) {
     if (_writers.containsKey(cacheFilePath)) return false;
     _writers[cacheFilePath] = handle;
+    final leases = _leases;
+    if (leases != null) {
+      _pathLeases[cacheFilePath] = leases.acquire(cacheFilePath);
+    }
     // 完成 / 失败 / 超时取消都算所有权结束；错误不外抛（等待方已有各自的
     // 收口，登记表只关心释放）。
     unawaited(
@@ -47,9 +58,17 @@ class AudioCacheWriterRegistry {
   void release(String cacheFilePath, CachingAudioSourceHandle handle) {
     if (identical(_writers[cacheFilePath], handle)) {
       _writers.remove(cacheFilePath);
+      _pathLeases.remove(cacheFilePath)?.release();
     }
   }
 
-  /// 清空登记（服务销毁）。不取消在途下载：那是完成记录器的职责。
-  void clear() => _writers.clear();
+  /// 清空登记并释放全部活跃租约（服务销毁）。
+  /// 不取消在途下载：那是完成记录器的职责。
+  void clear() {
+    for (final lease in _pathLeases.values) {
+      lease.release();
+    }
+    _pathLeases.clear();
+    _writers.clear();
+  }
 }

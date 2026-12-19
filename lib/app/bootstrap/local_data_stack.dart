@@ -1,5 +1,5 @@
 /// 本地数据栈：省流模式与封面网关 → 歌词服务 → 封面补取 → 下载设置 /
-/// 下载服务 → 音频缓存字节写入器 + 缓存启动维护。
+/// 下载服务 / 本地媒体解析 → 音频缓存字节写入器 + 缓存启动维护。
 ///
 /// **为什么歌词服务在这里**：歌词服务（在线取词）与下载服务互为依赖——
 /// 下载动作要在线取词（`DownloadService.lyricsResolver` → `LyricsService`），
@@ -20,13 +20,17 @@ import '../../data/saf/saf_music_folder_tree.dart';
 import '../../data/downloads/downloads_publisher.dart';
 import '../../data/downloads/downloads_repository.dart';
 import '../../data/downloads/local_lyrics.dart';
+import '../../data/cache_catalog_repository.dart';
 import '../../data/local_cache_index_repository.dart';
+import '../../data/settings/device_settings.dart';
 import '../../data/mapping/track_mapper.dart';
 import '../../domain/models/download.dart' show kLocalSourceKey;
 import '../../domain/models/track.dart';
 import '../../services/artwork/artwork_cache.dart';
 import '../../playback/audio_predownloader.dart';
+import '../../services/cache_catalog.dart';
 import '../../services/cache_service.dart';
+import '../../services/cache_storage.dart';
 import '../../services/covers/cover_backfill_service.dart';
 import '../../services/covers/custom_cover_store.dart';
 import '../../services/data_saver_service.dart';
@@ -42,6 +46,7 @@ import '../../services/local/music_folder_watcher.dart';
 import '../../domain/ports/music_folder_tree.dart';
 import '../../services/local/music_folders.dart';
 import '../../services/local_cache_index_store.dart';
+import '../../services/local_media_lookup.dart';
 import '../../services/local_cover_identity_sweep.dart';
 import '../../services/lyrics_cache.dart';
 import '../../services/lyrics/lyrics_source_registry.dart';
@@ -53,9 +58,12 @@ import 'startup_trace.dart';
 
 /// 本地数据栈产物（构造顺序见 [buildLocalDataStack]）。
 typedef LocalDataStack = ({
+  CacheService cacheService,
+  ArtworkCache artworkCache,
   DataSaverService dataSaver,
   DownloadSettings downloadSettings,
   DownloadService downloadService,
+  LocalMediaLookup localMediaLookup,
   LocalCoverIdentitySweep localCoverSweep,
   MissingFileProbe missingFileProbe,
   LocalLibraryService localLibrary,
@@ -87,7 +95,6 @@ Future<LocalDataStack> buildLocalDataStack({
   // Future。`appSupport()` 只登记惰性 resolver，不在这里解析目录，首帧不受影响。
   // 取词服务与缓存页统计必须共享同一实例，否则一边写文件、一边读/清 prefs。
   final lyricsCache = LyricsCache.appSupport();
-  CacheService.instance.attachLyricsCache(lyricsCache);
   // 旧版把每首歌词写成一条 prefs 键；文件后端启用后这些键永远不会再读，
   // 却会随任意偏好变更被整文件重写（Windows 实测约 43 万字节）。启动时
   // 一次性清掉；没有旧键时只是一次 getKeys 扫描。await 保证首次同步状态
@@ -107,10 +114,27 @@ Future<LocalDataStack> buildLocalDataStack({
   // `startMonitoring` 启动（见 post_frame_init.dart）。
   await (dataSaver.init(monitor: false), downloadSettings.init()).wait;
   markStartupStep('sub.dataSaver/downloadSettings', dataSaverWatch);
+  // 缓存门面与封面缓存的唯一实例：组合根构造后显式注入 LyricsService /
+  // DownloadService / LocalMediaLookup / AudioPredownloader / 播放链与 UI。
+  // 缓存目录走 drift 仓库，不再有进程级单例或运行期回填。
+  final cacheCatalog = CacheCatalog(persistence: CacheCatalogRepository());
+  final cacheService = CacheService(
+    settings: DeviceSettings(),
+    storage: createPlatformCacheStorage(),
+    lyricsCache: lyricsCache,
+    catalog: cacheCatalog,
+  );
   // 封面统一咽喉：省流生效时只用本地缓存，不发网络请求
-  // （AppNetworkImage / artworkImageProvider / 取色共用）。
-  ArtworkCache.instance.networkImageBlocked = () =>
-      dataSaver.blockNetworkArtwork;
+  // （AppNetworkImage / artworkImageProvider / 取色共用同一实例）。
+  final artworkCache = ArtworkCache(
+    cacheService: cacheService,
+    networkImageBlocked: () => dataSaver.blockNetworkArtwork,
+  );
+
+  /// 原始偏好音质（省流上限已合入）：下载缺省音质与本地缓存音质候选共用，
+  /// 不在调用点提前按曲目可用音质降级。
+  String effectivePreferredQuality() =>
+      dataSaver.effectiveQuality(sourceManager.preferredQuality);
 
   // Android 的本地导入是 SAF 文档 URI：存储只把 content:// 路由到应用内
   // Kotlin bridge，下载 / 封面 / 歌词仍走 dart:io。桌面不创建 bridge。
@@ -142,7 +166,8 @@ Future<LocalDataStack> buildLocalDataStack({
   );
   final lyricsService = LyricsService(
     providers: lyricsSourceRegistry.autoProviders,
-    // 与 `CacheService.instance` 共享同一个文件后端实例（见上）。
+    // 与缓存页统计共享同一文件后端实例（组合根构造的唯一 CacheService）。
+    cacheService: cacheService,
     lyricsCache: lyricsCache,
     // 本地下载曲目：离线歌词缺失时不回退网络（离线播放全程不触网）。
     networkFallbackAllowed: (track) => track.id.sourceKey != kLocalSourceKey,
@@ -207,17 +232,26 @@ Future<LocalDataStack> buildLocalDataStack({
     catalog: catalog.catalogService,
     repository: downloadsRepository,
     storage: downloadStorage,
-    cacheService: CacheService.instance,
-    artworkCache: ArtworkCache.instance,
+    cacheService: cacheService,
+    artworkCache: artworkCache,
     settings: downloadSettings,
     publisher: createDownloadsPublisher(),
     notifications: createDownloadNotifications(),
     lyricsResolver: (track) => _resolveDownloadLyrics(lyricsService, track),
     artworkResolver: (track) => coverBackfill.fetch(track),
     coverResolver: customCovers.resolution,
-    preferredQuality: () =>
-        dataSaver.effectiveQuality(sourceManager.preferredQuality),
+    preferredQuality: effectivePreferredQuality,
     writeGate: localWriteGate,
+  );
+  // 本地可直接播放副本解析（下载 / 导入记录优先，其次完整音频缓存）：
+  // 播放取链与后续本地数据页共用这一唯一实例；只依赖记录 / 就绪回调 /
+  // 存储 / 缓存 / 原始偏好音质，不反向依赖 DownloadService。
+  final localMediaLookup = LocalMediaLookup(
+    records: downloadService.records,
+    ensureReady: () => downloadService.ready,
+    storage: downloadStorage,
+    cacheService: cacheService,
+    preferredQuality: effectivePreferredQuality,
   );
   // 缺文件探测：下载记录就绪后空闲批量执行；扫描 / 手动检查共用同一入口。
   final missingFileProbe = MissingFileProbe(
@@ -272,15 +306,16 @@ Future<LocalDataStack> buildLocalDataStack({
   // 删除 / 同步墓碑都不会碰它。首帧后 init + 一次旧缓存确认对账。
   final localCacheIndex = LocalCacheIndexStore(
     persistence: LocalCacheIndexRepository(),
+    catalog: cacheCatalog,
   );
 
   // 音频缓存字节写入器：两处复用同一实例——
   // 1) 下一首字节预取（`NextTrackPreloader`，起播后预热下一首）；
   // 2) 当前曲目后台缓存（`PlayingTrackCacheWriter`，桌面等播放侧不写缓存的
-  //    平台由它补齐缓存，重播经 `localUriFor` 命中 file://）。
+  //    平台由它补齐缓存，重播经 `LocalMediaLookup` 命中 file://）。
   // 省流实际生效（移动数据 + 已开启）时两边都跳过，只预热直链。
   final audioCacheWriter = CacheAudioPredownloader(
-    cacheService: CacheService.instance,
+    cacheService: cacheService,
     allowed: () => !dataSaver.active,
     // 两条桌面路径都经同一个预下载器：任务成功后确认最终文件存在，
     // 再上报缓存索引（失败 / 取消 / 半成品不写）。
@@ -288,9 +323,12 @@ Future<LocalDataStack> buildLocalDataStack({
   );
 
   return (
+    cacheService: cacheService,
+    artworkCache: artworkCache,
     dataSaver: dataSaver,
     downloadSettings: downloadSettings,
     downloadService: downloadService,
+    localMediaLookup: localMediaLookup,
     localCoverSweep: localCoverSweep,
     missingFileProbe: missingFileProbe,
     localLibrary: localLibrary,

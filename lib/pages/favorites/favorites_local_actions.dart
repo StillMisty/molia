@@ -314,9 +314,13 @@ Future<void> checkFavoritesLocalCache({
       LocalCacheIndexEntry.fromHistoryEntry(entry),
   ];
   try {
+    // 先让缓存目录按文件系统收口（读写失败保留已有条目），再把目录成员交给
+    // 展示索引对账；索引自身不扫描目录，目录模式直接读 catalog。
+    await cache.reconcileAudioCacheCatalog();
+    final catalogOwned = cache.usesAudioCacheCatalog && index.usesCatalog;
     await index.reconcile(
       candidates: candidates,
-      scanCache: cache.audioCacheCompleteIndexOrNull,
+      scanCache: catalogOwned ? null : cache.audioCacheCompleteIndexOrNull,
     );
   } catch (e) {
     debugPrint('[Favorites] 核对本地缓存失败: $e');

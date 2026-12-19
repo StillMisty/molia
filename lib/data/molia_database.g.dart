@@ -7192,6 +7192,562 @@ class LocalCacheIndexCompanion extends UpdateCompanion<LocalCacheIndexRow> {
   }
 }
 
+class $CacheEntriesTable extends CacheEntries
+    with TableInfo<$CacheEntriesTable, CacheEntryRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CacheEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _partitionMeta = const VerificationMeta(
+    'partition',
+  );
+  @override
+  late final GeneratedColumn<String> partition = GeneratedColumn<String>(
+    'partition',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fileNameMeta = const VerificationMeta(
+    'fileName',
+  );
+  @override
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'fileName',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bytesMeta = const VerificationMeta('bytes');
+  @override
+  late final GeneratedColumn<int> bytes = GeneratedColumn<int>(
+    'bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _stateMeta = const VerificationMeta('state');
+  @override
+  late final GeneratedColumn<String> state = GeneratedColumn<String>(
+    'state',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'createdAt',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastAccessAtMeta = const VerificationMeta(
+    'lastAccessAt',
+  );
+  @override
+  late final GeneratedColumn<int> lastAccessAt = GeneratedColumn<int>(
+    'lastAccessAt',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourceKeyMeta = const VerificationMeta(
+    'sourceKey',
+  );
+  @override
+  late final GeneratedColumn<String> sourceKey = GeneratedColumn<String>(
+    'sourceKey',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _songIdMeta = const VerificationMeta('songId');
+  @override
+  late final GeneratedColumn<String> songId = GeneratedColumn<String>(
+    'songId',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _qualityMeta = const VerificationMeta(
+    'quality',
+  );
+  @override
+  late final GeneratedColumn<String> quality = GeneratedColumn<String>(
+    'quality',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    partition,
+    fileName,
+    bytes,
+    state,
+    createdAt,
+    lastAccessAt,
+    sourceKey,
+    songId,
+    quality,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cache_entries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CacheEntryRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('partition')) {
+      context.handle(
+        _partitionMeta,
+        partition.isAcceptableOrUnknown(data['partition']!, _partitionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_partitionMeta);
+    }
+    if (data.containsKey('fileName')) {
+      context.handle(
+        _fileNameMeta,
+        fileName.isAcceptableOrUnknown(data['fileName']!, _fileNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fileNameMeta);
+    }
+    if (data.containsKey('bytes')) {
+      context.handle(
+        _bytesMeta,
+        bytes.isAcceptableOrUnknown(data['bytes']!, _bytesMeta),
+      );
+    }
+    if (data.containsKey('state')) {
+      context.handle(
+        _stateMeta,
+        state.isAcceptableOrUnknown(data['state']!, _stateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_stateMeta);
+    }
+    if (data.containsKey('createdAt')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['createdAt']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('lastAccessAt')) {
+      context.handle(
+        _lastAccessAtMeta,
+        lastAccessAt.isAcceptableOrUnknown(
+          data['lastAccessAt']!,
+          _lastAccessAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_lastAccessAtMeta);
+    }
+    if (data.containsKey('sourceKey')) {
+      context.handle(
+        _sourceKeyMeta,
+        sourceKey.isAcceptableOrUnknown(data['sourceKey']!, _sourceKeyMeta),
+      );
+    }
+    if (data.containsKey('songId')) {
+      context.handle(
+        _songIdMeta,
+        songId.isAcceptableOrUnknown(data['songId']!, _songIdMeta),
+      );
+    }
+    if (data.containsKey('quality')) {
+      context.handle(
+        _qualityMeta,
+        quality.isAcceptableOrUnknown(data['quality']!, _qualityMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {partition, fileName};
+  @override
+  CacheEntryRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CacheEntryRow(
+      partition: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}partition'],
+      )!,
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fileName'],
+      )!,
+      bytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bytes'],
+      )!,
+      state: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}state'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}createdAt'],
+      )!,
+      lastAccessAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}lastAccessAt'],
+      )!,
+      sourceKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sourceKey'],
+      )!,
+      songId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}songId'],
+      )!,
+      quality: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quality'],
+      )!,
+    );
+  }
+
+  @override
+  $CacheEntriesTable createAlias(String alias) {
+    return $CacheEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class CacheEntryRow extends DataClass implements Insertable<CacheEntryRow> {
+  final String partition;
+  final String fileName;
+  final int bytes;
+  final String state;
+  final int createdAt;
+  final int lastAccessAt;
+  final String sourceKey;
+  final String songId;
+  final String quality;
+  const CacheEntryRow({
+    required this.partition,
+    required this.fileName,
+    required this.bytes,
+    required this.state,
+    required this.createdAt,
+    required this.lastAccessAt,
+    required this.sourceKey,
+    required this.songId,
+    required this.quality,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['partition'] = Variable<String>(partition);
+    map['fileName'] = Variable<String>(fileName);
+    map['bytes'] = Variable<int>(bytes);
+    map['state'] = Variable<String>(state);
+    map['createdAt'] = Variable<int>(createdAt);
+    map['lastAccessAt'] = Variable<int>(lastAccessAt);
+    map['sourceKey'] = Variable<String>(sourceKey);
+    map['songId'] = Variable<String>(songId);
+    map['quality'] = Variable<String>(quality);
+    return map;
+  }
+
+  CacheEntriesCompanion toCompanion(bool nullToAbsent) {
+    return CacheEntriesCompanion(
+      partition: Value(partition),
+      fileName: Value(fileName),
+      bytes: Value(bytes),
+      state: Value(state),
+      createdAt: Value(createdAt),
+      lastAccessAt: Value(lastAccessAt),
+      sourceKey: Value(sourceKey),
+      songId: Value(songId),
+      quality: Value(quality),
+    );
+  }
+
+  factory CacheEntryRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CacheEntryRow(
+      partition: serializer.fromJson<String>(json['partition']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      bytes: serializer.fromJson<int>(json['bytes']),
+      state: serializer.fromJson<String>(json['state']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      lastAccessAt: serializer.fromJson<int>(json['lastAccessAt']),
+      sourceKey: serializer.fromJson<String>(json['sourceKey']),
+      songId: serializer.fromJson<String>(json['songId']),
+      quality: serializer.fromJson<String>(json['quality']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'partition': serializer.toJson<String>(partition),
+      'fileName': serializer.toJson<String>(fileName),
+      'bytes': serializer.toJson<int>(bytes),
+      'state': serializer.toJson<String>(state),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'lastAccessAt': serializer.toJson<int>(lastAccessAt),
+      'sourceKey': serializer.toJson<String>(sourceKey),
+      'songId': serializer.toJson<String>(songId),
+      'quality': serializer.toJson<String>(quality),
+    };
+  }
+
+  CacheEntryRow copyWith({
+    String? partition,
+    String? fileName,
+    int? bytes,
+    String? state,
+    int? createdAt,
+    int? lastAccessAt,
+    String? sourceKey,
+    String? songId,
+    String? quality,
+  }) => CacheEntryRow(
+    partition: partition ?? this.partition,
+    fileName: fileName ?? this.fileName,
+    bytes: bytes ?? this.bytes,
+    state: state ?? this.state,
+    createdAt: createdAt ?? this.createdAt,
+    lastAccessAt: lastAccessAt ?? this.lastAccessAt,
+    sourceKey: sourceKey ?? this.sourceKey,
+    songId: songId ?? this.songId,
+    quality: quality ?? this.quality,
+  );
+  CacheEntryRow copyWithCompanion(CacheEntriesCompanion data) {
+    return CacheEntryRow(
+      partition: data.partition.present ? data.partition.value : this.partition,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      bytes: data.bytes.present ? data.bytes.value : this.bytes,
+      state: data.state.present ? data.state.value : this.state,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      lastAccessAt: data.lastAccessAt.present
+          ? data.lastAccessAt.value
+          : this.lastAccessAt,
+      sourceKey: data.sourceKey.present ? data.sourceKey.value : this.sourceKey,
+      songId: data.songId.present ? data.songId.value : this.songId,
+      quality: data.quality.present ? data.quality.value : this.quality,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CacheEntryRow(')
+          ..write('partition: $partition, ')
+          ..write('fileName: $fileName, ')
+          ..write('bytes: $bytes, ')
+          ..write('state: $state, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('lastAccessAt: $lastAccessAt, ')
+          ..write('sourceKey: $sourceKey, ')
+          ..write('songId: $songId, ')
+          ..write('quality: $quality')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    partition,
+    fileName,
+    bytes,
+    state,
+    createdAt,
+    lastAccessAt,
+    sourceKey,
+    songId,
+    quality,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CacheEntryRow &&
+          other.partition == this.partition &&
+          other.fileName == this.fileName &&
+          other.bytes == this.bytes &&
+          other.state == this.state &&
+          other.createdAt == this.createdAt &&
+          other.lastAccessAt == this.lastAccessAt &&
+          other.sourceKey == this.sourceKey &&
+          other.songId == this.songId &&
+          other.quality == this.quality);
+}
+
+class CacheEntriesCompanion extends UpdateCompanion<CacheEntryRow> {
+  final Value<String> partition;
+  final Value<String> fileName;
+  final Value<int> bytes;
+  final Value<String> state;
+  final Value<int> createdAt;
+  final Value<int> lastAccessAt;
+  final Value<String> sourceKey;
+  final Value<String> songId;
+  final Value<String> quality;
+  final Value<int> rowid;
+  const CacheEntriesCompanion({
+    this.partition = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.bytes = const Value.absent(),
+    this.state = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.lastAccessAt = const Value.absent(),
+    this.sourceKey = const Value.absent(),
+    this.songId = const Value.absent(),
+    this.quality = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CacheEntriesCompanion.insert({
+    required String partition,
+    required String fileName,
+    this.bytes = const Value.absent(),
+    required String state,
+    required int createdAt,
+    required int lastAccessAt,
+    this.sourceKey = const Value.absent(),
+    this.songId = const Value.absent(),
+    this.quality = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : partition = Value(partition),
+       fileName = Value(fileName),
+       state = Value(state),
+       createdAt = Value(createdAt),
+       lastAccessAt = Value(lastAccessAt);
+  static Insertable<CacheEntryRow> custom({
+    Expression<String>? partition,
+    Expression<String>? fileName,
+    Expression<int>? bytes,
+    Expression<String>? state,
+    Expression<int>? createdAt,
+    Expression<int>? lastAccessAt,
+    Expression<String>? sourceKey,
+    Expression<String>? songId,
+    Expression<String>? quality,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (partition != null) 'partition': partition,
+      if (fileName != null) 'fileName': fileName,
+      if (bytes != null) 'bytes': bytes,
+      if (state != null) 'state': state,
+      if (createdAt != null) 'createdAt': createdAt,
+      if (lastAccessAt != null) 'lastAccessAt': lastAccessAt,
+      if (sourceKey != null) 'sourceKey': sourceKey,
+      if (songId != null) 'songId': songId,
+      if (quality != null) 'quality': quality,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CacheEntriesCompanion copyWith({
+    Value<String>? partition,
+    Value<String>? fileName,
+    Value<int>? bytes,
+    Value<String>? state,
+    Value<int>? createdAt,
+    Value<int>? lastAccessAt,
+    Value<String>? sourceKey,
+    Value<String>? songId,
+    Value<String>? quality,
+    Value<int>? rowid,
+  }) {
+    return CacheEntriesCompanion(
+      partition: partition ?? this.partition,
+      fileName: fileName ?? this.fileName,
+      bytes: bytes ?? this.bytes,
+      state: state ?? this.state,
+      createdAt: createdAt ?? this.createdAt,
+      lastAccessAt: lastAccessAt ?? this.lastAccessAt,
+      sourceKey: sourceKey ?? this.sourceKey,
+      songId: songId ?? this.songId,
+      quality: quality ?? this.quality,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (partition.present) {
+      map['partition'] = Variable<String>(partition.value);
+    }
+    if (fileName.present) {
+      map['fileName'] = Variable<String>(fileName.value);
+    }
+    if (bytes.present) {
+      map['bytes'] = Variable<int>(bytes.value);
+    }
+    if (state.present) {
+      map['state'] = Variable<String>(state.value);
+    }
+    if (createdAt.present) {
+      map['createdAt'] = Variable<int>(createdAt.value);
+    }
+    if (lastAccessAt.present) {
+      map['lastAccessAt'] = Variable<int>(lastAccessAt.value);
+    }
+    if (sourceKey.present) {
+      map['sourceKey'] = Variable<String>(sourceKey.value);
+    }
+    if (songId.present) {
+      map['songId'] = Variable<String>(songId.value);
+    }
+    if (quality.present) {
+      map['quality'] = Variable<String>(quality.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CacheEntriesCompanion(')
+          ..write('partition: $partition, ')
+          ..write('fileName: $fileName, ')
+          ..write('bytes: $bytes, ')
+          ..write('state: $state, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('lastAccessAt: $lastAccessAt, ')
+          ..write('sourceKey: $sourceKey, ')
+          ..write('songId: $songId, ')
+          ..write('quality: $quality, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MoliaDatabase extends GeneratedDatabase {
   _$MoliaDatabase(QueryExecutor e) : super(e);
   $MoliaDatabaseManager get managers => $MoliaDatabaseManager(this);
@@ -7213,6 +7769,7 @@ abstract class _$MoliaDatabase extends GeneratedDatabase {
   late final $LocalCacheIndexTable localCacheIndex = $LocalCacheIndexTable(
     this,
   );
+  late final $CacheEntriesTable cacheEntries = $CacheEntriesTable(this);
   late final Index idxPlayHistoryPlayedAt = Index(
     'idx_play_history_playedAt',
     'CREATE INDEX idx_play_history_playedAt ON play_history (playedAt)',
@@ -7275,6 +7832,7 @@ abstract class _$MoliaDatabase extends GeneratedDatabase {
     playbackSessionPayloads,
     playbackSessionCursors,
     localCacheIndex,
+    cacheEntries,
     idxPlayHistoryPlayedAt,
     idxPlaylistsSyncId,
     idxPlaylistTracksOrder,
@@ -11265,6 +11823,293 @@ typedef $$LocalCacheIndexTableProcessedTableManager =
       LocalCacheIndexRow,
       PrefetchHooks Function()
     >;
+typedef $$CacheEntriesTableCreateCompanionBuilder =
+    CacheEntriesCompanion Function({
+      required String partition,
+      required String fileName,
+      Value<int> bytes,
+      required String state,
+      required int createdAt,
+      required int lastAccessAt,
+      Value<String> sourceKey,
+      Value<String> songId,
+      Value<String> quality,
+      Value<int> rowid,
+    });
+typedef $$CacheEntriesTableUpdateCompanionBuilder =
+    CacheEntriesCompanion Function({
+      Value<String> partition,
+      Value<String> fileName,
+      Value<int> bytes,
+      Value<String> state,
+      Value<int> createdAt,
+      Value<int> lastAccessAt,
+      Value<String> sourceKey,
+      Value<String> songId,
+      Value<String> quality,
+      Value<int> rowid,
+    });
+
+class $$CacheEntriesTableFilterComposer
+    extends Composer<_$MoliaDatabase, $CacheEntriesTable> {
+  $$CacheEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get partition => $composableBuilder(
+    column: $table.partition,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get bytes => $composableBuilder(
+    column: $table.bytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastAccessAt => $composableBuilder(
+    column: $table.lastAccessAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceKey => $composableBuilder(
+    column: $table.sourceKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get songId => $composableBuilder(
+    column: $table.songId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get quality => $composableBuilder(
+    column: $table.quality,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CacheEntriesTableOrderingComposer
+    extends Composer<_$MoliaDatabase, $CacheEntriesTable> {
+  $$CacheEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get partition => $composableBuilder(
+    column: $table.partition,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get bytes => $composableBuilder(
+    column: $table.bytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastAccessAt => $composableBuilder(
+    column: $table.lastAccessAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceKey => $composableBuilder(
+    column: $table.sourceKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get songId => $composableBuilder(
+    column: $table.songId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get quality => $composableBuilder(
+    column: $table.quality,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CacheEntriesTableAnnotationComposer
+    extends Composer<_$MoliaDatabase, $CacheEntriesTable> {
+  $$CacheEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get partition =>
+      $composableBuilder(column: $table.partition, builder: (column) => column);
+
+  GeneratedColumn<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => column);
+
+  GeneratedColumn<int> get bytes =>
+      $composableBuilder(column: $table.bytes, builder: (column) => column);
+
+  GeneratedColumn<String> get state =>
+      $composableBuilder(column: $table.state, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get lastAccessAt => $composableBuilder(
+    column: $table.lastAccessAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sourceKey =>
+      $composableBuilder(column: $table.sourceKey, builder: (column) => column);
+
+  GeneratedColumn<String> get songId =>
+      $composableBuilder(column: $table.songId, builder: (column) => column);
+
+  GeneratedColumn<String> get quality =>
+      $composableBuilder(column: $table.quality, builder: (column) => column);
+}
+
+class $$CacheEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$MoliaDatabase,
+          $CacheEntriesTable,
+          CacheEntryRow,
+          $$CacheEntriesTableFilterComposer,
+          $$CacheEntriesTableOrderingComposer,
+          $$CacheEntriesTableAnnotationComposer,
+          $$CacheEntriesTableCreateCompanionBuilder,
+          $$CacheEntriesTableUpdateCompanionBuilder,
+          (
+            CacheEntryRow,
+            BaseReferences<_$MoliaDatabase, $CacheEntriesTable, CacheEntryRow>,
+          ),
+          CacheEntryRow,
+          PrefetchHooks Function()
+        > {
+  $$CacheEntriesTableTableManager(_$MoliaDatabase db, $CacheEntriesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CacheEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CacheEntriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CacheEntriesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> partition = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<int> bytes = const Value.absent(),
+                Value<String> state = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> lastAccessAt = const Value.absent(),
+                Value<String> sourceKey = const Value.absent(),
+                Value<String> songId = const Value.absent(),
+                Value<String> quality = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CacheEntriesCompanion(
+                partition: partition,
+                fileName: fileName,
+                bytes: bytes,
+                state: state,
+                createdAt: createdAt,
+                lastAccessAt: lastAccessAt,
+                sourceKey: sourceKey,
+                songId: songId,
+                quality: quality,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String partition,
+                required String fileName,
+                Value<int> bytes = const Value.absent(),
+                required String state,
+                required int createdAt,
+                required int lastAccessAt,
+                Value<String> sourceKey = const Value.absent(),
+                Value<String> songId = const Value.absent(),
+                Value<String> quality = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CacheEntriesCompanion.insert(
+                partition: partition,
+                fileName: fileName,
+                bytes: bytes,
+                state: state,
+                createdAt: createdAt,
+                lastAccessAt: lastAccessAt,
+                sourceKey: sourceKey,
+                songId: songId,
+                quality: quality,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CacheEntriesTable, CacheEntryRow>(table),
+                  BaseReferences<
+                    _$MoliaDatabase,
+                    $CacheEntriesTable,
+                    CacheEntryRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CacheEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$MoliaDatabase,
+      $CacheEntriesTable,
+      CacheEntryRow,
+      $$CacheEntriesTableFilterComposer,
+      $$CacheEntriesTableOrderingComposer,
+      $$CacheEntriesTableAnnotationComposer,
+      $$CacheEntriesTableCreateCompanionBuilder,
+      $$CacheEntriesTableUpdateCompanionBuilder,
+      (
+        CacheEntryRow,
+        BaseReferences<_$MoliaDatabase, $CacheEntriesTable, CacheEntryRow>,
+      ),
+      CacheEntryRow,
+      PrefetchHooks Function()
+    >;
 
 class $MoliaDatabaseManager {
   final _$MoliaDatabase _db;
@@ -11301,4 +12146,6 @@ class $MoliaDatabaseManager {
       );
   $$LocalCacheIndexTableTableManager get localCacheIndex =>
       $$LocalCacheIndexTableTableManager(_db, _db.localCacheIndex);
+  $$CacheEntriesTableTableManager get cacheEntries =>
+      $$CacheEntriesTableTableManager(_db, _db.cacheEntries);
 }

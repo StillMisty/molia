@@ -2,8 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:molia/app/bootstrap/app_runtime.dart';
 import 'package:molia/app/bootstrap/runtime_providers.dart';
+import 'package:molia/services/artwork/artwork_cache.dart';
 import 'package:molia/services/covers/custom_cover_store.dart';
 
+import 'artwork_test_support.dart';
 import 'provider_test_scope.dart';
 import 'settings_test_support.dart';
 
@@ -24,7 +26,8 @@ CustomCoverStore putCoverStore(
 /// 给没有宿主容器的展示用例包一层（只登记封面存储）。
 Widget withCoverStore(Widget child, {CustomCoverStore? store}) {
   final runtime = AppRuntime()
-    ..put<CustomCoverStore>(store ?? CustomCoverStore());
+    ..put<CustomCoverStore>(store ?? CustomCoverStore())
+    ..put<ArtworkCache>(testArtworkCache());
   return ProviderScope(
     overrides: [
       appRuntimeProvider.overrideWithValue(runtime),

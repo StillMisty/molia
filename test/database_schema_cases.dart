@@ -48,6 +48,7 @@ void main() {
     expect(
       [for (final row in rows) row['name']],
       [
+        'cache_entries',
         'downloads',
         'local_cache_index',
         'play_events',
@@ -68,6 +69,17 @@ void main() {
 
   test('列定义逐字一致（名/类型/NOT NULL/默认值/主键序）', () async {
     const expected = <String, List<String>>{
+      'cache_entries': [
+        'partition|TEXT|1|null|1',
+        'fileName|TEXT|1|null|2',
+        'bytes|INTEGER|1|0|0',
+        'state|TEXT|1|null|0',
+        'createdAt|INTEGER|1|null|0',
+        'lastAccessAt|INTEGER|1|null|0',
+        "sourceKey|TEXT|1|''|0",
+        "songId|TEXT|1|''|0",
+        "quality|TEXT|1|''|0",
+      ],
       'downloads': [
         'id|INTEGER|0|null|1',
         'originSourceKey|TEXT|1|null|0',
