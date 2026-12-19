@@ -238,3 +238,36 @@ rename 对）作为提交点，提交段不可取消，按清单幂等 rename �
   `lib/services/local_cache_index_store.dart`、`lib/playback/*`、
   `lib/services/artwork/*`、`lib/services/covers/*`、`lib/services/artwork_palette_service.dart`、
   `lib/app/bootstrap/*`、`lib/providers/app_providers.dart`、`docs/architecture.md`。
+
+## 2026-12-19 修订：下载任务意图设备本地持久化（schema v6）
+
+下载任务队列不再「重启即清空」，但仍**不做断点续传**：只持久化任务意图与
+曲目自包含快照，不保存取链得到的 http 签名直链与字节偏移（平台直链通常短期
+有效，恢复时重新取链）。它与 `local_cache_index` / `cache_entries` 同属设备
+本地派生数据，不参与跨设备同步、同步日志、全库最大戳扫描与完整备份：
+
+- **新增 drift 表 `download_tasks`**（`schemaVersion = 6`，`from5To6` 建表，
+  快照 `drift_schemas/molia/drift_schema_v6.json`）：`key` 主键、`kind`、
+  `trackJson`（曲目展示字段 + 原始 `payload` 的 JSON 文本）、`quality`、
+  `includeLyrics` / `includeCover`、`status`（`queued` / `running` / `paused` /
+  `failed`）、`updatedAt`；迁移不回填。
+- **窄端口与实现**：`DownloadTaskIntent`（领域模型）+
+  `DownloadTaskStore`（领域端口：`loadAll` / `upsert` / `remove`）+
+  `DownloadTasksRepository`（drift 实现，逐行解码、损坏行跳过）+
+  `DownloadTaskWriter`（异步串行写、失败只记日志不阻断下载）+
+  `DownloadTaskRestore`（启动读回）。`DownloadService` 构造可注入
+  `DownloadTaskStore`（生产由 `local_data_stack.dart` 注入 drift 仓库；
+  测试用 `InMemoryDownloadTaskStore`），队列可注入并发配置
+  `DownloadConcurrencyConfig`（默认音频 1 / 分项 2，同曲目互斥）。
+- **状态机**：入队写 `queued`、开始写 `running`、音频失败保留写 `failed`；
+  完成 / 取消 / 手动移除删行。冷启动在记录加载成功后读回任务意图，**一律
+  恢复为 `paused`**（不自动取链 / 不消耗流量），`DownloadTaskGroups.paused`
+  与管理页任务区展示「已暂停」+ 恢复 / 移除；用户恢复才重新入队并重新取链。
+  损坏行、错误键、本地曲目与记录已有对应内容等失效行跳过并清理。
+- **影响**：`lib/data/molia_database.dart`（v6 表 / 迁移）、
+  `lib/domain/models/download_task_intent.dart`、`lib/domain/ports/download_task_store.dart`、
+  `lib/data/download_tasks_repository.dart`、`lib/services/download/download_task_persistence.dart`、
+  `lib/services/download/download_task_restore.dart`、`lib/services/download/download_queue.dart`、
+  `lib/services/download/download_service.dart`、`lib/services/download/download_manager.dart`、
+  `lib/pages/downloads_manage_page.dart`、`lib/l10n/app_{en,zh}.arb`、
+  `lib/app/bootstrap/local_data_stack.dart`、`docs/architecture.md`。

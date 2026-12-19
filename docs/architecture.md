@@ -763,7 +763,7 @@
   排除回环 / link-local / zone，私网优先排序；过滤判定
   `isRoutablePeerAddress` 与服务 / 传输共用）是地址列表、附近设备探测与探测
   `addrs` 候选的同一口径。
-  主库 schema（drift，`schemaVersion = 5`，库文件 `molia_database_v2.sqlite`；
+  主库 schema（drift，`schemaVersion = 6`，库文件 `molia_database_v2.sqlite`；
   旧 `molia_database.sqlite` 保留但不读、不迁移）含播放会话两表
   （`playback_session_payloads` / `playback_session_cursors`）、
   设备本地缓存索引 `local_cache_index`（只存本机确认写完的音频缓存曲目展示
@@ -771,6 +771,9 @@
   设备本地缓存目录 `cache_entries`（各缓存分区实际落盘条目的物理目录：
   分区 / 文件名 / 字节 / `ready|writing` / 时间戳 / 可选曲目身份；同样不参与
   同步、同步日志、备份与全库最大戳扫描）、
+  设备本地下载任务意图 `download_tasks`（曲目自包含快照含 raw/payload /
+  种类 / 音质 / 分项开关 / 状态，`key` 主键；不保存签名直链与字节偏移，
+  不参与同步 / 备份 / 同步日志 / 全库最大戳扫描）、
   `playlists.syncId` / 行级
   `versionPhysical + versionCounter + deviceId` / `sync_tombstones`（版本三列 +
   真实删除时间）/ `sync_known`（已知版本登记）/ `play_events`（syncKey +
@@ -1169,8 +1172,10 @@
 
 `lib/services/download/download_service.dart` 是下载的对外入口（记录 / 队列
 快照、命令入口、初始化与恢复、删除下载、文件维护），单任务执行与本地文件
-写入拆到独立模块；`download_queue.dart` 是任务队列（严格串行 FIFO / 去重 /
-取消 / 重试 / 进度通道）；组合根（`lib/app/bootstrap/local_data_stack.dart`）
+写入拆到独立模块；`download_queue.dart` 是任务队列（有界并发 / 音频与分项
+分 lane / 同曲目互斥 / 去重 / 取消 / 重试 / 进度通道）；任务意图经窄端口
+`DownloadTaskStore` 持久化（生产 drift `download_tasks`，启动后恢复为暂停
+任务）；组合根（`lib/app/bootstrap/local_data_stack.dart`）
 注入取链 / 取词 / 取图 / 缓存 / 设置与省流上限；任务执行、本地文件、公共
 发布、命名 / 放置、任务产物、记录装配、记录写入、文件维护、提交日志与通知
 presenter 是独立 module（见下）：
@@ -1218,8 +1223,14 @@ presenter 是独立 module（见下）：
   `.part` 清扫 / 孤儿回收 / 补发布的窄接口，唯一实现也是 `DownloadService`；
   与命令面分开注册，页面按需读取）、
   `lib/services/download/download_queue.dart`（下载任务队列：`DownloadTask`
-  进度 / 状态、单 worker FIFO、同 key 去重、排队 / 运行取消、失败保留重试；
-  不持久化、无跨重启恢复）、
+  进度 / 状态、可注入 `DownloadConcurrencyConfig`（默认音频 1 / 分项 2）与
+  同曲目 resource key 互斥、排队 / 运行取消、失败保留重试、恢复 paused；
+  任务意图经 `DownloadTaskWriter` 异步串行写 `DownloadTaskStore`，写失败只记
+  日志不阻断下载）、
+  `lib/domain/models/download_task_intent.dart` / `lib/domain/ports/download_task_store.dart`
+  / `lib/data/download_tasks_repository.dart` / `lib/services/download/download_task_persistence.dart`
+  / `lib/services/download/download_task_restore.dart`（任务意图窄端口、drift
+  仓库、内存 fake、串行写入与启动恢复；不保存直链 / 字节偏移）、
   `lib/services/download/download_journal.dart`（提交日志：清单格式
   `record + renames` 与旧平铺 `DownloadedTrack` 格式共存，写失败在 rename
   前中止；详见下文「下载提交日志 / 崩溃恢复」）、
@@ -1247,16 +1258,29 @@ presenter 是独立 module（见下）：
   后、落库前的最终文件仍受保护。依赖经 `DownloadOutputRegistry` /
   `DownloadFileLayout` / `DownloadArtifactRecords` / `DownloadTagEmbedder`
   注入，写入器不持有 `DownloadService`；
-- **任务队列与进度通道**：音频 / 歌词 / 封面共用同一条队列，全局严格串行
-  （单 worker、FIFO），`enqueue` 同步进入等待列表（批量一次入队全部，页面
+- **任务队列与进度通道**：音频 / 歌词 / 封面共用同一条队列，但调度是**有界
+  并发**而非全局串行：音频与分项（歌词 / 封面）分 lane 限额（默认音频 1、
+  分项 2，可注入 `DownloadConcurrencyConfig` 调成音频 2 等），lane 内按入队
+  顺序扫描，队首被资源冲突或 lane 上限挡住时继续向后找可运行任务（分项不
+  排在长音频之后）；同一曲目 resource key `track.id.uri` 同时只跑一个任务
+  （音频与自身分项、两个分项之间都互斥），据此保住同名 `.part` 无竞争与
+  分项记录不并发覆盖。`enqueue` 同步进入等待列表（批量一次入队全部，页面
   立即看到等待列表）；同 key 已有排队 / 运行任务时返回同一 future，失败 /
-  取消任务再入队则替换。完成 / 取消后从队列移除，**失败音频任务保留供本次
-  进程重试**（重试生成不带批量位置的新任务，批次结束后按单任务通知），
+  取消 / 暂停任务再入队则替换。完成 / 取消后从队列移除，**失败音频任务保留
+  供本次进程重试**（重试生成不带批量位置的新任务，批次结束后按单任务通知），
   歌词 / 封面等分项失败直接移除（由调用方 snackbar 呈现）。
-  **队列不持久化**：重启只保留既有的 `.part` 清扫，不做断点续传或任务恢复。
+  **任务意图持久化**：`DownloadTaskStore` 窄端口（生产
+  `DownloadTasksRepository` 写 drift `download_tasks`，测试可注入内存 fake）
+  只保存 key / kind / 曲目自包含快照（含 raw/payload）/ 音质 / includeLyrics /
+  includeCover / 状态，不保存 http 签名直链与字节偏移。入队 / 开始 / 失败
+  异步串行写状态（失败只记日志），完成 / 取消 / 移除删行；`DownloadService.init`
+  在记录加载成功后读回行，未完成（含失败）一律恢复为 **paused**，不自动
+  取链、不消耗流量；用户点恢复（`resumeTask` / `retryTask`）才重新入队并重新
+  取链。损坏 / 已失效（曲目本地、记录已有对应分项等）行跳过清理。
   进度只由 `DownloadTask` 通知并做 100ms 合并（首个分片 / 100% / 终态立即
   送达），队列只在任务增删 / 状态变化时通知；系统通知仍逐分块上报（presenter
-  自己 500ms 节流）。严格串行同时消除了同名 `.part` 竞争与分项记录并发覆盖；
+  自己 500ms 节流，批量成员按 key 集合记录，多任务并发下共享同一批量通知且
+  收尾只收一次，通知端口异常一律 no-op）；
 - **取消**：`cancelTrack` 先撤排队任务（队列移除并抛 `cancelled`），运行中再
   取消 dio `CancelToken`；提交清单写入前取消会清理全部暂存并以 `cancelled`
   失败收尾（UI 静默），清单写入后进入不可取消提交段，即使收到取消也完成
@@ -1398,7 +1422,8 @@ presenter 是独立 module（见下）：
   经装配器清空）并删 marker，补库失败保留 marker 下次再试；音频目标不存在且
   无法补完时清理 marker 与清单残留文件、不产生记录；旧格式无最终文件只删
   marker，只有分项记录（歌词 / 封面）不算已落库，文件存在则补库 + 删 marker。
-  journal 只包裹单个音频提交，**不是队列持久化**（排队 / 失败任务重启仍清空）；
+  journal 只包裹单个音频提交，**不是任务意图持久化**（任务意图另由
+  `download_tasks` 保存并在重启后恢复为暂停；不做断点续传）；
 - **本地导入**：`DownloadService.importLocalFiles`（收藏页「本地歌曲」合集 →
   「导入本地歌曲」：多选音频文件）**不复制文件**——记录以
   `local:<绝对路径>` 为原音源键（同路径重复导入幂等），`filePath` 指向原文件；
@@ -1459,12 +1484,14 @@ presenter 是独立 module（见下）：
   下载管理页（`lib/pages/downloads_manage_page.dart`，设置 › 曲库与存储；
   任务 / 批量 / 删除读 `DownloadManager`，目录 / 清扫 / 孤儿 / 补发布读
   `DownloadMaintenance`）：
-  **任务区只展示运行 / 等待 / 失败**（运行在前；等待超过 20 首折叠成「还有
-  N 首等待中」），任务区订阅队列结构、每行只订阅自己的 `DownloadTask` 进度，
+  **任务区展示运行 / 等待 / 暂停 / 失败**（运行在前；等待超过 20 首折叠成
+  「还有 N 首等待中」；暂停任务显示标题、状态「已暂停」与恢复 / 移除），
+  任务区订阅队列结构、每行只订阅自己的 `DownloadTask` 进度，
   不再整页 10Hz 重建；失败区给出原因 + 单条重试 / 移除 + 顶部全部重试；
   **不展示已完成列表**，完成即从任务区消失，批量结束用 snackbar 汇总成功 /
   失败。批量下载（当前队列 / 指定歌单，跳过已下载与本地曲目）只负责入队，
-  页面不锁；**不做断点续传**（平台直链多为一次性签名地址）。文件维护
+  页面不锁；**不做断点续传**（平台直链多为一次性签名地址），重启只保留任务
+  意图为暂停态，点恢复后重新入队取链。文件维护
   （`.part` 清扫、孤儿文件回收、Android 补发布公共副本）单独占用维护 busy，
   不影响下载操作；孤儿扫描只收应用可识别的格式（音频扩展名 / `.lrc` +
   `.t.lrc` / 封面图片），用户手放的 `notes.txt` 等任意文件不参与；运行中

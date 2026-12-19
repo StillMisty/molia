@@ -127,3 +127,13 @@ schema 版本推进到 `5`：`from4To5` 新增 `cache_entries` 表（设备本�
 后的低优先级目录对账一次性登记）；该表与 `local_cache_index` 一样不参与同步
 日志 / 全库最大戳扫描 / 完整备份。迁移测试覆盖 v4 → v5 保留既有数据并建表，
 以及全部 `stepByStep` 版本组合。
+
+## 2026-12-19 修订：schema v6 设备本地下载任务意图
+
+schema 版本推进到 `6`：`from5To6` 新增 `download_tasks` 表（设备本地下载
+任务意图；`key` 主键，曲目快照含 raw/payload，不保存签名直链 / 字节偏移，
+详见 `docs/adr/0008-local-data-two-tier.md`），并生成
+`drift_schemas/molia/drift_schema_v6.json`、`lib/data/molia_database.steps.dart`
+与 `test/drift/molia/generated/schema_v6.dart`。迁移不回填；该表不参与同步
+日志 / 全库最大戳扫描 / 完整备份。迁移测试覆盖 v5 → v6 保留既有数据并建表，
+以及全部 `stepByStep` 版本组合。
