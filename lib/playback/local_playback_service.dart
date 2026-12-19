@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:logging/logging.dart';
 
 import '../app/perf/playback_start_trace.dart';
 import '../data/files/local_locator.dart';
@@ -34,6 +35,8 @@ import 'queue_edit_policy.dart';
 import 'queue_navigation.dart';
 import 'queue_projection.dart';
 import 'shuffle_order.dart';
+
+final _logger = Logger('molia.playback');
 
 /// 位置采样档位：播放链路按前后台 / 桌面歌词选择（纯决策，便于单测）。
 enum PositionSamplingMode {
@@ -2055,7 +2058,9 @@ class LocalPlaybackService
       _handleTrackCompleted();
       return;
     }
-    debugPrint('[LocalPlayback] 播放失败（${error.code}）：${error.message}');
+    // 依赖包对同一事件的 SEVERE 记录已被日志出口过滤（曲末解码），真实
+    // 失败由播放层带上下文记录，诊断日志仍能区分自然播完与播放故障。
+    _logger.warning('播放失败（${error.code}）：${error.message}');
     _lastError = error.message ?? error.toString();
     _isPlaying = false;
     notifyChanges();

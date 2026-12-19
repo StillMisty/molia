@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 
+import 'diagnostics/log_record_filter.dart';
+
 /// 应用日志装配（`package:logging` 全局只在这里配置一次）。
 ///
 /// 为什么必须显式装配：`package:logging` 默认既不设 level 也不挂 handler，
@@ -18,7 +20,8 @@ void initAppLogging({Level level = Level.FINE}) {
 
   hierarchicalLoggingEnabled = true;
   Logger('molia').level = level;
-  // 依赖包停在 INFO：其 WARNING/SEVERE 仍会透出（如 media_kit 播放错误）
+  // 依赖包停在 INFO：其 WARNING/SEVERE 默认会透出；已知重复的曲末解码报错
+  // 由日志出口过滤（见 log_record_filter.dart），真实播放错误由播放层记录。
   Logger.root.level = Level.INFO;
   // SEVERE 自动补调用点堆栈；更低级别不带堆栈，保证单行输出的可读性
   recordStackTraceAtLevel = Level.SEVERE;
@@ -30,6 +33,7 @@ bool _initialized = false;
 
 /// 单行输出：`时间 级别 logger 名: 消息`，错误与堆栈各占后续行。
 void _writeRecord(LogRecord record) {
+  if (isSuppressedPlayerLog(record)) return;
   final buffer = StringBuffer()
     ..write(_formatTime(record.time))
     ..write(' ')

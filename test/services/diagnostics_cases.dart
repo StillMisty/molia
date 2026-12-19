@@ -162,6 +162,31 @@ void main() {
       expect(text, matches(RegExp(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.')));
     });
 
+    test('过滤 MediaKitPlayer 重复的曲末解码 SEVERE，其它播放器错误保留', () async {
+      final sink = buildSink();
+      records
+        ..add(
+          LogRecord(
+            Level.SEVERE,
+            'ERROR OCCURRED: Error decoding audio.',
+            'MediaKitPlayer',
+          ),
+        )
+        ..add(
+          LogRecord(
+            Level.SEVERE,
+            'ERROR OCCURRED: Failed to open https://cdn.example/a.flac.',
+            'MediaKitPlayer',
+          ),
+        );
+      await Future<void>.delayed(Duration.zero);
+      await sink.flush();
+      final text = File('${root.path}/${RotatingFileLogSink.activeFileName}')
+          .readAsStringSync();
+      expect(text, isNot(contains('ERROR OCCURRED: Error decoding audio.')));
+      expect(text, contains('ERROR OCCURRED: Failed to open'));
+    });
+
     test('超出 cap 轮转，最多 3 个文件且总字节有界', () async {
       final sink = buildSink(maxBytes: 220);
       for (var i = 0; i < 12; i++) {

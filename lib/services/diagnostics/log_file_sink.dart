@@ -18,6 +18,7 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/models/diagnostics.dart';
+import 'log_record_filter.dart';
 import 'redaction.dart';
 
 export '../../domain/models/diagnostics.dart' show DiagnosticLogStatus;
@@ -137,6 +138,7 @@ class RotatingFileLogSink {
   }
 
   bool shouldPersist(LogRecord record) {
+    if (isSuppressedPlayerLog(record)) return false;
     final isMolia =
         record.loggerName == 'molia' || record.loggerName.startsWith('molia.');
     if (isMolia) return record.level.value >= Level.FINE.value;

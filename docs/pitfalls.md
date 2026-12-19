@@ -887,6 +887,10 @@
     直接返回（与 #77 同源）。**源文件尾部损坏是上游 CDN 的文件问题，不是
     下载 / 缓存软件写坏**（缓存与独立下载 MD5 一致）；回归用例见
     `test/playback/local_playback_service_test.dart`。
+    `just_audio_media_kit` 的 `MediaKitPlayer` 会在同一事件上先打一条带自动
+    栈的 `SEVERE: ERROR OCCURRED: Error decoding audio.`；应用日志出口只过滤
+    这条已知重复记录（控制台与文件日志同一判据），真实解码失败仍由播放层
+    以 `molia.playback` WARNING 记录，避免合法故障被吞。
 79. **只关 `AudioFocusGuard` 不能实现「其他应用出声时继续播放」**：
     `AudioPlayer()` 默认 `handleInterruptions: true`，just_audio 自己也会订阅
     `AudioSession.interruptionEventStream`，焦点丢失时直接 `pause()`。要让设置

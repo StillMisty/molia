@@ -6,6 +6,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:logging/logging.dart';
 import 'package:molia/domain/ports/music_source.dart' show PlayableStream;
 import 'package:molia/domain/models/failure.dart';
 import 'package:molia/domain/models/play_mode.dart';
@@ -1203,7 +1204,10 @@ void main() {
     expect(service.lastError, isNull, reason: '曲末错误按播完处理，不展示为播放失败');
   });
 
-  test('非曲末的播放错误仍上报失败，不自动切歌', () async {
+  test('非曲末的播放错误仍上报失败，不自动切歌，并由应用日志记录', () async {
+    final records = <LogRecord>[];
+    final subscription = Logger('molia.playback').onRecord.listen(records.add);
+    addTearDown(subscription.cancel);
     final (:service, :player) = await start(trackCount: 2);
 
     player.emitPosition(const Duration(seconds: 5));
@@ -1214,6 +1218,14 @@ void main() {
     expect(service.currentIndex, 0);
     expect(service.isPlaying, isFalse);
     expect(service.lastError, contains('Error decoding audio'));
+    expect(
+      records.where(
+        (record) =>
+            record.level >= Level.WARNING &&
+            record.message.contains('Error decoding audio'),
+      ),
+      hasLength(1),
+    );
   });
 
   test('顺序播放队尾曲末解码失败停在曲末', () async {
