@@ -684,10 +684,18 @@ class LocalPlaybackService
     // 起播即复位 duck：上一首的 duck-end 即使丢失，也不会让新歌发闷。
     _resetDuck();
     final rampIn = fadeIn && await _prepareFadeIn();
+    if (_playerDisposed) return false;
+    if (requestId != null && requestId != _playRequestId) return false;
+    // 用户手动恢复播放开始成功：清掉失败态遗留错误并通知，避免恢复成功
+    // 后快照仍挂着旧失败（失败恢复链内部也不应残留旧错误）。
+    _clearLastError();
     _audioSession.onPlaybackStarted();
     unawaited(
       _player.play().catchError((Object e) {
+        if (_playerDisposed) return;
         if (requestId != null && requestId != _playRequestId) return;
+        // 切歌 / 回收打断旧 play 的伪错误：静默忽略，不破坏最新请求状态。
+        if (_isPlaybackInterruption(e)) return;
         _lastError = e.toString();
         _isPlaying = false;
         _resetDuck();
@@ -699,6 +707,13 @@ class LocalPlaybackService
     );
     if (rampIn) unawaited(_runEnvelope(1.0, _fadeDuration));
     return true;
+  }
+
+  /// 清掉历史遗留错误并通知（仅当前确实有错误时通知，避免多余刷新）。
+  void _clearLastError() {
+    if (_lastError == null) return;
+    _lastError = null;
+    notifyChanges();
   }
 
   /// 压低当前播放（系统语音提示）；暂停 / 停止 / 无曲目时忽略。
@@ -925,6 +940,9 @@ class LocalPlaybackService
     if (factory == null || _playerDisposed || _sourceRegistrations == 0) {
       return;
     }
+    // 回收旧播放器会打断在途 setAudioSource / play；先让当前装载请求失效
+    // （在第一个 await 之前），此后新建的请求拿到更大令牌，不会被这里破坏。
+    _playRequestId++;
     final old = _player;
     // 用基值而不是当前播放器音量：回收可能落在淡出中途，新播放器必须
     // 回到用户实际设置的音量。
@@ -970,7 +988,11 @@ class LocalPlaybackService
         _sourceRegistrations == 0) {
       return;
     }
-    await _recyclePlayerForQueueChange();
+    final recycling = _recyclePlayerForQueueChange();
+    // 回收内部已同步作废旧请求；若等待期间又起了新播放请求，不能再标空窗。
+    final requestId = _playRequestId;
+    await recycling;
+    if (_playerDisposed || _isLoading || requestId != _playRequestId) return;
     if (_currentTrack != null) _sourceUnloaded = true;
     notifyChanges();
   }
@@ -993,7 +1015,13 @@ class LocalPlaybackService
     final fadeIn = _currentTrack == null && !_player.playing;
     // 旧队列的 source 不再需要：先回收播放器，避免 just_audio 的 source
     // 注册表随「换专辑 / 换歌单」线性累积。必须在装载新源前完成。
-    await _recyclePlayerForQueueChange();
+    // 同步先作废旧请求：回收旧 player 引发的 Loading interrupted 不能落成
+    // 当前请求的 lastError；回收开始后新起的请求会拿到更大令牌不受影响。
+    _playRequestId++;
+    final recycling = _recyclePlayerForQueueChange();
+    final requestId = _playRequestId;
+    await recycling;
+    if (requestId != _playRequestId) return;
     _queue
       ..clear()
       ..addAll(tracks);
@@ -1004,6 +1032,7 @@ class LocalPlaybackService
     if (_mode == PlayMode.shuffle) {
       // 证据只在装载队列 / 进入随机时刷新；本轮进行中的排列不会被重排。
       await _refreshRecentTrackIds();
+      if (requestId != _playRequestId) return;
       final weights = _shuffleWeights();
       if (shuffleIndices != null &&
           isValidShuffleOrder(
@@ -1179,8 +1208,13 @@ class LocalPlaybackService
     bool fadeIn = false,
   }) async {
     if (index < 0 || index >= _queue.length) return;
+    // 请求令牌必须早于第一个 await：旧请求恢复后不能覆盖新请求的曲目 /
+    // 错误 / 装载态，也不能对已被换源或回收的新播放器下发动作。
+    final requestId = ++_playRequestId;
     // 曲末暂停还没落地时先等它：老暂停晚到会把新曲目刚起的播按停。
     await awaitPendingTrackEndStop();
+    if (requestId != _playRequestId) return;
+    if (index < 0 || index >= _queue.length) return;
     _stoppedAtTrackEnd = false;
     // 装载意图即最新意图：取链失败时仍保留它，失败恢复据此决定重取后要不要
     // 继续出声（[_reloadCurrentStream]）。
@@ -1189,14 +1223,16 @@ class LocalPlaybackService
     // 切歌 / 换音质 / 换源都不继承半淡 / duck 的音量：新源从用户音量开始。
     // 淡入路径留给起播前自己把电平压到静音（见 [_prepareFadeIn]）。
     _resetDuck(apply: false);
-    if (!fadeIn) await _resetEnvelopeForSource();
+    if (!fadeIn) {
+      await _resetEnvelopeForSource();
+      if (requestId != _playRequestId) return;
+    }
     // 新曲目 = 用户主动选择，撤销音频中断的待续播 / 待恢复。
     _focusGuard?.cancelPendingInterruption();
     // 切到不同曲目时把「离开的当前曲目」压入播放顺序；显式回退不重复压栈。
     if (recordHistory && _currentTrack != null && _currentIndex != index) {
       _order.record(_currentIndex);
     }
-    final requestId = ++_playRequestId;
     final track = _queue[index];
     final previousTrack = _currentTrack;
     final unloadBeforeLoad = unloadCurrent && previousTrack != null;
@@ -1246,7 +1282,7 @@ class LocalPlaybackService
 
     try {
       if (unloadBeforeLoad) {
-        await _unloadCurrentSource();
+        await _unloadCurrentSource(requestId);
         if (requestId != _playRequestId) return;
       }
       final stream = await _resolver(track, quality: quality);
@@ -1256,6 +1292,7 @@ class LocalPlaybackService
       final cachePath = await _setAudioSourceWithCache(
         stream.uri,
         track,
+        requestId: requestId,
         quality: quality,
         headers: stream.headers,
       );
@@ -1291,25 +1328,38 @@ class LocalPlaybackService
         );
         _position = target;
         if (target > Duration.zero) {
-          await _seekPlayer(target);
+          await _seekPlayer(target, requestId: requestId);
           if (requestId != _playRequestId) return;
         }
       }
+      var playbackStarted = true;
       if (autoplay) {
         // 只有「从空 / 暂停的同一首重新起播」才淡入：播放启动前先把当前
         // 有效音量压到起点（暂停时是 0），避免出现第一声硬切。
         // 起播统一走会话激活 + play（激活失败时不启动）。
         startTrace?.markPlayRequested();
-        await _activateAndPlay(fadeIn: fadeIn, requestId: requestId);
+        playbackStarted = await _activateAndPlay(
+          fadeIn: fadeIn,
+          requestId: requestId,
+        );
+        if (requestId != _playRequestId) return;
       } else if (_player.playing) {
         // 暂停中切换音质：只换源 + 对齐进度，不重新起播。
         await _player.pause();
+        if (requestId != _playRequestId) return;
+      }
+      // 新源落位成功：清掉加载期间可能残留的旧错误（激活被拒等已写入本次
+      // 失败的保持原样），由 finally 统一通知。
+      if (playbackStarted && _lastError != null) {
+        _lastError = null;
       }
       // 当前曲目已起播：后台预载下一首（直链 + 音频缓存；歌词/封面由
       // 各自链路从播放快照统一触发）。此刻不会与当前取链抢 LX 引擎。
       unawaited(_nextTrackPreloader?.preload(nextSourceTrack));
     } catch (e) {
       if (requestId != _playRequestId) return;
+      // just_audio 被新装载 / 回收打断的虚假失败：忽略，不写 lastError。
+      if (_isPlaybackInterruption(e)) return;
       PlaybackStartTrace.failCurrent();
       _lastError = e.toString();
       _isPlaying = false;
@@ -1328,15 +1378,19 @@ class LocalPlaybackService
   /// [AudioPlayer.stop] 会立即把 playing 置 false 并释放解码器 / 平台播放器，
   /// 不能只靠后面的 `setAudioSource` 隐式换源：否则旧曲目会在整个取链期间
   /// 继续出声。失败只记日志——随后仍要尝试加载新源，stop 失败时再补一次
-  /// pause 尽量止声。
-  Future<void> _unloadCurrentSource() async {
+  /// pause 尽量止声；已被新请求取代时不再补动作，避免停掉新源。
+  Future<void> _unloadCurrentSource(int requestId) async {
     try {
       await _player.stop();
     } catch (e) {
+      if (requestId != _playRequestId) return;
+      if (_isPlaybackInterruption(e)) return;
       debugPrint('[LocalPlayback] 切歌前卸载旧源失败: $e');
       try {
         await _player.pause();
       } catch (e2) {
+        if (requestId != _playRequestId) return;
+        if (_isPlaybackInterruption(e2)) return;
         debugPrint('[LocalPlayback] 切歌前暂停旧源失败: $e2');
       }
     }
@@ -1362,9 +1416,11 @@ class LocalPlaybackService
   Future<PlaybackCachePath> _setAudioSourceWithCache(
     Uri uri,
     SourceTrack track, {
+    required int requestId,
     String? quality,
     Map<String, String> headers = const {},
   }) async {
+    bool stillCurrent() => requestId == _playRequestId;
     final cache = _cacheService;
     // 本地 locator 包含桌面 file: 与 Android SAF content:：两者都不走
     // 边播边缓存，直接交给播放器。
@@ -1380,6 +1436,7 @@ class LocalPlaybackService
     if (cacheable) {
       try {
         final directory = await cache.audioCacheDirPath();
+        if (!stillCurrent()) return PlaybackCachePath.direct;
         if (directory != null) {
           final fileName = AudioCacheStore.keyForSource(
             track,
@@ -1407,7 +1464,9 @@ class LocalPlaybackService
                 .timeout(const Duration(seconds: 30));
             return PlaybackCachePath.file;
           }
-          if (await cache.audioEnabled()) {
+          final enabled = await cache.audioEnabled();
+          if (!stillCurrent()) return PlaybackCachePath.direct;
+          if (enabled) {
             if (_cacheWriters.isWriting(cacheFilePath)) {
               // 同一路径已有 writer（重播 / 失败重取 / 换队列重播落在旧写入
               // 未完成时）：本次直接流播，不并行写同一份 `.part`。
@@ -1431,6 +1490,15 @@ class LocalPlaybackService
                       .catchError((Object _) {}),
                 );
                 try {
+                  if (!stillCurrent()) {
+                    source.cancel();
+                    unawaited(
+                      cache
+                          .clearAudioCacheWriting(cacheFilePath)
+                          .catchError((Object _) {}),
+                    );
+                    return PlaybackCachePath.direct;
+                  }
                   _sourceRegistrations++;
                   await _player
                       .setAudioSource(source.source)
@@ -1455,6 +1523,7 @@ class LocalPlaybackService
                         .clearAudioCacheWriting(cacheFilePath)
                         .catchError((Object _) {}),
                   );
+                  if (!stillCurrent()) return PlaybackCachePath.direct;
                   debugPrint('[LocalPlayback] 平台不支持音频缓存，改用直接流播: $e');
                 } catch (e) {
                   source.cancel();
@@ -1463,6 +1532,9 @@ class LocalPlaybackService
                         .clearAudioCacheWriting(cacheFilePath)
                         .catchError((Object _) {}),
                   );
+                  // 被新装载打断 / 请求已过期：直接抛出交给 _playIndex 静默丢弃，
+                  // 不能把旧请求的回退再下发给新源。
+                  if (!stillCurrent() || _isPlaybackInterruption(e)) rethrow;
                   debugPrint('[LocalPlayback] 音频缓存源失败，回退直接流播: $e');
                 }
               } else {
@@ -1472,10 +1544,12 @@ class LocalPlaybackService
           }
         }
       } catch (e) {
+        if (!stillCurrent() || _isPlaybackInterruption(e)) rethrow;
         debugPrint('[LocalPlayback] 音频缓存初始化失败，回退直接流播: $e');
       }
     }
 
+    if (!stillCurrent()) return PlaybackCachePath.direct;
     _sourceRegistrations++;
     await _player
         .setAudioSource(
@@ -1620,11 +1694,13 @@ class LocalPlaybackService
   ///
   /// 内部回跳（单曲循环 / 队列只有一首的重播 / 无下一首归零）也走这里：
   /// 它们同样是位置不连续；只靠后台 1s 轮询会让通知按旧锚点插值一整首。
-  Future<void> _seekPlayer(Duration position) async {
+  Future<void> _seekPlayer(Duration position, {int? requestId}) async {
+    if (requestId != null && requestId != _playRequestId) return;
     // 跳转是主动的位置不连续：曲末兜底不能把「从末尾拖回开头」当成播完。
     // 必须在 await 之前清空——播放器的位置事件可能在 seek 返回前就到达。
     _lastEndPositionSample = null;
     await _player.seek(position);
+    if (requestId != null && requestId != _playRequestId) return;
     _stoppedAtTrackEnd = false;
     _seekRevision++;
     _position = position;
@@ -2069,7 +2145,7 @@ class LocalPlaybackService
     notifyChanges();
   }
 
-  /// 播放中错误：曲末解码失败按自然播完处理，其余才上报错误。
+  /// 播放中错误：中断产物静默忽略；曲末解码失败按自然播完处理，其余才上报。
   ///
   /// Windows 的 media_kit 播放 tx / kw 的 FLAC 时，源文件最后一帧常损坏：
   /// mpv 在距曲末不到 1s 处报 `Error decoding audio` 并释放播放器
@@ -2077,6 +2153,7 @@ class LocalPlaybackService
   /// 最后一秒，界面却停在旧歌，表现为「播完不自动切歌」。此时按完成链路
   /// 处理（完成事件 / 单曲循环 / 自动下一首 / 定时关闭同一口径）。
   void _onPlayerError(PlayerException error) {
+    if (_playerDisposed || _isPlaybackInterruption(error)) return;
     if (_currentTrack == null) return;
     // 只对桌面 media_kit 做曲末兜底：Android/iOS 的 completed / 错误语义可靠，
     // 不把真实的播放故障吞成「播完」。
@@ -2096,6 +2173,25 @@ class LocalPlaybackService
     _lastError = error.message ?? error.toString();
     _isPlaying = false;
     notifyChanges();
+  }
+
+  /// just_audio 的「切歌 / 换源 / 回收打断」伪错误。
+  ///
+  /// 不是播放故障：回收旧 player 会触发 ERROR_ABORT（`Connection aborted`），
+  /// 新 setAudioSource / stop / dispose 会打断旧装载抛
+  /// `PlayerInterruptedException('Loading interrupted')`；识别后静默丢弃，
+  /// 不写 lastError、不改播放态、不刷快照。
+  static bool _isPlaybackInterruption(Object error) {
+    if (error is PlayerInterruptedException) return true;
+    if (error is PlayerException) {
+      if (error.code == 10000000) return true;
+      final message = error.message ?? '';
+      if (message.contains('Connection aborted') ||
+          message.contains('Loading interrupted')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   bool _handlingCompletion = false;
@@ -2239,6 +2335,8 @@ class LocalPlaybackService
   Future<void> shutdownAudioForQuit() async {
     if (_playerDisposed) return;
     _playerDisposed = true;
+    // 退出暂停 / 释放会打断在途装载：作废旧请求，避免收尾期间再报错或通知。
+    _playRequestId++;
     // 退出不走淡变：包络立即取消，有界收尾不能被 200ms 音量循环拖住。
     _cancelActiveRamp();
     _sleepFadeActive = false;

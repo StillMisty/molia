@@ -15,6 +15,7 @@ import '../data/settings/settings_access.dart';
 import '../data/settings/settings_keys.dart';
 import '../data/mapping/track_mapper.dart';
 import '../domain/models/playback.dart';
+import '../domain/models/failure.dart';
 import '../domain/models/playback_feel.dart';
 import '../domain/models/diagnostics.dart' show PlaybackAttemptRecorder;
 import '../domain/models/track.dart';
@@ -220,8 +221,26 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
   /// 播放手感持久化（设备本地，见 [PlaybackFeelStore]）。
   final PlaybackFeelStore _feelStore;
 
-  /// 已展示过的播放错误（避免同一错误反复弹提示）。
-  String? _lastShownError;
+  /// 已展示过的失败身份（曲目身份 + 失败身份）：同一失败只提示一次；
+  /// 错误清空 / 切歌 / 失败身份变化 / 重新尝试后允许之后的真实失败再次提示。
+  String? _lastShownFailureKey;
+
+  /// 上一帧观察到的失败身份（曲目身份 + 失败身份）。
+  ///
+  /// 同一失败的状态抖动（loading / duration / 队列元数据）不能取消倒计时；
+  /// 只有错误清空、切歌或失败身份变化才作废旧提示。
+  String? _lastObservedFailureKey;
+
+  /// 待展示的终态失败身份；静默窗口到期后仍与 live 快照一致才提示。
+  String? _pendingFailureKey;
+  Timer? _playbackErrorTimer;
+  bool _disposed = false;
+
+  /// 终态失败提示的静默 / 合并窗口：避免恢复链刚失败又成功时闪 toast。
+  ///
+  /// 窗口内错误清空、切歌 / 失败身份变化或恢复成功会取消旧提示；同一曲目
+  /// 同一失败身份的新快照保留正在倒计时的窗口。
+  final Duration _playbackErrorQuietWindow;
 
   /// 默认播放模式（设置页配置；启动时无曲目即应用为初始模式）。
   PlayMode _defaultPlayMode = _playModeOf(kDefaultPlayMode.defaultValue);
@@ -259,6 +278,8 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     bool Function()? isForeground,
     // 仅在测试里压短；生产用默认 400ms（见 [_volumePersistDebounce]）。
     this._volumePersistDebounce = const Duration(milliseconds: 400),
+    // 失败终态提示的静默窗口（测试可压短；生产默认 400ms）。
+    this._playbackErrorQuietWindow = const Duration(milliseconds: 400),
   }) : _session = sessionCoordinator,
        _volumeStore = volumeStore ?? PlaybackVolumeStore(),
        _feelStore = feelStore ?? PlaybackFeelStore() {
@@ -266,6 +287,7 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
       commands: _session,
       readSnapshot: () => _session.liveSnapshot,
       onOutcome: _applyOutcome,
+      onUnrecoverableFailure: _onUnrecoverableFailure,
       catalogService: catalogService,
       autoSwapSettings: autoSwapSettings,
       autoSwapResolver: autoSwapResolver,
@@ -828,16 +850,88 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     _notifyCategory('default');
   }
 
-  /// 曲目切换时：失败提示在 [_maybeShowPlaybackError]，同源重试 / 自动换源
-  /// 策略在 [PlaybackErrorRecovery]。写入类副作用（最后播放 / 播放上下文 /
-  /// 小组件 / 历史 / 会话落盘 / 预取 / 补封面）在 [PlaybackObserver]，恢复态
-  /// 撤下与 live 交接在会话协调者。
+  /// 真实播放快照变化：同步失败提示状态并交给同源重试 / 自动换源策略。
+  ///
+  /// 失败提示不再在失败快照到达时立即弹出：由 [PlaybackErrorRecovery] 在
+  /// 恢复耗尽 / 不适用时回调终态，再经短静默窗口合并；窗口内错误清空、
+  /// 切歌或失败身份变化会取消旧提示，同一失败的普通状态变化不会打断倒计时。
   void _handlePlaybackSnapshot() {
     // 错误恢复只处理真实播放的失败：恢复快照里的 error 不是本次播放产生的。
     final snapshot = _session.liveSnapshot;
-    _maybeShowPlaybackError(snapshot);
+    _trackPlaybackFailureState(snapshot);
     _errorRecovery.onPlaybackError(snapshot);
   }
+
+  /// 维护失败提示的去重与待展示窗口：只有错误清空 / 曲目变化 / 失败身份
+  /// 变化才取消旧窗口并重置去重；同一曲目同一失败的 loading / 元数据等
+  /// 状态变化必须保留正在倒计时的定时器，否则终态提示会被下一帧吞掉。
+  void _trackPlaybackFailureState(PlaybackSnapshot snapshot) {
+    final failure = snapshot.error;
+    final track = snapshot.current;
+    if (failure == null || track == null) {
+      _lastObservedFailureKey = null;
+      _lastShownFailureKey = null;
+      _cancelPendingPlaybackFailure();
+      return;
+    }
+    final key = _playbackFailureKey(track, failure);
+    if (_lastObservedFailureKey == key) return;
+    // 切歌 / 同曲目错误变化：旧终态提示作废，按新失败重新计时。
+    _cancelPendingPlaybackFailure();
+    _lastShownFailureKey = null;
+    _lastObservedFailureKey = key;
+  }
+
+  /// 失败恢复终态回调：校验 live 仍是同一曲目同一失败，短暂静默后只提示一次。
+  void _onUnrecoverableFailure(Track track, SourceFailure failure) {
+    if (_disposed) return;
+    if (failure.kind == FailureKind.cancelled) return;
+    final snapshot = _session.liveSnapshot;
+    if (!_matchesTerminalFailure(snapshot, track, failure)) return;
+    final key = _playbackFailureKey(track, failure);
+    if (key == _lastShownFailureKey) return;
+    if (_pendingFailureKey == key && _playbackErrorTimer != null) return;
+    _cancelPendingPlaybackFailure();
+    _pendingFailureKey = key;
+    _playbackErrorTimer = Timer(_playbackErrorQuietWindow, () {
+      _playbackErrorTimer = null;
+      final pendingKey = _pendingFailureKey;
+      _pendingFailureKey = null;
+      if (_disposed || pendingKey == null) return;
+      final live = _session.liveSnapshot;
+      final liveTrack = live.current;
+      final liveFailure = live.error;
+      if (liveTrack == null || liveFailure == null) return;
+      if (_playbackFailureKey(liveTrack, liveFailure) != pendingKey) return;
+      if (pendingKey == _lastShownFailureKey) return;
+      _lastShownFailureKey = pendingKey;
+      _messenger.showFailure(liveFailure);
+    });
+  }
+
+  void _cancelPendingPlaybackFailure() {
+    _playbackErrorTimer?.cancel();
+    _playbackErrorTimer = null;
+    _pendingFailureKey = null;
+  }
+
+  bool _matchesTerminalFailure(
+    PlaybackSnapshot snapshot,
+    Track track,
+    SourceFailure failure,
+  ) {
+    final current = snapshot.current;
+    final error = snapshot.error;
+    if (current == null || error == null) return false;
+    return current.id.uri == track.id.uri &&
+        _playbackFailureKey(current, error) ==
+            _playbackFailureKey(track, failure);
+  }
+
+  /// 失败身份（与恢复模块同口径）：曲目身份 + 类型化失败特征。
+  String _playbackFailureKey(Track track, SourceFailure failure) =>
+      '${track.id.uri}|${failure.kind.name}|${failure.l10nKey}|'
+      '${failure.retryable}|${failure.message}';
 
   /// 挂起 / 退出前提交当前播放会话：应用壳 paused 与桌面退出共用这一个入口。
   ///
@@ -879,19 +973,16 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     }
   }
 
-  void _maybeShowPlaybackError(PlaybackSnapshot snapshot) {
-    final failure = snapshot.error;
-    if (failure == null || failure.message == _lastShownError) return;
-    _lastShownError = failure.message;
-    _messenger.showFailure(failure);
-  }
-
   /// 分类通知 - 根据更新类型使用不同的节流策略
   void _notifyCategory(String category) {
     _notifyThrottler.notify(category);
   }
 
   void dispose() {
+    _disposed = true;
+    _lastObservedFailureKey = null;
+    _lastShownFailureKey = null;
+    _cancelPendingPlaybackFailure();
     _session.liveSnapshotChannel.removeListener(_onLiveSnapshot);
     sleepTimer.dispose();
     _sourceManager?.changes.removeListener(_onSourceManagerChanged);

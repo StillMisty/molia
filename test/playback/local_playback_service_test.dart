@@ -64,6 +64,15 @@ class _FakeAudioPlayer extends AudioPlayer {
   /// 下一次 `setAudioSource` 解析出的时长（模拟换源后更短的音频）；用完即清。
   Duration? nextSourceDuration;
 
+  /// 下一次 `setAudioSource` 的加载闸门（模拟平台加载挂起）；新装载 / stop /
+  /// dispose 会打断它抛 [PlayerInterruptedException]（just_audio 的
+  /// `Loading interrupted`）。
+  Completer<void>? nextSetAudioSourceGate;
+  Completer<void>? _pendingSetAudioSourceGate;
+
+  /// 下一次 `setAudioSource` 立即抛出的错误（模拟加载失败 / 中断）。
+  Object? nextSetAudioSourceError;
+
   /// 平台收到的音量写入（按顺序）：淡变 / 音量 / 静音断言用。
   final List<double> volumeCalls = [];
 
@@ -99,6 +108,23 @@ class _FakeAudioPlayer extends AudioPlayer {
     Duration? initialPosition,
   }) async {
     calls.add('setAudioSource');
+    // 新装载会打断在途旧装载（just_audio 的 checkInterruption）。
+    _interruptPendingSetAudioSource();
+    final loadError = nextSetAudioSourceError;
+    nextSetAudioSourceError = null;
+    if (loadError != null) throw loadError;
+    final gate = nextSetAudioSourceGate;
+    nextSetAudioSourceGate = null;
+    if (gate != null) {
+      _pendingSetAudioSourceGate = gate;
+      try {
+        await gate.future;
+      } finally {
+        if (identical(_pendingSetAudioSourceGate, gate)) {
+          _pendingSetAudioSourceGate = null;
+        }
+      }
+    }
     lastAudioSource = audioSource;
     _processingState = ProcessingState.ready;
     _position = Duration.zero;
@@ -107,6 +133,14 @@ class _FakeAudioPlayer extends AudioPlayer {
     nextSourceDuration = null;
     _duration = nextDuration ?? (_duration ?? const Duration(seconds: 30));
     return _duration;
+  }
+
+  void _interruptPendingSetAudioSource() {
+    final pending = _pendingSetAudioSourceGate;
+    _pendingSetAudioSourceGate = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.completeError(PlayerInterruptedException('Loading interrupted'));
+    }
   }
 
   @override
@@ -152,14 +186,21 @@ class _FakeAudioPlayer extends AudioPlayer {
   @override
   Future<void> stop() async {
     calls.add('stop');
+    _interruptPendingSetAudioSource();
     emitState(false, ProcessingState.idle);
   }
 
   @override
   Future<void> dispose() async {
+    _interruptPendingSetAudioSource();
     await _playerStates.close();
     await _positions.close();
     await _errors.close();
+  }
+
+  /// 模拟 just_audio ERROR_ABORT（回收 / 切歌打断）：code 10000000。
+  void failConnectionAborted() {
+    _errors.add(PlayerException(10000000, 'Connection aborted', null));
   }
 
   /// 模拟自然播完：just_audio 的 playing 在 completed 后仍保持 true。
@@ -941,6 +982,175 @@ void main() {
       expect(player.calls, contains('setAudioSource'));
       expect(player.calls, contains('play'), reason: '失败前用户意图是播放，原地重取要接着出声');
       expect(service.isPlaying, isTrue);
+    });
+  });
+
+  group('切歌 / 回收中断错误静默忽略', () {
+    test(
+      'Connection aborted / Loading interrupted 不改 lastError / 播放态 / 通知',
+      () async {
+        final (:service, :player) = await start(
+          fadeDuration: Duration.zero,
+          trackCount: 2,
+        );
+        final records = <LogRecord>[];
+        final subscription = Logger('molia.playback').onRecord
+            .listen(records.add);
+        addTearDown(subscription.cancel);
+        var notifications = 0;
+        service.changes.addListener(() => notifications++);
+
+        player.failConnectionAborted();
+        await pumpEventQueue();
+        expect(service.lastError, isNull);
+        expect(service.isPlaying, isTrue);
+        expect(notifications, 0);
+        expect(
+          records.where((record) => record.level >= Level.WARNING),
+          isEmpty,
+        );
+
+        // 文案兜底同样识别为中断（旧 just_audio 不带 10000000 的情况）。
+        player.fail('Loading interrupted');
+        await pumpEventQueue();
+        expect(service.lastError, isNull);
+        expect(service.isPlaying, isTrue);
+        expect(notifications, 0);
+        expect(
+          records.where((record) => record.level >= Level.WARNING),
+          isEmpty,
+        );
+
+        // 真实非曲末错误仍要上报（不能过滤过头）。
+        player.fail('Error decoding audio');
+        await pumpEventQueue();
+        expect(service.lastError, contains('Error decoding audio'));
+        expect(service.isPlaying, isFalse);
+        expect(
+          records.where(
+            (record) =>
+                record.level >= Level.WARNING &&
+                record.message.contains('Error decoding audio'),
+          ),
+          hasLength(1),
+        );
+      },
+    );
+
+    test('换队列回收旧 player 打断在途 setAudioSource：旧请求静默，新曲目正常', () async {
+      final players = <_FakeAudioPlayer>[];
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) async =>
+            PlayableStream(Uri.parse('file:///tmp/${track.title}.mp3')),
+        playerFactory: () {
+          final player = _FakeAudioPlayer();
+          players.add(player);
+          return player;
+        },
+        fadeDuration: Duration.zero,
+      );
+      addTearDown(service.dispose);
+
+      final gate = Completer<void>();
+      players.first.nextSetAudioSourceGate = gate;
+      final firstLoad = service.playTracks([_track(index: 0)], 0);
+      await pumpEventQueue();
+      expect(players.first.calls, contains('setAudioSource'));
+      expect(service.isLoading, isTrue);
+
+      final secondLoad = service.playTracks([_track(index: 1)], 0);
+      await secondLoad;
+      await firstLoad;
+      await pumpEventQueue();
+
+      expect(gate.isCompleted, isTrue, reason: '回收旧 player 应打断挂起的加载');
+      expect(service.lastError, isNull);
+      expect(service.isPlaying, isTrue);
+      expect(service.currentSourceTrack?.title, '测试曲目1');
+      expect(players, hasLength(2));
+      expect(
+        players.last.calls,
+        containsAllInOrder(['setAudioSource', 'play']),
+      );
+    });
+
+    test('切歌先停止旧源打断 setAudioSource：旧装载静默丢弃，最终新曲目播放', () async {
+      final player = _FakeAudioPlayer();
+      final tracks = [_track(index: 0), _track(index: 1)];
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) async =>
+            PlayableStream(Uri.parse('file:///tmp/molia-test.mp3')),
+        player: player,
+        fadeDuration: Duration.zero,
+      );
+      addTearDown(service.dispose);
+
+      final gate = Completer<void>();
+      player.nextSetAudioSourceGate = gate;
+      final firstLoad = service.playTracks(tracks, 0);
+      await pumpEventQueue();
+      expect(player.calls, contains('setAudioSource'));
+
+      final switching = service.skipToNext();
+      await switching;
+      await firstLoad;
+      await pumpEventQueue();
+
+      expect(gate.isCompleted, isTrue);
+      expect(service.lastError, isNull);
+      expect(service.currentIndex, 1);
+      expect(service.isPlaying, isTrue);
+      expect(
+        player.calls.where((call) => call == 'setAudioSource'),
+        hasLength(2),
+      );
+    });
+
+    test(
+      'setAudioSource 上报 ERROR_ABORT / Loading interrupted 不写 lastError',
+      () async {
+        for (final error in <Object>[
+          PlayerException(10000000, 'Connection aborted', null),
+          PlayerException(1, 'Loading interrupted', null),
+        ]) {
+          final player = _FakeAudioPlayer()..nextSetAudioSourceError = error;
+          final service = LocalPlaybackService(
+            resolver: (track, {String? quality}) async =>
+                PlayableStream(Uri.parse('file:///tmp/molia-test.mp3')),
+            player: player,
+            fadeDuration: Duration.zero,
+          );
+          addTearDown(service.dispose);
+
+          await service.playTracks([_track(index: 0)], 0);
+          await pumpEventQueue();
+
+          expect(service.lastError, isNull);
+          expect(service.isLoading, isFalse);
+          expect(service.isPlaying, isFalse);
+        }
+      },
+    );
+
+    test('手动恢复播放成功清掉遗留错误并通知', () async {
+      final (:service, :player) = await start(fadeDuration: Duration.zero);
+      var notifications = 0;
+      service.changes.addListener(() => notifications++);
+      player.fail('Error decoding audio');
+      await pumpEventQueue();
+      expect(service.lastError, contains('Error decoding audio'));
+      expect(service.isPlaying, isFalse);
+
+      // 底层此时已停止；用户点播放重新起播应清掉旧失败快照。
+      player.emitState(false, ProcessingState.ready);
+      await pumpEventQueue();
+      notifications = 0;
+      await service.toggle();
+      await pumpEventQueue();
+
+      expect(service.isPlaying, isTrue);
+      expect(service.lastError, isNull);
+      expect(notifications, greaterThan(0));
     });
   });
 

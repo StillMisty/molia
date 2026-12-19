@@ -78,6 +78,47 @@ class _RecordingFailures implements FailureRecorder {
   }
 }
 
+/// 可让 reload / playQueueIndex 模拟恢复成功的假后端（推 error=null 快照）。
+class _RecoveringFacade extends FakePlaybackFacade {
+  bool succeedOnReload = false;
+  bool succeedOnQueueIndex = false;
+
+  void _emitSuccess() {
+    final current = snapshot.value;
+    emit(
+      PlaybackSnapshot(
+        current: current.current,
+        queue: current.queue,
+        currentIndex: current.currentIndex,
+        next: current.next,
+        previous: current.previous,
+        previousOfPrevious: current.previousOfPrevious,
+        upNext: current.upNext,
+        upNextIndices: current.upNextIndices,
+        isPlaying: true,
+        isLoading: false,
+        duration: current.duration,
+        mode: current.mode,
+        context: current.context,
+        quality: current.quality,
+        error: null,
+      ),
+    );
+  }
+
+  @override
+  Future<void> reloadCurrentStream() async {
+    await super.reloadCurrentStream();
+    if (succeedOnReload) _emitSuccess();
+  }
+
+  @override
+  Future<void> playQueueIndex(int index) async {
+    await super.playQueueIndex(index);
+    if (succeedOnQueueIndex) _emitSuccess();
+  }
+}
+
 /// 恢复策略直测用的命令面替身：只记录写入，不碰真实播放 / 会话。
 class _RecordingCommands implements PlaybackCommandPort {
   /// 命令调用顺序（验证「原地重取 → 整首重试 → 换源」且不重复触发）。
@@ -91,10 +132,17 @@ class _RecordingCommands implements PlaybackCommandPort {
   Object? playError;
   Object? replaceError;
 
+  /// 非空时对应命令停在半途（验证等待期间切歌 / 队列变化）。
+  Completer<void>? reloadGate;
+  Completer<void>? playGate;
+  Completer<void>? replaceGate;
+
   @override
   Future<PlaybackCommandOutcome> reloadCurrentStream() async {
     steps.add('reload');
     reloads++;
+    final gate = reloadGate;
+    if (gate != null) await gate.future;
     final error = reloadError;
     if (error != null) throw error;
     return PlaybackCommandOutcome.trackOnly;
@@ -104,6 +152,8 @@ class _RecordingCommands implements PlaybackCommandPort {
   Future<PlaybackCommandOutcome> playQueueIndex(int index) async {
     steps.add('playQueueIndex:$index');
     playedIndexes.add(index);
+    final gate = playGate;
+    if (gate != null) await gate.future;
     final error = playError;
     if (error != null) throw error;
     return PlaybackCommandOutcome.trackOnly;
@@ -116,6 +166,8 @@ class _RecordingCommands implements PlaybackCommandPort {
   ) async {
     steps.add('replaceQueueTrack:$trackUri');
     replacements.add((uri: trackUri, track: newTrack));
+    final gate = replaceGate;
+    if (gate != null) await gate.future;
     final error = replaceError;
     if (error != null) throw error;
     return PlaybackCommandOutcome.trackAndQueue;
@@ -211,13 +263,15 @@ void main() {
     Future<Track?> Function(Track seed, Set<String> exclude)? resolver,
     CatalogService? catalogService,
     PlaybackSessionCoordinator? sessionCoordinator,
+    FakeMessenger? messenger,
+    Duration playbackErrorQuietWindow = const Duration(milliseconds: 400),
   }) {
     final calls = <({String uri, Set<String> exclude})>[];
     final registry = testSettingsRegistry();
     final provider = PlaybackProvider(
       settings: registry,
       facade: facade,
-      messenger: FakeMessenger(),
+      messenger: messenger ?? FakeMessenger(),
       catalogService: catalogService,
       sessionCoordinator:
           sessionCoordinator ??
@@ -227,6 +281,7 @@ void main() {
         calls.add((uri: t.id.uri, exclude: excludeSourceKeys));
         return resolver?.call(t, excludeSourceKeys) ?? Future.value(null);
       },
+      playbackErrorQuietWindow: playbackErrorQuietWindow,
     );
     return (provider, calls);
   }
@@ -239,6 +294,26 @@ void main() {
         currentIndex: 0,
         isPlaying: false,
         error: failure,
+      ),
+    );
+  }
+
+  void emitSnapshotWithError(
+    Track failing, {
+    SourceFailure? error,
+    bool isPlaying = false,
+    bool isLoading = false,
+    Duration? duration,
+  }) {
+    backend.emit(
+      PlaybackSnapshot(
+        current: failing,
+        queue: [failing],
+        currentIndex: 0,
+        isPlaying: isPlaying,
+        isLoading: isLoading,
+        duration: duration ?? Duration.zero,
+        error: error ?? failure,
       ),
     );
   }
@@ -432,6 +507,463 @@ void main() {
     expect(calls.last.exclude, {'fake', 'kg'});
   });
 
+  group('PlaybackProvider 失败恢复静默与终态提示', () {
+    const quiet = Duration(milliseconds: 40);
+    Future<void> afterQuiet() =>
+        Future<void>.delayed(const Duration(milliseconds: 120));
+
+    test('原地重取成功：静默恢复，不提示失败', () async {
+      final custom = _RecoveringFacade()..succeedOnReload = true;
+      backend = custom;
+      facade = custom;
+      final messenger = FakeMessenger();
+      final failing = track('fake', 'a');
+      final (provider, _) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+      );
+      addTearDown(provider.dispose);
+
+      emitError(failing);
+      await pumpEventQueue();
+      await afterQuiet();
+
+      expect(messenger.failures, isEmpty);
+      expect(custom.calls, contains('reloadCurrentStream'));
+      expect(
+        custom.calls.where((call) => call.startsWith('playQueueIndex')),
+        isEmpty,
+      );
+      expect(provider.snapshot.error, isNull);
+    });
+
+    test('整首重试成功：静默恢复，不提示失败', () async {
+      final custom = _RecoveringFacade()..succeedOnQueueIndex = true;
+      backend = custom;
+      facade = custom;
+      final messenger = FakeMessenger();
+      final failing = track('fake', 'a');
+      final (provider, calls) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+      );
+      addTearDown(provider.dispose);
+
+      emitError(failing);
+      await pumpEventQueue();
+      await afterQuiet();
+
+      expect(messenger.failures, isEmpty);
+      expect(custom.calls, contains('reloadCurrentStream'));
+      expect(custom.calls, contains('playQueueIndex:0'));
+      expect(
+        custom.calls.where((call) => call.startsWith('replaceQueueTrack')),
+        isEmpty,
+      );
+      expect(calls, isEmpty, reason: '整首重试成功不再进入自动换源');
+      expect(provider.snapshot.error, isNull);
+    });
+
+    test('自动换源成功：旧链静默结束，不提示失败', () async {
+      final failing = track('fake', 'a');
+      final replacement = track('kg', 'a');
+      final messenger = FakeMessenger();
+      final (provider, calls) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+        resolver: (seed, exclude) async => replacement,
+      );
+      addTearDown(provider.dispose);
+
+      emitError(failing);
+      await pumpEventQueue();
+      await afterQuiet();
+
+      expect(calls, hasLength(1));
+      expect(backend.lastReplacedTrackUri, 'fake:a');
+      expect(messenger.failures, isEmpty);
+      expect(provider.snapshot.current?.id.uri, 'kg:a');
+      expect(provider.snapshot.error, isNull);
+    });
+
+    test('全部恢复失败且无换源：只提示一次；重复相同失败不重搜不重提示', () async {
+      final messenger = FakeMessenger();
+      final (provider, calls) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+      );
+      addTearDown(provider.dispose);
+      final failing = track('fake', 'a');
+
+      emitError(failing);
+      await afterQuiet();
+
+      expect(calls, hasLength(1));
+      expect(messenger.failures, hasLength(1));
+      expect(
+        backend.calls.where((call) => call == 'reloadCurrentStream'),
+        hasLength(1),
+      );
+      expect(
+        backend.calls.where((call) => call == 'playQueueIndex:0'),
+        hasLength(1),
+      );
+
+      // 同一失败身份的另一帧（仅 loading 状态不同）：不再恢复、搜索或提示。
+      emitSnapshotWithError(failing, isLoading: true);
+      await afterQuiet();
+
+      expect(calls, hasLength(1));
+      expect(messenger.failures, hasLength(1));
+      expect(
+        backend.calls.where((call) => call == 'reloadCurrentStream'),
+        hasLength(1),
+      );
+      expect(
+        backend.calls.where((call) => call == 'playQueueIndex:0'),
+        hasLength(1),
+      );
+    });
+
+    test('恢复等待期间切歌：旧链不替换队列、不提示旧失败', () async {
+      final failing = track('fake', 'a');
+      final other = track('tx', 'z');
+      final replacement = track('kg', 'a');
+      final gate = Completer<Track?>();
+      final messenger = FakeMessenger();
+      final (provider, calls) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+        resolver: (seed, exclude) => gate.future,
+      );
+      addTearDown(provider.dispose);
+
+      emitError(failing);
+      await pumpEventQueue();
+      expect(calls, hasLength(1), reason: '重试后进入自动换源搜索');
+      final backendCallsAtSwitch = backend.calls.length;
+
+      backend.emit(
+        PlaybackSnapshot(
+          current: other,
+          queue: [other],
+          currentIndex: 0,
+          isPlaying: true,
+        ),
+      );
+      await pumpEventQueue();
+      gate.complete(replacement);
+      await pumpEventQueue();
+      await afterQuiet();
+
+      expect(backend.lastReplacedTrackUri, isNull);
+      expect(backend.calls.length, backendCallsAtSwitch);
+      expect(messenger.failures, isEmpty);
+      expect(provider.snapshot.current?.id.uri, 'tx:z');
+    });
+
+    test('cancelled：不恢复、不换源、不提示', () async {
+      final messenger = FakeMessenger();
+      final (provider, calls) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+        resolver: (seed, exclude) async => track('kg', 'a'),
+      );
+      addTearDown(provider.dispose);
+      final failing = track('fake', 'a');
+
+      emitSnapshotWithError(
+        failing,
+        error: const SourceFailure(
+          kind: FailureKind.cancelled,
+          message: 'cancelled',
+        ),
+      );
+      await afterQuiet();
+
+      expect(calls, isEmpty);
+      expect(backend.calls, isEmpty);
+      expect(messenger.failures, isEmpty);
+    });
+
+    test('playbackAudioSessionUnavailable：不失效缓存、不重取换源，只提示一次', () async {
+      final source = FakeMusicSource('fake')
+        ..resolveUrl = 'https://cdn.example.com/fake.mp3';
+      final catalog = CatalogService(
+        registry: FakeSourceRegistry({'fake': source}),
+      );
+      final failing = track('fake', 'a');
+      await catalog.resolve(failing);
+      expect(catalog.resolveCacheCountForTrack(failing), 1);
+
+      final messenger = FakeMessenger();
+      final (provider, calls) = buildProvider(
+        catalogService: catalog,
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+        resolver: (seed, exclude) async => track('kg', 'a'),
+      );
+      addTearDown(provider.dispose);
+      const unavailable = SourceFailure(
+        kind: FailureKind.playback,
+        message: 'audio session unavailable',
+        l10nKey: 'playbackAudioSessionUnavailable',
+        retryable: true,
+      );
+
+      emitSnapshotWithError(failing, error: unavailable);
+      await afterQuiet();
+
+      expect(catalog.resolveCacheCountForTrack(failing), 1);
+      expect(calls, isEmpty);
+      expect(backend.calls, isEmpty);
+      expect(messenger.failures, hasLength(1));
+      expect(
+        messenger.failures.single.l10nKey,
+        'playbackAudioSessionUnavailable',
+      );
+
+      emitSnapshotWithError(failing, error: unavailable, isLoading: true);
+      await afterQuiet();
+      expect(messenger.failures, hasLength(1));
+    });
+
+    test('unsupported：不失效缓存、不恢复、不换源，直接终态提示一次', () async {
+      final source = FakeMusicSource('fake')
+        ..resolveUrl = 'https://cdn.example.com/fake.mp3';
+      final catalog = CatalogService(
+        registry: FakeSourceRegistry({'fake': source}),
+      );
+      final failing = track('fake', 'a');
+      await catalog.resolve(failing);
+      final messenger = FakeMessenger();
+      final (provider, calls) = buildProvider(
+        catalogService: catalog,
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+        resolver: (seed, exclude) async => track('kg', 'a'),
+      );
+      addTearDown(provider.dispose);
+
+      emitSnapshotWithError(
+        failing,
+        error: const SourceFailure(
+          kind: FailureKind.unsupported,
+          message: 'unsupported',
+        ),
+      );
+      await afterQuiet();
+
+      expect(catalog.resolveCacheCountForTrack(failing), 1);
+      expect(calls, isEmpty);
+      expect(backend.calls, isEmpty);
+      expect(messenger.failures, hasLength(1));
+      expect(messenger.failures.single.kind, FailureKind.unsupported);
+    });
+
+    test('静默窗口内同曲目同失败的状态变化不取消终态提示', () async {
+      final messenger = FakeMessenger();
+      final (provider, _) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+      );
+      addTearDown(provider.dispose);
+      final failing = track('fake', 'a');
+
+      emitSnapshotWithError(failing, isLoading: true);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      // 恢复链已进入终态静默窗口；同一失败身份只变 loading，不得取消倒计时。
+      emitSnapshotWithError(failing, isLoading: false);
+      await afterQuiet();
+
+      expect(messenger.failures, hasLength(1));
+      expect(messenger.failures.single.message, failure.message);
+    });
+
+    test('静默窗口内同类重复帧多次到达：不重复提示也不丢提示', () async {
+      final messenger = FakeMessenger();
+      final (provider, calls) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+      );
+      addTearDown(provider.dispose);
+      final failing = track('fake', 'a');
+
+      emitSnapshotWithError(
+        failing,
+        isLoading: true,
+        duration: const Duration(seconds: 1),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      emitSnapshotWithError(
+        failing,
+        isLoading: false,
+        duration: const Duration(seconds: 2),
+      );
+      emitSnapshotWithError(
+        failing,
+        isLoading: true,
+        duration: const Duration(seconds: 3),
+      );
+      emitSnapshotWithError(failing, isLoading: false);
+      await afterQuiet();
+
+      expect(messenger.failures, hasLength(1));
+      expect(messenger.failures.single.message, failure.message);
+      expect(calls, hasLength(1), reason: '同一终态失败重复帧不重复恢复 / 换源');
+    });
+
+    test('静默窗口内失败身份变化：取消旧失败，只提示新失败一次', () async {
+      final messenger = FakeMessenger();
+      final (provider, _) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+      );
+      addTearDown(provider.dispose);
+      final failing = track('fake', 'a');
+      const laterFailure = SourceFailure(
+        kind: FailureKind.timeout,
+        message: 'later',
+        retryable: true,
+      );
+
+      emitSnapshotWithError(failing, isLoading: true);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      emitSnapshotWithError(failing, isLoading: false, error: laterFailure);
+      await afterQuiet();
+
+      expect(messenger.failures, hasLength(1));
+      expect(messenger.failures.single.message, 'later');
+    });
+
+    test(
+      'playbackAudioSessionUnavailable：isLoading true → false 重复帧不丢提示',
+      () async {
+        final messenger = FakeMessenger();
+        final (provider, _) = buildProvider(
+          messenger: messenger,
+          playbackErrorQuietWindow: quiet,
+        );
+        addTearDown(provider.dispose);
+        final failing = track('fake', 'a');
+        const unavailable = SourceFailure(
+          kind: FailureKind.playback,
+          message: 'audio session unavailable',
+          l10nKey: 'playbackAudioSessionUnavailable',
+          retryable: true,
+        );
+
+        // 真实顺序：激活被拒先写错误并通知（isLoading 仍 true），finally 再发
+        // 一帧 isLoading=false 的同曲目同错误快照。
+        emitSnapshotWithError(failing, error: unavailable, isLoading: true);
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        emitSnapshotWithError(failing, error: unavailable, isLoading: false);
+        await afterQuiet();
+
+        expect(messenger.failures, hasLength(1));
+        expect(
+          messenger.failures.single.l10nKey,
+          'playbackAudioSessionUnavailable',
+        );
+      },
+    );
+
+    test('静默窗口内错误清空取消提示', () async {
+      final messenger = FakeMessenger();
+      final (provider, _) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+      );
+      addTearDown(provider.dispose);
+      final failing = track('fake', 'a');
+
+      emitError(failing);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      backend.emit(
+        PlaybackSnapshot(
+          current: failing,
+          queue: [failing],
+          currentIndex: 0,
+          isPlaying: true,
+        ),
+      );
+      await afterQuiet();
+
+      expect(messenger.failures, isEmpty);
+    });
+
+    test('静默窗口内切歌取消旧提示', () async {
+      final messenger = FakeMessenger();
+      final (provider, _) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+      );
+      addTearDown(provider.dispose);
+      final failing = track('fake', 'a');
+      final other = track('tx', 'z');
+
+      emitError(failing);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      backend.emit(
+        PlaybackSnapshot(
+          current: other,
+          queue: [other],
+          currentIndex: 0,
+          isPlaying: true,
+        ),
+      );
+      await afterQuiet();
+
+      expect(messenger.failures, isEmpty);
+    });
+
+    test('窗口到期仍是同一终态失败才提示；另一首歌同文案仍可提示', () async {
+      final messenger = FakeMessenger();
+      final (provider, calls) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+      );
+      addTearDown(provider.dispose);
+      final first = track('fake', 'a');
+      final second = track('fake', 'b');
+
+      emitError(first);
+      await afterQuiet();
+      expect(messenger.failures, hasLength(1));
+      expect(messenger.failures.single.message, failure.message);
+
+      emitError(second);
+      await afterQuiet();
+      expect(calls, hasLength(2));
+      expect(messenger.failures, hasLength(2));
+      expect(
+        messenger.failures.map((item) => item.message),
+        everyElement(failure.message),
+      );
+    });
+
+    test('dispose 取消窗口内待展示的失败提示', () async {
+      final messenger = FakeMessenger();
+      final (provider, _) = buildProvider(
+        messenger: messenger,
+        playbackErrorQuietWindow: quiet,
+      );
+      var disposed = false;
+      addTearDown(() {
+        if (!disposed) provider.dispose();
+      });
+      final failing = track('fake', 'a');
+
+      emitError(failing);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      disposed = true;
+      provider.dispose();
+      await afterQuiet();
+
+      expect(messenger.failures, isEmpty);
+    });
+  });
+
   group('PlaybackErrorRecovery（策略模块直测）', () {
     const networkFailure = SourceFailure(
       kind: FailureKind.network,
@@ -454,6 +986,7 @@ void main() {
       List<({String uri, Set<String> exclude})> calls,
       List<PlaybackCommandOutcome> outcomes,
       List<(Track, Track)> swapped,
+      List<({Track track, SourceFailure failure})> unrecoverable,
     })
     buildRecovery({
       Future<Track?> Function(Track seed, Set<String> exclude)? resolver,
@@ -467,10 +1000,14 @@ void main() {
       final calls = <({String uri, Set<String> exclude})>[];
       final outcomes = <PlaybackCommandOutcome>[];
       final swapped = <(Track, Track)>[];
+      final unrecoverable = <({Track track, SourceFailure failure})>[];
       final recovery = PlaybackErrorRecovery(
         commands: commands,
         readSnapshot: () => box.value,
         onOutcome: outcomes.add,
+        onUnrecoverableFailure: (track, failure) {
+          unrecoverable.add((track: track, failure: failure));
+        },
         autoSwapSettings:
             swapSettings ??
             SourceSwapSettings(settings: testSettingsRegistry()),
@@ -493,6 +1030,7 @@ void main() {
         calls: calls,
         outcomes: outcomes,
         swapped: swapped,
+        unrecoverable: unrecoverable,
       );
     }
 
@@ -530,7 +1068,7 @@ void main() {
       expect(recorder.records, hasLength(1));
     });
 
-    test('同一曲目每级只做一次，切音质后重新允许', () async {
+    test('同一曲目每级只做一次，终态后重复快照不重搜，切音质后重新允许', () async {
       final failing = track('fake', 'a');
       final h = buildRecovery();
       h.box.value = failureSnapshot(failing);
@@ -539,6 +1077,7 @@ void main() {
       await pumpEventQueue();
       expect(h.commands.steps, ['reload', 'playQueueIndex:0']);
       expect(h.calls, hasLength(1), reason: '两级都仍失败，进入自动换源');
+      expect(h.unrecoverable, hasLength(1), reason: '自动恢复耗尽只通知终态一次');
 
       h.recovery.onPlaybackError(h.box.value);
       await pumpEventQueue();
@@ -546,7 +1085,8 @@ void main() {
         'reload',
         'playQueueIndex:0',
       ], reason: '同一曲目 key 不再重取 / 重试');
-      expect(h.calls, hasLength(2), reason: '直接尝试自动换源');
+      expect(h.calls, hasLength(1), reason: '终态后重复相同失败不再重复搜索');
+      expect(h.unrecoverable, hasLength(1), reason: '同一终态失败不重复通知');
 
       h.recovery.resetRetryGuard();
       h.recovery.onPlaybackError(h.box.value);
@@ -557,6 +1097,8 @@ void main() {
         'reload',
         'playQueueIndex:0',
       ], reason: '切音质是新的取链动作，恢复链重新开始');
+      expect(h.calls, hasLength(2));
+      expect(h.unrecoverable, hasLength(2), reason: '新恢复链仍耗尽可再通知');
     });
 
     test('恢复顺序：原地重取 → 整首重试 → 换源，同一失败不重复触发', () async {
@@ -618,6 +1160,15 @@ void main() {
       expect(h.swapped, isEmpty);
       expect(h.outcomes, isEmpty);
 
+      // 新的失败身份（错误变化）允许重新进入恢复链；并发守卫必须已释放。
+      h.box.value = failureSnapshot(
+        failing,
+        error: const SourceFailure(
+          kind: FailureKind.timeout,
+          message: 'later',
+          retryable: true,
+        ),
+      );
       h.recovery.onPlaybackError(h.box.value);
       await pumpEventQueue();
       expect(
@@ -653,7 +1204,13 @@ void main() {
         await pumpEventQueue();
 
         expect(h.calls, isEmpty, reason: '${kind.name} 不换源');
+        expect(h.commands.steps, isEmpty, reason: '${kind.name} 不重取 / 不重试');
         expect(h.commands.replacements, isEmpty);
+        if (kind == FailureKind.cancelled) {
+          expect(h.unrecoverable, isEmpty, reason: '取消不是故障，不终态提示');
+        } else {
+          expect(h.unrecoverable, hasLength(1), reason: 'unsupported 直接终态');
+        }
       }
     });
 
@@ -676,6 +1233,110 @@ void main() {
       expect(h.commands.replacements, isEmpty);
       expect(h.swapped, isEmpty);
       expect(h.outcomes, isEmpty);
+      expect(h.unrecoverable, isEmpty, reason: '切歌后旧链静默退出');
+    });
+
+    test('原地重取等待期间切歌：不执行整首重试 / 换源，不终态回调', () async {
+      final failing = track('fake', 'a');
+      final other = track('tx', 'z');
+      final gate = Completer<void>();
+      final h = buildRecovery(
+        resolver: (seed, exclude) async => track('kg', 'a'),
+      );
+      h.commands.reloadGate = gate;
+      h.box.value = failureSnapshot(failing);
+
+      h.recovery.onPlaybackError(h.box.value);
+      await pumpEventQueue();
+      expect(h.commands.steps, ['reload']);
+
+      // 用户切到另一首（无错误成功快照）：旧链等待中的命令返回后必须静默退出。
+      h.box.value = PlaybackSnapshot(
+        current: other,
+        queue: [other],
+        currentIndex: 0,
+        isPlaying: true,
+      );
+      h.recovery.onPlaybackError(h.box.value);
+      gate.complete();
+      await pumpEventQueue();
+
+      expect(h.commands.steps, ['reload']);
+      expect(h.commands.playedIndexes, isEmpty);
+      expect(h.calls, isEmpty);
+      expect(h.unrecoverable, isEmpty);
+    });
+
+    test('整首重试使用 live 当前有效下标，不拿旧下标操作新队列', () async {
+      final failing = track('fake', 'a');
+      final first = track('tx', 'x');
+      final second = track('kg', 'y');
+      final gate = Completer<void>();
+      final h = buildRecovery();
+      h.commands.reloadGate = gate;
+      h.box.value = failureSnapshot(failing);
+
+      h.recovery.onPlaybackError(h.box.value);
+      await pumpEventQueue();
+      expect(h.commands.steps, ['reload']);
+
+      // 同一失败曲目仍在播放，但队列 / 下标已变化。
+      h.box.value = PlaybackSnapshot(
+        current: failing,
+        queue: [first, second, failing],
+        currentIndex: 2,
+        error: networkFailure,
+      );
+      gate.complete();
+      await pumpEventQueue();
+
+      expect(h.commands.playedIndexes, [2]);
+    });
+
+    test('原地重取成功：错误清空后链静默退出，不终态回调', () async {
+      final failing = track('fake', 'a');
+      final gate = Completer<void>();
+      final h = buildRecovery();
+      h.commands.reloadGate = gate;
+      h.box.value = failureSnapshot(failing);
+
+      h.recovery.onPlaybackError(h.box.value);
+      await pumpEventQueue();
+      h.box.value = PlaybackSnapshot(
+        current: failing,
+        queue: [failing],
+        currentIndex: 0,
+        isPlaying: true,
+      );
+      h.recovery.onPlaybackError(h.box.value);
+      gate.complete();
+      await pumpEventQueue();
+
+      expect(h.commands.steps, ['reload']);
+      expect(h.unrecoverable, isEmpty);
+    });
+
+    test('cancelled 仍记录诊断失败但不恢复 / 不换源 / 不终态', () async {
+      final recorder = _RecordingFailures();
+      final failing = track('fake', 'a');
+      final h = buildRecovery(
+        failures: recorder,
+        resolver: (seed, exclude) async => track('kg', 'a'),
+      );
+      h.box.value = failureSnapshot(
+        failing,
+        error: const SourceFailure(
+          kind: FailureKind.cancelled,
+          message: 'cancelled',
+        ),
+      );
+      h.recovery.onPlaybackError(h.box.value);
+      await pumpEventQueue();
+
+      expect(recorder.records, hasLength(1));
+      expect(h.commands.steps, isEmpty);
+      expect(h.calls, isEmpty);
+      expect(h.unrecoverable, isEmpty);
     });
 
     test('同一曲目换源并发只跑一次', () async {
