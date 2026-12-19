@@ -113,7 +113,7 @@ jobs:
           build_tools_version=37.0.0
           ndk_version=30.0.16248370
           # path_provider_android / shared_preferences_android 经 jni 在 Gradle 里
-          # 构建 libdartjni，那个模块用 flutter.ndkVersion，即 Flutter 3.50.1 的
+          # 构建 libdartjni，那个模块用 flutter.ndkVersion，即 Flutter 3.50.3 的
           # 默认 28.2.13676358。runner 镜像不保证预装它，缺了 AGP 会在配置期临时
           # 下载，网络抖动就直接失败（beta.37 的 Premature EOF）；显式安装，
           # 让构建只依赖本步骤。
