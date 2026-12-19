@@ -1,9 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:molia/app/bootstrap/lyrics_stack.dart';
+import 'package:molia/domain/models/playback.dart';
 import 'package:molia/domain/models/track.dart';
+import 'package:molia/playback/playback_power_policy.dart';
+import 'package:molia/providers/lyrics_display_provider.dart';
 import 'package:molia/providers/lyrics_provider.dart';
+import 'package:molia/services/lyrics_display/lyrics_display_settings.dart';
 import 'package:molia/services/lyrics_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fakes.dart';
 import 'support/lyrics_test_support.dart';
+import 'support/settings_test_support.dart';
 
 /// 歌词会话模块：加载/解析/去重/过期守卫/预取/手动选择。
 Track _track(String id) => Track(
@@ -140,6 +148,141 @@ void main() {
     final before = service.requested.length;
     await provider.refreshAfterBiliLogin();
     expect(service.requested.length, before, reason: '手动歌词不覆盖');
+  });
+
+  test('取词接线：无消费面不发请求，页面出现 / 切歌后按需加载', () async {
+    SharedPreferences.setMockInitialValues({});
+    final service = _FakeLyricsService(
+      results: {
+        'fake:a': const LyricsResult(lyric: '[00:01.00]a', provider: 'fake'),
+        'fake:b': const LyricsResult(lyric: '[00:01.00]b', provider: 'fake'),
+      },
+    );
+    final lyrics = buildLyricsProvider(service);
+    final settings = LyricsDisplaySettings(settings: testSettingsRegistry());
+    final display = LyricsDisplayProvider(
+      settings: settings,
+      outputs: const [],
+    );
+    final policy = PlaybackPowerPolicy();
+    final backend = FakePlaybackFacade();
+    final playback = buildTestPlaybackProvider(facade: backend);
+    addTearDown(() {
+      playback.dispose();
+      policy.dispose();
+      display.dispose();
+    });
+    await playback.preferencesReady;
+    wireLyricsSession(
+      playback: playback,
+      lyricsProvider: lyrics,
+      display: display,
+      powerPolicy: policy,
+    );
+
+    PlaybackSnapshot snapshot(Track track) => PlaybackSnapshot(
+      current: track,
+      queue: [track],
+      currentIndex: 0,
+      isPlaying: false,
+      duration: track.duration ?? Duration.zero,
+    );
+    final a = _track('a');
+    final b = _track('b');
+    backend.emit(snapshot(a));
+    await pumpEventQueue();
+    expect(service.requested, isEmpty, reason: '启动 / 切歌时没有歌词展示面');
+
+    final owner = Object();
+    display.setInAppLyricsViewActive(owner, true);
+    await pumpEventQueue();
+    expect(service.requested, ['fake:a']);
+
+    display.setInAppLyricsViewActive(owner, false);
+    backend.emit(snapshot(b));
+    await pumpEventQueue();
+    expect(service.requested, ['fake:a'], reason: '隐藏期间切歌不取词');
+
+    display.setInAppLyricsViewActive(owner, true);
+    await pumpEventQueue();
+    expect(service.requested, ['fake:a', 'fake:b']);
+  });
+
+  test('下一首歌词预载：无消费面或暂停时不预载，播放中按需预载', () async {
+    SharedPreferences.setMockInitialValues({});
+    final service = _FakeLyricsService(
+      results: {
+        'fake:b': const LyricsResult(lyric: '[00:01.00]b', provider: 'fake'),
+      },
+    );
+    final lyrics = buildLyricsProvider(service);
+    final settings = LyricsDisplaySettings(settings: testSettingsRegistry());
+    final display = LyricsDisplayProvider(
+      settings: settings,
+      outputs: const [],
+    );
+    final policy = PlaybackPowerPolicy();
+    final backend = FakePlaybackFacade();
+    final playback = buildTestPlaybackProvider(facade: backend);
+    addTearDown(() {
+      playback.dispose();
+      policy.dispose();
+      display.dispose();
+    });
+    await playback.preferencesReady;
+    wireNextTrackLyricsPreload(
+      playback: playback,
+      lyricsProvider: lyrics,
+      display: display,
+      powerPolicy: policy,
+    );
+
+    final a = _track('a');
+    final b = _track('b');
+    PlaybackSnapshot snapshot({required bool playing}) => PlaybackSnapshot(
+      current: a,
+      queue: [a, b],
+      currentIndex: 0,
+      next: b,
+      upNext: [b],
+      isPlaying: playing,
+      duration: a.duration ?? Duration.zero,
+    );
+    backend.emit(snapshot(playing: false));
+    final owner = Object();
+    display.setInAppLyricsViewActive(owner, true);
+    await pumpEventQueue();
+    expect(service.requested, isEmpty, reason: '恢复态 / 暂停中不预载下一首');
+
+    backend.emit(snapshot(playing: true));
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    await pumpEventQueue();
+    expect(service.requested, ['fake:b']);
+  });
+
+  test('B 站登录无消费面时不立即刷新，展示面出现后重取原生', () async {
+    final service = _FakeLyricsService(
+      results: {
+        'bili:1': const LyricsResult(lyric: '[00:01.00]云', provider: 'netease'),
+      },
+    );
+    final provider = buildLyricsProvider(service);
+    final track = Track(
+      id: const TrackId('bili', '1'),
+      title: 'B 站歌',
+      artists: const [Artist(name: 'UP')],
+      origin: TrackOrigin.builtin,
+    );
+    await provider.ensureForTrack(track);
+    expect(service.requested, ['bili:1']);
+    expect(service.ignoreCacheCalls, [false]);
+
+    await provider.refreshAfterBiliLogin(isNeeded: () => false);
+    expect(service.requested, ['bili:1'], reason: '无消费面不发网络请求');
+
+    await provider.ensureForTrack(track);
+    expect(service.requested, ['bili:1', 'bili:1']);
+    expect(service.ignoreCacheCalls, [false, true]);
   });
 
   test('同一曲目重复 ensure 复用结果；过期响应被丢弃', () async {

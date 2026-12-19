@@ -100,6 +100,9 @@ class LyricsProvider extends _$LyricsProvider {
   /// 曲目会在每次通知各取一次词。显式 [retry] 不受它限制。
   bool _retriedEmpty = false;
 
+  /// B 站登录后当前曲目待重取原生字幕（无消费面时先记下，出现后再取）。
+  bool _pendingBiliRefresh = false;
+
   /// 已成功预取 / 正在预取的曲目 id（避免重复取词）。
   ///
   /// 有界 LRU：预取只服务「当前 + 下一首」，长会话不应让 id 集合无限常驻。
@@ -162,6 +165,7 @@ class LyricsProvider extends _$LyricsProvider {
     final sameTrack = trackId == _currentTrack?.id.uri;
     _currentTrack = track;
     if (!sameTrack) {
+      _pendingBiliRefresh = false;
       _retriedEmpty = false;
       await _load(track!, trackId);
       return;
@@ -170,6 +174,12 @@ class LyricsProvider extends _$LyricsProvider {
       // 会话曲目没变但展示状态被清空（例如 reset 之外的显式状态写入）：
       // 仍按「该曲目需要歌词」处理一次。
       await _load(track!, trackId);
+      return;
+    }
+    if (_pendingBiliRefresh && track!.id.sourceKey == 'bili') {
+      _pendingBiliRefresh = false;
+      _retriedEmpty = false;
+      await _load(track, trackId, ignoreCache: true);
       return;
     }
     switch (state.status) {
@@ -208,7 +218,9 @@ class LyricsProvider extends _$LyricsProvider {
   /// B 站登录（本地扫码 / 同步到达）后刷新当前歌词。
   ///
   /// 当前曲目不是 B 站、已经是 B 站字幕、或用户手动选过歌词时不动。
-  Future<void> refreshAfterBiliLogin() async {
+  /// [isNeeded] 为假（没有歌词消费面）时只记下待刷新，等
+  /// [ensureForTrack] 在展示面出现后重取原生字幕。
+  Future<void> refreshAfterBiliLogin({bool Function()? isNeeded}) async {
     final track = _currentTrack;
     if (track == null || track.id.sourceKey != 'bili') return;
     if (state.status == LyricsStatus.ready && state.providerName == 'bili') {
@@ -219,6 +231,10 @@ class LyricsProvider extends _$LyricsProvider {
     } catch (_) {
       // 缓存读取失败按「非手动」处理，继续尝试同源刷新。
     }
+    if (_currentTrack?.id.uri != track.id.uri) return;
+    _pendingBiliRefresh = true;
+    if (isNeeded != null && !isNeeded()) return;
+    _pendingBiliRefresh = false;
     await retry(ignoreCache: true);
   }
 
@@ -309,6 +325,7 @@ class LyricsProvider extends _$LyricsProvider {
     _requestId++;
     _currentTrack = null;
     _retriedEmpty = false;
+    _pendingBiliRefresh = false;
     _setState(LyricsState.idle);
   }
 

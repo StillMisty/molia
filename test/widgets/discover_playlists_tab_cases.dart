@@ -10,6 +10,7 @@ import 'package:molia/providers/app_providers.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/widgets/discover_playlists_tab.dart';
+import 'package:molia/widgets/shell_page_visibility.dart';
 import 'package:molia/widgets/skeleton.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -67,7 +68,7 @@ void main() {
     await repository.dispose();
   });
 
-  Widget host() {
+  Widget host({Widget? home}) {
     putCoverStore(scope);
     return scope.wrap(
       M3EMaterialApp(
@@ -79,7 +80,7 @@ void main() {
           ...GlobalMaterialLocalizations.delegates,
         ],
         supportedLocales: const [Locale('zh')],
-        home: const Scaffold(body: DiscoverPlaylistsTab()),
+        home: home ?? const Scaffold(body: DiscoverPlaylistsTab()),
       ),
     );
   }
@@ -310,5 +311,23 @@ void main() {
         .toList();
     expect(blocks.first.radius, M3EShapes.small);
     expect(blocks[1].radius, M3EShapes.medium);
+  });
+
+  testWidgets('隐藏页不加载标签与歌单', (tester) async {
+    await tester.pumpWidget(
+      host(
+        home: const Scaffold(
+          body: ShellPageVisibility(
+            visible: false,
+            child: DiscoverPlaylistsTab(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(source.tagCalls, 0);
+    expect(source.playlistPageCalls, isEmpty);
   });
 }

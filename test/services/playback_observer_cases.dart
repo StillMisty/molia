@@ -326,6 +326,83 @@ void main() {
     expect(widgetPayloads.last['albumArtUrl'], '', reason: '远程封面在省流时仍置空');
   });
 
+  testWidgets('无封面补取：后台不请求，回前台后补一次', (tester) async {
+    final policy = PlaybackPowerPolicy();
+    final presence = AppPresence();
+    addTearDown(policy.dispose);
+    final navigatorKey = GlobalKey<NavigatorState>();
+    var resolveCalls = 0;
+    final observer = buildObserver(
+      navigatorKey: navigatorKey,
+      presence: presence,
+      powerPolicy: policy,
+      artworkResolver: (track) async {
+        resolveCalls++;
+        return 'https://img.example/${track.id.id}.jpg';
+      },
+    );
+    addTearDown(observer.dispose);
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: navigatorKey, home: const SizedBox.shrink()),
+    );
+    await tester.pump();
+
+    policy.markBackground();
+    backend.emitFrame(snapshot(track('a')));
+    await tester.pump();
+    await tester.pump();
+    expect(resolveCalls, 0);
+    expect(backend.lastArtworkTrackUri, isNull);
+
+    policy.markForeground();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(resolveCalls, 1);
+    expect(backend.lastArtworkTrackUri, 'fake:a');
+    expect(backend.lastArtworkUri, 'https://img.example/a.jpg');
+  });
+
+  testWidgets('无封面补取：省流生效不请求，关闭省流后补一次', (tester) async {
+    final dataSaver = DataSaverService(
+      settings: DeviceSettings(
+        preferences: await SharedPreferences.getInstance(),
+      ),
+      cellularProbe: () async => true,
+    );
+    await dataSaver.init(monitor: false);
+    await dataSaver.setEnabled(true);
+    addTearDown(dataSaver.dispose);
+    expect(dataSaver.blockNetworkArtwork, isTrue);
+
+    final navigatorKey = GlobalKey<NavigatorState>();
+    var resolveCalls = 0;
+    final observer = buildObserver(
+      navigatorKey: navigatorKey,
+      dataSaver: dataSaver,
+      artworkResolver: (track) async {
+        resolveCalls++;
+        return 'https://img.example/${track.id.id}.jpg';
+      },
+    );
+    addTearDown(observer.dispose);
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: navigatorKey, home: const SizedBox.shrink()),
+    );
+    await tester.pump();
+
+    backend.emitFrame(snapshot(track('b')));
+    await tester.pump();
+    await tester.pump();
+    expect(resolveCalls, 0);
+
+    await dataSaver.setEnabled(false);
+    await tester.pump();
+    await tester.pump();
+    expect(resolveCalls, 1);
+    expect(backend.lastArtworkTrackUri, 'fake:b');
+  });
+
   test('切歌：无封面时补取并回写队列（widget 再次刷新封面）', () async {
     final observer = buildObserver(
       artworkResolver: (t) async => 'https://img.example/${t.id.id}.jpg',

@@ -512,8 +512,11 @@ class ArtworkThemeSync {
     this._settleDelay = const Duration(milliseconds: 500),
     AppPresence? presence,
     PlaybackPowerPolicy? mobilePowerPolicy,
+    bool Function()? shouldLoad,
   }) : _presence = presence ?? AppPresence.instance,
-       _powerPolicy = mobilePowerPolicy {
+       _powerPolicy = mobilePowerPolicy,
+       // ignore: prefer_initializing_formals
+       _shouldLoad = shouldLoad {
     _presence.addListener(_onSurfaceChanged);
     _powerPolicy?.changes.addListener(_onSurfaceChanged);
   }
@@ -526,6 +529,10 @@ class ArtworkThemeSync {
 
   /// 移动端前后台 / 桌面歌词策略：后台只有悬浮窗可能跟随封面配色时取色。
   final PlaybackPowerPolicy? _powerPolicy;
+
+  /// 是否存在消费封面配色的展示面（主题跟随封面 / 桌面歌词跟随封面）；
+  /// null = 始终消费。
+  final bool Function()? _shouldLoad;
 
   String? _currentUrl;
 
@@ -546,6 +553,8 @@ class ArtworkThemeSync {
     return policy == null || policy.canExtractArtworkPalette;
   }
 
+  bool get _needsPalette => _shouldLoad?.call() ?? true;
+
   /// 播放快照里的当前封面地址变化时调用（null/空串 = 当前曲目无封面）。
   void onArtworkChanged(String? url) {
     if (_disposed) return;
@@ -559,13 +568,36 @@ class ArtworkThemeSync {
       _onCleared();
       return;
     }
+    if (!_needsPalette) {
+      // 没有消费面：清掉上一首的色板与本曲应用标记，等消费面出现后按
+      // 当前封面重新取色，避免继续用旧曲目的颜色。
+      _appliedUrl = null;
+      _onCleared();
+      return;
+    }
     if (!_surfaceAvailable) return;
     _timer = Timer(_settleDelay, () => _request(normalized));
   }
 
+  /// 消费面变化（开关 / 桌面歌词取色方案）：有需求则补取当前封面，
+  /// 失去需求则取消尚未触发的延迟取色。
+  void reevaluate() {
+    if (_disposed) return;
+    if (!_needsPalette) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    final url = _currentUrl;
+    if (url == null || !_surfaceAvailable || url == _appliedUrl) return;
+    _timer?.cancel();
+    _timer = null;
+    _timer = Timer(_settleDelay, () => _request(url));
+  }
+
   /// 展示面恢复：对当前封面补一次取色（最后一次切歌可能发生在后台期）。
   void _onSurfaceChanged() {
-    if (_disposed || !_surfaceAvailable) return;
+    if (_disposed || !_surfaceAvailable || !_needsPalette) return;
     final url = _currentUrl;
     if (url == null || url == _appliedUrl) return;
     _timer?.cancel();

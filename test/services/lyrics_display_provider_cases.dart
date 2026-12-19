@@ -293,6 +293,43 @@ void main() {
     provider.dispose();
   });
 
+  test('歌词需求：应用内页面与输出任一存在即需要，变化只通知 demandChanges', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = LyricsDisplaySettings(settings: testSettingsRegistry());
+    final provider = LyricsDisplayProvider(settings: settings, outputs: []);
+    await pumpEventQueue();
+    var demandNotifications = 0;
+    var stateNotifications = 0;
+    provider.demandChanges.addListener(() => demandNotifications++);
+    provider.changes.addListener(() => stateNotifications++);
+
+    expect(provider.needsLyrics, isFalse);
+    expect(provider.inAppLyricsViewActive, isFalse);
+    expect(provider.anyOutputEnabled, isFalse);
+
+    final owner = Object();
+    provider.setInAppLyricsViewActive(owner, true);
+    expect(provider.needsLyrics, isTrue);
+    expect(demandNotifications, 1);
+    expect(stateNotifications, 0, reason: '需求变化不重建展示快照');
+
+    provider.setInAppLyricsViewActive(owner, true);
+    expect(demandNotifications, 1, reason: '同 owner 重复登记幂等');
+
+    // 输出启用时即使页面隐藏也仍需要歌词；关掉页面不改变需求。
+    await settings.setDesktopEnabled(true);
+    provider.setInAppLyricsViewActive(owner, false);
+    expect(provider.needsLyrics, isTrue);
+    expect(provider.anyOutputEnabled, isTrue);
+    expect(demandNotifications, 1, reason: '需求仍为真不重复通知');
+    expect(stateNotifications, greaterThan(0));
+
+    await settings.setDesktopEnabled(false);
+    expect(provider.needsLyrics, isFalse);
+    expect(demandNotifications, 2);
+    provider.dispose();
+  });
+
   test('能力查询返回输出自身能力', () async {
     SharedPreferences.setMockInitialValues({});
     final settings = LyricsDisplaySettings(settings: testSettingsRegistry());

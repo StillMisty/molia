@@ -799,5 +799,49 @@ void main() {
 
       sync.dispose();
     });
+
+    test('无取色消费面不拉取封面；消费面出现 / 切歌后再按需取色', () async {
+      var needed = false;
+      final loaded = <String>[];
+      final applied = <ArtworkPalette>[];
+      var cleared = 0;
+      final sync = ArtworkThemeSync(
+        load: (url) async {
+          loaded.add(url);
+          return paletteOf(Colors.green);
+        },
+        onPalette: applied.add,
+        onCleared: () => cleared++,
+        settleDelay: Duration.zero,
+        shouldLoad: () => needed,
+      );
+
+      sync.onArtworkChanged('a');
+      await pumpEventQueue();
+      expect(loaded, isEmpty);
+      expect(cleared, 1, reason: '没有消费面时清掉旧封面主题色');
+
+      needed = true;
+      sync.reevaluate();
+      await pumpEventQueue();
+      expect(loaded, ['a']);
+      expect(applied, hasLength(1));
+
+      // 关闭消费面后切到新封面：不请求并清掉旧色，重新打开后再取新封面。
+      needed = false;
+      sync.reevaluate();
+      sync.onArtworkChanged('b');
+      await pumpEventQueue();
+      expect(loaded, ['a']);
+      expect(cleared, 2);
+
+      needed = true;
+      sync.reevaluate();
+      await pumpEventQueue();
+      expect(loaded, ['a', 'b']);
+      expect(applied, hasLength(2));
+
+      sync.dispose();
+    });
   });
 }

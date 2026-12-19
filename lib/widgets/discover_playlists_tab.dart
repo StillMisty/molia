@@ -83,6 +83,9 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
   /// 当前已加载数据的平台（切换平台时重置并重载）。
   String? _loadedSourceKey;
 
+  /// 本 tab 当前是否可见（壳层隐藏页不发起标签 / 歌单请求）。
+  bool _visible = true;
+
   /// 歌单卡片高度：封面 56 为最小值，标题 / 副标题按系统文字缩放增长；
   /// 加卡片上下内边距 8+8。
   ///
@@ -145,7 +148,7 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
   DiscoverProvider get _provider => ref.read(discoverProvider.notifier);
 
   void _ensureSourceLoaded() {
-    if (!mounted) return;
+    if (!mounted || !_visible) return;
     final provider = _provider;
     if (!provider.hasDiscoverSource) return;
     if (_loadedSourceKey == provider.channelKey) return;
@@ -368,15 +371,17 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    // 可见性门控：隐藏的常驻 tab 不订阅（见 ShellPageVisibility）。
-    final provider = ShellPageVisibility.maybeVisibleOf(context) ?? true
+    // 可见性门控：隐藏的常驻 tab 不订阅、也不排加载（见 ShellPageVisibility）。
+    final visible = ShellPageVisibility.maybeVisibleOf(context) ?? true;
+    _visible = visible;
+    final provider = visible
         ? ref.watch(discoverProvider)
         : ref.read(discoverProvider);
     // 渠道无发现能力时资料页会隐藏本 tab，这里兜底（切换渠道的瞬间）。
     if (!provider.hasDiscoverSource || !provider.supportsPlaylists) {
       return const SizedBox.shrink();
     }
-    if (_loadedSourceKey != provider.channelKey) {
+    if (visible && _loadedSourceKey != provider.channelKey) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _ensureSourceLoaded(),
       );

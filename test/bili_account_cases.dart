@@ -273,6 +273,7 @@ void main() {
       expect(service.status, BiliAccountStatus.loggedIn);
       expect(service.account?.userId, '6');
       expect(loggedInCount, 1);
+      expect(login.profileFetches, 0, reason: '同步到达只更新本地会话，不后台拉资料');
     });
 
     test('扫码成功：写凭据、更新状态、触发 onLoggedIn', () async {
@@ -406,6 +407,7 @@ class _FakeBiliQrLogin extends BiliQrLogin {
   List<BiliQrPollOutcome> pollResults = [];
   BiliAccount? profileResult;
   Object? profileError;
+  int profileFetches = 0;
 
   @override
   Future<BiliQrCode> generate() async =>
@@ -421,6 +423,7 @@ class _FakeBiliQrLogin extends BiliQrLogin {
 
   @override
   Future<BiliAccount?> fetchProfile() async {
+    profileFetches++;
     if (profileError != null) throw profileError!;
     return profileResult;
   }

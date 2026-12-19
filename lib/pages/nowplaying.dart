@@ -8,6 +8,7 @@ import 'package:molia/widgets/adaptive_layout.dart';
 import 'package:molia/widgets/player.dart';
 import 'package:molia/widgets/queue.dart';
 import 'package:molia/widgets/lyrics.dart';
+import 'package:molia/widgets/lyrics_demand_reporter.dart';
 import 'package:molia/widgets/mdtab.dart';
 import 'package:molia/widgets/now_playing_controller.dart';
 import 'package:molia/widgets/now_playing_layout_metrics.dart';
@@ -286,11 +287,14 @@ class _NowPlayingState extends State<NowPlaying>
         icon: Icons.lyrics_rounded,
         page: RepaintBoundary(
           key: const Key('nowPlayingLyricsPage'),
-          // 歌词快捷操作只在收起态（歌词区展开）显示。
-          child: LyricsWidget(
-            quickActionsEnabled: _isMini,
-            controller: lyricsController,
-            compact: _currentCompactContent,
+          // 歌词页可见时登记取词需求（隐藏 tab / 收起态不取词）。
+          child: LyricsDemandReporter(
+            // 歌词快捷操作只在收起态（歌词区展开）显示。
+            child: LyricsWidget(
+              quickActionsEnabled: _isMini,
+              controller: lyricsController,
+              compact: _currentCompactContent,
+            ),
           ),
         ),
       ),
@@ -299,10 +303,13 @@ class _NowPlayingState extends State<NowPlaying>
         icon: Icons.info_rounded,
         page: RepaintBoundary(
           key: const Key('nowPlayingInfoPage'),
-          child: TrackInfoView(
-            controller: infoController,
-            // 顶部留出圆点过渡带（与队列页一致）。
-            topPadding: _currentPageTopPadding,
+          // 信息页展示歌词来源：可见时登记歌词需求（隐藏 tab 不取词）。
+          child: LyricsDemandReporter(
+            child: TrackInfoView(
+              controller: infoController,
+              // 顶部留出圆点过渡带（与队列页一致）。
+              topPadding: _currentPageTopPadding,
+            ),
           ),
         ),
       ),

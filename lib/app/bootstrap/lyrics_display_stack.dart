@@ -80,16 +80,26 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
     artworkCache: artworkCache,
     seedStore: ArtworkPaletteSeedStore(),
   );
+  // 歌词显示（桌面歌词 / 通知·锁屏 / 蓝牙）：配置 + 输出 + 调度。
+  // 输出端能力由平台决定；媒体输出依赖系统媒体会话（audioHandler）。
+  late final LyricsDisplaySettings lyricsDisplaySettings;
+  // 封面取色只在有消费面时执行：全局主题跟随封面，或桌面歌词跟随封面
+  // 且可能展示。关闭后切歌不再为了主题 / 歌词颜色提前下载封面。
+  bool shouldExtractArtworkPalette() {
+    if (container.read(themeProvider).followArtworkEnabled) return true;
+    final settings = lyricsDisplaySettings.state;
+    return settings.desktopEnabled &&
+        settings.desktopSchemeSource == SurfaceColorSource.artwork;
+  }
+
   final artworkThemeSync = ArtworkThemeSync(
     load: artworkPaletteService.load,
     onPalette: (palette) => theme.applyArtworkSeed(palette.seed),
     onCleared: theme.clearArtworkSeed,
     // 移动端退后台且没有桌面歌词：取色没有消费面，先记 URL，回前台再取。
     mobilePowerPolicy: powerPolicy,
+    shouldLoad: shouldExtractArtworkPalette,
   );
-  // 歌词显示（桌面歌词 / 通知·锁屏 / 蓝牙）：配置 + 输出 + 调度。
-  // 输出端能力由平台决定；媒体输出依赖系统媒体会话（audioHandler）。
-  late final LyricsDisplaySettings lyricsDisplaySettings;
   final lyricsSettingsScope = catalog.settings.mount(
     SettingsModule(
       keys: [kLyricsDisplaySettings],
@@ -152,6 +162,15 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
       }
     },
   );
+  // B 站登录（本地扫码或同步到达）→ 清 B 站原生取词缓存；只有存在歌词
+  // 消费面时才立即刷新，否则标脏等展示面出现后重取。
+  wireBiliLoginLyricsRefresh(
+    account: catalog.biliAccount,
+    sourceManager: catalog.sourceManager,
+    lyricsProvider: lyricsSession,
+    isNeeded: () =>
+        lyricsDemandActive(display: lyricsDisplay, powerPolicy: powerPolicy),
+  );
   // 状态接线：播放快照 / 进度 / 歌词状态 → 调度；冷启动恢复态也走同一路径。
   // 快照变化时同时补一次当前位置：冷启动恢复 / 暂停中 seek / 切曲可能让
   // 位置值在订阅建立前就位（ValueListenable 不补发），只靠进度通道路由会
@@ -176,6 +195,7 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
   wireLyricsSession(
     playback: playback,
     lyricsProvider: lyricsSession,
+    display: lyricsDisplay,
     powerPolicy: powerPolicy,
   );
 
@@ -184,6 +204,7 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
   wireNextTrackLyricsPreload(
     playback: playback,
     lyricsProvider: lyricsSession,
+    display: lyricsDisplay,
     powerPolicy: powerPolicy,
   );
 
@@ -197,6 +218,10 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
   playback.changes.addListener(syncArtworkPalette);
   // 自定义封面替换 / 恢复：当前曲目的主题色立即重算（默认封面不参与）。
   covers.addChangeListener(syncArtworkPalette);
+  // 跟随封面开关 / 桌面歌词取色方案变化：出现消费面时按当前曲目补取色，
+  // 关闭后取消尚未落地的延迟取色。
+  theme.changes.addListener(artworkThemeSync.reevaluate);
+  lyricsDisplaySettings.changes.addListener(artworkThemeSync.reevaluate);
   syncArtworkPalette();
 
   // 启动预解析（runApp 前，决定首帧配色）：先按平台亮度定亮度，再解析恢复

@@ -102,6 +102,10 @@ class LyricsDisplayProvider implements SnapshotSource<LyricsDisplayState> {
   final void Function(LyricsPlaybackCommand command)? _onPlaybackCommand;
   final SnapshotSignal _changes = SnapshotSignal();
 
+  /// 应用内歌词页是否正被可见展示（owner 集合：重建替换时避免旧实例误清）。
+  final Set<Object> _inAppLyricsViewOwners = {};
+  final SnapshotSignal _demandChanges = SnapshotSignal();
+
   /// 系统媒体会话初始化失败（Android 等平台支持但 init 返回 null）：
   /// 歌词显示设置页据此给出可见提示（否则只剩日志，用户只看到「开关没反应」）。
   final bool _mediaSessionInitFailed;
@@ -138,6 +142,32 @@ class LyricsDisplayProvider implements SnapshotSource<LyricsDisplayState> {
       _settingsState.desktopEnabled ||
       _settingsState.notificationEnabled ||
       _settingsState.bluetoothEnabled;
+
+  /// 是否至少有一个歌词输出处于启用配置。
+  bool get anyOutputEnabled => _anyOutputEnabled;
+
+  /// 应用内歌词页当前是否可见。
+  bool get inAppLyricsViewActive => _inAppLyricsViewOwners.isNotEmpty;
+
+  /// 是否存在需要歌词的展示面（应用内歌词页或任一输出）。
+  ///
+  /// 取词链路按此按需加载；启动 / 切歌时没有任何展示面就不发网络请求。
+  bool get needsLyrics => inAppLyricsViewActive || _anyOutputEnabled;
+
+  /// 展示面变化信号（不影响 [state] 快照，只通知取词调度）。
+  Listenable get demandChanges => _demandChanges;
+
+  /// 应用内歌词页可见性登记（[owner] = 视图实例；同实例重复调用幂等）。
+  void setInAppLyricsViewActive(Object owner, bool active) {
+    if (_disposed) return;
+    final before = needsLyrics;
+    if (active) {
+      _inAppLyricsViewOwners.add(owner);
+    } else {
+      _inAppLyricsViewOwners.remove(owner);
+    }
+    if (needsLyrics != before) _demandChanges.notify();
+  }
 
   /// 首次开启任一歌词输出时请求通知权限（通知/锁屏歌词依赖媒体通知）。
   void _maybeRequestNotificationPermission() {
@@ -324,7 +354,9 @@ class LyricsDisplayProvider implements SnapshotSource<LyricsDisplayState> {
 
   void _onSettingsChanged() {
     if (_disposed) return;
+    final neededBefore = needsLyrics;
     _settingsState = _settings.state;
+    if (needsLyrics != neededBefore) _demandChanges.notify();
     _maybeRequestNotificationPermission();
     unawaited(_syncOutputs());
     _changes.notify();
@@ -373,6 +405,7 @@ class LyricsDisplayProvider implements SnapshotSource<LyricsDisplayState> {
   /// 释放订阅与输出；组合根退出时调用。
   void dispose() {
     _disposed = true;
+    _inAppLyricsViewOwners.clear();
     _settings.changes.removeListener(_onSettingsChanged);
     _audioRoute?.changes.removeListener(_onA2dpChanged);
     _themeListenable?.removeListener(_onThemeChanged);

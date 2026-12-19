@@ -166,6 +166,9 @@ class PlaybackObserver {
   /// 正在补取封面的曲目 key（去重；同曲目只解析一次）。
   String? _artworkResolvingTrackId;
 
+  /// 因无展示面 / 省流而推迟补封面的曲目；恢复可见且允许联网后补一次。
+  String? _pendingArtworkTrackId;
+
   /// 启动加载完成（最后播放信息已读；provider 的 preferencesReady 等待它）。
   Future<void> get ready => _ready;
 
@@ -181,6 +184,7 @@ class PlaybackObserver {
     _facade.snapshot.addListener(_onSnapshot);
     _presence.addListener(_onPresenceChanged);
     _powerPolicy?.changes.addListener(_onPowerPolicyChanged);
+    _dataSaver?.changes.addListener(_onDataSaverChanged);
     _onSnapshot();
   }
 
@@ -191,6 +195,12 @@ class PlaybackObserver {
     _facade.snapshot.removeListener(_onSnapshot);
     _presence.removeListener(_onPresenceChanged);
     _powerPolicy?.changes.removeListener(_onPowerPolicyChanged);
+    _dataSaver?.changes.removeListener(_onDataSaverChanged);
+  }
+
+  void _onDataSaverChanged() {
+    if (_dataSaver?.blockNetworkArtwork == true) return;
+    _resolvePendingArtwork();
   }
 
   /// 回到可见：补一次封面预取。
@@ -209,6 +219,7 @@ class PlaybackObserver {
   void _resumeCoverPreload() {
     if (!_attached || _presence.isBackgrounded) return;
     if (_powerPolicy?.canPreloadCovers == false) return;
+    _resolvePendingArtwork();
     WidgetsBinding.instance.ensureVisualUpdate();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_attached) return;
@@ -240,16 +251,18 @@ class PlaybackObserver {
     final trackId = track?.id.uri;
     if (trackId == null) {
       _processedTrackId = null;
+      _pendingArtworkTrackId = null;
     } else if (trackId != _processedTrackId) {
       _processedTrackId = trackId;
       // 真实播放接管：展示曲目改由 live 快照提供，恢复态兜底不再参与预取。
       _restoredDisplayTrack = null;
+      _pendingArtworkTrackId = null;
       _persistLastPlayedTrackInfo(track!);
       unawaited(_updateWidget());
       _triggerImagePreload();
       unawaited(_recordPlayHistory(track));
       if (_coverUrlOf(track) == null) {
-        unawaited(_resolveMissingArtwork(track));
+        _requestArtworkResolution(track);
       }
     }
     // 首次真正出声时才请求通知权限（用户已经听到歌，权限弹窗有上下文；
@@ -458,6 +471,35 @@ class PlaybackObserver {
     });
   }
 
+  /// 当前是否允许联网补取封面：无展示面（后台 / 托盘隐藏）或省流生效时
+  /// 不发请求，等恢复可见 / 关闭省流后的下一次起播或恢复补取。
+  bool get _canResolveArtwork =>
+      !_presence.isBackgrounded &&
+      _powerPolicy?.canPreloadCovers != false &&
+      !(_dataSaver?.blockNetworkArtwork ?? false);
+
+  void _requestArtworkResolution(Track track) {
+    if (!_canResolveArtwork) {
+      _pendingArtworkTrackId = track.id.uri;
+      return;
+    }
+    _pendingArtworkTrackId = null;
+    unawaited(_resolveMissingArtwork(track));
+  }
+
+  void _resolvePendingArtwork() {
+    final trackId = _pendingArtworkTrackId;
+    if (trackId == null) return;
+    final track = _facade.snapshot.value.current;
+    if (track == null ||
+        track.id.uri != trackId ||
+        _coverUrlOf(track) != null) {
+      _pendingArtworkTrackId = null;
+      return;
+    }
+    _requestArtworkResolution(track);
+  }
+
   /// 封面补取：曲目无封面时经注入解析器取图并原地回写队列。
   ///
   /// 去重（同一曲目只解析一次）+ 过期守卫（补图回来时已切歌则丢弃）；
@@ -466,6 +508,10 @@ class PlaybackObserver {
     final resolver = _artworkResolver;
     if (resolver == null) return;
     final trackId = track.id.uri;
+    if (!_canResolveArtwork) {
+      _pendingArtworkTrackId = trackId;
+      return;
+    }
     if (_artworkResolvingTrackId == trackId) return;
     _artworkResolvingTrackId = trackId;
     try {

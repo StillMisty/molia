@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import '../widgets/lyrics.dart';
+import '../widgets/lyrics_demand_reporter.dart';
 import '../widgets/now_playing_layout_metrics.dart';
 import '../widgets/player.dart';
 import '../widgets/player_morph.dart';
@@ -131,19 +132,24 @@ class NowPlayingDesktopLayout extends StatelessWidget {
                             // 时通过 nearest scope 放弃 position 订阅（与移动版式
                             // 的 PageView 同一语义）。
                             child: wrapLyrics(
-                              LyricsWidget(
-                                // 桌面歌词区常展开（无迷你条可让位），快捷操作常显。
-                                quickActionsEnabled: true,
-                                controller: lyricsController,
+                              LyricsDemandReporter(
+                                child: LyricsWidget(
+                                  // 桌面歌词区常展开（无迷你条可让位），快捷操作常显。
+                                  quickActionsEnabled: true,
+                                  controller: lyricsController,
+                                ),
                               ),
                             ),
                           ),
                           RepaintBoundary(
                             // 分页左右没有圆点过渡带，顶部留白按 tab 栏下的内容间距；
                             // 内容左右边距由内容自带（16，与 tab 栏对齐）。
-                            child: TrackInfoView(
-                              controller: infoController,
-                              topPadding: contentTopPadding,
+                            // 信息页展示歌词来源：可见时登记歌词需求。
+                            child: LyricsDemandReporter(
+                              child: TrackInfoView(
+                                controller: infoController,
+                                topPadding: contentTopPadding,
+                              ),
                             ),
                           ),
                         ],

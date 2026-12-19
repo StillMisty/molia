@@ -140,16 +140,16 @@ class BiliAccountService implements SnapshotSource<BiliAccountState> {
   }
 
   /// 同步应用远端凭据后的重载入口（组合根 mount 时绑定的钩子）。
+  ///
+  /// 只更新本地会话与登录态并触发字幕联动；账号资料是展示面数据，不在
+  /// 后台同步到达时主动拉取，等打开账号页（[refreshProfile]）再取。
   Future<void> reloadFromSettings() async {
     await init();
     final cookie = await _readCookie();
     final changed = _applyCookie(cookie);
     if (!changed) return;
     _changes.notify();
-    if (cookie.isNotEmpty) {
-      onLoggedIn?.call();
-      unawaited(refreshProfile(force: true));
-    }
+    if (cookie.isNotEmpty) onLoggedIn?.call();
   }
 
   /// 校验 / 刷新账号资料；null 资料视为登录失效并清掉同步凭据。
