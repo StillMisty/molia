@@ -44,7 +44,6 @@ class UpdatePreferences {
 
   static const String keyAutoCheck = kUpdateAutoCheckKeyName;
   static const String keyCheckOnStartup = kUpdateCheckOnStartupKeyName;
-  static const String keyCheckDaily = kUpdateCheckDailyKeyName;
   static const String keyChannel = kUpdateChannelKeyName;
   static const String keyManifestOverride = kUpdateManifestOverrideKeyName;
   static const String keyDownloadPrefix = kUpdateDownloadPrefixKeyName;
@@ -53,15 +52,20 @@ class UpdatePreferences {
   static const String keyPendingBuild = kUpdatePendingBuildKeyName;
 
   /// 自动检查默认关闭：更新是低频行为，且桌面端会自动替换文件，
-  /// 必须由用户显式开启（设置页「启动时检查 / 每日检查」）。
+  /// 必须由用户显式开启（设置页「启动时检查」）。
   static const bool defaultCheckOnStartup = kDefaultUpdateCheckOnStartup;
-  static const bool defaultCheckDaily = kDefaultUpdateCheckDaily;
   static const UpdateChannel defaultChannel = UpdateChannel.stable;
+
+  /// 旧版「每日检查」键：只读迁移用，新代码不再写入。
+  static const String legacyCheckDailyKey = 'update_check_daily';
+  static const DeviceSettingKey<bool> _legacyCheckDaily = DeviceSettingKey(
+    legacyCheckDailyKey,
+    false,
+  );
 
   final DeviceSettings _settings;
 
   bool _checkOnStartup = defaultCheckOnStartup;
-  bool _checkDaily = defaultCheckDaily;
   UpdateChannel _channel = defaultChannel;
   String _manifestOverride = '';
   String _downloadPrefix = '';
@@ -69,10 +73,9 @@ class UpdatePreferences {
   PendingUpdate? _pendingUpdate;
 
   bool get checkOnStartup => _checkOnStartup;
-  bool get checkDaily => _checkDaily;
 
-  /// 任一种自动检查开启（诊断导出与设置入口副标题使用）。
-  bool get anyAutoCheckEnabled => _checkOnStartup || _checkDaily;
+  /// 自动检查开启（诊断导出使用）。
+  bool get anyAutoCheckEnabled => _checkOnStartup;
 
   UpdateChannel get channel => _channel;
   String get manifestUrlOverride => _manifestOverride;
@@ -82,18 +85,19 @@ class UpdatePreferences {
 
   Future<void> load() async {
     try {
-      // 旧版只有一个「自动检查」开关（启动时 + 24h 节流）。新键缺失时把它
-      // 迁移成「启动时检查 + 每日检查」，用户主动改过任一开关后新键即落盘，
-      // 后续不再读旧值。
+      // 旧版有「自动检查」单开关与「每日检查」键。只保留启动检查后：
+      // 新键缺失时取「每日检查」或旧单开关；任一旧键为 true 都迁移为
+      // 启动检查开启，并写回启动键、清掉旧每日键，之后只看新键。
       final startup = await _settings.readIfPresent(kUpdateCheckOnStartupKey);
-      final daily = await _settings.readIfPresent(kUpdateCheckDailyKey);
-      if (startup == null && daily == null) {
-        final legacy = await _settings.read(kUpdateAutoCheckKey);
-        _checkOnStartup = legacy;
-        _checkDaily = legacy;
+      final legacyDaily = await _settings.readIfPresent(_legacyCheckDaily);
+      if (startup != null && legacyDaily == null) {
+        _checkOnStartup = startup;
+      } else if (startup != null || legacyDaily != null) {
+        _checkOnStartup = (startup ?? false) || (legacyDaily ?? false);
+        await _settings.write(kUpdateCheckOnStartupKey, _checkOnStartup);
+        await _settings.remove(_legacyCheckDaily);
       } else {
-        _checkOnStartup = startup ?? defaultCheckOnStartup;
-        _checkDaily = daily ?? defaultCheckDaily;
+        _checkOnStartup = await _settings.read(kUpdateAutoCheckKey);
       }
       _channel = UpdateChannel.fromWire(
         await _settings.read(kUpdateChannelKey),
@@ -124,19 +128,8 @@ class UpdatePreferences {
 
   Future<void> setCheckOnStartup(bool value) async {
     _checkOnStartup = value;
-    await _writeAutoCheckKeys();
-  }
-
-  Future<void> setCheckDaily(bool value) async {
-    _checkDaily = value;
-    await _writeAutoCheckKeys();
-  }
-
-  /// 两个新键一起写：任一开关被用户改过即完成旧键迁移，避免下次启动
-  /// 又从旧 `update_auto_check` 回填。
-  Future<void> _writeAutoCheckKeys() async {
-    await _settings.write(kUpdateCheckOnStartupKey, _checkOnStartup);
-    await _settings.write(kUpdateCheckDailyKey, _checkDaily);
+    await _settings.write(kUpdateCheckOnStartupKey, value);
+    await _settings.remove(_legacyCheckDaily);
   }
 
   Future<void> setChannel(UpdateChannel channel) async {

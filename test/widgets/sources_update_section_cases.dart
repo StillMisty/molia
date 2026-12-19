@@ -63,23 +63,23 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('三档检查频率各自回调', (tester) async {
+  testWidgets('两档检查频率各自回调', (tester) async {
     await pumpSection(tester, policy: SourceUpdatePolicy.never);
     final row = find.byKey(const Key('sourcesAutoUpdatePolicy'));
 
     await tester.tap(row);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settingsSelectOption-1')));
+    await tester.tap(find.byKey(const ValueKey('settingsSelectOption-0')));
     await tester.pumpAndSettle();
-    expect(backend.sourceUpdatePolicyCalls, [SourceUpdatePolicy.daily]);
+    expect(backend.sourceUpdatePolicyCalls, [SourceUpdatePolicy.startup]);
 
     await tester.tap(row);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settingsSelectOption-0')));
+    await tester.tap(find.byKey(const ValueKey('settingsSelectOption-1')));
     await tester.pumpAndSettle();
     expect(backend.sourceUpdatePolicyCalls, [
-      SourceUpdatePolicy.daily,
       SourceUpdatePolicy.startup,
+      SourceUpdatePolicy.never,
     ]);
   });
 
@@ -90,21 +90,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(backend.sourceUpdateSilentCalls, isEmpty);
 
-    await pumpSection(tester, policy: SourceUpdatePolicy.daily);
+    await pumpSection(tester, policy: SourceUpdatePolicy.startup);
     await tester.tap(find.byKey(const Key('sourcesAutoUpdateSilentSwitch')));
     await tester.pumpAndSettle();
     expect(backend.sourceUpdateSilentCalls, [true]);
   });
 
   testWidgets('静默风险说明只在开启静默更新时显示', (tester) async {
-    await pumpSection(tester, policy: SourceUpdatePolicy.daily, silent: false);
+    await pumpSection(
+      tester,
+      policy: SourceUpdatePolicy.startup,
+      silent: false,
+    );
     expect(find.text(l10n.sourcesAutoUpdateSilentHint), findsNothing);
 
     // 「不检查」但保留 silent=true 时也不展示（静默实际不会生效）。
     await pumpSection(tester, policy: SourceUpdatePolicy.never, silent: true);
     expect(find.text(l10n.sourcesAutoUpdateSilentHint), findsNothing);
 
-    await pumpSection(tester, policy: SourceUpdatePolicy.daily, silent: true);
+    await pumpSection(tester, policy: SourceUpdatePolicy.startup, silent: true);
     expect(find.text(l10n.sourcesAutoUpdateSilentHint), findsOneWidget);
   });
 
@@ -112,7 +116,7 @@ void main() {
     await pumpSection(
       tester,
       width: 360,
-      policy: SourceUpdatePolicy.daily,
+      policy: SourceUpdatePolicy.startup,
       silent: true,
     );
 

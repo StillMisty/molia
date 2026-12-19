@@ -1070,13 +1070,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sourcesAutoUpdatePolicySubtitle =>
-      'On every launch, once a day, or only when updating manually';
+      'On every launch, or only when updating manually';
 
   @override
   String get sourcesAutoUpdatePolicyStartup => 'Every launch';
-
-  @override
-  String get sourcesAutoUpdatePolicyDaily => 'Daily';
 
   @override
   String get sourcesAutoUpdatePolicyNever => 'Never';
@@ -3943,13 +3940,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get updateCheckOnStartupSubtitle =>
       'Check for app updates every time Molia starts';
-
-  @override
-  String get updateCheckDailyTitle => 'Check daily';
-
-  @override
-  String get updateCheckDailySubtitle =>
-      'Check for app updates at most once a day while Molia is running';
 
   @override
   String get updateAvailableTitle => 'Updates available';

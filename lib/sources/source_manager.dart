@@ -165,13 +165,9 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
 
   SourceUpdatePolicy get sourceUpdatePolicy => _sourceUpdate.policy;
   bool get sourceUpdateSilent => _sourceUpdate.silent;
-  DateTime? get sourceUpdateLastCheckedAt => _sourceUpdate.lastCheckedAt;
 
   /// 音源更新偏好加载完成（组合根自动检查开跑前等它，与 `init()` 解耦）。
   Future<void> get sourceUpdateSettingsReady => _sourceUpdate.ready;
-
-  /// 音源更新偏好变化信号（与应用更新偏好分开，调度器据此重排）。
-  Listenable get sourceUpdateSettingsChanges => _sourceUpdate.changes;
 
   /// 用户自定义的渠道顺序（持久化于 shared_preferences；同时决定渠道路由
   /// 之外的展示顺序与搜索音源顺序）。
@@ -207,7 +203,6 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
       anyListenAvailable: _anyListenSource.isUsable,
       sourceUpdatePolicy: _sourceUpdate.policy,
       sourceUpdateSilent: _sourceUpdate.silent,
-      sourceUpdateLastCheckedAt: _sourceUpdate.lastCheckedAt,
     );
   }
 
@@ -711,7 +706,7 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
   ///
   /// [autoApply] 为 true 时对发现新版的脚本直接应用，并复用检查阶段已下载
   /// 的内容；应用失败（含需要手动处理）的脚本仍留在返回列表里，由调用方
-  /// 继续走「发现可用更新」提示。批量结束总会记录检查时间，避免紧密重试。
+  /// 继续走「发现可用更新」提示。
   Future<List<SourceScriptUpdate>> checkScriptUpdates({
     bool autoApply = false,
   }) async {
@@ -720,39 +715,35 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
         .toList(growable: false);
     final updates = <SourceScriptUpdate>[];
     const batchSize = 3;
-    try {
-      for (var start = 0; start < candidates.length; start += batchSize) {
-        final end = (start + batchSize).clamp(0, candidates.length);
-        final batch = candidates.sublist(start, end);
-        final results = await Future.wait(
-          batch.map((script) async {
+    for (var start = 0; start < candidates.length; start += batchSize) {
+      final end = (start + batchSize).clamp(0, candidates.length);
+      final batch = candidates.sublist(start, end);
+      final results = await Future.wait(
+        batch.map((script) async {
+          try {
+            final check = await checkScriptUpdate(script.id);
+            if (!check.hasUpdate) return null;
+            final update = SourceScriptUpdate(
+              id: script.id,
+              name: script.name,
+              currentVersion: check.currentVersion,
+              latestVersion: check.latestVersion,
+            );
+            if (!autoApply) return update;
             try {
-              final check = await checkScriptUpdate(script.id);
-              if (!check.hasUpdate) return null;
-              final update = SourceScriptUpdate(
-                id: script.id,
-                name: script.name,
-                currentVersion: check.currentVersion,
-                latestVersion: check.latestVersion,
-              );
-              if (!autoApply) return update;
-              try {
-                await applyScriptUpdate(script.id, check: check);
-                return null;
-              } catch (e) {
-                debugPrint('[SourceManager] 静默应用音源更新失败（${script.id}）: $e');
-                return update;
-              }
-            } catch (e) {
-              debugPrint('[SourceManager] 检查音源更新失败（${script.id}）: $e');
+              await applyScriptUpdate(script.id, check: check);
               return null;
+            } catch (e) {
+              debugPrint('[SourceManager] 静默应用音源更新失败（${script.id}）: $e');
+              return update;
             }
-          }),
-        );
-        updates.addAll(results.whereType<SourceScriptUpdate>());
-      }
-    } finally {
-      await _sourceUpdate.markChecked(DateTime.now());
+          } catch (e) {
+            debugPrint('[SourceManager] 检查音源更新失败（${script.id}）: $e');
+            return null;
+          }
+        }),
+      );
+      updates.addAll(results.whereType<SourceScriptUpdate>());
     }
     return updates;
   }

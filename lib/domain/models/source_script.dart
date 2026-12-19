@@ -68,7 +68,6 @@ class SourceScriptInfo {
 /// 音源脚本自动检查更新频率。
 enum SourceUpdatePolicy {
   startup('startup'),
-  daily('daily'),
   never('never');
 
   const SourceUpdatePolicy(this.wireName);
@@ -76,13 +75,17 @@ enum SourceUpdatePolicy {
   /// 设备设置里持久化的字符串值。
   final String wireName;
 
-  /// 解析频率；未知值回退 [never]（坏配置不应让脚本悄悄自动更新）。
+  /// 解析频率；旧版「每日」迁移为启动检查，未知值回退 [never]
+  /// （坏配置不应让脚本悄悄自动更新）。
   static SourceUpdatePolicy fromWire(String value) {
+    if (value == _legacyDailyWireName) return startup;
     for (final policy in values) {
       if (policy.wireName == value) return policy;
     }
     return never;
   }
+
+  static const String _legacyDailyWireName = 'daily';
 }
 
 /// 在线更新检查的领域化结果（不含下载到的脚本原文，原文由 provider 内部保留）。

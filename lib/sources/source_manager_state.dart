@@ -35,7 +35,6 @@ class SourceManagerState {
     required this.anyListenAvailable,
     required this.sourceUpdatePolicy,
     required this.sourceUpdateSilent,
-    required this.sourceUpdateLastCheckedAt,
   }) : activeSources = Map.unmodifiable(activeSources),
        scripts = List.unmodifiable(scripts),
        sourceOrder = List.unmodifiable(sourceOrder),
@@ -99,7 +98,4 @@ class SourceManagerState {
 
   /// 检查到新版后是否直接应用。
   final bool sourceUpdateSilent;
-
-  /// 上次批量检查完成时间（未检查为 null）。
-  final DateTime? sourceUpdateLastCheckedAt;
 }

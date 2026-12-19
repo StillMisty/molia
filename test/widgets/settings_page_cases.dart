@@ -547,7 +547,6 @@ void main() {
           failure: null,
           lastCheckedAt: null,
           checkOnStartup: false,
-          checkDaily: false,
           anyAutoCheckEnabled: false,
           channel: UpdateChannel.stable,
           manifestUrlOverride: '',

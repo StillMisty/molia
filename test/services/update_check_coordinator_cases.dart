@@ -1,4 +1,3 @@
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/domain/models/app_release.dart';
 import 'package:molia/domain/models/source_script.dart';
@@ -8,15 +7,8 @@ import 'package:molia/services/update/update_check_coordinator.dart';
 AppRelease _release(String version) =>
     AppRelease(channel: UpdateChannel.stable, version: version, build: 1);
 
-UpdateCheckPolicy _policy({
-  bool startup = false,
-  bool daily = false,
-  DateTime? lastCheckedAt,
-}) => UpdateCheckPolicy(
-  onStartup: startup,
-  daily: daily,
-  lastCheckedAt: lastCheckedAt,
-);
+UpdateCheckPolicy _policy({bool startup = false}) =>
+    UpdateCheckPolicy(onStartup: startup);
 
 void main() {
   const sourceUpdate = SourceScriptUpdate(
@@ -26,227 +18,125 @@ void main() {
     latestVersion: '1.1.0',
   );
 
-  test('启动时检查：应用与音源同时到期合并成一条提示', () {
-    fakeAsync((async) {
-      var appChecks = 0;
-      var sourceChecks = 0;
-      final coordinator = UpdateCheckCoordinator(
-        hooks: UpdateCheckHooks(
-          appPolicy: () => _policy(startup: true),
-          sourcePolicy: () => _policy(startup: true),
-          checkApp: () async {
-            appChecks++;
-            return _release('2.0.0');
-          },
-          checkSources: () async {
-            sourceChecks++;
-            return const [sourceUpdate];
-          },
-        ),
-      );
-      addTearDown(coordinator.dispose);
-      var noticeWrites = 0;
-      coordinator.notice.addListener(() => noticeWrites++);
+  test('启动时检查：应用与音源同时开启合并成一条提示', () async {
+    var appChecks = 0;
+    var sourceChecks = 0;
+    final coordinator = UpdateCheckCoordinator(
+      hooks: UpdateCheckHooks(
+        appPolicy: () => _policy(startup: true),
+        sourcePolicy: () => _policy(startup: true),
+        checkApp: () async {
+          appChecks++;
+          return _release('2.0.0');
+        },
+        checkSources: () async {
+          sourceChecks++;
+          return const [sourceUpdate];
+        },
+      ),
+    );
+    addTearDown(coordinator.dispose);
+    var noticeWrites = 0;
+    coordinator.notice.addListener(() => noticeWrites++);
 
-      coordinator.start();
-      async.flushMicrotasks();
+    await coordinator.start();
 
-      expect(appChecks, 1);
-      expect(sourceChecks, 1);
-      expect(noticeWrites, 1, reason: '两边同时到期只写一次合并提示');
-      expect(coordinator.notice.value?.appRelease?.version, '2.0.0');
-      expect(coordinator.notice.value?.sourceUpdates, [sourceUpdate]);
-    });
+    expect(appChecks, 1);
+    expect(sourceChecks, 1);
+    expect(noticeWrites, 1, reason: '两边同时开启只写一次合并提示');
+    expect(coordinator.notice.value?.appRelease?.version, '2.0.0');
+    expect(coordinator.notice.value?.sourceUpdates, [sourceUpdate]);
   });
 
-  test('应用启动 + 音源每日未到期：只检查应用', () {
-    fakeAsync((async) {
-      final startedAt = DateTime(2026, 1, 1, 9);
-      var appChecks = 0;
-      var sourceChecks = 0;
-      final coordinator = UpdateCheckCoordinator(
-        now: () => startedAt.add(async.elapsed),
-        hooks: UpdateCheckHooks(
-          appPolicy: () => _policy(startup: true),
-          sourcePolicy: () => _policy(daily: true, lastCheckedAt: startedAt),
-          checkApp: () async {
-            appChecks++;
-            return _release('2.0.0');
-          },
-          checkSources: () async {
-            sourceChecks++;
-            return const [sourceUpdate];
-          },
-        ),
-      );
-      addTearDown(coordinator.dispose);
+  test('仅应用启动检查：不碰音源', () async {
+    var sourceChecks = 0;
+    final coordinator = UpdateCheckCoordinator(
+      hooks: UpdateCheckHooks(
+        appPolicy: () => _policy(startup: true),
+        sourcePolicy: () => _policy(),
+        checkApp: () async => _release('2.0.0'),
+        checkSources: () async {
+          sourceChecks++;
+          return const [sourceUpdate];
+        },
+      ),
+    );
+    addTearDown(coordinator.dispose);
 
-      coordinator.start();
-      async.flushMicrotasks();
+    await coordinator.start();
 
-      expect(appChecks, 1);
-      expect(sourceChecks, 0);
-      expect(coordinator.notice.value?.appRelease?.version, '2.0.0');
-      expect(coordinator.notice.value?.sourceUpdates, isEmpty);
-    });
+    expect(sourceChecks, 0);
+    expect(coordinator.notice.value?.appRelease?.version, '2.0.0');
+    expect(coordinator.notice.value?.sourceUpdates, isEmpty);
   });
 
-  test('仅音源启动检查：不碰应用更新', () {
-    fakeAsync((async) {
-      var appChecks = 0;
-      var sourceChecks = 0;
-      final coordinator = UpdateCheckCoordinator(
-        hooks: UpdateCheckHooks(
-          appPolicy: () => _policy(),
-          sourcePolicy: () => _policy(startup: true),
-          checkApp: () async {
-            appChecks++;
-            return _release('2.0.0');
-          },
-          checkSources: () async {
-            sourceChecks++;
-            return const [sourceUpdate];
-          },
-        ),
-      );
-      addTearDown(coordinator.dispose);
+  test('仅音源启动检查：不碰应用更新', () async {
+    var appChecks = 0;
+    final coordinator = UpdateCheckCoordinator(
+      hooks: UpdateCheckHooks(
+        appPolicy: () => _policy(),
+        sourcePolicy: () => _policy(startup: true),
+        checkApp: () async {
+          appChecks++;
+          return _release('2.0.0');
+        },
+        checkSources: () async => const [sourceUpdate],
+      ),
+    );
+    addTearDown(coordinator.dispose);
 
-      coordinator.start();
-      async.flushMicrotasks();
+    await coordinator.start();
 
-      expect(appChecks, 0);
-      expect(sourceChecks, 1);
-      expect(coordinator.notice.value?.appRelease, isNull);
-      expect(coordinator.notice.value?.sourceUpdates, [sourceUpdate]);
-    });
+    expect(appChecks, 0);
+    expect(coordinator.notice.value?.appRelease, isNull);
+    expect(coordinator.notice.value?.sourceUpdates, [sourceUpdate]);
   });
 
-  test('启动开关关闭：各自按每日到期补查，互不牵连', () {
-    fakeAsync((async) {
-      final startedAt = DateTime(2026, 1, 1, 9);
-      var appChecks = 0;
-      var sourceChecks = 0;
-      final coordinator = UpdateCheckCoordinator(
-        now: () => startedAt.add(async.elapsed),
-        hooks: UpdateCheckHooks(
-          appPolicy: () => _policy(daily: true, lastCheckedAt: startedAt),
-          sourcePolicy: () => _policy(
-            daily: true,
-            lastCheckedAt: startedAt.subtract(const Duration(hours: 23)),
-          ),
-          checkApp: () async {
-            appChecks++;
-            return null;
-          },
-          checkSources: () async {
-            sourceChecks++;
-            return const [];
-          },
-        ),
-      );
-      addTearDown(coordinator.dispose);
+  test('两边都关闭：不检查且重复 start 不重复触发', () async {
+    var appChecks = 0;
+    var sourceChecks = 0;
+    final coordinator = UpdateCheckCoordinator(
+      hooks: UpdateCheckHooks(
+        appPolicy: () => _policy(),
+        sourcePolicy: () => _policy(),
+        checkApp: () async {
+          appChecks++;
+          return null;
+        },
+        checkSources: () async {
+          sourceChecks++;
+          return const [sourceUpdate];
+        },
+      ),
+    );
+    addTearDown(coordinator.dispose);
 
-      coordinator.start();
-      async.flushMicrotasks();
-      expect(appChecks, 0);
-      expect(sourceChecks, 0);
+    await coordinator.start();
+    await coordinator.start();
 
-      // 音源上次检查在 23h 前：启动后 1h 到期，应用还要再等 24h。
-      async.elapse(const Duration(hours: 1));
-      async.flushMicrotasks();
-      expect(appChecks, 0);
-      expect(sourceChecks, 1);
-
-      async.elapse(const Duration(hours: 23));
-      async.flushMicrotasks();
-      expect(appChecks, 1);
-      expect(sourceChecks, 1);
-    });
+    expect(appChecks, 0);
+    expect(sourceChecks, 0);
+    expect(coordinator.notice.value, isNull);
   });
 
-  test('音源「不检查」不触发，也不排音源定时器', () {
-    fakeAsync((async) {
-      var appChecks = 0;
-      var sourceChecks = 0;
-      final coordinator = UpdateCheckCoordinator(
-        hooks: UpdateCheckHooks(
-          appPolicy: () => _policy(),
-          sourcePolicy: () => _policy(),
-          checkApp: () async {
-            appChecks++;
-            return null;
-          },
-          checkSources: () async {
-            sourceChecks++;
-            return const [sourceUpdate];
-          },
-        ),
-      );
-      addTearDown(coordinator.dispose);
+  test('应用检查失败不阻断音源提示', () async {
+    final coordinator = UpdateCheckCoordinator(
+      hooks: UpdateCheckHooks(
+        appPolicy: () => _policy(startup: true),
+        sourcePolicy: () => _policy(startup: true),
+        checkApp: () async => throw StateError('network'),
+        checkSources: () async => const [sourceUpdate],
+      ),
+    );
+    addTearDown(coordinator.dispose);
 
-      coordinator.start();
-      async.elapse(const Duration(days: 3));
+    await coordinator.start();
 
-      expect(appChecks, 0);
-      expect(sourceChecks, 0);
-      expect(coordinator.notice.value, isNull);
-    });
+    expect(coordinator.notice.value?.appRelease, isNull);
+    expect(coordinator.notice.value?.sourceUpdates, [sourceUpdate]);
   });
 
-  test('应用检查失败不阻断音源提示', () {
-    fakeAsync((async) {
-      final coordinator = UpdateCheckCoordinator(
-        hooks: UpdateCheckHooks(
-          appPolicy: () => _policy(startup: true),
-          sourcePolicy: () => _policy(startup: true),
-          checkApp: () async => throw StateError('network'),
-          checkSources: () async => const [sourceUpdate],
-        ),
-      );
-      addTearDown(coordinator.dispose);
-
-      coordinator.start();
-      async.flushMicrotasks();
-
-      expect(coordinator.notice.value?.appRelease, isNull);
-      expect(coordinator.notice.value?.sourceUpdates, [sourceUpdate]);
-    });
-  });
-
-  test('后续音源结果不覆盖尚未展示的应用提示', () {
-    fakeAsync((async) {
-      final startedAt = DateTime(2026, 1, 1, 9);
-      var sourceDaily = false;
-      DateTime? sourceLast = startedAt;
-      final coordinator = UpdateCheckCoordinator(
-        now: () => startedAt.add(async.elapsed),
-        hooks: UpdateCheckHooks(
-          appPolicy: () => _policy(startup: true),
-          sourcePolicy: () =>
-              _policy(daily: sourceDaily, lastCheckedAt: sourceLast),
-          checkApp: () async => _release('2.0.0'),
-          checkSources: () async => const [sourceUpdate],
-        ),
-      );
-      addTearDown(coordinator.dispose);
-
-      coordinator.start();
-      async.flushMicrotasks();
-      expect(coordinator.notice.value?.appRelease?.version, '2.0.0');
-      expect(coordinator.notice.value?.sourceUpdates, isEmpty);
-
-      // 用户在提示弹出前改成了每日检查；回前台补查音源，应用提示仍在。
-      sourceDaily = true;
-      sourceLast = startedAt.subtract(const Duration(days: 2));
-      coordinator.handleAppResumed();
-      async.flushMicrotasks();
-
-      expect(coordinator.notice.value?.appRelease?.version, '2.0.0');
-      expect(coordinator.notice.value?.sourceUpdates, [sourceUpdate]);
-    });
-  });
-
-  test('acknowledgeNotice：清掉已展示的应用与音源更新', () {
+  test('acknowledgeNotice：清掉已展示的应用与音源更新', () async {
     final coordinator = UpdateCheckCoordinator(
       hooks: UpdateCheckHooks(
         appPolicy: () => _policy(),
@@ -266,76 +156,30 @@ void main() {
     expect(coordinator.notice.value, isNull);
   });
 
-  test('展示应用-only 后，期间新到的音源更新保留', () {
-    fakeAsync((async) {
-      final startedAt = DateTime(2026, 1, 1, 9);
-      var sourceDaily = false;
-      DateTime? sourceLast = startedAt;
-      final coordinator = UpdateCheckCoordinator(
-        now: () => startedAt.add(async.elapsed),
-        hooks: UpdateCheckHooks(
-          appPolicy: () => _policy(startup: true),
-          sourcePolicy: () =>
-              _policy(daily: sourceDaily, lastCheckedAt: sourceLast),
-          checkApp: () async => _release('2.0.0'),
-          checkSources: () async => const [sourceUpdate],
-        ),
-      );
-      addTearDown(coordinator.dispose);
+  test('展示应用-only 后，期间新到的音源更新保留', () async {
+    final coordinator = UpdateCheckCoordinator(
+      hooks: UpdateCheckHooks(
+        appPolicy: () => _policy(startup: true),
+        sourcePolicy: () => _policy(),
+        checkApp: () async => _release('2.0.0'),
+        checkSources: () async => const [sourceUpdate],
+      ),
+    );
+    addTearDown(coordinator.dispose);
 
-      coordinator.start();
-      async.flushMicrotasks();
-      final shown = coordinator.notice.value!;
-      expect(shown.appRelease?.version, '2.0.0');
-      expect(shown.sourceUpdates, isEmpty);
+    await coordinator.start();
+    final shown = coordinator.notice.value!;
+    expect(shown.appRelease?.version, '2.0.0');
+    expect(shown.sourceUpdates, isEmpty);
 
-      // 弹窗展示期间音源检查完成，新的合并提示进入 notice。
-      sourceDaily = true;
-      sourceLast = startedAt.subtract(const Duration(days: 2));
-      coordinator.handleAppResumed();
-      async.flushMicrotasks();
-      expect(coordinator.notice.value?.sourceUpdates, [sourceUpdate]);
+    // 弹窗展示期间音源检查完成，新的合并提示进入 notice。
+    coordinator.notice.value = UpdateCheckNotice(
+      appRelease: shown.appRelease,
+      sourceUpdates: const [sourceUpdate],
+    );
+    coordinator.acknowledgeNotice(shown);
 
-      coordinator.acknowledgeNotice(shown);
-
-      expect(coordinator.notice.value?.appRelease, isNull);
-      expect(coordinator.notice.value?.sourceUpdates, [sourceUpdate]);
-    });
-  });
-
-  test('同一应用版本重新检查出的新对象不会再次提示', () {
-    fakeAsync((async) {
-      final startedAt = DateTime(2026, 1, 1, 9);
-      var appDaily = false;
-      DateTime? appLast;
-      final coordinator = UpdateCheckCoordinator(
-        now: () => startedAt.add(async.elapsed),
-        hooks: UpdateCheckHooks(
-          appPolicy: () =>
-              _policy(startup: true, daily: appDaily, lastCheckedAt: appLast),
-          sourcePolicy: () => _policy(),
-          checkApp: () async => _release('2.0.0'),
-          checkSources: () async => const [],
-        ),
-      );
-      addTearDown(coordinator.dispose);
-
-      coordinator.start();
-      async.flushMicrotasks();
-      final shown = coordinator.notice.value!;
-
-      // 重新检查返回的是新的 AppRelease 对象，version + build 相同。
-      appDaily = true;
-      appLast = startedAt.subtract(const Duration(days: 2));
-      async.elapse(const Duration(hours: 24));
-      coordinator.handleAppResumed();
-      async.flushMicrotasks();
-      final current = coordinator.notice.value!;
-      expect(identical(current.appRelease, shown.appRelease), isFalse);
-      expect(current.appRelease?.version, '2.0.0');
-
-      coordinator.acknowledgeNotice(shown);
-      expect(coordinator.notice.value, isNull);
-    });
+    expect(coordinator.notice.value?.appRelease, isNull);
+    expect(coordinator.notice.value?.sourceUpdates, [sourceUpdate]);
   });
 }

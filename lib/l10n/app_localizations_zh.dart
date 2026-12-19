@@ -1029,13 +1029,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sourcesAutoUpdatePolicyTitle => '检查音源更新';
 
   @override
-  String get sourcesAutoUpdatePolicySubtitle => '每次启动、每天一次，或只在手动更新时检查';
+  String get sourcesAutoUpdatePolicySubtitle => '每次启动，或只在手动更新时检查';
 
   @override
   String get sourcesAutoUpdatePolicyStartup => '每次启动';
-
-  @override
-  String get sourcesAutoUpdatePolicyDaily => '每日';
 
   @override
   String get sourcesAutoUpdatePolicyNever => '不检查';
@@ -3782,12 +3779,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateCheckOnStartupSubtitle => '每次打开 Molia 时检查应用更新';
-
-  @override
-  String get updateCheckDailyTitle => '每日检查';
-
-  @override
-  String get updateCheckDailySubtitle => '运行期间每天最多检查一次应用更新';
 
   @override
   String get updateAvailableTitle => '发现可用更新';

@@ -49,8 +49,6 @@ abstract interface class SourcesBackend implements Listenable {
 
   bool get sourceUpdateSilent;
 
-  DateTime? get sourceUpdateLastCheckedAt;
-
   Future<LxScriptInfo> importScript(String script, {bool activate = false});
 
   Future<void> removeScript(String id);
@@ -153,9 +151,6 @@ class SourceManagerBackend implements SourcesBackend {
 
   @override
   bool get sourceUpdateSilent => _state.sourceUpdateSilent;
-
-  @override
-  DateTime? get sourceUpdateLastCheckedAt => _state.sourceUpdateLastCheckedAt;
 
   @override
   Future<LxScriptInfo> importScript(String script, {bool activate = false}) =>

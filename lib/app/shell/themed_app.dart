@@ -38,7 +38,7 @@ class _MyThemedAppState extends ConsumerState<MyThemedApp> {
   /// 展示弹层）；提前持有 provider，宿主 context 消失后仍能拒绝排队请求。
   late final SyncProvider _sync;
 
-  /// 自动检查（启动 / 每日）发现的更新：弹一次合并提示，展示完清空。
+  /// 启动时自动检查发现的更新：弹一次合并提示，展示完清空。
   late final UpdateCheckCoordinator? _updateChecks;
 
   /// 更新弹窗未关闭前不再响应新通知；关闭时再处理排队中的最新一条。

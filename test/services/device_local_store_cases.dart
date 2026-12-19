@@ -65,11 +65,9 @@ void main() {
     final update = UpdatePreferences();
     await update.load();
     expect(update.checkOnStartup, isFalse);
-    expect(update.checkDaily, isFalse);
     expect(update.channel, UpdateChannel.stable);
 
     await update.setCheckOnStartup(true);
-    await update.setCheckDaily(true);
     await update.setChannel(UpdateChannel.beta);
     await update.setManifestUrlOverride(' https://example.com ');
     await update.setDownloadPrefix(' https://cdn.example.com ');
@@ -79,7 +77,6 @@ void main() {
     final reloaded = UpdatePreferences();
     await reloaded.load();
     expect(reloaded.checkOnStartup, isTrue);
-    expect(reloaded.checkDaily, isTrue);
     expect(reloaded.anyAutoCheckEnabled, isTrue);
     expect(reloaded.channel, UpdateChannel.beta);
     expect(reloaded.manifestUrlOverride, 'https://example.com');
@@ -102,30 +99,38 @@ void main() {
     expect(partial.pendingUpdate, isNull);
   });
 
-  test('更新偏好：旧版单开关迁移成启动 + 每日，写新键后不再回填旧值', () async {
+  test('更新偏好：旧版单开关 / 每日键迁移成启动检查，写新键后不再回填旧值', () async {
     SharedPreferences.setMockInitialValues({
       UpdatePreferences.keyAutoCheck: true,
     });
     final migrated = UpdatePreferences();
     await migrated.load();
     expect(migrated.checkOnStartup, isTrue);
-    expect(migrated.checkDaily, isTrue);
 
-    await migrated.setCheckDaily(false);
+    await migrated.setCheckOnStartup(false);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool(UpdatePreferences.keyCheckOnStartup), isTrue);
-    expect(prefs.getBool(UpdatePreferences.keyCheckDaily), isFalse);
+    expect(prefs.getBool(UpdatePreferences.keyCheckOnStartup), isFalse);
+    expect(prefs.get(UpdatePreferences.legacyCheckDailyKey), isNull);
 
-    // 即使用户把两个开关都关掉、旧键仍是 true，也以新键为准。
+    // 旧「每日检查」开启也迁移为启动检查，并清掉旧键。
+    SharedPreferences.setMockInitialValues({
+      UpdatePreferences.legacyCheckDailyKey: true,
+    });
+    final dailyOnly = UpdatePreferences();
+    await dailyOnly.load();
+    expect(dailyOnly.checkOnStartup, isTrue);
+    final dailyPrefs = await SharedPreferences.getInstance();
+    expect(dailyPrefs.getBool(UpdatePreferences.keyCheckOnStartup), isTrue);
+    expect(dailyPrefs.get(UpdatePreferences.legacyCheckDailyKey), isNull);
+
+    // 新键显式关闭且旧单开关仍为 true：以新键为准。
     SharedPreferences.setMockInitialValues({
       UpdatePreferences.keyAutoCheck: true,
       UpdatePreferences.keyCheckOnStartup: false,
-      UpdatePreferences.keyCheckDaily: false,
     });
     final disabled = UpdatePreferences();
     await disabled.load();
     expect(disabled.checkOnStartup, isFalse);
-    expect(disabled.checkDaily, isFalse);
   });
 
   test('曲库浏览模式：默认专辑，未知值回退专辑', () async {

@@ -133,7 +133,6 @@ LifecycleWiring buildLifecycleWiring({
       AppLifecycleParticipant(
         onResumed: () async {
           await update.provider.handleAppResumed();
-          await update.coordinator.handleAppResumed();
         },
       ),
     )

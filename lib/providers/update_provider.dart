@@ -85,7 +85,6 @@ class UpdateState {
     required this.failure,
     required this.lastCheckedAt,
     required this.checkOnStartup,
-    required this.checkDaily,
     required this.anyAutoCheckEnabled,
     required this.channel,
     required this.manifestUrlOverride,
@@ -115,7 +114,6 @@ class UpdateState {
 
   final DateTime? lastCheckedAt;
   final bool checkOnStartup;
-  final bool checkDaily;
   final bool anyAutoCheckEnabled;
   final UpdateChannel channel;
   final String manifestUrlOverride;
@@ -230,8 +228,6 @@ class UpdateProvider implements SnapshotSource<UpdateState> {
 
   bool get checkOnStartup => _preferences.checkOnStartup;
 
-  bool get checkDaily => _preferences.checkDaily;
-
   bool get anyAutoCheckEnabled => _preferences.anyAutoCheckEnabled;
 
   UpdateChannel get channel => _preferences.channel;
@@ -278,7 +274,6 @@ class UpdateProvider implements SnapshotSource<UpdateState> {
     failure: _failure,
     lastCheckedAt: _preferences.lastCheckedAt,
     checkOnStartup: _preferences.checkOnStartup,
-    checkDaily: _preferences.checkDaily,
     anyAutoCheckEnabled: _preferences.anyAutoCheckEnabled,
     channel: _preferences.channel,
     manifestUrlOverride: _preferences.manifestUrlOverride,
@@ -606,12 +601,6 @@ class UpdateProvider implements SnapshotSource<UpdateState> {
   Future<void> setCheckOnStartup(bool value) async {
     if (_preferences.checkOnStartup == value) return;
     await _preferences.setCheckOnStartup(value);
-    _changes.notify();
-  }
-
-  Future<void> setCheckDaily(bool value) async {
-    if (_preferences.checkDaily == value) return;
-    await _preferences.setCheckDaily(value);
     _changes.notify();
   }
 

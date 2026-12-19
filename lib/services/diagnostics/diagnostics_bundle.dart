@@ -182,7 +182,7 @@ class DiagnosticsUpdateSnapshot {
   /// 更新渠道（稳定版 / beta 的线上名）。
   final String channel;
 
-  /// 是否启用任一自动检查（启动检查 / 每日检查）。
+  /// 是否启用启动时自动检查。
   final bool autoCheck;
 
   /// 更新状态机的阶段名。

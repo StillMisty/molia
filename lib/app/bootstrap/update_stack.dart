@@ -7,8 +7,6 @@
 /// 都不参与首帧内容（见 `post_frame_init.dart`）。
 library;
 
-import 'package:flutter/foundation.dart';
-
 import '../../data/downloads/download_notifications.dart';
 import '../../data/update/update_downloader.dart';
 import '../../data/update/update_manifest_client.dart';
@@ -57,24 +55,17 @@ UpdateStack buildUpdateStack({
   );
   final updateCoordinator = UpdateCheckCoordinator(
     hooks: UpdateCheckHooks(
-      appPolicy: () => UpdateCheckPolicy(
-        onStartup: updateProvider.checkOnStartup,
-        daily: updateProvider.checkDaily,
-        lastCheckedAt: updateProvider.lastCheckedAt,
+      appPolicy: () =>
+          UpdateCheckPolicy(onStartup: updateProvider.checkOnStartup),
+      sourcePolicy: () => UpdateCheckPolicy(
+        onStartup:
+            sourceManager.sourceUpdatePolicy == SourceUpdatePolicy.startup,
       ),
-      sourcePolicy: () {
-        final policy = sourceManager.sourceUpdatePolicy;
-        return UpdateCheckPolicy(
-          onStartup: policy == SourceUpdatePolicy.startup,
-          daily: policy == SourceUpdatePolicy.daily,
-          lastCheckedAt: sourceManager.sourceUpdateLastCheckedAt,
-        );
-      },
       checkApp: updateProvider.checkForAutoPrompt,
       // 脚本仓库就绪即可检查；不跟引擎激活串行，避免拖慢启动检查。
       checkSources: () async {
         // 仓库初始化极端情况下卡住时不让自动检查一起悬着：超时按「没有
-        // 脚本」处理，下一次每日检查 / 下次启动再试。
+        // 脚本」处理，下次启动再试。
         await sourceManager.scriptsReady.timeout(
           const Duration(seconds: 20),
           onTimeout: () {},
@@ -84,10 +75,6 @@ UpdateStack buildUpdateStack({
         );
       },
       sourceSettingsReady: () => sourceManager.sourceUpdateSettingsReady,
-      settingsListenable: Listenable.merge([
-        updateProvider.changes,
-        sourceManager.sourceUpdateSettingsChanges,
-      ]),
     ),
   );
 

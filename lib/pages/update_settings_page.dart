@@ -18,7 +18,7 @@ import '../widgets/settings/settings_tiles.dart';
 final DateFormat _releaseDateFormat = DateFormat('yyyy-MM-dd');
 final DateFormat _checkedAtDateFormat = DateFormat('yyyy-MM-dd HH:mm');
 
-/// 「更新」子页：渠道 / 启动时与每日检查 / 检查更新 / 新版本下载安装 /
+/// 「更新」子页：渠道 / 启动时检查 / 检查更新 / 新版本下载安装 /
 /// 关于 / 更新源。
 ///
 /// 从设置首屏「关于 › 检查更新」进入（入口副标题显示当前版本或可更新版本）。
@@ -67,7 +67,7 @@ class UpdateSettingsPage extends ConsumerWidget {
   }
 }
 
-/// 更新：渠道 / 启动时与每日检查 / 检查更新入口。
+/// 更新：渠道 / 启动时检查 / 检查更新入口。
 class _UpdateSection extends StatelessWidget {
   const _UpdateSection({
     required this.state,
@@ -114,14 +114,6 @@ class _UpdateSection extends StatelessWidget {
           subtitle: l10n.updateCheckOnStartupSubtitle,
           value: state.checkOnStartup,
           onChanged: (value) => unawaited(controller.setCheckOnStartup(value)),
-        ),
-        SettingsSwitchTile(
-          switchKey: const Key('settingsUpdateCheckDailySwitch'),
-          icon: Icons.schedule_rounded,
-          title: l10n.updateCheckDailyTitle,
-          subtitle: l10n.updateCheckDailySubtitle,
-          value: state.checkDaily,
-          onChanged: (value) => unawaited(controller.setCheckDaily(value)),
         ),
         SettingsNavTile(
           key: const Key('settingsUpdateCheckItem'),

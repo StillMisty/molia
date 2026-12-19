@@ -5,7 +5,7 @@ import 'package:molia/domain/models/source_script.dart';
 import 'package:molia/sources/source_update_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 音源自动更新偏好：默认值 / 旧开关迁移 / 未知值回退 / 读写 / 检查时间。
+/// 音源自动更新偏好：默认值 / 旧开关迁移 / 未知值回退 / 读写。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -17,7 +17,6 @@ void main() {
     await preferences.ready;
     expect(preferences.policy, SourceUpdatePolicy.never);
     expect(preferences.silent, isFalse);
-    expect(preferences.lastCheckedAt, isNull);
 
     final raw = await SharedPreferences.getInstance();
     expect(
@@ -27,21 +26,26 @@ void main() {
   });
 
   test('旧应用更新开关一次性迁移成检查频率', () async {
+    const legacyDaily = SourceUpdatePreferences.legacyUpdateCheckDailyKey;
     final cases = <(Map<String, Object>, SourceUpdatePolicy)>[
       ({kUpdateCheckOnStartupKeyName: true}, SourceUpdatePolicy.startup),
-      ({kUpdateCheckDailyKeyName: true}, SourceUpdatePolicy.daily),
+      ({legacyDaily: true}, SourceUpdatePolicy.startup),
       ({kUpdateAutoCheckKeyName: true}, SourceUpdatePolicy.startup),
       (
         {
           kUpdateCheckOnStartupKeyName: false,
-          kUpdateCheckDailyKeyName: false,
+          legacyDaily: false,
           kUpdateAutoCheckKeyName: true,
         },
         SourceUpdatePolicy.never,
       ),
       (
-        {kUpdateCheckDailyKeyName: false, kUpdateAutoCheckKeyName: true},
+        {legacyDaily: false, kUpdateAutoCheckKeyName: true},
         SourceUpdatePolicy.never,
+      ),
+      (
+        {kUpdateCheckOnStartupKeyName: false, legacyDaily: true},
+        SourceUpdatePolicy.startup,
       ),
       (<String, Object>{}, SourceUpdatePolicy.never),
     ];
@@ -66,11 +70,23 @@ void main() {
 
     final raw = await SharedPreferences.getInstance();
     await raw.setBool(kUpdateCheckOnStartupKeyName, false);
-    await raw.setBool(kUpdateCheckDailyKeyName, true);
+    await raw.setBool(SourceUpdatePreferences.legacyUpdateCheckDailyKey, true);
 
     final second = SourceUpdatePreferences();
     await second.ready;
     expect(second.policy, SourceUpdatePolicy.startup);
+  });
+
+  test('旧版已持久化的「每日」归一化为「每次启动」并写回', () async {
+    SharedPreferences.setMockInitialValues({
+      kSourceUpdatePolicyKeyName: 'daily',
+    });
+    final preferences = SourceUpdatePreferences();
+
+    await preferences.ready;
+    expect(preferences.policy, SourceUpdatePolicy.startup);
+    final raw = await SharedPreferences.getInstance();
+    expect(raw.getString(kSourceUpdatePolicyKeyName), 'startup');
   });
 
   test('未知 wire 值回退「不检查」', () async {
@@ -88,11 +104,11 @@ void main() {
     var notifications = 0;
     preferences.changes.addListener(() => notifications++);
 
-    await preferences.setPolicy(SourceUpdatePolicy.daily);
-    expect(preferences.policy, SourceUpdatePolicy.daily);
+    await preferences.setPolicy(SourceUpdatePolicy.startup);
+    expect(preferences.policy, SourceUpdatePolicy.startup);
     expect(notifications, 1);
 
-    await preferences.setPolicy(SourceUpdatePolicy.daily);
+    await preferences.setPolicy(SourceUpdatePolicy.startup);
     expect(notifications, 1, reason: '未变化不通知');
 
     await preferences.setSilent(true);
@@ -101,26 +117,8 @@ void main() {
 
     final reloaded = SourceUpdatePreferences();
     await reloaded.ready;
-    expect(reloaded.policy, SourceUpdatePolicy.daily);
+    expect(reloaded.policy, SourceUpdatePolicy.startup);
     expect(reloaded.silent, isTrue);
-  });
-
-  test('lastCheckedAt：记录毫秒时间戳并可跨实例读取', () async {
-    final preferences = SourceUpdatePreferences();
-    final checkedAt = DateTime.fromMillisecondsSinceEpoch(1700000000000);
-
-    await preferences.markChecked(checkedAt);
-    expect(preferences.lastCheckedAt, checkedAt);
-
-    final raw = await SharedPreferences.getInstance();
-    expect(
-      raw.getInt(kSourceUpdateLastCheckAtKeyName),
-      checkedAt.millisecondsSinceEpoch,
-    );
-
-    final reloaded = SourceUpdatePreferences();
-    await reloaded.ready;
-    expect(reloaded.lastCheckedAt, checkedAt);
   });
 
   test('存储不可用：读按默认值，写失败不抛且保留内存值', () async {
@@ -136,10 +134,8 @@ void main() {
 
     await preferences.setPolicy(SourceUpdatePolicy.startup);
     await preferences.setSilent(true);
-    await preferences.markChecked(DateTime(2026, 1, 1));
 
     expect(preferences.policy, SourceUpdatePolicy.startup);
     expect(preferences.silent, isTrue);
-    expect(preferences.lastCheckedAt, DateTime(2026, 1, 1));
   });
 }

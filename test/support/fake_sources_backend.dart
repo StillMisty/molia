@@ -28,7 +28,6 @@ class FakeSourcesBackend extends ChangeNotifier implements SourcesBackend {
     this.anyListenAvailable = false,
     this.sourceUpdatePolicy = SourceUpdatePolicy.never,
     this.sourceUpdateSilent = false,
-    this.sourceUpdateLastCheckedAt,
   });
 
   @override
@@ -78,9 +77,6 @@ class FakeSourcesBackend extends ChangeNotifier implements SourcesBackend {
 
   @override
   bool sourceUpdateSilent;
-
-  @override
-  DateTime? sourceUpdateLastCheckedAt;
 
   /// 渠道启停命令的调用记录（onboarding 等用例断言）。
   final List<(String, bool)> channelCalls = [];

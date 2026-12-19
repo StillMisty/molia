@@ -35,7 +35,6 @@ class SourcesState {
     required this.anyListenAvailable,
     required this.sourceUpdatePolicy,
     required this.sourceUpdateSilent,
-    required this.sourceUpdateLastCheckedAt,
   });
 
   /// manager 是否已完成初始化（false 时页面显示加载态）。
@@ -88,9 +87,6 @@ class SourcesState {
 
   /// 检查到新版后是否直接应用。
   final bool sourceUpdateSilent;
-
-  /// 上次批量检查完成时间（未检查为 null）。
-  final DateTime? sourceUpdateLastCheckedAt;
 
   /// 当前激活脚本 id（无激活为 null）。
   String? get activeScriptId => activeScript?.id;
@@ -198,9 +194,6 @@ class SourcesProvider implements SnapshotSource<SourcesState> {
 
   /// 检查到新版后是否直接应用。
   bool get sourceUpdateSilent => _backend.sourceUpdateSilent;
-
-  /// 上次批量检查完成时间（未检查为 null）。
-  DateTime? get sourceUpdateLastCheckedAt => _backend.sourceUpdateLastCheckedAt;
 
   /// 导入脚本（activate 为 true 或当前无激活脚本时自动激活）。
   ///
@@ -327,7 +320,6 @@ class SourcesProvider implements SnapshotSource<SourcesState> {
     anyListenAvailable: anyListenAvailable,
     sourceUpdatePolicy: sourceUpdatePolicy,
     sourceUpdateSilent: sourceUpdateSilent,
-    sourceUpdateLastCheckedAt: sourceUpdateLastCheckedAt,
   );
 
   /// 变更信号（backend 每次通知后由 provider 重新读取快照）。

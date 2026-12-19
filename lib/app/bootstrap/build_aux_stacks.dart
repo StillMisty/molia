@@ -123,7 +123,6 @@ Future<AuxStacks> buildAuxStacks({
         DataSaverService.keyCovers: local.dataSaver.coversSaverEnabled,
         UpdatePreferences.keyChannel: update.provider.channel.wireName,
         UpdatePreferences.keyCheckOnStartup: update.provider.checkOnStartup,
-        UpdatePreferences.keyCheckDaily: update.provider.checkDaily,
         SourceUpdatePreferences.keyPolicy:
             catalog.sourceManager.sourceUpdatePolicy.wireName,
         SourceUpdatePreferences.keySilent:

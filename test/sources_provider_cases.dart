@@ -406,8 +406,6 @@ void main() {
     expect(pending, isEmpty, reason: '静默应用成功后不再进入提示列表');
     expect(f.provider.scripts.single.version, '2.0.0');
     expect(server.hits('/source.js'), 1, reason: '应用应复用检查阶段的下载结果');
-    expect(f.provider.sourceUpdateLastCheckedAt, isNotNull);
-    expect(f.provider.state.sourceUpdateLastCheckedAt, isNotNull);
     expect(f.engine.startCalls, 2, reason: '更新当前激活脚本后重新激活引擎');
   });
 
@@ -457,13 +455,13 @@ void main() {
     expect(f.provider.sourceUpdatePolicy, SourceUpdatePolicy.never);
     expect(f.provider.sourceUpdateSilent, isFalse);
 
-    await f.provider.setSourceUpdatePolicy(SourceUpdatePolicy.daily);
+    await f.provider.setSourceUpdatePolicy(SourceUpdatePolicy.startup);
     await f.provider.setSourceUpdateSilent(true);
 
-    expect(f.manager.sourceUpdatePolicy, SourceUpdatePolicy.daily);
+    expect(f.manager.sourceUpdatePolicy, SourceUpdatePolicy.startup);
     expect(f.manager.sourceUpdateSilent, isTrue);
     final state = f.provider.state;
-    expect(state.sourceUpdatePolicy, SourceUpdatePolicy.daily);
+    expect(state.sourceUpdatePolicy, SourceUpdatePolicy.startup);
     expect(state.sourceUpdateSilent, isTrue);
   });
 

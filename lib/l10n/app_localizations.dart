@@ -2033,7 +2033,7 @@ abstract class AppLocalizations {
   /// No description provided for @sourcesAutoUpdatePolicySubtitle.
   ///
   /// In en, this message translates to:
-  /// **'On every launch, once a day, or only when updating manually'**
+  /// **'On every launch, or only when updating manually'**
   String get sourcesAutoUpdatePolicySubtitle;
 
   /// No description provided for @sourcesAutoUpdatePolicyStartup.
@@ -2041,12 +2041,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Every launch'**
   String get sourcesAutoUpdatePolicyStartup;
-
-  /// No description provided for @sourcesAutoUpdatePolicyDaily.
-  ///
-  /// In en, this message translates to:
-  /// **'Daily'**
-  String get sourcesAutoUpdatePolicyDaily;
 
   /// No description provided for @sourcesAutoUpdatePolicyNever.
   ///
@@ -7085,18 +7079,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Check for app updates every time Molia starts'**
   String get updateCheckOnStartupSubtitle;
-
-  /// No description provided for @updateCheckDailyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Check daily'**
-  String get updateCheckDailyTitle;
-
-  /// No description provided for @updateCheckDailySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Check for app updates at most once a day while Molia is running'**
-  String get updateCheckDailySubtitle;
 
   /// No description provided for @updateAvailableTitle.
   ///

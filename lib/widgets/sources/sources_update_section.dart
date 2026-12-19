@@ -42,7 +42,6 @@ class SourcesUpdateSection extends StatelessWidget {
           value: state.sourceUpdatePolicy,
           options: [
             (SourceUpdatePolicy.startup, l10n.sourcesAutoUpdatePolicyStartup),
-            (SourceUpdatePolicy.daily, l10n.sourcesAutoUpdatePolicyDaily),
             (SourceUpdatePolicy.never, l10n.sourcesAutoUpdatePolicyNever),
           ],
           onChanged: (value) =>
