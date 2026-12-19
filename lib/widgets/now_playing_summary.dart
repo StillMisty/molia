@@ -260,12 +260,13 @@ class NowPlayingTrackText extends ConsumerWidget {
     if (stacked) {
       return Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: titleStyle,
           ),
           if (artist.isNotEmpty)
@@ -273,6 +274,7 @@ class NowPlayingTrackText extends ConsumerWidget {
               artist,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: artistStyle,
             ),
         ],

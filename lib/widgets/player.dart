@@ -518,13 +518,25 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
                 ? (widget.desktopLayout ? 52.0 : 40.0)
                 : (widget.desktopLayout ? 52.0 : 56.0)) *
             textScale;
-        const double spacingBelowArt = 2.0;
-        // 桌面版式多出的传输控制排（md 播放键 56）与标题块间距 8：封面可用
-        // 高度要扣掉，否则矮窗口里进度排会被挤出可视区。同样随字号放大预留：
-        // 大字号下封面让位，而不是把下方内容压出边界。
-        final double desktopExtrasHeight = widget.desktopLayout
-            ? 64.0 * textScale
-            : 0.0;
+        final bool desktopLayout = widget.desktopLayout;
+        // 桌面版式围绕「封面 → 居中歌名/歌手 → 传输排 → 进度排」给出
+        // 一致的纵向呼吸：各段间距明确分开，不再让元信息与传输键挤成一块。
+        final double coverToInfoGap = desktopLayout ? 12.0 : 2.0;
+        final double infoToTransportGap = desktopLayout ? 12.0 : 0.0;
+        final double transportToSeekGap = desktopLayout ? 12.0 : 2.0;
+        const double desktopTransportHeight = 56.0;
+        // 桌面版式多出的传输控制排（md 播放键 56）与相邻间距：封面可用
+        // 高度要扣掉，否则矮窗口里进度排会被挤出可视区。间距随字号放大
+        // 预留：条下方时间行也随字号增长，给足余量而不是把进度排顶出列。
+        // 条下方时间行是溢出绘制、高度随字号增长；再留一档与字号同缩的
+        // 余量，避免 200% 字号下时间行越出播放器列底边。
+        final double desktopA11ySlack = desktopLayout ? 6.0 * textScale : 0.0;
+        final double desktopReservedExtras = desktopLayout
+            ? (coverToInfoGap + infoToTransportGap + transportToSeekGap) *
+                      textScale +
+                  desktopTransportHeight +
+                  desktopA11ySlack
+            : 2.0;
         final double deckMargin = shortViewport
             ? _shortLargeScreenDeckMargin
             : _largeScreenDeckMargin;
@@ -537,8 +549,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
             constraints.maxHeight,
             textSectionFixedHeight +
                 nowPlayingSeekSectionHeight +
-                spacingBelowArt +
-                desktopExtrasHeight,
+                desktopReservedExtras,
             deckMargin,
           ),
         );
@@ -559,18 +570,18 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
                 onTrackSwapped: _handleTrackSwapped,
               ),
             ),
-            const SizedBox(height: spacingBelowArt),
+            SizedBox(height: coverToInfoGap),
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: _contentHorizontalPadding,
               ),
               child: _buildTrackInfo(context, displayTrack, playback),
             ),
-            if (widget.desktopLayout) ...[
-              const SizedBox(height: 8),
+            if (desktopLayout) ...[
+              SizedBox(height: infoToTransportGap),
               _buildTransportRow(),
             ],
-            const SizedBox(height: spacingBelowArt),
+            SizedBox(height: transportToSeekGap),
             _buildSeekBar(),
           ],
         );
@@ -595,14 +606,14 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
           const Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              PlaybackPreviousButton(),
-              SizedBox(width: 8),
+              PlaybackPreviousButton(visualSize: Size(48, 48)),
+              SizedBox(width: 12),
               PlaybackPlayPauseButton(
-                variant: M3EIconButtonVariant.tonal,
+                variant: M3EIconButtonVariant.filled,
                 size: M3EIconButtonSize.md,
               ),
-              SizedBox(width: 8),
-              PlaybackNextButton(),
+              SizedBox(width: 12),
+              PlaybackNextButton(visualSize: Size(48, 48)),
             ],
           ),
           Positioned.fill(
@@ -614,6 +625,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
                 child: VolumeControl(
                   buttonKey: Player.volumeButtonKey,
                   panelKey: Player.volumePanelKey,
+                  visualSize: const Size(44, 44),
                 ),
               ),
             ),
