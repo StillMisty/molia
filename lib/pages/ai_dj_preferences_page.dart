@@ -15,6 +15,7 @@ import '../domain/models/ai_dj.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
+import '../services/haptics.dart';
 import '../services/notification_service.dart';
 import '../widgets/ai_dj_feedback_dialog.dart';
 import '../widgets/ai_dj_scope_sheet.dart';
@@ -85,6 +86,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
   }
 
   Future<void> _reset() async {
+    HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
     final navigator = Navigator.of(context, rootNavigator: true);
     final confirmed = await M3EDialog.show<bool>(
@@ -337,6 +339,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
               selected: selected.contains(option),
               onPressed: () {
                 if (singleSelect && selected.contains(option)) return;
+                HapticsService.selectionClick();
                 onToggle(option);
               },
             ),

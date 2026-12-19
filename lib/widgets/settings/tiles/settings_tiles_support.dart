@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../responsive.dart';
 import '../../card_list_surface.dart';
 import '../../m3e_page_route.dart';
+import '../../../services/haptics.dart';
 import '../../../theme/app_semantic_colors.dart';
 import '../../../theme/motion_policy.dart';
 
@@ -506,7 +507,10 @@ Widget settingsDestructiveAction(
   final m3e = M3ETheme.of(context);
   return M3EButton.text(
     key: key,
-    onPressed: onPressed,
+    onPressed: () {
+      HapticsService.mediumImpact();
+      onPressed();
+    },
     child: Text(
       label,
       style: m3e.typeScale.labelLarge.copyWith(color: m3e.colorScheme.error),

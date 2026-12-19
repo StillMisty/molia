@@ -11,6 +11,7 @@ import '../domain/models/ai_dj.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
+import '../services/haptics.dart';
 import 'settings/settings_tiles.dart';
 
 /// 首次开启前的隐私确认：未确认则弹窗，确认后落库；返回是否已确认。
@@ -35,7 +36,10 @@ Future<bool> ensureAiDjConsent(
         ),
         M3EButton.filled(
           key: const Key('aiDjConsentAgreeButton'),
-          onPressed: () => navigator.pop(true),
+          onPressed: () {
+            HapticsService.lightImpact();
+            navigator.pop(true);
+          },
           child: Text(l10n.aiDjAgree),
         ),
       ],

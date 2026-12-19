@@ -18,6 +18,7 @@ import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/lyrics_provider.dart';
 import '../providers/source_swap_provider.dart';
+import '../services/haptics.dart';
 import '../services/lyrics/lyrics_source_strategy.dart';
 import '../widgets/labels/lyrics_provider_label.dart';
 import '../widgets/responsive.dart';
@@ -106,6 +107,8 @@ class _SourceSwapPageState extends ConsumerState<SourceSwapPage> {
   late final Set<SourceSwapTab> _visited = {widget.initialTab};
 
   void _selectTab(int index) {
+    if (_tabs[index] == _tab) return;
+    HapticsService.selectionClick();
     // 键盘跟着离屏搜索框会悬在列表上：切 tab 一律先收焦点。
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {

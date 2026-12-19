@@ -10,6 +10,7 @@ import '../l10n/app_localizations.dart';
 import '../domain/models/play_mode.dart';
 import '../providers/app_providers.dart';
 import '../providers/playback_provider.dart';
+import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'app_scrollbar.dart';
 import 'responsive.dart';
@@ -200,6 +201,7 @@ class QueueDisplay extends ConsumerWidget {
                         mode: queueState.mode,
                         playbackProvider: playback,
                         onTap: () {
+                          HapticsService.lightImpact();
                           // 用真实队列下标定位：随机排列 / 列表循环回绕时
                           // 面板行号与队列下标不同，重复曲目按 id 反查会
                           // 串到第一项（队列允许同一首出现多次）。

@@ -24,6 +24,7 @@ import '../pages/ai_dj_preferences_page.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
 import '../services/ai/ai_generation_executor.dart';
+import '../services/haptics.dart';
 import '../services/notification_service.dart';
 import '../theme/m3e_context.dart';
 import '../widgets/ai_dj_prompt_dialog.dart';
@@ -244,7 +245,10 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
                 value: state.enabled,
                 onChanged: _busy
                     ? null
-                    : (value) => value ? _enable() : _disable(),
+                    : (value) {
+                        HapticsService.lightImpact();
+                        value ? _enable() : _disable();
+                      },
               ),
             ],
           ),
@@ -274,7 +278,10 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
                 style: M3EButtonStyle.text,
                 onPressed: state.isBusy
                     ? null
-                    : () => unawaited(_controller.refreshRecommendations()),
+                    : () {
+                        HapticsService.lightImpact();
+                        unawaited(_controller.refreshRecommendations());
+                      },
                 icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: Text(l10n.aiDjRetry),
               ),
@@ -312,7 +319,10 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
               ),
               M3EButton.text(
                 key: const Key('aiDjAutoFeedResumeButton'),
-                onPressed: _controller.resumeAutoFeed,
+                onPressed: () {
+                  HapticsService.lightImpact();
+                  _controller.resumeAutoFeed();
+                },
                 child: Text(l10n.aiDjAutoFeedResume),
               ),
             ],
@@ -407,7 +417,10 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
             leadingIcon: Icons.play_arrow_rounded,
             style: M3EButtonStyle.filled,
             enabled: items.isNotEmpty && !queueBusy,
-            onPressed: () => unawaited(_controller.startRadio()),
+            onPressed: () {
+              HapticsService.lightImpact();
+              unawaited(_controller.startRadio());
+            },
             items: [
               M3ESplitButtonItem<_PlayAllAction>(
                 value: _PlayAllAction.enqueue,
@@ -425,7 +438,10 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
                 : Icons.refresh_rounded,
             style: M3EButtonStyle.tonal,
             enabled: !state.isBusy,
-            onPressed: () => unawaited(_controller.refreshRecommendations()),
+            onPressed: () {
+              HapticsService.lightImpact();
+              unawaited(_controller.refreshRecommendations());
+            },
             items: [
               M3ESplitButtonItem<_BatchAction>(
                 value: _BatchAction.feed,
@@ -447,7 +463,10 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
           if (progress == null) return const SizedBox.shrink();
           return _GenerationStrip(
             progress: progress,
-            onCancel: _controller.cancelGeneration,
+            onCancel: () {
+              HapticsService.lightImpact();
+              _controller.cancelGeneration();
+            },
           );
         },
       ),
@@ -537,7 +556,10 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
       CardListSurface(
         key: const Key('aiDjPromptRow'),
         position: M3ECardPosition.single,
-        onPressed: () => unawaited(showAiDjPromptDialog(context)),
+        onPressed: () {
+          HapticsService.lightImpact();
+          unawaited(showAiDjPromptDialog(context));
+        },
         padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
         child: Row(
           children: [
@@ -578,7 +600,10 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
         trailing: !_editingConfig && state.hasConfig
             ? M3EButton.text(
                 key: const Key('aiDjManageConfigButton'),
-                onPressed: () => setState(() => _editingConfig = true),
+                onPressed: () {
+                  HapticsService.lightImpact();
+                  setState(() => _editingConfig = true);
+                },
                 child: Text(l10n.aiDjOpenSettings),
               )
             : null,
@@ -607,6 +632,8 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
             ),
         ],
         onSelectedIndexChanged: (index) {
+          if (index == null) return;
+          HapticsService.lightImpact();
           if (index == 0) {
             _testConnection();
           } else if (index == 1) {
@@ -642,7 +669,10 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
                 type: M3EChipType.filter,
                 selected: !_matchesAnyPreset(),
                 // 选「自定义」= 继续编辑地址：把焦点送回 URL 输入框。
-                onPressed: () => _baseUrlFocus.requestFocus(),
+                onPressed: () {
+                  HapticsService.selectionClick();
+                  _baseUrlFocus.requestFocus();
+                },
               ),
             ],
           ),
@@ -696,6 +726,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
 
   /// 收起配置表单：先冲刷防抖窗口内的保存，再回到摘要视图。
   void _finishConfigEditing() {
+    HapticsService.lightImpact();
     _flushPendingConfig();
     setState(() => _editingConfig = false);
   }
@@ -746,6 +777,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   );
 
   void _applyPreset(LlmProviderPreset preset) {
+    HapticsService.selectionClick();
     setState(() {
       _baseUrlController.text = preset.baseUrl;
       _modelController.text = preset.model;
@@ -756,6 +788,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   /// 子页 push 到最近的 Navigator：设置入口下是设置弹层的内部 Navigator，
   /// 发现页入口下是 AI 页自己的内部 Navigator；不再叠新的 sheet。
   void _openPage(Widget page) {
+    HapticsService.lightImpact();
     unawaited(openSettingsSubPage(context, page));
   }
 
@@ -811,6 +844,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   }
 
   Future<void> _enqueueAll() async {
+    HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
     final before = ref.read(aiDjProvider).queuedCount;
     await _controller.enqueueRecommendations();
@@ -821,6 +855,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   }
 
   Future<void> _feedBatch() async {
+    HapticsService.lightImpact();
     final before = ref.read(aiDjProvider).historyCount;
     await _controller.feedMore();
     if (!mounted) return;
@@ -830,6 +865,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   }
 
   Future<void> _retryUnresolved() async {
+    HapticsService.lightImpact();
     final before =
         ref.read(aiDjProvider).recommendations?.unresolved.length ?? 0;
     await _controller.retryUnresolved();

@@ -8,6 +8,7 @@ import '../domain/models/ai_dj.dart';
 import '../domain/models/track.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
+import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'responsive.dart';
 import 'card_list_surface.dart';
@@ -100,7 +101,12 @@ class AiDjTrackTile extends ConsumerWidget {
 
     Widget surface = CardListSurface(
       position: calculateCardPosition(index, count),
-      onPressed: busy ? null : onPlay,
+      onPressed: busy
+          ? null
+          : () {
+              HapticsService.lightImpact();
+              onPlay();
+            },
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
       semanticLabel: [
         track.title,

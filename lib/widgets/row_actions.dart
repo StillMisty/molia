@@ -1,6 +1,7 @@
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/haptics.dart';
 import 'responsive.dart';
 import 'track_actions_menu.dart';
 
@@ -41,9 +42,13 @@ List<M3EMenuEntry> rowMenuEntries(List<RowAction> actions) => [
 ];
 
 /// 条目选中回调（值 = [rowMenuEntries] 写入的动作下标）。
+///
+/// 选中即执行：统一给一次轻震，触摸端 ⋮ 与桌面右键共用同一份触感，
+/// 菜单仓库的个别动作不重复补。
 ValueChanged<Object?> rowMenuSelection(List<RowAction> actions) =>
     (Object? value) {
       if (value is int && value >= 0 && value < actions.length) {
+        HapticsService.lightImpact();
         actions[value].onPressed();
       }
     };

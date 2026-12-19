@@ -9,6 +9,7 @@ import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/lyrics_provider.dart';
 import '../providers/lyrics_source_search_session.dart';
+import '../services/haptics.dart';
 import '../services/lyrics/lyrics_source_strategy.dart';
 import '../services/notification_service.dart';
 import '../theme/m3e_context.dart';
@@ -150,6 +151,7 @@ class _LyricsSourceSearchViewState extends ConsumerState<LyricsSourceSearchView>
     // 选中项切到别的来源后不可见：按钮已禁用，这里再兜一层，避免程序化
     // 回调把用户看不见的候选写进缓存。
     if (_session.isFetchingLyric || !_session.isSelectedVisible) return;
+    HapticsService.lightImpact();
 
     // 在异步调用前捕获 Navigator / 文案：await 之后只用它们提示与 pop。
     final navigator = Navigator.of(context);
@@ -355,7 +357,10 @@ class _LyricsSourceSearchViewState extends ConsumerState<LyricsSourceSearchView>
             // 点行只选中，取词交给底部确认；取词期间锁住选中。
             onTap: _session.isFetchingLyric
                 ? null
-                : () => _session.select(result),
+                : () {
+                    HapticsService.selectionClick();
+                    _session.select(result);
+                  },
           ),
         );
       },
@@ -445,7 +450,10 @@ class _LyricsSourceSearchViewState extends ConsumerState<LyricsSourceSearchView>
                     semanticLabel: l10n.retry,
                     onPressed: _session.isFetchingLyric
                         ? null
-                        : _session.retryPreview,
+                        : () {
+                            HapticsService.lightImpact();
+                            _session.retryPreview();
+                          },
                   ),
                 ],
               ),
@@ -480,7 +488,10 @@ class _LyricsSourceSearchViewState extends ConsumerState<LyricsSourceSearchView>
               size: M3EButtonSize.xs,
               onPressed: _session.isFetchingLyric
                   ? null
-                  : () => _session.selectSource(strategy.channelKey),
+                  : () {
+                      HapticsService.selectionClick();
+                      _session.selectSource(strategy.channelKey);
+                    },
               child: Text(l10n.sourceSwapViewAll),
             )
           : null,

@@ -14,6 +14,7 @@ import '../domain/models/ai_dj.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
+import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'ai_dj_shared.dart';
 
@@ -98,6 +99,9 @@ class _AiDjPromptDialogState extends ConsumerState<_AiDjPromptDialog> {
               showSelectedIcon: false,
               onSelectionChanged: (selection) {
                 if (selection.isEmpty) return;
+                if (selection.first != _tab) {
+                  HapticsService.selectionClick();
+                }
                 setState(() => _tab = selection.first);
               },
             ),
@@ -211,6 +215,7 @@ class _AiDjPromptDialogState extends ConsumerState<_AiDjPromptDialog> {
   }
 
   Future<void> _copy(AppLocalizations l10n, String content) async {
+    HapticsService.lightImpact();
     await Clipboard.setData(ClipboardData(text: content));
     if (!mounted) return;
     M3ESnackbar.show(context, message: l10n.aiDjPromptCopied);

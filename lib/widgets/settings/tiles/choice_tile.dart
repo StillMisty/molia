@@ -2,6 +2,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../card_list_surface.dart';
+import '../../../services/haptics.dart';
 import 'settings_tiles_support.dart';
 
 /// 单选行：图标 + 标题/副标题 + 独占整行的分段按钮（2–3 个短选项）。
@@ -100,7 +101,11 @@ class SettingsChoiceRow<T> extends StatelessWidget {
                 selected: selected,
                 enabled: enabled,
                 onSelectionChanged: (selection) {
-                  if (selection.isNotEmpty) onChanged(selection.first);
+                  if (selection.isEmpty) return;
+                  if (selection.first != value) {
+                    HapticsService.selectionClick();
+                  }
+                  onChanged(selection.first);
                 },
               ),
             ),

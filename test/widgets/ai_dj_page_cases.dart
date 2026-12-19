@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +14,7 @@ import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/services/ai/ai_recommendation_store.dart';
 import 'package:molia/services/ai/ai_settings_store.dart';
+import 'package:molia/services/haptics.dart';
 import 'package:molia/widgets/ai_dj_track_tile.dart';
 import 'package:molia/widgets/ai_dj_waiting.dart';
 import 'package:molia/widgets/playing_indicator.dart';
@@ -307,6 +309,19 @@ void main() {
 
   testWidgets('生成中旧列表仍可点播，且只留一条进度带', (tester) async {
     SharedPreferences.setMockInitialValues({});
+    HapticsService.enabledNotifier.value = HapticsService.defaultEnabled;
+    final haptics = <Object?>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate') {
+        haptics.add(call.arguments);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
     final backend = FakePlaybackFacade();
     final playback = buildTestPlaybackProvider(facade: backend);
     await playback.preferencesReady;
@@ -394,9 +409,10 @@ void main() {
       expect(tile.canReplace, isFalse, reason: '换一首与显式生成互斥');
     }
 
-    // 生成中点击旧列表仍能起播。
+    // 生成中点击旧列表仍能起播，并给一次轻震。
     await tester.tap(find.text('Song 0'));
     await tester.pump();
+    expect(haptics, ['HapticFeedbackType.lightImpact']);
     expect(ai.state.status, AiDjStatus.playing);
     expect(backend.lastRequest?.startIndex, 0);
 

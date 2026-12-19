@@ -9,6 +9,7 @@ import '../../domain/models/play_statistics.dart';
 import '../../domain/models/track.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/play_statistics_provider.dart';
+import '../../services/haptics.dart';
 import '../../services/statistics/listening_statistics.dart';
 import '../../theme/m3e_context.dart';
 import '../../widgets/labels/listened_duration.dart';
@@ -64,16 +65,22 @@ class StatisticsCalendarHeatmapCard extends StatelessWidget {
                     label: l10n.statsValueDuration,
                     type: M3EChipType.filter,
                     selected: valueMode == PlayStatisticsValueMode.duration,
-                    onPressed: () =>
-                        onValueModeChanged(PlayStatisticsValueMode.duration),
+                    onPressed: () {
+                      if (valueMode == PlayStatisticsValueMode.duration) return;
+                      HapticsService.selectionClick();
+                      onValueModeChanged(PlayStatisticsValueMode.duration);
+                    },
                   ),
                   const SizedBox(width: 8),
                   M3EChip(
                     label: l10n.statsValueCount,
                     type: M3EChipType.filter,
                     selected: valueMode == PlayStatisticsValueMode.count,
-                    onPressed: () =>
-                        onValueModeChanged(PlayStatisticsValueMode.count),
+                    onPressed: () {
+                      if (valueMode == PlayStatisticsValueMode.count) return;
+                      HapticsService.selectionClick();
+                      onValueModeChanged(PlayStatisticsValueMode.count);
+                    },
                   ),
                 ],
               ),
@@ -94,7 +101,9 @@ class StatisticsCalendarHeatmapCard extends StatelessWidget {
                   : l10n.statsPlaysCount(value),
             ),
             onDayTap: (day) {
-              if (values.containsKey(day)) onDayTap(day);
+              if (!values.containsKey(day)) return;
+              HapticsService.lightImpact();
+              onDayTap(day);
             },
           ),
         ],

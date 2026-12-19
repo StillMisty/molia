@@ -9,6 +9,7 @@ import '../domain/models/track.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/source_swap_provider.dart';
+import '../services/haptics.dart';
 import 'labels/lyrics_provider_label.dart';
 import 'detail_page/detail_page_chrome.dart';
 import 'source_swap/source_swap_chrome.dart';
@@ -228,7 +229,10 @@ class _SourceSwapViewState extends ConsumerState<SourceSwapView>
                     size: M3EButtonSize.xs,
                     onPressed: _isApplying
                         ? null
-                        : () => provider.selectSource(group.sourceKey),
+                        : () {
+                            HapticsService.lightImpact();
+                            provider.selectSource(group.sourceKey);
+                          },
                     child: Text(l10n.sourceSwapViewAll),
                   )
                 : null,
@@ -288,6 +292,7 @@ class _SourceSwapViewState extends ConsumerState<SourceSwapView>
   void _selectAndPreview(Track track) {
     // 确认写入期间锁住选中：apply() 已捕获旧 _selected，不能再改。
     if (_isApplying) return;
+    HapticsService.lightImpact();
     _provider.select(track);
     unawaited(
       ref
@@ -302,6 +307,7 @@ class _SourceSwapViewState extends ConsumerState<SourceSwapView>
 
   Future<void> _confirm() async {
     if (_isApplying) return;
+    HapticsService.lightImpact();
     setState(() => _isApplying = true);
     final l10n = _l10n(context);
     SourceSwapApplyResult result;
@@ -321,7 +327,10 @@ class _SourceSwapViewState extends ConsumerState<SourceSwapView>
                 child: Text(l10n.cancel),
               ),
               M3EButton.filled(
-                onPressed: () => Navigator.pop(context, true),
+                onPressed: () {
+                  HapticsService.lightImpact();
+                  Navigator.pop(context, true);
+                },
                 child: Text(l10n.sourceSwapConfirm),
               ),
             ],

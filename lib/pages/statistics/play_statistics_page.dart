@@ -25,6 +25,7 @@ import '../../domain/models/play_statistics.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/play_statistics_provider.dart';
+import '../../services/haptics.dart';
 import '../../services/listening_stats_poster_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/play_statistics_service.dart';
@@ -114,6 +115,7 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
             onPressed: open,
           ),
           onSelected: (value) {
+            HapticsService.lightImpact();
             switch (value) {
               case 'export':
                 unawaited(exportPlayStatistics(ref, context, _provider));
@@ -278,15 +280,18 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
     return [
       AnnualReportEntryCard(
         entry: entry,
-        onTap: () => unawaited(
-          openSettingsSubPage(
-            context,
-            AnnualReportPage(
-              years: entry.years,
-              featuredYear: entry.featuredYear,
+        onTap: () {
+          HapticsService.lightImpact();
+          unawaited(
+            openSettingsSubPage(
+              context,
+              AnnualReportPage(
+                years: entry.years,
+                featuredYear: entry.featuredYear,
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
       const SizedBox(height: 16),
     ];
@@ -336,6 +341,7 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
     int index,
   ) async {
     if (entries.isEmpty) return;
+    HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
     final library = ref.read(libraryControllerProvider);
     final playback = ref.read(playbackControllerProvider);
@@ -360,6 +366,7 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
 
   Future<void> _playDayEvents(List<PlayEvent> events, int index) async {
     if (events.isEmpty) return;
+    HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
     final library = ref.read(libraryControllerProvider);
     final playback = ref.read(playbackControllerProvider);
@@ -405,6 +412,7 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
   /// 统一分享弹层：预览 + 分享；导出数据在页面 ⋮ 里。
   Future<void> _openShareSheet() async {
     if (_shareSheetOpen) return;
+    HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
     setState(() => _shareSheetOpen = true);
     try {

@@ -9,6 +9,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../services/haptics.dart';
 import '../../theme/m3e_context.dart';
 import '../app_search_bar.dart';
 import '../source_filter_chips.dart';
@@ -143,7 +144,12 @@ class SourceSwapNotice extends StatelessWidget {
             variant: M3EIconButtonVariant.standard,
             icon: const Icon(Icons.refresh_rounded),
             semanticLabel: l10n.retry,
-            onPressed: onRetry,
+            onPressed: onRetry == null
+                ? null
+                : () {
+                    HapticsService.lightImpact();
+                    onRetry!();
+                  },
           ),
         ],
       ),

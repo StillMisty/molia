@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
+import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'ai_dj_shared.dart';
 
@@ -81,12 +82,22 @@ class _AiDjFeedbackDialog extends ConsumerWidget {
                               label:
                                   '${l10n.aiDjNotInterested} · '
                                   '${item.source.label}',
-                              onDeleted: () => unawaited(
-                                controller.undoNotInterested(item.track.id.uri),
-                              ),
-                              onPressed: () => unawaited(
-                                controller.undoNotInterested(item.track.id.uri),
-                              ),
+                              onDeleted: () {
+                                HapticsService.lightImpact();
+                                unawaited(
+                                  controller.undoNotInterested(
+                                    item.track.id.uri,
+                                  ),
+                                );
+                              },
+                              onPressed: () {
+                                HapticsService.lightImpact();
+                                unawaited(
+                                  controller.undoNotInterested(
+                                    item.track.id.uri,
+                                  ),
+                                );
+                              },
                             ),
                           for (final label in round.skipped.take(10))
                             M3EChip(
@@ -126,8 +137,10 @@ class _AiDjFeedbackDialog extends ConsumerWidget {
                               key: Key('aiDjSeed_$seed'),
                               type: M3EChipType.input,
                               label: l10n.aiDjSeedLabel(seed),
-                              onDeleted: () =>
-                                  unawaited(controller.removeSeed(seed)),
+                              onDeleted: () {
+                                HapticsService.lightImpact();
+                                unawaited(controller.removeSeed(seed));
+                              },
                             ),
                         ]),
                         const SizedBox(height: 4),
@@ -155,7 +168,10 @@ class _AiDjFeedbackDialog extends ConsumerWidget {
         if (hasAny)
           M3EButton.text(
             key: const Key('aiDjClearMemoryButton'),
-            onPressed: () => unawaited(onClearMemory()),
+            onPressed: () {
+              HapticsService.lightImpact();
+              unawaited(onClearMemory());
+            },
             child: Text(l10n.aiDjClearMemory),
           ),
         M3EButton.text(

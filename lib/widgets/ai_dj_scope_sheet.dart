@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/models/ai_dj.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
+import '../services/haptics.dart';
 import 'responsive.dart';
 import 'ai_dj_shared.dart';
 import 'settings/settings_tiles.dart';
@@ -107,7 +108,10 @@ Future<bool> _confirmScope(
         ),
         M3EButton.filled(
           key: Key('aiDjScopeConfirm_${section.storageValue}'),
-          onPressed: () => navigator.pop(true),
+          onPressed: () {
+            HapticsService.lightImpact();
+            navigator.pop(true);
+          },
           child: Text(l10n.save),
         ),
       ],

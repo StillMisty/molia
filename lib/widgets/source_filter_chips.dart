@@ -8,6 +8,7 @@ library;
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/haptics.dart';
 import '../theme/motion_policy.dart';
 
 /// 一个来源筛选选项；[key] 为空串 = 「全部」。
@@ -137,7 +138,12 @@ class _SourceFilterChipsState extends State<SourceFilterChips> {
                   type: M3EChipType.filter,
                   selected: widget.selectedKey.isEmpty,
                   onPressed: widget.enabled
-                      ? () => widget.onSelected('')
+                      ? () {
+                          if (widget.selectedKey.isNotEmpty) {
+                            HapticsService.selectionClick();
+                          }
+                          widget.onSelected('');
+                        }
                       : null,
                 ),
               ),
@@ -153,7 +159,12 @@ class _SourceFilterChipsState extends State<SourceFilterChips> {
                     type: M3EChipType.filter,
                     selected: widget.selectedKey == option.key,
                     onPressed: widget.enabled
-                        ? () => widget.onSelected(option.key)
+                        ? () {
+                            if (widget.selectedKey != option.key) {
+                              HapticsService.selectionClick();
+                            }
+                            widget.onSelected(option.key);
+                          }
                         : null,
                   ),
                 ),

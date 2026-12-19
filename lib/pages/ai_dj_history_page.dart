@@ -15,6 +15,7 @@ import '../domain/models/ai_dj.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
+import '../services/haptics.dart';
 import '../services/notification_service.dart';
 import '../theme/m3e_context.dart';
 import '../widgets/ai_dj_shared.dart';
@@ -41,6 +42,7 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
   AiDjProvider get _controller => ref.read(aiDjControllerProvider);
 
   Future<void> _toggle(String id) async {
+    HapticsService.selectionClick();
     if (_expanded.contains(id)) {
       setState(() => _expanded.remove(id));
       return;
@@ -73,6 +75,7 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
 
   /// 删除单批前先确认：历史页删除不可撤销，误触会丢整批记录。
   Future<void> _deleteBatch(AiDjHistoryEntry entry) async {
+    HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
     final navigator = Navigator.of(context, rootNavigator: true);
     final confirmed = await M3EDialog.show<bool>(
@@ -106,6 +109,7 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
   }
 
   Future<void> _clearHistory() async {
+    HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
     final navigator = Navigator.of(context, rootNavigator: true);
     final confirmed = await M3EDialog.show<bool>(
@@ -294,7 +298,9 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
                     // 命令式动作：按下即分发，不保留选中态。
                     selectedIndex: null,
                     onSelectedIndexChanged: (index) {
-                      if (index != null) handlers[index]();
+                      if (index == null) return;
+                      HapticsService.lightImpact();
+                      handlers[index]();
                     },
                   ),
                 ),
@@ -344,7 +350,10 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
                     key: Key('aiDjHistoryRetry_${entry.id}'),
                     onPressed: state.isBusy
                         ? null
-                        : () => unawaited(_loadBatch(entry.id)),
+                        : () {
+                            HapticsService.lightImpact();
+                            unawaited(_loadBatch(entry.id));
+                          },
                     child: Text(l10n.retry),
                   ),
                 ],
@@ -357,12 +366,15 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
                     position: calculateCardPosition(index, batch.items.length),
                     onPressed: state.queueBusy
                         ? null
-                        : () => unawaited(
-                            _controller.playHistoryBatch(
-                              entry.id,
-                              startIndex: index,
-                            ),
-                          ),
+                        : () {
+                            HapticsService.lightImpact();
+                            unawaited(
+                              _controller.playHistoryBatch(
+                                entry.id,
+                                startIndex: index,
+                              ),
+                            );
+                          },
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 6,

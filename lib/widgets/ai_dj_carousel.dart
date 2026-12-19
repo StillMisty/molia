@@ -35,6 +35,7 @@ import '../pages/ai_dj_page.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
 import '../services/ai/ai_generation_executor.dart';
+import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'responsive.dart';
 import 'ai_dj_shared.dart';
@@ -195,7 +196,10 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
               ),
               M3EButton.text(
                 key: const Key('aiDjManageButton'),
-                onPressed: () => _openPage(context),
+                onPressed: () {
+                  HapticsService.lightImpact();
+                  _openPage(context);
+                },
                 child: Text(l10n.aiDjViewAll),
               ),
             ],
@@ -303,7 +307,10 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
         variant: M3ECardVariant.filled,
         color: scheme.surfaceContainerHigh,
         padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-        onPressed: onTap,
+        onPressed: () {
+          HapticsService.lightImpact();
+          onTap();
+        },
         child: Row(
           children: [
             Icon(icon, size: 22, color: scheme.tertiary),
@@ -436,6 +443,7 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
           onTap: () {
             final controller = ref.read(maybeAiDjControllerProvider);
             if (controller == null) return;
+            HapticsService.lightImpact();
             unawaited(controller.playRecommendation(i));
             // 点中的卡滚到焦点位：拖动/滚轮之后焦点未必在它身上，
             // 信息区也就跟着焦点落到这首上。
@@ -461,6 +469,7 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
         onTap: () {
           final controller = ref.read(maybeAiDjControllerProvider);
           if (controller == null) return;
+          HapticsService.lightImpact();
           unawaited(controller.refreshRecommendations());
         },
       ),

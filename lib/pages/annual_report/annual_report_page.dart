@@ -19,6 +19,7 @@ import '../../domain/ports/source_registry.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/annual_report_provider.dart';
 import '../../providers/app_providers.dart';
+import '../../services/haptics.dart';
 import '../../services/notification_service.dart';
 import '../../theme/m3e_context.dart';
 import '../../widgets/clamped_menu.dart';
@@ -135,7 +136,10 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
         ),
       ),
       onSelected: (value) {
-        if (value is int) unawaited(provider.selectYear(value));
+        if (value is int && value != provider.selectedYear) {
+          HapticsService.selectionClick();
+          unawaited(provider.selectYear(value));
+        }
       },
       entries: [
         for (final year in provider.years)
@@ -265,6 +269,7 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
 
   Future<void> _playTopTracks(AnnualReport report, int index) async {
     if (report.topTracks.isEmpty) return;
+    HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
     final library = ref.read(libraryControllerProvider);
     final playback = ref.read(playbackControllerProvider);
@@ -289,6 +294,7 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
 
   Future<void> _savePlaylist(BuildContext context, AnnualReport report) async {
     if (report.topTracks.isEmpty || _savingPlaylist) return;
+    HapticsService.lightImpact();
     setState(() => _savingPlaylist = true);
     final l10n = AppLocalizations.of(context)!;
     final NotificationService? notifications = ref.read(
@@ -321,6 +327,7 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
   Future<void> _openShareSheet(AnnualReportProvider provider) async {
     final report = provider.report;
     if (report == null || !report.hasData || _shareSheetOpen) return;
+    HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
     setState(() => _shareSheetOpen = true);
     try {
