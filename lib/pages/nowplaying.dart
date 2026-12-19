@@ -168,18 +168,20 @@ class _NowPlayingState extends State<NowPlaying>
   /// 缓存页面对应的内容顶部留白（圆点浮层 / 紧凑内容态）。
   double? _cachedPagesTopPadding;
 
+  /// 缓存页面对应的内容紧凑档（小窗只显示播放器 / 紧凑矮窗口）。
+  bool? _cachedPagesCompact;
+
   /// 上一次判定过的宽版式结果（null = 尚未判定）。
   bool? _cachedUsesWideLayout;
 
-  /// 紧凑矮窗口单栏播放页（宽 < 600 且高 < 480，且具备收起能力）。
-  ///
-  /// 布局期写入：手势 / 控制器请求消费时读取，避免异步回调拿到旧版式。
-  bool _compactShort = false;
+  /// 内容页是否使用紧凑歌词度量（小窗聚焦态展开出的内容，含高度不矮的
+  /// 窄窗口；与 `isCompactShort` 解耦）。
+  bool _currentCompactContent = false;
 
-  /// 紧凑矮窗口内容页尚未挂载时记下的目标页：挂载首帧后 jumpToPage。
-  int? _compactPendingPage;
-  bool _compactPageJumpScheduled = false;
-  int _compactPageJumpAttempts = 0;
+  /// 内容页尚未挂载时记下的目标页：挂载首帧后 jumpToPage。
+  int? _pendingPageJump;
+  bool _pageJumpScheduled = false;
+  int _pageJumpAttempts = 0;
 
   /// 当前版式下内容页的顶部留白（见 [_buildPages] 缓存键）。
   double _currentPageTopPadding = _dotsBandHeight + 2;
@@ -248,11 +250,13 @@ class _NowPlayingState extends State<NowPlaying>
   List<PageData> _buildPages(BuildContext context, {required bool wide}) {
     if (_cachedPages != null &&
         _cachedPagesWide == wide &&
-        _cachedPagesTopPadding == _currentPageTopPadding) {
+        _cachedPagesTopPadding == _currentPageTopPadding &&
+        _cachedPagesCompact == _currentCompactContent) {
       return _cachedPages!;
     }
     _cachedPagesWide = wide;
     _cachedPagesTopPadding = _currentPageTopPadding;
+    _cachedPagesCompact = _currentCompactContent;
     final queueController = wide
         ? _wideQueueScrollController
         : _queueScrollController;
@@ -286,6 +290,7 @@ class _NowPlayingState extends State<NowPlaying>
           child: LyricsWidget(
             quickActionsEnabled: _isMini,
             controller: lyricsController,
+            compact: _currentCompactContent,
           ),
         ),
       ),
@@ -389,7 +394,7 @@ class _NowPlayingState extends State<NowPlaying>
   ///
   /// [wide] 与 [_buildTabPages] 同源：圆点标签页也读当前版式的页面缓存。
   /// [onActiveTap] 点击已激活圆点时触发（播放页 = 展开/收起切换）。
-  /// [onPageTap] / [selectedPage] 供紧凑矮窗口在内容页未挂载时接管点击与
+  /// [onPageTap] / [selectedPage] 供小窗聚焦态在内容页未挂载时接管点击与
   /// 选中态；默认保持原行为。
   Widget _buildDotsRow({
     VoidCallback? onActiveTap,
@@ -499,16 +504,19 @@ class _NowPlayingState extends State<NowPlaying>
       // setState 重建（_visibleTab 用 notifier 的原因）。
       child: ValueListenableBuilder<int>(
         valueListenable: _visibleTab,
-        builder: (context, visibleTab, _) => PageView(
-          controller: _pageController,
-          onPageChanged: _handleVisiblePageChanged,
-          children: _buildTabPages(
-            context,
-            shellVisible: shellVisible,
-            visibleTab: visibleTab,
-            wide: true,
-          ),
-        ),
+        builder: (context, visibleTab, _) {
+          if (_pendingPageJump != null) _schedulePendingPageJump();
+          return PageView(
+            controller: _pageController,
+            onPageChanged: _handleVisiblePageChanged,
+            children: _buildTabPages(
+              context,
+              shellVisible: shellVisible,
+              visibleTab: visibleTab,
+              wide: true,
+            ),
+          );
+        },
       ),
     );
     return Scaffold(
@@ -619,6 +627,7 @@ class _NowPlayingState extends State<NowPlaying>
     if (widget.desktopLayout && layout.isExpanded) {
       _desktopTabs = true;
       _miniCapable = false;
+      _currentCompactContent = false;
       _syncExpanded();
       _syncMiniCapable();
       return _buildDesktopLayout(context, shellVisible: shellVisible);
@@ -629,10 +638,10 @@ class _NowPlayingState extends State<NowPlaying>
     // 桌面骨架即使窗口落到单栏也没有顶栏播放条可承接收起态：始终按
     // 「不可收起」写回，避免收起成 0 高度后没有明确的展开入口。
     _miniCapable = !widget.desktopLayout && !usesWideLayout;
-    final bool compactShort =
-        _miniCapable && usesCompactShortNowPlayingLayout(layout);
-    _compactShort = compactShort;
-    // 紧凑矮窗口内容态与短横屏宽版式都没有圆点浮层压内容，顶部留白收紧。
+    if (usesWideLayout) {
+      _currentCompactContent = false;
+    }
+    // 紧凑内容态与短横屏宽版式都没有圆点浮层压内容，顶部留白收紧。
     _currentPageTopPadding = layout.isShortViewport
         ? nowPlayingCompactContentTopPadding
         : _dotsBandHeight + 2;
@@ -645,9 +654,6 @@ class _NowPlayingState extends State<NowPlaying>
         shellVisible: shellVisible,
         shortViewport: layout.isShortViewport,
       );
-    }
-    if (compactShort) {
-      return _buildCompactShortLayout(context, shellVisible: shellVisible);
     }
     return _buildSinglePane(context, shellVisible: shellVisible);
   }

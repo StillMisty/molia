@@ -35,11 +35,16 @@ class LyricsWidget extends ConsumerStatefulWidget {
     super.key,
     this.quickActionsEnabled = true,
     this.controller,
+    this.compact = false,
   });
 
   /// 是否显示歌词快捷操作栏：播放页收起态（歌词区展开）传 true；
   /// 展开态操作栏会与底部控制区重叠，传 false 隐藏。
   final bool quickActionsEnabled;
+
+  /// 播放器的小窗聚焦态（默认只显示播放器、点圆点展开内容）：此时即使窗口
+  /// 高度不矮（未命中 `isCompactShort`），内容页仍使用紧凑歌词度量。
+  final bool compact;
 
   /// 外部滚动控制器：宿主用来判断歌词是否已滚到顶部（「到顶继续下拉」
   /// 切换播放器）。为空时自建并自行释放。
@@ -257,6 +262,7 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
       layout: AdaptiveLayoutScope.of(context),
       wideLayout: wideLyricLayout,
       textScaler: MediaQuery.textScalerOf(context),
+      forceCompact: widget.compact,
     );
 
     // 可见性门控：隐藏页（壳层不在前台，或播放页停在队列 / 信息 tab）不再

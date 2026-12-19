@@ -7,7 +7,9 @@ library;
 
 import 'dart:math' as math;
 
-import 'adaptive_layout.dart';
+import 'package:flutter/widgets.dart' show TextScaler;
+
+import 'cover_deck_metrics.dart';
 
 /// 左播放器栏的宽度上限：窗口足够宽时保持现状。
 const double desktopPlayerColumnMaxWidth = 480;
@@ -31,14 +33,96 @@ double desktopNowPlayingPlayerWidth(double contentWidth) {
   return preferred.clamp(0.0, contentWidth).toDouble();
 }
 
-/// 紧凑矮窗口单栏播放页：宽 < 600 且高 < 480。
-bool usesCompactShortNowPlayingLayout(AdaptiveLayout layout) =>
-    layout.isCompactShort;
+/// 播放页进度排预留高度（与 `widgets/player.dart` 的版式共用，避免判定
+/// 与真实布局各维护一套数字）：标题单行 + 进度滑杆盒 + 条下方时间行 + 间距。
+const double nowPlayingPlayerTextSectionHeight = 38;
+const double nowPlayingPlayerCompactTextSectionHeight = 28;
+const double nowPlayingSeekSectionHeight = 46;
+const double nowPlayingPlayerSectionsGap = 14;
+const double nowPlayingPlayerCompactSectionsGap = 16;
 
-/// 紧凑矮窗口底部圆点条的固定高度（28–32 档，两种状态同位置）。
+/// 播放器标题 / 进度排的纵向预留（随系统字号缩放）。
+double nowPlayingPlayerReservedHeight({
+  required bool compact,
+  required TextScaler textScaler,
+}) {
+  final double textHeight = compact
+      ? nowPlayingPlayerCompactTextSectionHeight
+      : nowPlayingPlayerTextSectionHeight;
+  final double gap = compact
+      ? nowPlayingPlayerCompactSectionsGap
+      : nowPlayingPlayerSectionsGap;
+  return textScaler.scale(textHeight) +
+      (nowPlayingSeekSectionHeight - 18) +
+      textScaler.scale(18) +
+      gap;
+}
+
+/// 单栏播放页默认只显示播放器的内容区下限（1.0 字号档）。
+///
+/// 约等于紧凑歌词区同时容纳当前行 + 翻译 + 一行邻句，或队列 3 行；随系统
+/// 字号等比放大。剩余内容高度低于它时，播放页默认收进「只显示播放器」，
+/// 点圆点再展开内容。
+const double nowPlayingMinComfortableContentHeight = 220;
+
+/// 单栏分栏版式下留给内容区（歌词 / 队列 / 信息）的实际高度。
+///
+/// 播放器按当前宽度、字号的自然高度（封面 + 标题/进度预留）与单栏高度预算
+/// 取小者，再把剩余高度交给内容区。纯函数：判定只依赖屏幕尺寸与字号。
+double nowPlayingSplitContentHeight({
+  required double bodyWidth,
+  required double bodyHeight,
+  required TextScaler textScaler,
+}) {
+  if (!bodyWidth.isFinite ||
+      !bodyHeight.isFinite ||
+      bodyWidth <= 0 ||
+      bodyHeight <= 0) {
+    return 0;
+  }
+  final metrics = coverDeckMetricsFor(
+    availableWidth: bodyWidth,
+    availableHeight: double.infinity,
+  );
+  final naturalPlayerHeight =
+      metrics.artDimension * coverDeckVerticalFactor +
+      nowPlayingPlayerReservedHeight(compact: false, textScaler: textScaler);
+  final budget = nowPlayingSinglePaneBudget(bodyHeight);
+  final playerHeight = math.min(naturalPlayerHeight, budget.playerMaxHeight);
+  return math.max(0.0, bodyHeight - playerHeight);
+}
+
+/// 单栏播放页是否进入「默认只显示播放器」的小窗态。
+///
+/// 以正文可用尺寸计算：分栏版式留给内容区的高度不足
+/// [nowPlayingMinComfortableContentHeight]（随字号放大）时返回 true。
+/// 普通全屏竖屏手机剩余高度充足，仍保持「播放器 + 下方内容」。
+bool usesPlayerOnlyNowPlayingLayout({
+  required double bodyWidth,
+  required double bodyHeight,
+  required TextScaler textScaler,
+}) {
+  if (!bodyWidth.isFinite ||
+      !bodyHeight.isFinite ||
+      bodyWidth <= 0 ||
+      bodyHeight <= 0) {
+    return false;
+  }
+  final threshold =
+      nowPlayingMinComfortableContentHeight *
+      math.max(1.0, textScaler.scale(1.0));
+  return nowPlayingSplitContentHeight(
+        bodyWidth: bodyWidth,
+        bodyHeight: bodyHeight,
+        textScaler: textScaler,
+      ) <
+      threshold;
+}
+
+/// 小窗聚焦态底部圆点条的固定高度（28–32 档，两种状态同位置）。
 const double nowPlayingCompactDotsFooterHeight = 32;
 
-/// 紧凑矮窗口 / 短横屏内容区顶部留白：圆点不浮在内容上，收紧为 8。
+/// 小窗聚焦态 / 短横屏内容区顶部留白：圆点不浮在内容上，收紧为 8。
 const double nowPlayingCompactContentTopPadding = 8;
 
 /// 短横屏宽版式右栏顶部独立圆点条高度（不再作为浮层压住内容）。

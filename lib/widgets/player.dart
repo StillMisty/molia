@@ -11,6 +11,7 @@ import '../providers/app_providers.dart';
 import '../providers/playback_provider.dart';
 import 'adaptive_layout.dart';
 import 'cover_deck_metrics.dart';
+import 'now_playing_layout_metrics.dart';
 import 'now_playing_summary.dart';
 import 'playback_cover_decode.dart';
 import 'playback_transport.dart';
@@ -73,28 +74,16 @@ class Player extends ConsumerStatefulWidget {
 class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
   Track? _lastTrack;
 
-  // 标题单行 38、进度排 46（滑杆盒 32 + 时间行 2+16 的溢出绘制 + 余量）、
-  // 两者间距 14。紧凑档标题降一档（24 行高）后同步收紧预留，把高度让给封面。
-  static const double _textSectionHeight = 38;
-  static const double _compactTextSectionHeight = 28;
-  static const double _seekSectionHeight = 46;
-  static const double _sectionsGap = 14;
-  static const double _compactSectionsGap = 16;
-
   /// 标题 / 进度排预留高度：1.0 字号档 = 98，随 `textScaler` 放大文字段。
   ///
   /// 小屏完整播放器用「可用高 − 预留」反推封面；预留不跟字号时，200% 字号
   /// 会把进度排挤出列（实测 480 宽桌面列溢出 14px）。滑杆盒是固定几何，
-  /// 只放大标题行与时间行。
-  double _sectionsReservedHeightFor(BuildContext context) {
-    final scaler = MediaQuery.textScalerOf(context);
-    return scaler.scale(
-          widget.compact ? _compactTextSectionHeight : _textSectionHeight,
-        ) +
-        (_seekSectionHeight - 18) +
-        scaler.scale(18) +
-        (widget.compact ? _compactSectionsGap : _sectionsGap);
-  }
+  /// 只放大标题行与时间行。公式与单栏小窗判定共用，避免两处漂移。
+  double _sectionsReservedHeightFor(BuildContext context) =>
+      nowPlayingPlayerReservedHeight(
+        compact: widget.compact,
+        textScaler: MediaQuery.textScalerOf(context),
+      );
 
   /// 播放器内容的横向内边距：标题/专辑/进度排与封面区同一留白。
   ///
@@ -546,7 +535,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
           availableHeight: _largeScreenDeckAvailableHeight(
             constraints.maxHeight,
             textSectionFixedHeight +
-                _seekSectionHeight +
+                nowPlayingSeekSectionHeight +
                 spacingBelowArt +
                 desktopExtrasHeight,
             deckMargin,

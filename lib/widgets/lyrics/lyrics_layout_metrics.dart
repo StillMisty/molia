@@ -90,8 +90,9 @@ class LyricsLayoutMetrics {
     required AdaptiveLayout layout,
     required bool wideLayout,
     required TextScaler textScaler,
+    bool forceCompact = false,
   }) {
-    final bool compactShort = layout.isCompactShort;
+    final bool compactShort = forceCompact || layout.isCompactShort;
     final double scale = textScaler.scale(1.0);
     if (compactShort) {
       return LyricsLayoutMetrics(

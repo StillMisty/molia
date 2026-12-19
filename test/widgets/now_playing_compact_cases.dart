@@ -1,4 +1,4 @@
-/// 播放页紧凑矮窗口 / 短横屏 / 歌词度量回归。
+/// 播放页小窗聚焦态 / 短横屏 / 歌词度量回归。
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -198,25 +198,108 @@ void main() {
       expect(invalid.contentMinHeight, 0);
     });
 
-    test('紧凑矮窗口判据：compact 且短视口', () {
+    test('单栏小窗判定：按剩余内容高度与字号计算，不是固定窗口高度', () {
+      const linear = TextScaler.linear(1);
+
+      // 普通全屏竖屏手机 360×800（正文约 654 高）：剩余约 302，保持分栏。
       expect(
-        usesCompactShortNowPlayingLayout(AdaptiveLayout.fromSize(222, 350)),
-        isTrue,
+        nowPlayingSplitContentHeight(
+          bodyWidth: 360,
+          bodyHeight: 654,
+          textScaler: linear,
+        ),
+        closeTo(301.6, 0.05),
       );
       expect(
-        usesCompactShortNowPlayingLayout(AdaptiveLayout.fromSize(480, 400)),
-        isTrue,
+        usesPlayerOnlyNowPlayingLayout(
+          bodyWidth: 360,
+          bodyHeight: 654,
+          textScaler: linear,
+        ),
+        isFalse,
+      );
+
+      // 截图类窄高小窗：宽度够窄、高度超过 480，但播放器占完后只剩约 129。
+      expect(
+        nowPlayingSplitContentHeight(
+          bodyWidth: 395,
+          bodyHeight: 430,
+          textScaler: linear,
+        ),
+        closeTo(129, 0.05),
       );
       expect(
-        usesCompactShortNowPlayingLayout(AdaptiveLayout.fromSize(600, 400)),
+        usesPlayerOnlyNowPlayingLayout(
+          bodyWidth: 395,
+          bodyHeight: 430,
+          textScaler: linear,
+        ),
+        isTrue,
+      );
+
+      // 360×640 小屏竖屏：正文约 494，剩余约 148 → 小窗聚焦态。
+      expect(
+        usesPlayerOnlyNowPlayingLayout(
+          bodyWidth: 360,
+          bodyHeight: 494,
+          textScaler: linear,
+        ),
+        isTrue,
+      );
+
+      // 222×350 紧凑矮窗正文约 238：剩余 120 → 仍命中（与旧行为兼容）。
+      expect(
+        nowPlayingSplitContentHeight(
+          bodyWidth: 222,
+          bodyHeight: 238,
+          textScaler: linear,
+        ),
+        closeTo(120, 0.05),
+      );
+      expect(
+        usesPlayerOnlyNowPlayingLayout(
+          bodyWidth: 222,
+          bodyHeight: 238,
+          textScaler: linear,
+        ),
+        isTrue,
+      );
+
+      // 839×900 medium 单栏：正文约 834，剩余约 250 → 保持分栏。
+      expect(
+        usesPlayerOnlyNowPlayingLayout(
+          bodyWidth: 839,
+          bodyHeight: 834,
+          textScaler: linear,
+        ),
+        isFalse,
+      );
+
+      // 同尺寸下 200% 字号：内容下限翻倍到 440，剩余约 246 → 聚焦播放器。
+      expect(
+        usesPlayerOnlyNowPlayingLayout(
+          bodyWidth: 360,
+          bodyHeight: 654,
+          textScaler: const TextScaler.linear(2),
+        ),
+        isTrue,
+      );
+
+      // 无效约束不算小窗。
+      expect(
+        usesPlayerOnlyNowPlayingLayout(
+          bodyWidth: 0,
+          bodyHeight: 654,
+          textScaler: linear,
+        ),
         isFalse,
       );
       expect(
-        usesCompactShortNowPlayingLayout(AdaptiveLayout.fromSize(222, 500)),
-        isFalse,
-      );
-      expect(
-        usesCompactShortNowPlayingLayout(AdaptiveLayout.fromSize(800, 360)),
+        usesPlayerOnlyNowPlayingLayout(
+          bodyWidth: 360,
+          bodyHeight: double.infinity,
+          textScaler: linear,
+        ),
         isFalse,
       );
     });
@@ -282,6 +365,24 @@ void main() {
       expect(compact.quickActionsMargin, 12);
       expect(compact.topAnchorCurrentLine, isTrue);
       expect(compact.anchorTopInset, 16);
+
+      // 窄高小窗（高 ≥ 480）默认度量仍按普通窄栏；小窗聚焦态展开内容时
+      // 由播放页强制紧凑档。
+      final tallNarrow = LyricsLayoutMetrics.resolve(
+        layout: AdaptiveLayout.fromSize(360, 560),
+        wideLayout: false,
+        textScaler: TextScaler.noScaling,
+      );
+      expect(tallNarrow.fontSize, 22);
+      final forcedCompact = LyricsLayoutMetrics.resolve(
+        layout: AdaptiveLayout.fromSize(360, 560),
+        wideLayout: false,
+        textScaler: TextScaler.noScaling,
+        forceCompact: true,
+      );
+      expect(forcedCompact.fontSize, 18.5);
+      expect(forcedCompact.horizontalPadding, 16);
+      expect(forcedCompact.listTopPadding, 8);
     });
 
     test('短视口锚点贴顶，尾部留白按 (1 - 锚点) 反推', () {
@@ -308,7 +409,7 @@ void main() {
     });
   });
 
-  group('紧凑矮窗口只显示播放器', () {
+  group('小窗聚焦态只显示播放器', () {
     testWidgets('222×350 默认只挂播放器与圆点 footer，不挂内容页', (tester) async {
       await pumpShellOnPlayer(tester, size: const Size(222, 350));
 
@@ -352,6 +453,56 @@ void main() {
             .left,
         closeTo(16, 0.5),
       );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('360×560 窄高小窗：高度超过 480 也默认只显示播放器，点圆点展开内容', (tester) async {
+      await pumpShellOnPlayer(tester, size: const Size(360, 560));
+
+      expect(find.byKey(const Key('singlePaneNowPlaying')), findsOneWidget);
+      expect(inNowPlaying(find.byType(PageView)), findsNothing);
+      expect(
+        inNowPlaying(find.byKey(const Key('nowPlayingLyricsPage'))),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('compactNowPlayingDotsFooter')),
+        findsOneWidget,
+      );
+      expect(tester.getSize(find.byType(Player)).height, greaterThan(120));
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(dotFinder(1));
+      await pumpFrames(tester, frames: 180);
+      expect(tester.takeException(), isNull);
+      expect(inNowPlaying(find.byType(PageView)), findsOneWidget);
+      expect(
+        inNowPlaying(find.byKey(const Key('nowPlayingLyricsPage'))),
+        findsOneWidget,
+      );
+      expect(tester.getSize(find.byType(Player)).height, closeTo(0, 1));
+
+      await tester.tap(dotFinder(1));
+      await pumpFrames(tester, frames: 180);
+      expect(tester.takeException(), isNull);
+      expect(inNowPlaying(find.byType(PageView)), findsNothing);
+      expect(tester.getSize(find.byType(Player)).height, greaterThan(0));
+    });
+
+    testWidgets('360×800 常规竖屏：剩余高度充足，保持播放器 + 下方歌词', (tester) async {
+      await pumpShellOnPlayer(tester, size: const Size(360, 800));
+
+      expect(find.byKey(const Key('singlePaneNowPlaying')), findsOneWidget);
+      expect(inNowPlaying(find.byType(PageView)), findsOneWidget);
+      expect(
+        inNowPlaying(find.byKey(const Key('nowPlayingLyricsPage'))),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('compactNowPlayingDotsFooter')),
+        findsNothing,
+      );
+      expect(tester.getSize(find.byType(Player)).height, greaterThan(0));
       expect(tester.takeException(), isNull);
     });
 

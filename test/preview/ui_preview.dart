@@ -174,6 +174,7 @@ void main() {
   for (final (label, size) in const [
     ('landscape-800x360', Size(800, 360)),
     ('compact-230x360', Size(230, 360)),
+    ('narrow-360x560', Size(360, 560)),
   ]) {
     testWidgets('UI 预览 $label', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
