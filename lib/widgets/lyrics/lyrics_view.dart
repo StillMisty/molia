@@ -16,9 +16,9 @@ import '../../providers/lyrics_provider.dart';
 import '../../services/haptics.dart';
 import '../../services/lyrics_display/lyric_timing_policy.dart';
 import '../../theme/motion_policy.dart';
+import '../adaptive_layout.dart';
 import '../responsive.dart';
 import '../lyrics_display_settings_action.dart';
-import '../lyrics_scroll_policy.dart';
 import '../lyrics_selection_page.dart';
 import '../lyrics_source_search_view.dart';
 import '../lyrics_view_session.dart';
@@ -26,6 +26,7 @@ import '../playback_selectors.dart';
 import '../scroll_edge_fade.dart';
 import '../shell_page_visibility.dart';
 import 'lyrics_controls.dart';
+import 'lyrics_layout_metrics.dart';
 import 'lyrics_line_tile.dart';
 import 'lyrics_scroll.dart';
 
@@ -53,11 +54,9 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
         AutomaticKeepAliveClientMixin<LyricsWidget>,
         SingleTickerProviderStateMixin
     implements LyricsViewHost {
-  /// 快捷操作栏：M3EFabMenu 浮动 FAB 的屏边距。
-  static const double _quickActionsScreenOffset = 16;
-
-  /// 快捷操作栏 FAB 容器尺寸（M3EFabSize.regular = 56dp，与展开态关闭键一致）。
-  static const double _quickActionsFabSize = 56;
+  /// 当前版式度量：build 期按 AdaptiveLayout / textScaler 解析，列表、行与
+  /// 滚动回调共用同一份（初值仅兜底首次布局前的调用）。
+  LyricsLayoutMetrics _metrics = LyricsLayoutMetrics.defaultNarrow;
 
   /// 当前曲目的会话状态（曲目变化由组合根经 `ensureForTrack` 推进）。
   LyricsState _session = LyricsState.idle;
@@ -116,6 +115,7 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
       bottomOverlay: _bottomOverlay,
       canScheduleWork: () => mounted && _active,
       onScrollableChanged: _viewSession.setScrollable,
+      layoutMetrics: () => _metrics,
     );
     // 快捷操作栏初始态与宿主传入的可见性一致（收起态歌词区才展开操作栏）。
     _quickActionsExpanded = widget.quickActionsEnabled;
@@ -180,14 +180,16 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
 
   /// 顶栏遮挡：渐隐带 + 系统状态栏。
   double _topOverlay() =>
-      kTopFadeBandHeight + MediaQuery.paddingOf(context).top;
+      _metrics.topFadeHeight + MediaQuery.paddingOf(context).top;
 
   /// 底栏遮挡：快捷操作栏（FAB menu 的 FAB）可见时 = 屏边距 + FAB 尺寸
   /// + 底部安全区；隐藏时为 0。
   double _bottomOverlay() {
     if (!_viewSession.state.quickActionsBarVisible) return 0.0;
     final padding = MediaQuery.paddingOf(context);
-    return padding.bottom + _quickActionsScreenOffset + _quickActionsFabSize;
+    return padding.bottom +
+        _metrics.quickActionsMargin +
+        _metrics.quickActionsSize;
   }
 
   /// 快捷操作栏显隐：条件变化才起弹簧（建期调用安全，弹簧在下一帧才改值）。
@@ -245,6 +247,17 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
     _session = ref.watch(lyricsProvider);
     final l10n = AppLocalizations.of(context)!;
     final playback = ref.read(playbackControllerProvider);
+
+    // 版式度量由 AdaptiveLayout 与 textScaler 派生：同一次 build 解析一次，
+    // 列表、行、渐隐、FAB 与滚动几何共用。
+    final bool wideLyricLayout = context
+        .layoutType(ResponsivePageType.detail)
+        .preferTwoPane;
+    _metrics = LyricsLayoutMetrics.resolve(
+      layout: AdaptiveLayoutScope.of(context),
+      wideLayout: wideLyricLayout,
+      textScaler: MediaQuery.textScalerOf(context),
+    );
 
     // 可见性门控：隐藏页（壳层不在前台，或播放页停在队列 / 信息 tab）不再
     // 订阅进度、不自动滚动、不跑快捷操作弹簧。nearest scope 已把「壳层可见
@@ -364,17 +377,17 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
                 1000.0,
               ), // 预建附近行，减少兜底跳转
               padding: EdgeInsets.only(
-                top: 80 + MediaQuery.paddingOf(context).top,
-                bottom: 40 + MediaQuery.paddingOf(context).bottom,
+                top:
+                    _metrics.listTopPadding + MediaQuery.paddingOf(context).top,
+                bottom:
+                    _metrics.listBottomPadding +
+                    MediaQuery.paddingOf(context).bottom,
               ),
               itemCount: _session.lines.length + 1,
               itemBuilder: (context, index) {
                 if (index == _session.lines.length) {
                   return SizedBox(height: _scroll.tailSpacePixels);
                 }
-                final bool isWideLyricLayout = context
-                    .layoutType(ResponsivePageType.detail)
-                    .preferTwoPane;
                 final line = _session.lines[index];
                 final bool lyricsSynced = _session.isSynced;
                 final bool isCurrentLine =
@@ -406,7 +419,7 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
                   isCurrentLine: isCurrentLine,
                   active: active,
                   copyMode: _viewSession.state.copyMode,
-                  wideLayout: isWideLyricLayout,
+                  metrics: _metrics,
                   showTranslation: showTranslation,
                   translation: lineTranslation,
                   showRoma: showRoma,
@@ -433,10 +446,12 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
               top: 0,
               left: 0,
               right: 0,
-              height: 40 + MediaQuery.paddingOf(context).top,
+              height:
+                  _metrics.topFadeHeight + MediaQuery.paddingOf(context).top,
               child: ScrollEdgeFade(
                 edge: FadeEdge.top,
-                extent: 40 + MediaQuery.paddingOf(context).top,
+                extent:
+                    _metrics.topFadeHeight + MediaQuery.paddingOf(context).top,
               ),
             ),
             // 底部渐隐：歌词行从右下快捷操作后面滚过时淡出，不是硬切。
@@ -446,10 +461,14 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
               left: 0,
               right: 0,
               bottom: 0,
-              height: 40 + MediaQuery.paddingOf(context).bottom,
+              height:
+                  _metrics.bottomFadeHeight +
+                  MediaQuery.paddingOf(context).bottom,
               child: ScrollEdgeFade(
                 edge: FadeEdge.bottom,
-                extent: 40 + MediaQuery.paddingOf(context).bottom,
+                extent:
+                    _metrics.bottomFadeHeight +
+                    MediaQuery.paddingOf(context).bottom,
               ),
             ),
             // 底部快捷操作栏：M3EFabMenu（底部右侧 FAB → 带文字 label 的
@@ -457,9 +476,9 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
             // IgnorePointer 让手势穿透到歌词滚动，不与「到顶继续下拉」
             // 切换播放器竞争。
             Positioned(
-              right: _quickActionsScreenOffset,
+              right: _metrics.quickActionsMargin,
               bottom:
-                  _quickActionsScreenOffset +
+                  _metrics.quickActionsMargin +
                   MediaQuery.paddingOf(context).bottom,
               child: IgnorePointer(
                 ignoring: !shouldShowQuickActions,
@@ -478,8 +497,8 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
                           offset: Offset(
                             0,
                             (1 - raw) *
-                                (2 * _quickActionsScreenOffset +
-                                    _quickActionsFabSize +
+                                (2 * _metrics.quickActionsMargin +
+                                    _metrics.quickActionsSize +
                                     MediaQuery.paddingOf(context).bottom),
                           ),
                           child: child,
@@ -490,7 +509,9 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
                       child: M3EFabMenu(
                         key: const Key('lyricsQuickActions'),
                         controller: _fabMenuController,
-                        size: M3EFabSize.regular,
+                        size: _metrics.quickActionsCompact
+                            ? M3EFabSize.small
+                            : M3EFabSize.regular,
                         // 右下角：胶囊自右缘生长、右边缘对齐，多项 label
                         // 长短不一时比左侧更整齐（也避开歌词左侧的阅读边）。
                         position: M3EFabMenuPosition.right,

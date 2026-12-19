@@ -18,8 +18,15 @@ double effectiveAlignment({
   required double topOverlay,
   required double bottomOverlay,
   required double upwardBias,
+  bool topAnchor = false,
+  double topAnchorInset = 0,
 }) {
   if (viewport <= 0) return (0.5 - upwardBias).clamp(0.0, 1.0);
+  if (topAnchor) {
+    // 短视口 / 紧凑矮窗口：主行文本顶边贴近顶栏渐隐下缘，优先保证当前行 +
+    // 翻译 / 罗马音完整可见，余量再给邻句。
+    return ((topOverlay + topAnchorInset) / viewport).clamp(0.0, 1.0);
+  }
   final visibleCenter = (topOverlay + (viewport - bottomOverlay)) / 2.0;
   final anchor = visibleCenter - viewport * upwardBias;
   return (anchor / viewport).clamp(0.0, 1.0);
@@ -32,13 +39,19 @@ double tailSpace({
   required double topOverlay,
   required double bottomOverlay,
   required double upwardBias,
+  bool topAnchor = false,
+  double topAnchorInset = 0,
 }) {
   if (viewport <= 0) return 400.0;
-  final visibleHeight = (viewport - topOverlay - bottomOverlay).clamp(
-    0.0,
-    viewport,
+  final alignment = effectiveAlignment(
+    viewport: viewport,
+    topOverlay: topOverlay,
+    bottomOverlay: bottomOverlay,
+    upwardBias: upwardBias,
+    topAnchor: topAnchor,
+    topAnchorInset: topAnchorInset,
   );
-  return (visibleHeight / 2.0) + bottomOverlay + viewport * upwardBias + 8.0;
+  return viewport * (1 - alignment) + 8.0;
 }
 
 /// 目标偏移夹取到可滚动范围。

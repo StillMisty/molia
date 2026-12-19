@@ -13,6 +13,9 @@ import 'playback_selectors.dart';
 import 'playing_indicator.dart';
 import 'row_extent.dart';
 import 'track_artwork.dart';
+import 'track_row_columns.dart';
+
+export 'track_row_columns.dart';
 
 /// 曲目行里的歌手链接（名字 + 点击回调；回调为空 = 纯文本）。
 ///
@@ -32,77 +35,6 @@ class TrackRowArtist {
 
   @override
   int get hashCode => Object.hash(name, onTap);
-}
-
-/// 宽屏表格的列宽规范（行与表头共用的唯一宽表）。
-///
-/// 为什么单独一层：列宽与「有没有播放时间列」必须行列两端同源——表头
-/// （`track_table_header.dart`）只接收本对象，两处各写一套宽表迟早错位。
-/// 列的有无是**整套表格**的决定（[timeWidth] = 0 即不显示），不是逐行的：
-/// 单行的空文案只让该格留空，否则同一表内行与行、行与表头都会左右错位。
-class TrackRowColumnSpec {
-  const TrackRowColumnSpec({
-    this.titleMaxWidth = 480,
-    this.artistWidth = 200,
-    this.albumWidth = 200,
-    this.timeWidth = 0,
-    this.durationWidth = 64,
-    this.minContentWidth = minWidth,
-  });
-
-  /// 标题列宽度上限：超宽内容区里标题不再无限拉长，右侧固定列仍贴行右缘
-  /// （表头列缘因此不用跟着重算）。
-  final double titleMaxWidth;
-
-  /// 艺术家列宽。
-  final double artistWidth;
-
-  /// 专辑列宽。
-  final double albumWidth;
-
-  /// 播放时间列宽；0 = 整套表格不显示该列（搜索结果 / 发现详情 / 收藏 /
-  /// 本地歌曲都没有这列）。
-  final double timeWidth;
-
-  /// 时长列宽。
-  final double durationWidth;
-
-  /// 本套列不把行撑溢出所需的最小内容宽（内容宽 = 窗口宽 − 实际栏宽，判据见
-  /// `DesktopLayout.tableColumnsFor`）：固定列 + 行内网格（封面位与各处列
-  /// 间距）+ 行表面内边距 + 页面横向留白（桌面档 24×2）。
-  /// 按当前页边距算：默认一档 44 + 5×12 + (200+200+64+56) + 32 + 48 = 704、
-  /// 历史档 44 + 6×12 + (180+180+120+64+56) + 32 + 48 = 796；两处都有测试
-  /// 钉住（改列宽或页边距必须同步核算，否则阈值处就横向溢出）。
-  /// 阈值取**保守值** 720 / 812（按更大的页边距推得），页边距收窄后余量
-  /// 只会更宽，不下调。
-  final double minContentWidth;
-
-  /// 整套表格是否显示播放时间列（仅播放历史为真）。
-  bool get hasTimeColumn => timeWidth > 0;
-
-  /// 默认一档（搜索结果 / 发现详情 / 收藏 / 本地歌曲）：歌手 / 专辑 200、
-  /// 时长 64，无播放时间列（收藏的蓝图列宽与本档同值）。
-  static const TrackRowColumnSpec standard = TrackRowColumnSpec();
-
-  /// 播放历史：多一列「播放时间」，歌手 / 专辑相应收窄，标题上限同步下调
-  /// （列宽总和按内容宽 1136 实测留得下）；固定列多一格，最小内容宽相应
-  /// 抬高，否则 720–812 的内容区里表头 / 行会横向溢出。
-  static const TrackRowColumnSpec history = TrackRowColumnSpec(
-    titleMaxWidth: 400,
-    artistWidth: 180,
-    albumWidth: 180,
-    timeWidth: 120,
-    minContentWidth: 812,
-  );
-
-  /// 默认一档规范生效的最小内容宽（内容宽 = 窗口宽 − 实际栏宽；判据见
-  /// `DesktopLayout.tableColumnsFor`）。
-  static const double minWidth = 720;
-
-  /// 表格模式行尾动作槽宽（⋮ 菜单 / 缓存标签 / 拖动把手都落在槽内）：
-  /// 行与表头共用同一宽度，列左缘只由列宽决定，不随行尾内容漂移。
-  /// 取值 56 = `TrackActionsMenu` 锚点（`M3EIconButton` md）的宽度。
-  static const double trailingSlotWidth = 56;
 }
 
 /// 一行曲目的展示数据（不可变）。
@@ -188,6 +120,7 @@ class TrackRowSurface {
   const TrackRowSurface({
     this.coverSize = TrackRow.defaultCoverSize,
     this.tableSpec,
+    this.dense = false,
     this.showCheckWhenSelected = true,
     this.showFocusRing = false,
     this.showFocusFill = false,
@@ -199,6 +132,17 @@ class TrackRowSurface {
   /// 表格列规范：非空 = 表格档；null = 双行档。
   final TrackRowColumnSpec? tableSpec;
 
+  /// 紧凑矮窗口的密集双行档（约 64dp、40dp 封面、12dp 卡片内边距）：
+  /// 只影响双行档，表格档仍按列规范排版。默认 false 保持原 72dp 双行。
+  final bool dense;
+
+  /// 紧凑双行档的度量：行高 / 封面 / 卡片内边距 / 槽间距集中在这里，
+  /// 行内渲染与 `CollectionTrackList` 的 itemExtent / 定位共用同一份。
+  static const double denseRowExtent = 64;
+  static const double denseCoverSize = 40;
+  static const double denseHorizontalPadding = 12;
+  static const double denseGap = 8;
+
   /// 多选态下把封面翻转为勾选图标；播放队列的选中行不需要。
   final bool showCheckWhenSelected;
 
@@ -207,14 +151,21 @@ class TrackRowSurface {
   final bool showFocusFill;
 
   bool get isTable => tableSpec != null;
+
+  /// 双行紧凑档是否生效（表格档优先，dense 不改变表格行高）。
+  bool get usesDenseRow => dense && !isTable;
+
+  /// 实际行内封面边长：紧凑双行固定 40，其余沿用调用方给的 [coverSize]。
+  double get resolvedCoverSize => usesDenseRow ? denseCoverSize : coverSize;
 }
 
 /// 固定行高的曲目行（队列 / 收藏 / 历史 / 发现详情 / 搜索结果共用）。
 ///
-/// 行高只有两档，取 M3E 列表 token（见 [extentOf]）：表格档单行 56（标题 +
-/// 独立列）、非表格档双行 72（标题 + 副标题），标题 / 列文案都单行省略；
-/// 列表据此传 `itemExtent` 预取高度（分段列表再加 [gapOf] 行距），滚动条
-/// 拇指尺寸与拖动定位精确。
+/// 行高有三档，取 M3E 列表 token（见 [extentOf]）：表格档单行 56（标题 +
+/// 独立列）、普通双行 72（标题 + 副标题）、紧凑双行 64（[TrackRowSurface.dense]，
+/// 标题 + 副标题并折叠行尾时长），标题 / 列文案都单行省略；列表据此传
+/// `itemExtent` 预取高度（分段列表再加 [gapOf] 行距），滚动条拇指尺寸与
+/// 拖动定位精确。
 ///
 /// 表面用共享的 [CardListSurface]（M3E 列表规范 + 弹簧 shape morph）；
 /// 为什么不用 `M3EListItem` / `M3EListRowSurface` 见 docs/pitfalls.md #20。
@@ -242,24 +193,34 @@ class TrackRow extends ConsumerWidget {
   static const double extent = 72;
 
   /// 固定行高（M3E 列表 token 作为最小值）：表格档是单行（标题 + 独立列），
-  /// 非表格档是双行（标题 + 副标题）。系统文字放大时按实际字阶行高增长，
-  /// 1.0× 下仍是 56 / 72。列表 `itemExtent` 用
-  /// [extentOf] + gapOf(context)。
-  static double extentOf(BuildContext context, {required bool tableColumns}) {
+  /// 普通双行 72，[TrackRowSurface.dense] 的紧凑双行 64；系统文字放大时按
+  /// 实际字阶行高增长。列表 `itemExtent` 用 `extentOf(context, surface:) +
+  /// gapOf(context)`，与行内 `SizedBox` 同源。
+  static double extentOf(
+    BuildContext context, {
+    bool? tableColumns,
+    TrackRowSurface? surface,
+  }) {
     final m3e = M3ETheme.of(context);
     final M3EListItemTheme item = m3e.listTheme.item;
     final type = m3e.typeScale;
+    final bool table = surface?.isTable ?? tableColumns ?? false;
+    final bool dense = surface?.usesDenseRow ?? false;
     return scaledRowExtentOf(
       context,
-      minExtent: tableColumns ? item.minHeight : item.twoLineHeight,
+      minExtent: table
+          ? item.minHeight
+          : dense
+          ? TrackRowSurface.denseRowExtent
+          : item.twoLineHeight,
       styles: [type.bodyLarge, type.bodyMedium],
-      stacked: !tableColumns,
+      stacked: !table,
     );
   }
 
   /// 行内封面默认边长（行内封面位 = 本值 + 列表 token 的槽间距）：
   /// 表头（`track_table_header.dart`）按同一常量复刻留白结构。
-  static const double defaultCoverSize = 44;
+  static const double defaultCoverSize = TrackRowColumnSpec.coverSlotWidth;
 
   /// 行数据：标题 / 歌手 / 封面 / 时长 / 身份 / 选中态。
   final TrackRowModel model;
@@ -293,9 +254,14 @@ class TrackRow extends ConsumerWidget {
     final M3EColorScheme scheme = m3e.colorScheme;
     final M3ETypeScale type = m3e.typeScale;
     // 行内网格与表头同源：槽间距与表面内边距都取 M3E 列表 token（默认
-    // 12 / 16），`track_table_header.dart` 用同一批值复刻留白结构。
+    // 12 / 16），紧凑双行档按 TrackRowSurface 的 dense 度量收紧；
+    // `track_table_header.dart` 用同一批值复刻留白结构。
     final M3EListItemTheme itemTheme = m3e.listTheme.item;
-    final double gap = itemTheme.gap;
+    final bool dense = surface.usesDenseRow;
+    final double gap = dense ? TrackRowSurface.denseGap : itemTheme.gap;
+    final double horizontalPadding = dense
+        ? TrackRowSurface.denseHorizontalPadding
+        : itemTheme.horizontalPadding;
     final bool selected = model.selected;
     final TrackId? trackId = model.trackId;
     // 当前曲目订阅只有这一份实现：行自己的 build 里逐行 select，只重建本行。
@@ -327,6 +293,9 @@ class TrackRow extends ConsumerWidget {
     ].join(', ');
     final String? durationLabel = durationText(model.durationMs);
     final String? trailingText = model.trailingText ?? durationLabel;
+    // 紧凑双行把时长 / 行尾元信息折进副标题（`歌手 · 4:06`），把行尾宽度
+    // 还给标题；普通双行仍保留独立行尾时长。
+    final String? denseMeta = dense ? trailingText : null;
 
     Widget row = CardListSurface(
       position: position,
@@ -336,9 +305,9 @@ class TrackRow extends ConsumerWidget {
       semanticLabel: semanticLabel,
       showFocusRing: surface.showFocusRing,
       showFocusFill: surface.showFocusFill,
-      padding: EdgeInsets.symmetric(horizontal: itemTheme.horizontalPadding),
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       child: SizedBox(
-        height: TrackRow.extentOf(context, tableColumns: tableSpec != null),
+        height: TrackRow.extentOf(context, surface: surface),
         child: LayoutBuilder(
           builder: (context, constraints) => Row(
             children: [
@@ -353,6 +322,7 @@ class TrackRow extends ConsumerWidget {
                         artistLinks: artistLinks,
                         isCurrent: isCurrent,
                         isPlaying: isPlaying,
+                        denseMeta: denseMeta,
                       )
                     // 标题列上限（[TrackRowColumnSpec.titleMaxWidth]）：
                     // Align 先把 Expanded 的紧约束放松，ConstrainedBox 的上限
@@ -380,12 +350,14 @@ class TrackRow extends ConsumerWidget {
                   tableSpec.artistWidth,
                   type.bodyMedium.copyWith(color: supportingColor),
                 ),
-                SizedBox(width: gap),
-                _buildColumn(
-                  model.album,
-                  tableSpec.albumWidth,
-                  type.bodyMedium.copyWith(color: supportingColor),
-                ),
+                if (tableSpec.hasAlbumColumn) ...[
+                  SizedBox(width: gap),
+                  _buildColumn(
+                    model.album,
+                    tableSpec.albumWidth,
+                    type.bodyMedium.copyWith(color: supportingColor),
+                  ),
+                ],
                 if (tableSpec.hasTimeColumn) ...[
                   SizedBox(width: gap),
                   _buildColumn(
@@ -420,7 +392,7 @@ class TrackRow extends ConsumerWidget {
                         ),
                 ),
               ],
-              if (tableSpec == null && trailingText != null) ...[
+              if (tableSpec == null && !dense && trailingText != null) ...[
                 SizedBox(width: gap),
                 // 行尾元信息贴行右缘：普通 Text 取自身宽度（不用 Flexible：
                 // loose Flexible 会与标题列平分剩余宽度，时长只有 28dp 却
@@ -478,7 +450,14 @@ class TrackRow extends ConsumerWidget {
     required List<TrackRowArtist>? artistLinks,
     required bool isCurrent,
     required bool isPlaying,
+    String? denseMeta,
   }) {
+    final meta = denseMeta == null || denseMeta.isEmpty ? null : denseMeta;
+    final hasLinks = artistLinks != null && artistLinks.isNotEmpty;
+    final hasArtist = model.artist.isNotEmpty;
+    final subtitle = hasArtist && meta != null
+        ? '${model.artist} · $meta'
+        : (hasArtist ? model.artist : meta);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -489,14 +468,15 @@ class TrackRow extends ConsumerWidget {
           isCurrent: isCurrent,
           isPlaying: isPlaying,
         ),
-        if (artistLinks != null && artistLinks.isNotEmpty)
+        if (hasLinks)
           _ArtistLinks(
             artists: artistLinks,
             style: type.bodyMedium.copyWith(color: supportingColor),
+            suffix: meta == null ? null : ' · $meta',
           )
-        else if (model.artist.isNotEmpty)
+        else if (subtitle != null)
           Text(
-            model.artist,
+            subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: type.bodyMedium.copyWith(color: supportingColor),
@@ -559,18 +539,15 @@ class TrackRow extends ConsumerWidget {
 
   /// 无封面行的前导图标位：与封面同尺寸、同一套圆角 token。
   Widget _buildPlaceholderIcon(M3EColorScheme scheme, IconData icon) {
+    final coverSize = surface.resolvedCoverSize;
     return Container(
-      width: surface.coverSize,
-      height: surface.coverSize,
+      width: coverSize,
+      height: coverSize,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
         borderRadius: M3EShapes.radiusMedium,
       ),
-      child: Icon(
-        icon,
-        size: surface.coverSize * 0.5,
-        color: scheme.onSurfaceVariant,
-      ),
+      child: Icon(icon, size: coverSize * 0.5, color: scheme.onSurfaceVariant),
     );
   }
 
@@ -583,6 +560,7 @@ class TrackRow extends ConsumerWidget {
   /// 自定义封面 / 默认封面订阅收在 [TrackArtwork] 内：行内不再自己听
   /// revision，选择 / 恢复封面后不换行也会立即换图。
   Widget _buildLeading(BuildContext context, M3EColorScheme scheme) {
+    final double coverSize = surface.resolvedCoverSize;
     final bool hasCover =
         (model.coverUrl?.isNotEmpty ?? false) ||
         (model.effectiveCoverKey?.isNotEmpty ?? false);
@@ -592,11 +570,10 @@ class TrackRow extends ConsumerWidget {
         : TrackArtwork(
             coverKey: model.effectiveCoverKey,
             originalUrl: model.coverUrl,
-            size: surface.coverSize,
+            size: coverSize,
             borderRadius: M3EShapes.radiusMedium,
-            memCacheWidth:
-                (surface.coverSize * MediaQuery.devicePixelRatioOf(context))
-                    .round(),
+            memCacheWidth: (coverSize * MediaQuery.devicePixelRatioOf(context))
+                .round(),
             fallbackColor: Theme.of(context)
                 .colorScheme
                 .surfaceContainerHighest,
@@ -605,7 +582,7 @@ class TrackRow extends ConsumerWidget {
     // 前导槽按封面尺寸固定：蒙版与勾选叠在封面之上，不换子项，槽宽不随
     // 选中态变化（标题与表格列因此不左右移动，表头仍按封面尺寸对齐）。
     return SizedBox.square(
-      dimension: surface.coverSize,
+      dimension: coverSize,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -625,7 +602,7 @@ class TrackRow extends ConsumerWidget {
                 child: Center(
                   child: Icon(
                     Icons.check_rounded,
-                    size: surface.coverSize * 0.55,
+                    size: coverSize * 0.55,
                     color: scheme.onSecondaryContainer,
                   ),
                 ),
@@ -645,10 +622,11 @@ class TrackRow extends ConsumerWidget {
 /// stateless 的 `Text.rich` 每次 build 新建识别器会泄漏。重建时先释放上一批
 /// 识别器——手势只在帧间事件循环里派发，build 期释放是安全的。
 class _ArtistLinks extends StatefulWidget {
-  const _ArtistLinks({required this.artists, required this.style});
+  const _ArtistLinks({required this.artists, required this.style, this.suffix});
 
   final List<TrackRowArtist> artists;
   final TextStyle style;
+  final String? suffix;
 
   @override
   State<_ArtistLinks> createState() => _ArtistLinksState();
@@ -689,6 +667,9 @@ class _ArtistLinksState extends State<_ArtistLinks> {
           recognizer: recognizer,
         ),
       );
+    }
+    if (widget.suffix case final suffix?) {
+      spans.add(TextSpan(text: suffix, style: widget.style));
     }
     return Text.rich(
       TextSpan(children: spans),

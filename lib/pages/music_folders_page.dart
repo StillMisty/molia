@@ -14,6 +14,7 @@ import '../services/local/local_library_service.dart';
 import '../services/local/music_folder_scanner.dart';
 import '../services/local/music_folders.dart';
 import '../services/notification_service.dart';
+import '../widgets/clamped_menu.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
@@ -167,7 +168,7 @@ class _FolderRow extends StatelessWidget {
                   ? controller.cancelScan
                   : () => unawaited(controller.scanFolder(folder.id)),
             ),
-            M3EMenu.entries(
+            ClampedMenuEntries(
               position: M3EMenuAnchorPosition.bottomEnd,
               anchorBuilder: (context, open) => M3EIconButton(
                 variant: M3EIconButtonVariant.standard,

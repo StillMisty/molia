@@ -250,6 +250,16 @@ class DeckController implements CoverSwapHost {
   /// 提交 / 切歌 / 回弹动画是否仍在跑（空闲淡化的门控）。
   bool get coverAnimating => _coverController.isAnimating;
 
+  /// 侧邻透明命中区是否可用：稳态、未拖动、未飞行、无换场 / 校正动画。
+  /// 命中区只在该侧邻曲实际展示时出现（由邻位身份窗口消费）。
+  bool get sideHitZonesEnabled =>
+      !gesturesBlockedOf() &&
+      _session.state.visible &&
+      _session.state.phase == CoverSwapPhase.idle &&
+      !_session.state.dragActive &&
+      !_coverController.isAnimating &&
+      !_reconcileCorrection.isAnimating;
+
   /// 绑定时建立/校正会话身份并同步播放态缩放。
   void attachPlayback({
     required PlaybackSnapshot snapshot,

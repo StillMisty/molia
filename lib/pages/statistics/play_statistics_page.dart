@@ -29,6 +29,7 @@ import '../../services/listening_stats_poster_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/play_statistics_service.dart';
 import '../../services/poster/poster_render_style.dart';
+import '../../widgets/clamped_menu.dart';
 import '../../services/statistics/listening_statistics.dart';
 import '../../theme/m3e_context.dart';
 import '../../widgets/poster_share_sheet.dart';
@@ -103,7 +104,7 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
           semanticLabel: l10n.shareAction,
           onPressed: _shareSheetOpen ? null : _openShareSheet,
         ),
-        M3EMenu.entries(
+        ClampedMenuEntries(
           position: M3EMenuAnchorPosition.bottomEnd,
           anchorBuilder: (context, open) => M3EIconButton(
             variant: M3EIconButtonVariant.standard,

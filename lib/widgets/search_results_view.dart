@@ -188,10 +188,9 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     final showEmptyState =
         itemCount == 0 && !projection.isBusy && failure == null;
     final kinds = projection.supportedKinds;
-    final tableColumns =
-        projection.kind == SearchKind.song &&
-        layout.tableColumns &&
-        itemCount > 0;
+    final columnSpec = projection.kind == SearchKind.song && itemCount > 0
+        ? layout.rowColumnsFor(TrackRowColumnSpec.standard)
+        : null;
     final controller = _pageController;
     final scrollView = CustomScrollView(
       controller: controller,
@@ -206,7 +205,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
             l10n,
             projection,
             horizontalPadding: horizontalPadding,
-            tableColumns: tableColumns,
+            columnSpec: columnSpec,
           ),
       ],
     );
@@ -239,10 +238,10 @@ class _SearchResultsViewState extends State<SearchResultsView> {
             horizontalPadding: horizontalPadding,
             onRetry: () => unawaited(widget.session.retry()),
           ),
-        if (tableColumns)
+        if (columnSpec != null)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-            child: const TrackTableHeader(),
+            child: TrackTableHeader(spec: columnSpec),
           ),
         Expanded(
           child: AppScrollbar(
@@ -269,7 +268,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     AppLocalizations l10n,
     SearchProjection projection, {
     required double horizontalPadding,
-    required bool tableColumns,
+    required TrackRowColumnSpec? columnSpec,
   }) {
     final results = projection.results;
     if (results.items.isEmpty) return const [];
@@ -285,7 +284,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
           projection.trackItems,
           artistLinksEnabled: projection.artistLinksEnabled,
           horizontalPadding: horizontalPadding,
-          tableColumns: tableColumns,
+          columnSpec: columnSpec,
         ),
     ];
     if (results.isLoadingMore || results.loadMoreFailed) {
@@ -313,7 +312,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     List<SearchRow> items, {
     required bool artistLinksEnabled,
     required double horizontalPadding,
-    required bool tableColumns,
+    required TrackRowColumnSpec? columnSpec,
   }) {
     return SliverPadding(
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
@@ -325,7 +324,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
         surface: TrackRowSurface(
           showFocusRing: true,
           showFocusFill: true,
-          tableSpec: tableColumns ? TrackRowColumnSpec.standard : null,
+          tableSpec: columnSpec,
         ),
       ),
     );
@@ -771,8 +770,7 @@ class _TrackResultsSliver extends StatelessWidget {
     }
 
     final gap = TrackRow.gapOf(context);
-    final itemExtent =
-        TrackRow.extentOf(context, tableColumns: surface.isTable) + gap;
+    final itemExtent = TrackRow.extentOf(context, surface: surface) + gap;
     return SliverFixedExtentList.builder(
       itemExtent: itemExtent,
       itemCount: items.length,
@@ -867,7 +865,7 @@ class _SearchResultTile extends StatelessWidget {
   final int index;
   final int count;
 
-  /// 行呈现口径（见 `DesktopLayout.tableColumns`）。
+  /// 行呈现口径（见 `DesktopLayout.rowColumnsFor`）。
   final TrackRowSurface surface;
 
   /// 是否把逐名歌手渲染成歌手页链接（页面版式；遮罩版式保持纯文本）。

@@ -2,140 +2,30 @@
 ///
 /// 所有依赖都由 [FavoritesHeaderData] / [FavoritesSelectionHeaderData] 显式
 /// 传入（值 + 回调）：本文件不认识页面 State，也不从 context 读 provider。
+/// 极窄宽度策略 / 溢出菜单 / 紧凑尺寸分别拆在同目录的
+/// `favorites_compact_policy.dart`、`favorites_header_menus.dart`、
+/// `favorites_header_metrics.dart`。
 library;
 
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../domain/models/library.dart';
-import '../../domain/models/library_browse.dart';
 import '../../domain/models/smart_lists.dart';
-import '../../l10n/app_localizations.dart';
-import '../../providers/collection_presenter.dart';
 import '../../services/haptics.dart';
 import '../../theme/m3e_context.dart';
 import '../../theme/motion_policy.dart';
-import '../../utils/collection_row_query.dart';
 import '../../widgets/responsive.dart';
 import '../../widgets/app_search_bar.dart';
 import '../../widgets/collection_spine.dart';
 import '../../widgets/icon_swap.dart';
 import '../../widgets/playlist_cover.dart';
+import 'favorites_compact_policy.dart';
+import 'favorites_header_data.dart';
+import 'favorites_header_menus.dart';
+import 'favorites_header_metrics.dart';
 import 'favorites_models.dart';
 
-/// 标题行 / 搜索行 / 调整顺序行需要的值 + 回调。
-class FavoritesHeaderData {
-  const FavoritesHeaderData({
-    required this.l10n,
-    required this.view,
-    required this.currentPlaylist,
-    required this.searching,
-    required this.reorderActive,
-    required this.sort,
-    required this.libraryIndex,
-    required this.mostPlayedByTime,
-    required this.canDownloadPlaylist,
-    required this.searchController,
-    required this.searchFocus,
-    required this.onOpenPicker,
-    required this.onPlayShuffled,
-    required this.onOpenSearch,
-    required this.onExitSearch,
-    required this.onQueryChanged,
-    required this.onExitReorder,
-    required this.onEnterReorder,
-    required this.onSortChanged,
-    required this.onToggleMostPlayedMetric,
-    required this.onImportLocal,
-    required this.onCheckLocalCache,
-    required this.onEditDetails,
-    required this.onChangeCover,
-    required this.onExport,
-    required this.onDownloadPlaylist,
-    required this.onClearHistory,
-  });
-
-  final AppLocalizations l10n;
-  final CollectionView view;
-
-  /// 当前合集对应的落库列表（收藏 / 自建列表）；历史等合集为 null。
-  final PlaylistInfo? currentPlaylist;
-
-  final bool searching;
-  final bool reorderActive;
-
-  /// 当前排序口径（⋮ 菜单里给选中项打勾）。
-  final CollectionTrackSort sort;
-
-  /// 曲库浏览时的专辑 / 歌手索引（其它合集为 null）。
-  final LibraryBrowseIndex? libraryIndex;
-
-  /// 智能列表「最多播放」的口径是否为收听时长。
-  final bool mostPlayedByTime;
-
-  /// 是否具备批量下载能力（决定 ⋮ 里是否出现「下载全部」）。
-  final bool canDownloadPlaylist;
-
-  final TextEditingController searchController;
-  final FocusNode searchFocus;
-
-  final VoidCallback onOpenPicker;
-  final VoidCallback onPlayShuffled;
-  final VoidCallback onOpenSearch;
-  final VoidCallback onExitSearch;
-  final VoidCallback onQueryChanged;
-  final VoidCallback onExitReorder;
-  final VoidCallback onEnterReorder;
-  final ValueChanged<CollectionTrackSort> onSortChanged;
-  final VoidCallback onToggleMostPlayedMetric;
-  final VoidCallback onImportLocal;
-  final VoidCallback onCheckLocalCache;
-  final VoidCallback onEditDetails;
-  final VoidCallback onChangeCover;
-  final VoidCallback onExport;
-  final VoidCallback onDownloadPlaylist;
-  final VoidCallback onClearHistory;
-}
-
-/// 多选栏需要的值 + 回调。
-class FavoritesSelectionHeaderData {
-  const FavoritesSelectionHeaderData({
-    required this.l10n,
-    required this.view,
-    required this.selectedCount,
-    required this.allSelected,
-    required this.allFavorited,
-    required this.hasDownloadable,
-    required this.onClose,
-    required this.onSelectAll,
-    required this.onCopyToPlaylist,
-    required this.onRemoveFromPlaylist,
-    required this.onDeleteHistory,
-    required this.onDeleteLocalSongs,
-    required this.onToggleFavorite,
-    required this.onDownloadSelected,
-  });
-
-  final AppLocalizations l10n;
-  final CollectionView view;
-  final int selectedCount;
-  final bool allSelected;
-
-  /// 选中行是否全部已收藏（收藏开关显示「取消收藏」）。
-  final bool allFavorited;
-
-  /// 选中行里是否有现在就能下载的曲目（决定 ⋮ 是否出现）。
-  final bool hasDownloadable;
-
-  final VoidCallback onClose;
-  final VoidCallback onSelectAll;
-  final VoidCallback onCopyToPlaylist;
-  final VoidCallback onRemoveFromPlaylist;
-  final VoidCallback onDeleteHistory;
-  final VoidCallback onDeleteLocalSongs;
-  final VoidCallback onToggleFavorite;
-  final VoidCallback onDownloadSelected;
-}
+export 'favorites_header_data.dart';
 
 /// 页头三态（常规 / 搜索 / 调整顺序）之一。
 Widget buildFavoritesIdleHeader(
@@ -150,11 +40,13 @@ Widget buildFavoritesIdleHeader(
 /// 常驻标题行：合集切换器（弹层）+ 随机 / 搜索 / ⋮（播放暂停在顶栏）。
 ///
 /// 弹层是合集切换与管理的唯一入口：点行切换，弹层内新建 / 重命名 /
-/// 删除 / 拖动排序 / 导入收藏都在这里。低频动作全部收进 ⋮。
+/// 删除 / 拖动排序 / 导入收藏都在这里。低频动作全部收进 ⋮。极窄宽度下
+/// 随机播放从常驻按钮移进 ⋮ 顶部，仍保留切换器 / 搜索 / ⋮。
 Widget buildFavoritesTitleRow(BuildContext context, FavoritesHeaderData data) {
   final l10n = data.l10n;
   final view = data.view;
   final theme = Theme.of(context);
+  final metrics = FavoritesHeaderMetrics.of(context);
   final horizontalPadding = context
       .layoutType(ResponsivePageType.browse)
       .horizontalPadding;
@@ -164,233 +56,125 @@ Widget buildFavoritesTitleRow(BuildContext context, FavoritesHeaderData data) {
   final canPlay = view.visibleCount > 0 && !missingSmartList;
   final supportingText = libraryBrowseSummary(l10n, data.libraryIndex);
   // 书脊随标题高度缩放（1× 约 40dp；200% 字号不变成一根小短线）。
-  final spine = CollectionSpine(
-    height: FavoritesHeaderMetrics.heightOf(context) * 0.72,
-  );
-  final overflow = _buildHeaderOverflow(context, data);
+  final spine = CollectionSpine(height: metrics.heightOf(context) * 0.72);
+  final titleStyle =
+      (metrics.shortViewport
+              ? context.emphasizedTypeScale.titleLarge
+              : context.emphasizedTypeScale.headlineSmall)
+          .copyWith(letterSpacing: -0.4);
+  final coverSize = metrics.shortViewport ? 36.0 : 40.0;
+  final coverGap = metrics.isCompactShort ? 8.0 : 12.0;
   return Padding(
     padding: EdgeInsets.fromLTRB(
       horizontalPadding,
-      FavoritesHeaderMetrics.paddingTop,
+      metrics.topPadding,
       horizontalPadding,
-      FavoritesHeaderMetrics.paddingBottom,
+      metrics.bottomPadding,
     ),
     child: SizedBox(
-      height: FavoritesHeaderMetrics.heightOf(context),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            // 透明底 M3ECard 只借它的交互层：hover / press 状态、焦点环与
-            // Enter/Space 激活（裸 InkWell 没有键盘语义）。
-            child: M3ECard(
-              key: const Key('favoritesTitleSwitcher'),
-              variant: M3ECardVariant.filled,
-              color: Colors.transparent,
-              elevation: 0,
-              borderRadius: M3EShapes.radiusMedium,
-              padding: EdgeInsets.zero,
-              onPressed: () {
-                HapticsService.lightImpact();
-                data.onOpenPicker();
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    if (data.currentPlaylist != null)
-                      PlaylistCover(
-                        playlist: data.currentPlaylist!,
-                        size: 40,
-                        borderRadius: 10,
-                        fallback: spine,
-                      )
-                    else
-                      spine,
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            view.displayName,
-                            // 强调字阶自带字重；字距保持合集标题的收紧口径。
-                            style: context.emphasizedTypeScale.headlineSmall
-                                .copyWith(letterSpacing: -0.4),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (supportingText != null &&
-                              supportingText.isNotEmpty)
-                            Text(
-                              supportingText,
-                              style: context.typeScale.bodySmall.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+      height: metrics.heightOf(context),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final showShuffle =
+              !view.isLibraryBrowse &&
+              FavoritesCompactPolicy.showTitleShuffle(constraints.maxWidth);
+          final overflow = buildFavoritesHeaderOverflow(
+            data,
+            includeShuffle: !view.isLibraryBrowse && !showShuffle,
+          );
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                // 透明底 M3ECard 只借它的交互层：hover / press 状态、焦点环与
+                // Enter/Space 激活（裸 InkWell 没有键盘语义）。
+                child: M3ECard(
+                  key: const Key('favoritesTitleSwitcher'),
+                  variant: M3ECardVariant.filled,
+                  color: Colors.transparent,
+                  elevation: 0,
+                  borderRadius: M3EShapes.radiusMedium,
+                  padding: EdgeInsets.zero,
+                  onPressed: () {
+                    HapticsService.lightImpact();
+                    data.onOpenPicker();
+                  },
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      vertical: metrics.isCompactShort ? 0 : 4,
+                    ),
+                    child: Row(
+                      children: [
+                        if (data.currentPlaylist != null)
+                          PlaylistCover(
+                            playlist: data.currentPlaylist!,
+                            size: coverSize,
+                            borderRadius: 10,
+                            fallback: spine,
+                          )
+                        else
+                          spine,
+                        SizedBox(width: coverGap),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                view.displayName,
+                                // 强调字阶自带字重；字距保持合集标题的收紧口径。
+                                style: titleStyle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                        ],
-                      ),
+                              if (supportingText != null &&
+                                  supportingText.isNotEmpty)
+                                Text(
+                                  supportingText,
+                                  style: context.typeScale.bodySmall.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.expand_more_rounded,
+                          size: 22,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.expand_more_rounded,
-                      size: 22,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
-          if (!view.isLibraryBrowse) ...[
-            const SizedBox(width: 8),
-            M3EIconButton(
-              key: const Key('favoritesShuffleButton'),
-              variant: M3EIconButtonVariant.standard,
-              semanticLabel: l10n.shufflePlay,
-              icon: const Icon(Icons.shuffle_rounded),
-              onPressed: canPlay ? data.onPlayShuffled : null,
-            ),
-          ],
-          const SizedBox(width: 4),
-          M3EIconButton(
-            key: const Key('favoritesSearchButton'),
-            variant: M3EIconButtonVariant.standard,
-            semanticLabel: l10n.libraryTabSearch,
-            icon: const Icon(Icons.search_rounded),
-            onPressed: data.onOpenSearch,
-          ),
-          if (overflow != null) ...[const SizedBox(width: 4), overflow],
-        ],
+              if (showShuffle) ...[
+                const SizedBox(width: 8),
+                M3EIconButton(
+                  key: const Key('favoritesShuffleButton'),
+                  variant: M3EIconButtonVariant.standard,
+                  semanticLabel: l10n.shufflePlay,
+                  icon: const Icon(Icons.shuffle_rounded),
+                  onPressed: canPlay ? data.onPlayShuffled : null,
+                ),
+              ],
+              const SizedBox(width: 4),
+              M3EIconButton(
+                key: const Key('favoritesSearchButton'),
+                variant: M3EIconButtonVariant.standard,
+                semanticLabel: l10n.libraryTabSearch,
+                icon: const Icon(Icons.search_rounded),
+                onPressed: data.onOpenSearch,
+              ),
+              if (overflow != null) ...[const SizedBox(width: 4), overflow],
+            ],
+          );
+        },
       ),
     ),
-  );
-}
-
-/// 标题行 ⋮：按合集种类组合低频动作；没有动作时返回 null（不占位置）。
-Widget? _buildHeaderOverflow(BuildContext context, FavoritesHeaderData data) {
-  final l10n = data.l10n;
-  final view = data.view;
-  final currentPlaylist = data.currentPlaylist;
-  final byTime = data.mostPlayedByTime;
-  final entries = <M3EMenuEntry>[
-    if (view.isFavorites || view.isCustom || view.isSmartList)
-      for (final sort in CollectionTrackSort.values)
-        M3EMenuEntry(
-          label: switch (sort) {
-            CollectionTrackSort.added => l10n.sortDefaultOrder,
-            CollectionTrackSort.title => l10n.sortByTitle,
-            CollectionTrackSort.artist => l10n.sortByArtist,
-          },
-          value: sort,
-          leading: data.sort == sort
-              ? const Icon(Icons.check_rounded, size: 20)
-              : null,
-        ),
-    if (view.isCustom && view.tracks.length >= 2)
-      M3EMenuEntry(
-        label: l10n.playlistReorder,
-        value: 'reorder',
-        leading: const Icon(Icons.drag_handle_rounded, size: 20),
-      ),
-    if (view.isSmartList &&
-        view.identity.smartListId == SmartListIds.mostPlayed)
-      M3EMenuEntry(
-        label: byTime
-            ? l10n.smartMetricPlayCount
-            : l10n.smartMetricListeningTime,
-        value: 'metric',
-        leading: Icon(
-          byTime ? Icons.format_list_numbered_rounded : Icons.schedule_rounded,
-          size: 20,
-        ),
-      ),
-    if (view.isLocalSongs)
-      M3EMenuEntry(
-        label: l10n.libraryImportLocalSongs,
-        value: 'importLocal',
-        leading: const Icon(Icons.audio_file_rounded, size: 20),
-      ),
-    if (view.isLocalSongs)
-      M3EMenuEntry(
-        label: l10n.localCacheCheck,
-        value: 'checkLocalCache',
-        leading: const Icon(Icons.fact_check_rounded, size: 20),
-      ),
-    if (view.isCustom && currentPlaylist != null)
-      M3EMenuEntry(
-        label: l10n.playlistEditDetails,
-        value: 'details',
-        leading: const Icon(Icons.edit_rounded, size: 20),
-      ),
-    if ((view.isFavorites || view.isCustom) && currentPlaylist != null)
-      M3EMenuEntry(
-        label: l10n.playlistCoverChange,
-        value: 'cover',
-        leading: const Icon(Icons.image_rounded, size: 20),
-      ),
-    if (currentPlaylist != null)
-      M3EMenuEntry(
-        label: l10n.playlistExport,
-        value: 'export',
-        leading: const Icon(Icons.file_upload_rounded, size: 20),
-      ),
-    if (currentPlaylist != null &&
-        data.canDownloadPlaylist &&
-        view.tracks.isNotEmpty)
-      M3EMenuEntry(
-        label: l10n.downloadAll,
-        value: 'download',
-        leading: const Icon(Icons.download_rounded, size: 20),
-      ),
-    if (view.isHistory)
-      M3EMenuEntry(
-        label: l10n.historyClear,
-        value: 'clearHistory',
-        isDestructive: true,
-        leading: const Icon(Icons.delete_outline_rounded, size: 20),
-      ),
-  ];
-  if (entries.isEmpty) return null;
-  return M3EMenu.entries(
-    position: M3EMenuAnchorPosition.bottomEnd,
-    anchorBuilder: (context, open) => M3EIconButton(
-      key: const Key('favoritesHeaderOverflow'),
-      variant: M3EIconButtonVariant.standard,
-      icon: const Icon(Icons.more_vert_rounded),
-      semanticLabel: l10n.moreActions,
-      onPressed: open,
-    ),
-    onSelected: (value) {
-      if (value is CollectionTrackSort) {
-        data.onSortChanged(value);
-        return;
-      }
-      switch (value) {
-        case 'reorder':
-          data.onEnterReorder();
-        case 'metric':
-          data.onToggleMostPlayedMetric();
-        case 'importLocal':
-          data.onImportLocal();
-        case 'checkLocalCache':
-          data.onCheckLocalCache();
-        case 'details':
-          data.onEditDetails();
-        case 'cover':
-          data.onChangeCover();
-        case 'export':
-          data.onExport();
-        case 'download':
-          data.onDownloadPlaylist();
-        case 'clearHistory':
-          data.onClearHistory();
-      }
-    },
-    entries: entries,
   );
 }
 
@@ -400,15 +184,16 @@ Widget buildFavoritesSearchHeader(
   BuildContext context,
   FavoritesHeaderData data,
 ) {
+  final metrics = FavoritesHeaderMetrics.of(context);
   final horizontalPadding = context
       .layoutType(ResponsivePageType.browse)
       .horizontalPadding;
   return Padding(
     padding: EdgeInsets.fromLTRB(
       horizontalPadding,
-      FavoritesHeaderMetrics.paddingTop,
+      metrics.topPadding,
       horizontalPadding,
-      FavoritesHeaderMetrics.paddingBottom,
+      metrics.bottomPadding,
     ),
     // 不套固定高度：AppSearchBar 会随系统文字缩放长高，父级再钉 56 会把
     // hint 压回裁切；搜索态头部允许比标题行高。
@@ -433,15 +218,21 @@ Widget buildFavoritesReorderHeader(
   FavoritesHeaderData data,
 ) {
   final theme = Theme.of(context);
+  final metrics = FavoritesHeaderMetrics.of(context);
   final horizontalPadding = context
       .layoutType(ResponsivePageType.browse)
       .horizontalPadding;
+  final titleStyle =
+      (metrics.shortViewport
+              ? context.emphasizedTypeScale.titleLarge
+              : context.emphasizedTypeScale.headlineSmall)
+          .copyWith(letterSpacing: -0.4);
   return Padding(
     padding: EdgeInsets.fromLTRB(
       horizontalPadding,
-      FavoritesHeaderMetrics.paddingTop,
+      metrics.topPadding,
       horizontalPadding,
-      FavoritesHeaderMetrics.paddingBottom,
+      metrics.bottomPadding,
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -453,7 +244,7 @@ Widget buildFavoritesReorderHeader(
                 children: [
                   Container(
                     width: 5,
-                    height: 38,
+                    height: metrics.isCompactShort ? 32 : 38,
                     decoration: BoxDecoration(
                       color: theme.colorScheme.primary,
                       borderRadius: M3EShapes.radiusExtraSmall,
@@ -463,9 +254,7 @@ Widget buildFavoritesReorderHeader(
                   Flexible(
                     child: Text(
                       data.view.displayName,
-                      style: context.emphasizedTypeScale.headlineSmall.copyWith(
-                        letterSpacing: -0.4,
-                      ),
+                      style: titleStyle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -511,52 +300,66 @@ Widget buildFavoritesSelectionBar(
   final scheme = m3e.colorScheme;
   final background = m3e.listTheme.item.selectedColor(scheme);
   final foreground = scheme.onSecondaryContainer;
+  final metrics = FavoritesHeaderMetrics.of(context);
   return ColoredBox(
     key: const Key('favoritesSelectionBar'),
     color: background,
     // 与标题行 / 搜索行同一套垂直留白：进入 / 退出多选头部不跳高。
     child: Padding(
-      padding: const EdgeInsets.only(
-        top: FavoritesHeaderMetrics.paddingTop,
-        bottom: FavoritesHeaderMetrics.paddingBottom,
+      padding: EdgeInsets.only(
+        top: metrics.topPadding,
+        bottom: metrics.bottomPadding,
       ),
       child: IconTheme.merge(
         data: IconThemeData(color: foreground),
         child: SizedBox(
-          height: FavoritesHeaderMetrics.heightOf(context),
-          child: Row(
-            children: [
-              const SizedBox(width: 4),
-              M3EIconButton(
-                key: const Key('collectionSelectionClose'),
-                variant: M3EIconButtonVariant.standard,
-                icon: const Icon(Icons.close_rounded),
-                semanticLabel: data.l10n.cancel,
-                onPressed: data.onClose,
-              ),
-              // 计数是纯文本（没有上限，也没有胶囊 / 警告色）。吃掉剩余宽度：
-              // 360dp + 三位数 / 大字号时省略而不是把右侧动作挤出屏幕。
-              Expanded(
-                child: Text(
-                  data.l10n.selectionCountSelected(data.selectedCount),
-                  key: const Key('collectionSelectionCount'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: m3e.typeScale.titleLarge.copyWith(color: foreground),
-                ),
-              ),
-              // 全选只负责选中；清空 / 退出只走 ✕。
-              M3EIconButton(
-                key: const Key('collectionSelectionSelectAll'),
-                variant: M3EIconButtonVariant.standard,
-                icon: const Icon(Icons.select_all_rounded),
-                semanticLabel: data.l10n.selectAllItems,
-                onPressed: data.allSelected ? null : data.onSelectAll,
-              ),
-              ..._buildSelectionActions(data),
-              _buildSelectionOverflow(data),
-              const SizedBox(width: 4),
-            ],
+          height: metrics.heightOf(context),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final inline = FavoritesCompactPolicy.showInlineSelectionActions(
+                constraints.maxWidth,
+              );
+              return Row(
+                children: [
+                  const SizedBox(width: 4),
+                  M3EIconButton(
+                    key: const Key('collectionSelectionClose'),
+                    variant: M3EIconButtonVariant.standard,
+                    icon: const Icon(Icons.close_rounded),
+                    semanticLabel: data.l10n.cancel,
+                    onPressed: data.onClose,
+                  ),
+                  // 计数是纯文本（没有上限，也没有胶囊 / 警告色）。吃掉剩余宽度：
+                  // 360dp + 三位数 / 大字号时省略而不是把右侧动作挤出屏幕。
+                  Expanded(
+                    child: Text(
+                      data.l10n.selectionCountSelected(data.selectedCount),
+                      key: const Key('collectionSelectionCount'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: m3e.typeScale.titleLarge.copyWith(
+                        color: foreground,
+                      ),
+                    ),
+                  ),
+                  if (inline) ...[
+                    // 全选只负责选中；清空 / 退出只走 ✕。
+                    M3EIconButton(
+                      key: const Key('collectionSelectionSelectAll'),
+                      variant: M3EIconButtonVariant.standard,
+                      icon: const Icon(Icons.select_all_rounded),
+                      semanticLabel: data.l10n.selectAllItems,
+                      onPressed: data.allSelected ? null : data.onSelectAll,
+                    ),
+                    ..._buildSelectionActions(data),
+                    buildFavoritesSelectionOverflow(data),
+                  ] else
+                    // 极窄宽度：全选与批量动作收进 ⋮，常驻只剩关闭 / 计数 / ⋮。
+                    buildFavoritesSelectionCompactMenu(data),
+                  const SizedBox(width: 4),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -631,34 +434,11 @@ List<Widget> _buildSelectionActions(FavoritesSelectionHeaderData data) {
   ];
 }
 
-/// 多选栏 ⋮：下载等低频批量动作只在这里出现，避免选中栏变成功作墙。
-Widget _buildSelectionOverflow(FavoritesSelectionHeaderData data) {
-  if (!data.hasDownloadable) return const SizedBox.shrink();
-  return M3EMenu.entries(
-    position: M3EMenuAnchorPosition.bottomEnd,
-    anchorBuilder: (context, open) => M3EIconButton(
-      variant: M3EIconButtonVariant.standard,
-      icon: const Icon(Icons.more_vert_rounded),
-      semanticLabel: data.l10n.moreActions,
-      onPressed: open,
-    ),
-    onSelected: (value) {
-      if (value == 'download') data.onDownloadSelected();
-    },
-    entries: [
-      M3EMenuEntry(
-        label: data.l10n.playlistDownloadSelected,
-        value: 'download',
-        leading: const Icon(Icons.download_rounded),
-      ),
-    ],
-  );
-}
-
 /// 页头两态（常规 / 多选）交叉淡入淡出。
 ///
-/// 两态高度相同（顶部 / 底部留白 + 56 行高），避免切换时头部跳高、列表
-/// 滚动位置抖动。落定后只挂当前层：隐藏态不参与 finder / 焦点 / 点击。
+/// 两态高度相同（同一套 [FavoritesHeaderMetrics] 的上下留白 + 行高），避免
+/// 切换时头部跳高、列表滚动位置抖动。落定后只挂当前层：隐藏态不参与
+/// finder / 焦点 / 点击。
 /// 用自绘控制器而不是 `AnimatedSwitcher`（图标切换专用，架构测试会拦），
 /// 也不直接用 `AnimatedCrossFade`（隐藏层仍留在树里，测试与焦点会命中原层）。
 class FavoritesHeaderCrossFade extends StatefulWidget {

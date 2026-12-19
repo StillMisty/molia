@@ -23,6 +23,7 @@ class ShellAppBar extends StatelessWidget implements PreferredSizeWidget {
     super.key,
     required this.title,
     this.actions = const <Widget>[],
+    this.actionsBuilder,
     this.bottom,
     this.toolbarHeight = defaultToolbarHeight,
     this.titleInset,
@@ -34,6 +35,11 @@ class ShellAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// 标题右侧的动作（骨架自己的按钮 + 共享的设置 / 窗口控件，见
   /// `ShellChrome._trailingActions`）。
   final List<Widget> actions;
+
+  /// 按标题行实际可用宽生成 [actions]（微型策略判定用，如是否显示下一首）。
+  ///
+  /// 与 [actions] 互斥；回调收到的宽已扣除顶栏左右 inset 与安全区。
+  final List<Widget> Function(double availableWidth)? actionsBuilder;
 
   /// 底部槽（移动骨架的顶栏进度条）；桌面骨架不传。
   final PreferredSizeWidget? bottom;
@@ -47,6 +53,12 @@ class ShellAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// 本次构建的工具行高度：随系统字号放大（否则 200% 字号下标题块溢出）。
   final double toolbarHeight;
 
+  /// 紧凑矮窗口（`AdaptiveLayout.isCompactShort`）的工具行基准高度。
+  ///
+  /// 比 [defaultToolbarHeight] 低 8dp 以在短视口让出正文预算；仍按系统
+  /// 字号缩放，不改变默认 56dp 契约。
+  static const double compactToolbarHeight = 48;
+
   /// 标题槽左内边距；null 用 M3E 包内默认值（16）。
   ///
   /// 桌面骨架把品牌胶囊贴到距窗口左缘 8dp，与工具行上下的 8dp 留白对齐；
@@ -59,6 +71,7 @@ class ShellAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    assert(actionsBuilder == null || actions.isEmpty);
     // M3EAppBar 自己不设置系统栏明暗（旧 AppBar 由 AppBarTheme 全局注入），
     // 这里补上本地声明：状态栏画在顶栏这一层之上，缺省时会回退到系统配色
     // （深色壁纸下图标可能看不见）。
@@ -79,28 +92,39 @@ class ShellAppBar extends StatelessWidget implements PreferredSizeWidget {
         child: SafeArea(
           top: false,
           bottom: false,
-          child: Row(
-            children: [
-              Expanded(child: title),
-              ...actions,
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final rowActions =
+                  actionsBuilder?.call(constraints.maxWidth) ?? actions;
+              return Row(
+                children: [
+                  Expanded(child: title),
+                  ...rowActions,
+                ],
+              );
+            },
           ),
         ),
       ),
     );
-    // 只覆盖标题槽左缘：M3E 的 titleInset 是主题级默认值，移动骨架要跟随
-    // 包内口径，桌面骨架才按自己的工具行留白收窄。直接下发 InheritedTheme
-    // 数据（不走 M3ETheme，避免为一条边距重投影整套 Material Theme）。
-    final double? inset = titleInset;
-    final Widget themedBar = inset == null
-        ? bar
-        : M3EInheritedTheme(
-            data: M3ETheme.of(context).copyWith(
-              appBarTheme: M3ETheme.of(context).appBarTheme
-                  .copyWith(titleInset: inset),
-            ),
-            child: bar,
-          );
+    // 覆盖局部 M3EAppBarTheme：
+    // - titleInset：移动骨架跟随包内默认值，桌面骨架才按自己的留白收窄；
+    // - collapsedHeight：显式 toolbarHeight（随字号缩放）视为固定工具行，
+    //   不让 M3E 把高于折叠档的高度当成 flexible 展开而扣掉标题槽（48×2
+    //   字号下会只剩 28dp 导致标题列溢出）。compact 密度会再减
+    //   compactHeightReduction，这里补回去，使 metrics.collapsedHeight 等于
+    //   toolbarHeight（range = 0 → 标题槽占满整行）。
+    final m3e = M3ETheme.of(context);
+    final appBarTheme = m3e.appBarTheme;
+    final Widget themedBar = M3EInheritedTheme(
+      data: m3e.copyWith(
+        appBarTheme: appBarTheme.copyWith(
+          titleInset: titleInset,
+          collapsedHeight: toolbarHeight + appBarTheme.compactHeightReduction,
+        ),
+      ),
+      child: bar,
+    );
     final Widget stack = Column(
       mainAxisSize: MainAxisSize.min,
       children: [

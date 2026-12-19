@@ -10,6 +10,7 @@ import 'package:molia/widgets/queue.dart';
 import 'package:molia/widgets/lyrics.dart';
 import 'package:molia/widgets/mdtab.dart';
 import 'package:molia/widgets/now_playing_controller.dart';
+import 'package:molia/widgets/now_playing_layout_metrics.dart';
 import 'package:molia/widgets/player_morph.dart';
 import 'package:molia/widgets/scroll_edge_fade.dart';
 import 'package:molia/widgets/shell_page_visibility.dart';
@@ -20,6 +21,7 @@ import '../theme/motion_policy.dart';
 import 'nowplaying_desktop_layout.dart';
 
 part 'nowplaying_gestures.dart';
+part 'nowplaying_compact.dart';
 
 /// 正在播放页：全屏播放器（可收起为 0 高度）+ 队列/歌词/歌曲信息三个 PageView。
 ///
@@ -163,8 +165,24 @@ class _NowPlayingState extends State<NowPlaying>
   /// ScrollController 各自交接（见 [_wideQueueScrollController]）。
   bool? _cachedPagesWide;
 
+  /// 缓存页面对应的内容顶部留白（圆点浮层 / 紧凑内容态）。
+  double? _cachedPagesTopPadding;
+
   /// 上一次判定过的宽版式结果（null = 尚未判定）。
   bool? _cachedUsesWideLayout;
+
+  /// 紧凑矮窗口单栏播放页（宽 < 600 且高 < 480，且具备收起能力）。
+  ///
+  /// 布局期写入：手势 / 控制器请求消费时读取，避免异步回调拿到旧版式。
+  bool _compactShort = false;
+
+  /// 紧凑矮窗口内容页尚未挂载时记下的目标页：挂载首帧后 jumpToPage。
+  int? _compactPendingPage;
+  bool _compactPageJumpScheduled = false;
+  int _compactPageJumpAttempts = 0;
+
+  /// 当前版式下内容页的顶部留白（见 [_buildPages] 缓存键）。
+  double _currentPageTopPadding = _dotsBandHeight + 2;
 
   @override
   void initState() {
@@ -228,10 +246,13 @@ class _NowPlayingState extends State<NowPlaying>
   }
 
   List<PageData> _buildPages(BuildContext context, {required bool wide}) {
-    if (_cachedPages != null && _cachedPagesWide == wide) {
+    if (_cachedPages != null &&
+        _cachedPagesWide == wide &&
+        _cachedPagesTopPadding == _currentPageTopPadding) {
       return _cachedPages!;
     }
     _cachedPagesWide = wide;
+    _cachedPagesTopPadding = _currentPageTopPadding;
     final queueController = wide
         ? _wideQueueScrollController
         : _queueScrollController;
@@ -251,8 +272,8 @@ class _NowPlayingState extends State<NowPlaying>
           key: const Key('nowPlayingQueuePage'),
           child: QueueDisplay(
             controller: queueController,
-            // 顶部留出圆点过渡带，列表首项不被渐隐吃掉。
-            topPadding: _dotsBandHeight + 2,
+            // 顶部留出圆点过渡带；紧凑内容态圆点条独立在页底，收紧为 8。
+            topPadding: _currentPageTopPadding,
           ),
         ),
       ),
@@ -275,8 +296,8 @@ class _NowPlayingState extends State<NowPlaying>
           key: const Key('nowPlayingInfoPage'),
           child: TrackInfoView(
             controller: infoController,
-            // 顶部留出圆点过渡带，内容首行不被渐隐吃掉（与队列页一致）。
-            topPadding: _dotsBandHeight + 2,
+            // 顶部留出圆点过渡带（与队列页一致）。
+            topPadding: _currentPageTopPadding,
           ),
         ),
       ),
@@ -364,19 +385,29 @@ class _NowPlayingState extends State<NowPlaying>
   /// 首项留白（队列 / 信息页的 `topPadding` 同源），再高就是白给的空行。
   static const double _dotsBandHeight = 20;
 
-  /// 歌词/队列小圆点切换行（常显；由父级 Positioned 撑满宽度）。
+  /// 歌词/队列小圆点切换行（常显；由父级撑满宽度）。
   ///
   /// [wide] 与 [_buildTabPages] 同源：圆点标签页也读当前版式的页面缓存。
   /// [onActiveTap] 点击已激活圆点时触发（播放页 = 展开/收起切换）。
-  Widget _buildDotsRow({VoidCallback? onActiveTap, required bool wide}) {
+  /// [onPageTap] / [selectedPage] 供紧凑矮窗口在内容页未挂载时接管点击与
+  /// 选中态；默认保持原行为。
+  Widget _buildDotsRow({
+    VoidCallback? onActiveTap,
+    ValueChanged<int>? onPageTap,
+    int? selectedPage,
+    required bool wide,
+    double height = _dotsBandHeight,
+  }) {
     return SizedBox(
       width: double.infinity,
-      height: _dotsBandHeight,
+      height: height,
       child: Center(
         child: LyricsQueueDots(
           pages: _buildPages(context, wide: wide),
           pageController: _pageController,
           onActiveTap: onActiveTap,
+          onPageTap: onPageTap,
+          selectedPage: selectedPage,
         ),
       ),
     );
@@ -407,8 +438,8 @@ class _NowPlayingState extends State<NowPlaying>
 
   /// 当前内容页（0 = 队列、1 = 歌词、2 = 歌曲信息）。
   int get _currentContentPage {
-    if (!_pageController.hasClients) return _currentPageIndex;
-    return _pageController.page?.round() ?? _currentPageIndex;
+    if (!_pageController.hasClients) return _visibleTab.value;
+    return _pageController.page?.round() ?? _visibleTab.value;
   }
 
   /// 页索引 → 滚动控制器（新增页面时必须同步登记，否则该页
@@ -461,7 +492,25 @@ class _NowPlayingState extends State<NowPlaying>
   Widget _buildCollapsedLargeLayout(
     BuildContext context, {
     required bool shellVisible,
+    required bool shortViewport,
   }) {
+    final Widget pageView = RepaintBoundary(
+      // tab 落定只重建 PageView 子树：播放器 / 封面 deck 不跟着整页
+      // setState 重建（_visibleTab 用 notifier 的原因）。
+      child: ValueListenableBuilder<int>(
+        valueListenable: _visibleTab,
+        builder: (context, visibleTab, _) => PageView(
+          controller: _pageController,
+          onPageChanged: _handleVisiblePageChanged,
+          children: _buildTabPages(
+            context,
+            shellVisible: shellVisible,
+            visibleTab: visibleTab,
+            wide: true,
+          ),
+        ),
+      ),
+    );
     return Scaffold(
       key: const Key('wideNowPlayingLayout'),
       body: Row(
@@ -472,47 +521,50 @@ class _NowPlayingState extends State<NowPlaying>
               child: SizedBox(
                 height: double.infinity,
                 child: Center(
-                  child: Player(isLargeScreen: true, morph: widget.morph),
+                  child: Player(
+                    isLargeScreen: true,
+                    compact: false,
+                    morph: widget.morph,
+                  ),
                 ),
               ),
             ),
           ),
           Expanded(
             flex: 1,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: RepaintBoundary(
-                    child: _buildTopFade(
-                      context,
-                      // tab 落定只重建 PageView 子树：播放器 / 封面 deck 不跟
-                      // 着整页 setState 重建（_visibleTab 用 notifier 的原因）。
-                      child: ValueListenableBuilder<int>(
-                        valueListenable: _visibleTab,
-                        builder: (context, visibleTab, _) => PageView(
-                          controller: _pageController,
-                          onPageChanged: _handleVisiblePageChanged,
-                          children: _buildTabPages(
-                            context,
-                            shellVisible: shellVisible,
-                            visibleTab: visibleTab,
-                            wide: true,
-                          ),
+            child: shortViewport
+                // 短横屏：圆点独立成顶部 28dp 条，PageView 在其下方，不再
+                // 浮层压住内容；内容顶部留白由紧凑度量统一收紧。
+                ? Column(
+                    children: [
+                      RepaintBoundary(
+                        child: _buildDotsRow(
+                          wide: true,
+                          height: nowPlayingShortWideDotsStripHeight,
                         ),
                       ),
-                    ),
+                      Expanded(child: pageView),
+                    ],
+                  )
+                : Stack(
+                    children: [
+                      Positioned.fill(
+                        child: RepaintBoundary(
+                          child: _buildTopFade(context, child: pageView),
+                        ),
+                      ),
+                      // 圆点浮在过渡带里（空区不挡内容的手势）。
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: _dotsBandHeight,
+                        child: RepaintBoundary(
+                          child: _buildDotsRow(wide: true),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                // 圆点浮在过渡带里（空区不挡内容的手势）。
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: _dotsBandHeight,
-                  child: RepaintBoundary(child: _buildDotsRow(wide: true)),
-                ),
-              ],
-            ),
           ),
         ],
       ),
@@ -577,97 +629,26 @@ class _NowPlayingState extends State<NowPlaying>
     // 桌面骨架即使窗口落到单栏也没有顶栏播放条可承接收起态：始终按
     // 「不可收起」写回，避免收起成 0 高度后没有明确的展开入口。
     _miniCapable = !widget.desktopLayout && !usesWideLayout;
+    final bool compactShort =
+        _miniCapable && usesCompactShortNowPlayingLayout(layout);
+    _compactShort = compactShort;
+    // 紧凑矮窗口内容态与短横屏宽版式都没有圆点浮层压内容，顶部留白收紧。
+    _currentPageTopPadding = layout.isShortViewport
+        ? nowPlayingCompactContentTopPadding
+        : _dotsBandHeight + 2;
     _syncExpanded();
     _syncMiniCapable();
 
     if (usesWideLayout) {
-      return _buildCollapsedLargeLayout(context, shellVisible: shellVisible);
+      return _buildCollapsedLargeLayout(
+        context,
+        shellVisible: shellVisible,
+        shortViewport: layout.isShortViewport,
+      );
     }
-
-    // 小屏 / 中屏：播放器高度随展开进度连续插值（收起为 0），
-    // 下方是歌词/队列圆点切换行与内容区。
-    return Scaffold(
-      key: const Key('singlePaneNowPlaying'),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          // 矮窗口（贴靠到 480×400）不能沿用 340 的地板：地板高于可用高度时
-          // 内容区会被压成 0。窗口高 < 520 时改为「播放器 + 140 内容」，
-          // 保证歌词 / 队列仍有一行可操作的高度。
-          final double playerMaxHeight = constraints.maxHeight < 520
-              ? max(180.0, constraints.maxHeight - 140)
-              : max(340.0, constraints.maxHeight - 180);
-          // 供播放器区域的跟手拖拽换算行程（布局期写入，不触发重建）。
-          _playerMaxHeight = playerMaxHeight;
-          return Column(
-            children: [
-              // 播放器区域：展开态下拉收起（收起态高度为 0，上拉入口在内容区）。
-              // 宽版式 / 桌面版式没有收起态，不挂拖拽回调：否则能把高度拖小且
-              // 松手后壳层拒绝收起，停在半截。
-              GestureDetector(
-                onVerticalDragUpdate: _miniCapable
-                    ? _handlePlayerDragUpdate
-                    : null,
-                onVerticalDragEnd: _miniCapable ? _handlePlayerDragEnd : null,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: playerMaxHeight),
-                  child: Player(
-                    isLargeScreen: false,
-                    morph: widget.morph,
-                    expandAnimation: _expandController,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Listener(
-                        // 队列页上滑 = 展开、滑到顶再下滑 = 收起（监听原始
-                        // 指针，不与歌词/队列滚动、翻页手势竞争）。
-                        onPointerDown: _onContentPointerDown,
-                        onPointerMove: _onContentPointerMove,
-                        onPointerUp: (_) => _resetContentSwipe(),
-                        onPointerCancel: (_) => _resetContentSwipe(),
-                        child: RepaintBoundary(
-                          child: _buildTopFade(
-                            context,
-                            // 与两栏版式同一门控：只重建翻页子树。
-                            child: ValueListenableBuilder<int>(
-                              valueListenable: _visibleTab,
-                              builder: (context, visibleTab, _) => PageView(
-                                controller: _pageController,
-                                onPageChanged: _handleVisiblePageChanged,
-                                children: _buildTabPages(
-                                  context,
-                                  shellVisible: shellVisible,
-                                  visibleTab: visibleTab,
-                                  wide: false,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: _dotsBandHeight,
-                      child: RepaintBoundary(
-                        child: _buildDotsRow(
-                          onActiveTap: _toggleExpand,
-                          wide: false,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+    if (compactShort) {
+      return _buildCompactShortLayout(context, shellVisible: shellVisible);
+    }
+    return _buildSinglePane(context, shellVisible: shellVisible);
   }
 }

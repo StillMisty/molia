@@ -34,8 +34,6 @@ class DeckArtworkStack extends StatelessWidget {
     required this.onPressStart,
     required this.onPressEnd,
     required this.onTapCenter,
-    required this.onTapPrevious,
-    required this.onTapNext,
   });
 
   final DeckArtworkFrame frame;
@@ -54,8 +52,6 @@ class DeckArtworkStack extends StatelessWidget {
   final void Function(DeckSlot slot) onPressStart;
   final VoidCallback onPressEnd;
   final VoidCallback onTapCenter;
-  final VoidCallback? onTapPrevious;
-  final VoidCallback? onTapNext;
 
   @override
   Widget build(BuildContext context) {
@@ -206,11 +202,6 @@ class DeckArtworkStack extends StatelessWidget {
           identityFade: identityFade,
           reveal: sideReveal,
           placeholderUrl: sidePlaceholderUrl,
-          // 左槽点击 = 上一首：只要展示了身份（快照 previous 或
-          // 队列前一位，与后端 skipToPrevious 的回退、拖动预览
-          // 同源）就可点；左槽为空时不渲染卡片，自然不可点。
-          // 飞行期间禁用点击（副本/锚点交接期间不接受切歌）。
-          onTap: onTapPrevious,
         ),
       );
       children.addAll(
@@ -226,7 +217,6 @@ class DeckArtworkStack extends StatelessWidget {
           identityFade: identityFade,
           reveal: sideReveal,
           placeholderUrl: sidePlaceholderUrl,
-          onTap: onTapNext,
         ),
       );
     }
@@ -326,7 +316,6 @@ class DeckArtworkStack extends StatelessWidget {
     required double identityFade,
     required ValueListenable<double>? reveal,
     required String? placeholderUrl,
-    required VoidCallback? onTap,
   }) {
     final double base = coverHandoffNeighborOpacity * sourceFade;
     final layers = <Widget>[];
@@ -357,7 +346,6 @@ class DeckArtworkStack extends StatelessWidget {
           reveal: reveal,
           cardKey: deckSideCoverCardKey(left: left, id: shown.id),
           placeholderUrl: placeholderUrl,
-          onTap: onTap,
           pressSlot: left ? DeckSlot.left : DeckSlot.right,
         ),
       );
@@ -415,15 +403,16 @@ class DeckArtworkStack extends StatelessWidget {
     return layers;
   }
 
-  /// 邻位封面（压在当前封面之下；[onTap] 非空时可点击切歌）。
+  /// 邻位封面视觉层（压在当前封面之下；命中与语义由宿主透明命中区承接）。
   ///
   /// 稳态几何固定（位置/旋转/尺寸），透明度由调用方按窗口/淡入计算。
   /// [reveal] 是进入/离开播放页时侧槽原位淡入/淡出的进度监听：只有本层
   /// 包装器逐帧重建，卡片作为稳定 child 保留（reveal=0 也保持布局与解码，
   /// 只把 opacity 调到 0，避免飞行尾段淡入时重建图片闪占位）。
   /// 中心卡不在这里，所以 reveal 不会改变封面锚点。
-  /// 不参与 hit test 时（[onTap] 为空）忽略指针。[cardKey] 是身份语义 key
-  /// （空闲淡换时同一槽位并存新旧两张卡，测试按身份定位）。
+  /// 视觉侧卡始终不参与 hit test；[pressSlot] 只驱动按压缩放（命中区按下时
+  /// 通过控制器反馈到本层）。[cardKey] 是身份语义 key（空闲淡换时同一槽位
+  /// 并存新旧两张卡，测试按身份定位）。
   Widget _sideCoverLayer(
     BuildContext context,
     Track? track, {
@@ -434,7 +423,6 @@ class DeckArtworkStack extends StatelessWidget {
     required ValueListenable<double>? reveal,
     Key? cardKey,
     String? placeholderUrl,
-    VoidCallback? onTap,
     DeckSlot? pressSlot,
   }) {
     if (track == null) return const SizedBox.shrink();
@@ -446,20 +434,8 @@ class DeckArtworkStack extends StatelessWidget {
       appearance: deckSideSlotAppearance,
       placeholderUrl: placeholderUrl,
     );
-    if (onTap != null) {
-      final slot = pressSlot!;
-      card = DeckSideCoverSemantics(
-        left: slot == DeckSlot.left,
-        onTap: onTap,
-        child: DeckSlotPressScale(
-          scale: pressScaleFor(slot),
-          onPointerDown: () => onPressStart(slot),
-          onPointerUp: onPressEnd,
-          onPointerCancel: onPressEnd,
-          onTap: onTap,
-          child: card,
-        ),
-      );
+    if (pressSlot != null) {
+      card = Transform.scale(scale: pressScaleFor(pressSlot), child: card);
     }
     final ValueListenable<double>? revealListenable = reveal;
     if (revealListenable == null) {
@@ -471,7 +447,7 @@ class DeckArtworkStack extends StatelessWidget {
               angle: rotation,
               child: Opacity(
                 opacity: opacity,
-                child: IgnorePointer(ignoring: onTap == null, child: card),
+                child: IgnorePointer(child: card),
               ),
             ),
           ),
@@ -483,7 +459,6 @@ class DeckArtworkStack extends StatelessWidget {
       x: x,
       rotation: rotation,
       opacity: opacity,
-      onTap: onTap,
       child: card,
     );
   }

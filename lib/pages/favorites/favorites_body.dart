@@ -114,14 +114,13 @@ Widget buildFavoritesCollectionBody(
   required void Function(List<CollectionRow> rows, TrackRowSurface surface)
   onRowsReady,
 }) {
-  // 行 / 表头同一份列规范：只有播放历史多一列「播放时间」。
+  // 渐进式列档位：完整（720 / 812）→ 精简（652 / 700，隐藏专辑）→ 双行。
+  // 收藏页仍不渲染表头（ADR-0028），行内列与行高只消费同一份解析结果。
   final spec = view.isHistory
       ? TrackRowColumnSpec.history
       : TrackRowColumnSpec.standard;
-  final columnSpec = DesktopLayout.of(context).tableColumnsFor(spec)
-      ? spec
-      : null;
-  final rowSurface = TrackRowSurface(tableSpec: columnSpec);
+  final columnSpec = DesktopLayout.of(context).rowColumnsFor(spec);
+  final rowSurface = favoritesRowSurface(context, columnSpec);
   onRowsReady(rows, rowSurface);
   return buildFavoritesBody(
     context,
@@ -147,12 +146,26 @@ Widget buildFavoritesCollectionBody(
   );
 }
 
+/// 当前窗口的行表面口径：紧凑矮窗口（compact + short viewport）且双行档时
+/// 启用密集行（64dp / 40dp 封面 / 12dp 内边距）；表格档不受影响。
+TrackRowSurface favoritesRowSurface(
+  BuildContext context,
+  TrackRowColumnSpec? columnSpec,
+) {
+  final layout = AdaptiveLayoutScope.of(context);
+  final compactShort = layout.isCompact && layout.isShortViewport;
+  return TrackRowSurface(
+    tableSpec: columnSpec,
+    dense: compactShort && columnSpec == null,
+  );
+}
+
 /// 列表 / 表格正文。表格列只在内容宽足够时出现（[columnSpec] 非空）。
 ///
 /// 收藏页不渲染表头行：歌手 / 专辑 / 时长这些列的内容本身自明，表头只会
 /// 多占一条行高。行内列与列宽仍由 [FavoritesBodyData.columnSpec] 决定。
 Widget buildFavoritesBody(BuildContext context, FavoritesBodyData data) {
-  final rowSurface = TrackRowSurface(tableSpec: data.columnSpec);
+  final rowSurface = favoritesRowSurface(context, data.columnSpec);
   // 窄窗口：简洁双行列表（历史播放时间进副标题）。宽窗口：表格列填满
   // 行中段，避免标题与行尾时长之间留出大片空白。
   return CollectionTrackList<CollectionRow>(
@@ -184,7 +197,7 @@ Widget buildFavoritesRow(
   TrackRowSurface rowSurface,
 ) {
   final l10n = data.l10n;
-  final table = data.columnSpec != null;
+  final hasTimeColumn = data.columnSpec?.hasTimeColumn ?? false;
   final playedAtText = row is HistoryCollectionRow
       ? syncTimeText(row.playedAt)
       : '';
@@ -209,8 +222,9 @@ Widget buildFavoritesRow(
             row.artist.isEmpty
                 ? l10n.localFileMissing
                 : '${row.artist} · ${l10n.localFileMissing}',
-          // 宽屏表格把播放时间放回独立列；窄屏双行仍塞进副标题，信息不丢。
-          HistoryCollectionRow() when table => row.artist,
+          // 有播放时间列（完整或精简历史档）时歌手与时间各归其列；双行
+          // 档把播放时间塞进副标题，信息不丢。
+          HistoryCollectionRow() when hasTimeColumn => row.artist,
           HistoryCollectionRow() =>
             row.artist.isEmpty ? playedAtText : '${row.artist} · $playedAtText',
           _ => row.artist,

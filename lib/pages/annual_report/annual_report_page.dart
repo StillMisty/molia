@@ -21,6 +21,7 @@ import '../../providers/annual_report_provider.dart';
 import '../../providers/app_providers.dart';
 import '../../services/notification_service.dart';
 import '../../theme/m3e_context.dart';
+import '../../widgets/clamped_menu.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/settings/settings_subpage.dart';
 import 'annual_report_poster.dart';
@@ -114,7 +115,7 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
     }
     // 年份切换是报告页的第二主操作：显示当前年份 + 下拉箭头，比只放
     // 日历图标更容易发现；打开后仍是同一份年份菜单。
-    return M3EMenu.entries(
+    return ClampedMenuEntries(
       position: M3EMenuAnchorPosition.bottomEnd,
       anchorBuilder: (context, open) => M3EButton.text(
         key: const Key('annualYearPicker'),

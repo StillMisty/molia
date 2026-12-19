@@ -2,7 +2,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'responsive.dart';
-import 'track_row.dart';
+import 'track_row_columns.dart';
 
 /// 按当前 context 解析桌面布局（[DesktopLayout.of] 的回退与壳层提供共用）。
 ///
@@ -81,9 +81,17 @@ class DesktopLayout extends InheritedWidget {
   bool get tableColumns => tableColumnsFor(TrackRowColumnSpec.standard);
 
   /// 宽屏表格列（窗口宽语义，按规范）：列多的一套（播放历史）需要更宽的
-  /// 内容区才不溢出，阈值跟着 [spec] 走。
+  /// 内容区才不溢出，阈值跟着 [spec] 走；只判完整档，保持现有语义。
   bool tableColumnsFor(TrackRowColumnSpec spec) =>
       contentWidth >= spec.minContentWidth;
+
+  /// 渐进式列档位解析：完整档 → 精简档 → null（双行）。
+  ///
+  /// 完整阈值仍是 720 / 812（[tableColumnsFor] 不变）；内容宽不够完整档
+  /// 但够精简档时返回 [TrackRowColumnSpec.compactSpec]（隐藏专辑 / 收窄
+  /// 固定列，仍保持单行表格）。行、表头与行高必须消费同一个返回值。
+  TrackRowColumnSpec? rowColumnsFor(TrackRowColumnSpec spec) =>
+      resolveTrackRowColumns(contentWidth, spec);
 
   /// 壳层入口（不随逐像素尺寸重建的宿主）。
   ///
@@ -110,9 +118,10 @@ class DesktopLayout extends InheritedWidget {
       (visible &&
           (isDesktopPlatform != oldWidget.isDesktopPlatform ||
               railWidth != oldWidget.railWidth ||
-              tableColumns != oldWidget.tableColumns ||
-              tableColumnsFor(TrackRowColumnSpec.history) !=
-                  oldWidget.tableColumnsFor(TrackRowColumnSpec.history)));
+              rowColumnsFor(TrackRowColumnSpec.standard) !=
+                  oldWidget.rowColumnsFor(TrackRowColumnSpec.standard) ||
+              rowColumnsFor(TrackRowColumnSpec.history) !=
+                  oldWidget.rowColumnsFor(TrackRowColumnSpec.history)));
 }
 
 /// [DesktopLayout.host] 的实现：读取窗口宽与侧栏宽并解析一次。

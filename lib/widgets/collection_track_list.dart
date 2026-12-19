@@ -56,8 +56,9 @@ class CollectionTrackList<T> extends StatelessWidget {
   final void Function(int from, int to)? onReorder;
 
   /// 行呈现口径（与 itemBuilder 里行用的同一份 `TrackRowSurface`）：
-  /// `itemExtent` 据此取哪一档行高（表格单行 56 / 双行 72，见
-  /// `TrackRow.extentOf`）；与行渲染差一档会让滚动条拇指与拖动定位失准。
+  /// `itemExtent` 据此取哪一档行高（表格单行 56 / 双行 72 / 紧凑双行 64，
+  /// 见 `TrackRow.extentOf(context, surface:)`）；与行渲染差一档会让滚动条
+  /// 拇指与拖动定位失准。
   final TrackRowSurface surface;
 
   @override
@@ -67,8 +68,7 @@ class CollectionTrackList<T> extends StatelessWidget {
         .layoutType(ResponsivePageType.browse)
         .horizontalPadding;
     final gap = TrackRow.gapOf(context);
-    final itemExtent =
-        TrackRow.extentOf(context, tableColumns: surface.isTable) + gap;
+    final itemExtent = TrackRow.extentOf(context, surface: surface) + gap;
     final padding = EdgeInsets.fromLTRB(
       horizontalPadding,
       verticalPadding,
@@ -128,10 +128,7 @@ class CollectionTrackList<T> extends StatelessWidget {
   }) {
     if (index < 0 || !controller.hasClients) return;
     final position = controller.position;
-    final double rowHeight = TrackRow.extentOf(
-      context,
-      tableColumns: surface.isTable,
-    );
+    final double rowHeight = TrackRow.extentOf(context, surface: surface);
     final double top =
         verticalPadding + index * (rowHeight + TrackRow.gapOf(context));
     final double bottom = top + rowHeight;

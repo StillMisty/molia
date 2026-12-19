@@ -41,13 +41,13 @@ class _ShellBarHeader extends ConsumerWidget {
         return NowPlayingSummary(
           onTap: showTrack ? onOpenPlayer : null,
           cover: SizedBox(
-            width: 40,
-            height: 40,
+            width: ShellChrome.miniBarCoverSize,
+            height: ShellChrome.miniBarCoverSize,
             child: Stack(
               fit: StackFit.expand,
               children: [
                 NowPlayingCover.current(
-                  size: 40,
+                  size: ShellChrome.miniBarCoverSize,
                   flightKey: morph.barCoverKey,
                   hidden: !showTrack,
                 ),
@@ -142,8 +142,11 @@ class _BarHeaderTransition extends StatelessWidget {
       animation: reveal,
       builder: (context, _) {
         final t = reveal.progress.clamp(0.0, 1.0);
+        // passthrough：两层文字都接收标题槽的紧宽度约束，长歌名 / 应用名
+        // 在过渡期间也按可用宽省略，不把顶部 Row 撑出横向溢出。
         return Stack(
           alignment: Alignment.centerLeft,
+          fit: StackFit.passthrough,
           children: [
             Transform.translate(
               offset: Offset(-_offsetX * (1 - t), 0),

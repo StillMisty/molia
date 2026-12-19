@@ -23,6 +23,7 @@ import '../providers/app_providers.dart';
 import '../providers/library_collection_request.dart';
 import '../providers/library_provider.dart';
 import '../services/download/download_requests.dart';
+import '../widgets/clamped_menu.dart';
 import '../services/download/download_maintenance.dart';
 import '../services/download/download_records.dart';
 import '../services/local/local_library_service.dart';
@@ -91,7 +92,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
       title: l10n.downloadsManageTitle,
       actions: [
         // 破坏性批量动作收进顶栏 ⋮：卡片里只留任务 / 维护本身。
-        M3EMenu.entries(
+        ClampedMenuEntries(
           key: const Key('downloadsOverflowMenu'),
           position: M3EMenuAnchorPosition.bottomEnd,
           anchorBuilder: (context, open) => M3EIconButton(

@@ -9,6 +9,7 @@ import '../domain/models/track.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/playback_provider.dart';
+import 'adaptive_layout.dart';
 import 'cover_deck_metrics.dart';
 import 'now_playing_summary.dart';
 import 'playback_cover_decode.dart';
@@ -53,12 +54,16 @@ class Player extends ConsumerStatefulWidget {
   /// （移动/平板大屏版式不显示，纵向空间留给歌词）。
   final bool desktopLayout;
 
+  /// 紧凑矮窗口单栏播放器：16dp 横向 gutter、标题降一档、封面吃满可用高。
+  final bool compact;
+
   const Player({
     super.key,
     this.isLargeScreen = false,
     this.morph,
     this.expandAnimation,
     this.desktopLayout = false,
+    this.compact = false,
   });
 
   @override
@@ -69,22 +74,26 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
   Track? _lastTrack;
 
   // 标题单行 38、进度排 46（滑杆盒 32 + 时间行 2+16 的溢出绘制 + 余量）、
-  // 两者间距 14。
+  // 两者间距 14。紧凑档标题降一档（24 行高）后同步收紧预留，把高度让给封面。
   static const double _textSectionHeight = 38;
+  static const double _compactTextSectionHeight = 28;
   static const double _seekSectionHeight = 46;
   static const double _sectionsGap = 14;
+  static const double _compactSectionsGap = 16;
 
   /// 标题 / 进度排预留高度：1.0 字号档 = 98，随 `textScaler` 放大文字段。
   ///
   /// 小屏完整播放器用「可用高 − 预留」反推封面；预留不跟字号时，200% 字号
   /// 会把进度排挤出列（实测 480 宽桌面列溢出 14px）。滑杆盒是固定几何，
   /// 只放大标题行与时间行。
-  static double _sectionsReservedHeightFor(BuildContext context) {
+  double _sectionsReservedHeightFor(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
-    return scaler.scale(_textSectionHeight) +
+    return scaler.scale(
+          widget.compact ? _compactTextSectionHeight : _textSectionHeight,
+        ) +
         (_seekSectionHeight - 18) +
         scaler.scale(18) +
-        _sectionsGap;
+        (widget.compact ? _compactSectionsGap : _sectionsGap);
   }
 
   /// 播放器内容的横向内边距：标题/专辑/进度排与封面区同一留白。
@@ -99,6 +108,12 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
   /// 只有大屏版式留这段余量：小屏展开层会按内容高再算一次封面尺寸，
   /// 「扣掉却不渲染」的高度会被双扣（见 [_smallScreenDeckMetrics]）。
   static const double _largeScreenDeckMargin = 24;
+
+  /// 短横屏宽版式：上下留白收紧，把高度还给封面。
+  static const double _shortLargeScreenDeckMargin = 8;
+
+  /// 紧凑矮窗口横向页边距：标题 / 封面与圆点 footer 同一 gutter 视觉轴线。
+  static const double _compactHorizontalPadding = 16;
 
   /// 传输排 / 进度排的横向内边距：两排首尾控件（播放模式 / 音量）的视觉
   /// 边缘对齐。
@@ -126,8 +141,9 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
   static double _largeScreenDeckAvailableHeight(
     double maxHeight,
     double reserved,
+    double deckMargin,
   ) => maxHeight.isFinite
-      ? max(0.0, maxHeight - reserved - _largeScreenDeckMargin * 2)
+      ? max(0.0, maxHeight - reserved - deckMargin * 2)
       : double.infinity;
 
   /// 完整播放器内容高度：高度贴合内容（封面堆叠 + 标题/进度排），
@@ -248,32 +264,48 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
   }) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        final bool compact = widget.compact;
+        // 紧凑档封面与标题同吃 16dp gutter，不能用旧固定预留把封面压小。
+        final double availableWidth = compact
+            ? max(0.0, constraints.maxWidth - _compactHorizontalPadding * 2)
+            : constraints.maxWidth;
         final metrics = _smallScreenDeckMetrics(
-          constraints.maxWidth,
+          availableWidth,
           constraints.maxHeight,
           _sectionsReservedHeightFor(context),
+        );
+        final Widget cover = PageCoverSemantics(
+          track: displayTrack,
+          child: PlayerCoverDeck(
+            displayTrack: displayTrack,
+            artDimension: metrics.artDimension,
+            stackDimension: metrics.stackWidth,
+            stackHeight: metrics.stackHeight,
+            isLargeScreen: widget.isLargeScreen,
+            morph: morph,
+            onTrackSwapped: _handleTrackSwapped,
+          ),
         );
 
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            PageCoverSemantics(
-              track: displayTrack,
-              child: PlayerCoverDeck(
-                displayTrack: displayTrack,
-                artDimension: metrics.artDimension,
-                stackDimension: metrics.stackWidth,
-                stackHeight: metrics.stackHeight,
-                isLargeScreen: widget.isLargeScreen,
-                morph: morph,
-                onTrackSwapped: _handleTrackSwapped,
-              ),
-            ),
-            const SizedBox(height: 6),
+            if (compact)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: _compactHorizontalPadding,
+                ),
+                child: Center(child: cover),
+              )
+            else
+              cover,
+            SizedBox(height: compact ? 4 : 6),
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _contentHorizontalPadding,
+              padding: EdgeInsets.symmetric(
+                horizontal: compact
+                    ? _compactHorizontalPadding
+                    : _contentHorizontalPadding,
               ),
               child: _buildTrackInfo(context, displayTrack, playback),
             ),
@@ -388,8 +420,11 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
     return Padding(
       // 纵向不留内边距：上方 2dp 由外层排布给（小屏 / 大屏两套版式都是
       // `SizedBox(height: 2)`），下方 2dp 由时间行自己的呼吸位承担——进度排
-      // 的纵向预算就是滑杆盒子本身。
-      padding: const EdgeInsets.symmetric(horizontal: _controlsRowPadding),
+      // 的纵向预算就是滑杆盒子本身。紧凑档把 44dp 视觉格的图标边缘对齐
+      // 16dp 内容 gutter（44 格内图标两侧各留 10）。
+      padding: EdgeInsets.symmetric(
+        horizontal: widget.compact ? 6 : _controlsRowPadding,
+      ),
       child: Row(
         // 图标与进度条同一行居中：进度排的布局高度就是滑杆盒（时间行是溢出
         // 绘制、不参与这一行的居中），默认居中即图标中线对齐条的中线。
@@ -462,6 +497,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
       title: header,
       artist: artistText,
       stacked: widget.desktopLayout,
+      compact: widget.compact,
     );
   }
 
@@ -481,12 +517,17 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
   ) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
+        final bool shortViewport = AdaptiveLayoutScope.of(context)
+            .isShortViewport;
         // 标题块高度预算：桌面版式是两行（歌名 + 作者），移动 / 平板大屏单行。
         // 预算随 textScaler 放大：固定值会把 200% 字号的标题块按实际高度占位、
         // 封面却仍按旧预算吃满，矮窗口里把进度排（含条下方时间行）顶出可视区。
         final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
         final double textSectionFixedHeight =
-            (widget.desktopLayout ? 52.0 : 56.0) * textScale;
+            (shortViewport
+                ? (widget.desktopLayout ? 52.0 : 40.0)
+                : (widget.desktopLayout ? 52.0 : 56.0)) *
+            textScale;
         const double spacingBelowArt = 2.0;
         // 桌面版式多出的传输控制排（md 播放键 56）与标题块间距 8：封面可用
         // 高度要扣掉，否则矮窗口里进度排会被挤出可视区。同样随字号放大预留：
@@ -494,6 +535,9 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
         final double desktopExtrasHeight = widget.desktopLayout
             ? 64.0 * textScale
             : 0.0;
+        final double deckMargin = shortViewport
+            ? _shortLargeScreenDeckMargin
+            : _largeScreenDeckMargin;
 
         // 封面两侧与文字块共用同一内边距：大屏封面的左右是硬边界
         // （导航轨 / 分栏线），堆叠不能贴上去。
@@ -505,6 +549,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
                 _seekSectionHeight +
                 spacingBelowArt +
                 desktopExtrasHeight,
+            deckMargin,
           ),
         );
 

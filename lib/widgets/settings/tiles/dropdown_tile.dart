@@ -64,67 +64,83 @@ class SettingsDropdownRow<T> extends StatelessWidget {
       m3e.typeScale,
       m3e.colorScheme,
     );
-    return CardListSurface(
-      position: SettingsRowPosition.of(context),
-      padding: kSettingsRowPadding,
-      semanticLabel: subtitle == null || subtitle!.isEmpty
-          ? title
-          : '$title, $subtitle',
-      onPressed: null,
-      child: Opacity(
-        opacity: enabled ? 1.0 : 0.45,
-        child: SettingsRowContent(
-          hasSubtitle: subtitle != null && subtitle!.isNotEmpty,
-          child: Row(
-            children: [
-              Expanded(
-                child: SettingsTileLead(
-                  icon: icon,
-                  title: title,
-                  subtitle: subtitle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                // 设置弹层窄于屏幕：字段定宽，避免撑挤标题；但不能窄到折行。
-                width: _resolvedFieldWidth(context),
-                child: M3EDropdownMenu<T>(
-                  key: dropdownKey,
-                  items: [
-                    for (final (optionValue, label) in options)
-                      M3EDropdownItem<T>(
-                        label: label,
-                        value: optionValue,
-                        disabled: !(optionEnabled?.call(optionValue) ?? true),
-                        selected: optionValue == value,
-                      ),
-                  ],
-                  singleSelect: true,
-                  enabled: enabled,
-                  showChipAnimation: false,
-                  fieldStyle: M3EDropdownFieldStyle(
-                    hintText: title,
-                    selectedTextStyle: selectedTextStyle,
-                  ),
-                  // M3E 字段的默认选中文本只带省略号、没有 `maxLines`：宽度不足
-                  // 时「Hi-Res」会从连字符处折成两行顶高整行。这里自带单行文本，
-                  // 折行在结构上不可能发生（宽度不足由省略号接管）。
-                  selectedItemBuilder: (item) => Text(
-                    item.label,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: selectedTextStyle,
-                  ),
-                  onSelectionChanged: (items) {
-                    if (items.isNotEmpty) onChanged(items.first.value);
-                  },
-                ),
-              ),
-            ],
+    final resolvedFieldWidth = _resolvedFieldWidth(context);
+    final dropdown = M3EDropdownMenu<T>(
+      key: dropdownKey,
+      items: [
+        for (final (optionValue, label) in options)
+          M3EDropdownItem<T>(
+            label: label,
+            value: optionValue,
+            disabled: !(optionEnabled?.call(optionValue) ?? true),
+            selected: optionValue == value,
           ),
-        ),
+      ],
+      singleSelect: true,
+      enabled: enabled,
+      showChipAnimation: false,
+      fieldStyle: M3EDropdownFieldStyle(
+        hintText: title,
+        selectedTextStyle: selectedTextStyle,
       ),
+      // M3E 字段的默认选中文本只带省略号、没有 `maxLines`：宽度不足
+      // 时「Hi-Res」会从连字符处折成两行顶高整行。这里自带单行文本，
+      // 折行在结构上不可能发生（宽度不足由省略号接管）。
+      selectedItemBuilder: (item) => Text(
+        item.label,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        style: selectedTextStyle,
+      ),
+      onSelectionChanged: (items) {
+        if (items.isNotEmpty) onChanged(items.first.value);
+      },
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final innerWidth =
+            constraints.maxWidth - kSettingsRowPadding.horizontal;
+        final stacked = !settingsRowFitsSideBySide(
+          availableWidth: innerWidth,
+          trailingWidth: resolvedFieldWidth,
+        );
+        final lead = SettingsTileLead(
+          icon: icon,
+          title: title,
+          subtitle: subtitle,
+        );
+        return CardListSurface(
+          position: SettingsRowPosition.of(context),
+          padding: kSettingsRowPadding,
+          semanticLabel: subtitle == null || subtitle!.isEmpty
+              ? title
+              : '$title, $subtitle',
+          onPressed: null,
+          child: Opacity(
+            opacity: enabled ? 1.0 : 0.45,
+            child: SettingsRowContent(
+              hasSubtitle: subtitle != null && subtitle!.isNotEmpty,
+              child: stacked
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        lead,
+                        const SizedBox(height: kSettingsSmallSpacing),
+                        SizedBox(width: double.infinity, child: dropdown),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: lead),
+                        const SizedBox(width: 8),
+                        SizedBox(width: resolvedFieldWidth, child: dropdown),
+                      ],
+                    ),
+            ),
+          ),
+        );
+      },
     );
   }
 

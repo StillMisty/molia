@@ -31,9 +31,11 @@ import '../../theme/motion_policy.dart';
 import '../player_cover_session.dart';
 import '../player_morph.dart';
 import '../track_artwork.dart';
+import 'cover_deck_hit_geometry.dart';
 import 'deck_artwork_stack.dart';
 import 'deck_controller.dart';
 import 'deck_models.dart';
+import 'deck_slots.dart';
 
 /// 完整播放器封面堆叠：三封面（槽位）渲染 + 横滑切歌手势 + 切歌会话状态。
 ///
@@ -70,6 +72,12 @@ class PlayerCoverDeck extends ConsumerStatefulWidget {
   /// 封面堆叠容器（三封面的布局盒）的语义 key：堆叠尺寸是否落在播放器列 /
   /// 分栏内是可观察行为，对外用这个锚点断言。
   static const Key stackKey = ValueKey('coverDeckStack');
+
+  /// 左侧（上一首）透明命中区的语义 key：命中区是否出现 / 覆盖范围可观察。
+  static const Key leftHitZoneKey = ValueKey('coverDeckHitLeft');
+
+  /// 右侧（下一首）透明命中区的语义 key：命中区是否出现 / 覆盖范围可观察。
+  static const Key rightHitZoneKey = ValueKey('coverDeckHitRight');
 
   const PlayerCoverDeck({
     super.key,
@@ -316,12 +324,17 @@ class _PlayerCoverDeckState extends ConsumerState<PlayerCoverDeck>
           onHorizontalDragUpdate: _controller.handleHorizontalDragUpdate,
           onHorizontalDragEnd: _controller.handleHorizontalDragEnd,
           onHorizontalDragCancel: _controller.handleHorizontalDragCancel,
-          child: Center(
-            child: SizedBox(
-              key: PlayerCoverDeck.stackKey,
-              width: widget.stackDimension,
-              height: widget.stackHeight,
-              child: AnimatedBuilder(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // 与旧 Center 宿主同口径：宽度有界撑满、无界取堆叠宽；高度有界
+              // 撑满、无界收成堆叠高（播放器列按内容高排布，不改版式预算）。
+              final double hostWidth = constraints.hasBoundedWidth
+                  ? constraints.maxWidth
+                  : widget.stackDimension;
+              final double hostHeight = constraints.hasBoundedHeight
+                  ? constraints.maxHeight
+                  : widget.stackHeight;
+              return AnimatedBuilder(
                 animation: _controller.stackAnimation,
                 builder: (context, _) {
                   // 减弱动效直接落位（不订阅侧槽 reveal）。
@@ -329,46 +342,100 @@ class _PlayerCoverDeckState extends ConsumerState<PlayerCoverDeck>
                       reduceMotionOf(context)
                       ? null
                       : widget.morph?.pageDeckReveal;
-                  final bool deckFrozen = _pageCoverHidden;
-                  return DeckArtworkStack(
-                    frame: _controller.artworkFrame(
-                      snapshot: playback.snapshot,
-                      displayTrack: widget.displayTrack,
-                      sideReveal: sideReveal,
-                      pageCoverHidden: _pageCoverHidden,
-                      morphCoverKey: widget.morph?.pageCoverKey,
+                  final frame = _controller.artworkFrame(
+                    snapshot: playback.snapshot,
+                    displayTrack: widget.displayTrack,
+                    sideReveal: sideReveal,
+                    pageCoverHidden: _pageCoverHidden,
+                    morphCoverKey: widget.morph?.pageCoverKey,
+                  );
+                  // 邻位命中区只在稳态且该侧实际展示邻曲时存在；拖动 / 换场
+                  // 动画 / 飞行由 controller 门控撤下，避免外部区再接一次。
+                  final bool canSkip =
+                      !_pageCoverHidden &&
+                      playback.snapshot.current != null &&
+                      _controller.sideHitZonesEnabled &&
+                      !frame.animating &&
+                      !frame.correcting;
+                  final VoidCallback? onTapPrevious =
+                      canSkip && frame.session.previous != null
+                      ? () {
+                          HapticsService.lightImpact();
+                          playback.skipToPrevious();
+                        }
+                      : null;
+                  final VoidCallback? onTapNext =
+                      canSkip && frame.snapshot.next != null
+                      ? () {
+                          HapticsService.lightImpact();
+                          playback.skipToNext();
+                        }
+                      : null;
+                  final zones = coverDeckHitZonesFor(
+                    hostSize: Size(hostWidth, hostHeight),
+                    artDimension: widget.artDimension,
+                    stackHeight: widget.stackHeight,
+                    hasPrevious: onTapPrevious != null,
+                    hasNext: onTapNext != null,
+                  );
+                  return SizedBox(
+                    width: hostWidth,
+                    height: hostHeight,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.none,
+                      children: [
+                        if (zones.left != null)
+                          Positioned.fromRect(
+                            rect: zones.left!,
+                            child: DeckSideHitZone(
+                              key: PlayerCoverDeck.leftHitZoneKey,
+                              left: true,
+                              onTap: onTapPrevious!,
+                              onPressStart: () =>
+                                  _controller.pressStart(DeckSlot.left),
+                              onPressEnd: _controller.pressEnd,
+                            ),
+                          ),
+                        if (zones.right != null)
+                          Positioned.fromRect(
+                            rect: zones.right!,
+                            child: DeckSideHitZone(
+                              key: PlayerCoverDeck.rightHitZoneKey,
+                              left: false,
+                              onTap: onTapNext!,
+                              onPressStart: () =>
+                                  _controller.pressStart(DeckSlot.right),
+                              onPressEnd: _controller.pressEnd,
+                            ),
+                          ),
+                        SizedBox(
+                          key: PlayerCoverDeck.stackKey,
+                          width: widget.stackDimension,
+                          height: widget.stackHeight,
+                          child: DeckArtworkStack(
+                            frame: frame,
+                            realCoverUrlOf: _realCoverUrlOf,
+                            defaultCoverUrl: _coverResolver.defaultCoverUrl,
+                            centerScaleAnimation:
+                                _controller.centerScaleAnimation,
+                            playStateScaleAnimation:
+                                _controller.playStateScaleAnimation,
+                            pressScaleFor: _controller.pressScaleFor,
+                            onPressStart: _controller.pressStart,
+                            onPressEnd: _controller.pressEnd,
+                            onTapCenter: () {
+                              HapticsService.lightImpact();
+                              playback.togglePlayPause();
+                            },
+                          ),
+                        ),
+                      ],
                     ),
-                    realCoverUrlOf: _realCoverUrlOf,
-                    defaultCoverUrl: _coverResolver.defaultCoverUrl,
-                    centerScaleAnimation: _controller.centerScaleAnimation,
-                    playStateScaleAnimation:
-                        _controller.playStateScaleAnimation,
-                    pressScaleFor: _controller.pressScaleFor,
-                    onPressStart: _controller.pressStart,
-                    onPressEnd: _controller.pressEnd,
-                    onTapCenter: () {
-                      HapticsService.lightImpact();
-                      playback.togglePlayPause();
-                    },
-                    // 左槽点击 = 上一首：只要展示了身份就可点；飞行期间
-                    // 禁用点击（副本/锚点交接期间不接受切歌）。
-                    onTapPrevious:
-                        !deckFrozen && playback.snapshot.current != null
-                        ? () {
-                            HapticsService.lightImpact();
-                            playback.skipToPrevious();
-                          }
-                        : null,
-                    onTapNext: !deckFrozen && playback.snapshot.current != null
-                        ? () {
-                            HapticsService.lightImpact();
-                            playback.skipToNext();
-                          }
-                        : null,
                   );
                 },
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),

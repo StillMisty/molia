@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
@@ -197,13 +199,23 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
   }
 
   /// 未搜索时的空态：提示输入关键词（共享 EmptyState 配方）。
+  ///
+  /// 紧凑矮窗 + 大字号下剩余高度可能不够放完整空态：放进可滚动容器，
+  /// 内容不满一屏时仍垂直居中，装不下时滚动而不是裁切 / 溢出。
   Widget _buildIdle(BuildContext context) {
-    return Center(
-      child: Padding(
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: EmptyState(
-          icon: Icons.search_rounded,
-          message: _l10n(context).searchIdleHint,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(0, constraints.maxHeight - 48),
+          ),
+          child: Center(
+            child: EmptyState(
+              icon: Icons.search_rounded,
+              message: _l10n(context).searchIdleHint,
+            ),
+          ),
         ),
       ),
     );

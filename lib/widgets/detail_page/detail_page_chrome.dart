@@ -10,9 +10,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/track.dart';
 import '../../theme/m3e_context.dart';
+import '../adaptive_layout.dart';
 import '../responsive.dart';
 import '../empty_state.dart';
 import '../track_artwork.dart';
+import 'detail_hero_metrics.dart';
 
 /// 详情页正文的左右页边距（平板 / 桌面 24，手机 16）。
 double detailPageHorizontalPadding(BuildContext context) =>
@@ -43,9 +45,18 @@ class DetailPageTrackHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final horizontal = detailPageHorizontalPadding(context);
+    final layout = AdaptiveLayoutScope.of(context);
+    final compactShort = layout.isCompact && layout.isShortViewport;
     final subtitleText = subtitle ?? track.artistLabel;
     return Padding(
-      padding: padding ?? EdgeInsets.fromLTRB(horizontal, 12, horizontal, 8),
+      padding:
+          padding ??
+          EdgeInsets.fromLTRB(
+            horizontal,
+            compactShort ? 8 : 12,
+            horizontal,
+            compactShort ? 6 : 8,
+          ),
       child: Row(
         children: [
           TrackArtwork(
@@ -92,9 +103,11 @@ class DetailPageTrackHeader extends StatelessWidget {
 
 /// 详情页头部：封面 / 头像 + 标题 + 副标题 + 可选简介与行动。
 ///
-/// 封面由调用方构建（专辑方图 96、歌手圆头像 96）：组件只负责排版与页边距，
-/// 不替调用方决定裁切形状或点击行为。简介与行动都放在标题行下方整宽，
-/// 窄屏描述不被封面列挤窄。
+/// 封面由调用方构建（专辑方图、歌手圆头像）：组件只负责排版与页边距，
+/// 不替调用方决定裁切形状或点击行为。尺寸与间距按 [DetailHeroMetrics]
+/// 的档位取：高窗口保持默认 96dp 与 3 行简介；短视口收紧并在横向够宽时
+/// 把行动与身份信息同行；紧凑矮窗口省略副标题、简介 1 行且优先给曲目行
+/// 留出高度。窄屏描述仍放在封面列下方整宽，不被封面列挤窄。
 class DetailPageHeroHeader extends StatelessWidget {
   const DetailPageHeroHeader({
     super.key,
@@ -125,54 +138,107 @@ class DetailPageHeroHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final metrics = DetailHeroMetrics.of(context);
     final horizontal = detailPageHorizontalPadding(context);
     final description = this.description;
+    final hasDescription =
+        description != null &&
+        description.isNotEmpty &&
+        metrics.descriptionMaxLines > 0;
     final action = this.action;
+    final resolvedPadding =
+        (padding ?? metrics.paddingForHorizontal(horizontal)).resolve(
+          Directionality.of(context),
+        );
+
+    Widget identity({required bool includeDescription}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: metrics.titleMaxLines,
+          overflow: TextOverflow.ellipsis,
+          style: context.typeScale.titleLarge,
+        ),
+        if (metrics.showSubtitle && subtitle.isNotEmpty) ...[
+          SizedBox(height: metrics.titleSubtitleGap),
+          Text(
+            subtitle,
+            maxLines: metrics.subtitleMaxLines,
+            overflow: TextOverflow.ellipsis,
+            style: context.typeScale.bodySmall.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        if (includeDescription) ...[
+          SizedBox(height: metrics.descriptionTopGap),
+          Text(
+            description!,
+            maxLines: metrics.descriptionMaxLines,
+            overflow: TextOverflow.ellipsis,
+            style: context.typeScale.bodySmall.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
+    );
+
     return Padding(
-      padding: padding ?? EdgeInsets.fromLTRB(horizontal, 8, horizontal, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      padding: resolvedPadding,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final inlineAction =
+              action != null &&
+              metrics.allowsInlineAction(constraints.maxWidth);
+          if (inlineAction) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                artwork,
+                SizedBox(width: metrics.artworkGap),
+                Expanded(child: identity(includeDescription: hasDescription)),
+                SizedBox(width: metrics.inlineActionGap),
+                action,
+              ],
+            );
+          }
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              artwork,
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.typeScale.titleLarge,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      subtitle,
-                      style: context.typeScale.bodySmall.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  artwork,
+                  SizedBox(width: metrics.artworkGap),
+                  Expanded(child: identity(includeDescription: false)),
+                ],
+              ),
+              if (hasDescription) ...[
+                SizedBox(height: metrics.descriptionTopGap),
+                Text(
+                  description,
+                  maxLines: metrics.descriptionMaxLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.typeScale.bodySmall.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
+              ],
+              if (action != null) ...[
+                SizedBox(height: metrics.actionTopGap),
+                // 紧凑矮窗 + 200% 字号下分裂按钮可能略宽于内容栏：等比缩
+                // 小到栏内，按钮与尾部菜单仍完整可点（正常字号不触发缩放）。
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: action,
+                ),
+              ],
             ],
-          ),
-          if (description != null && description.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(
-              description,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: context.typeScale.bodySmall.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-          if (action != null) ...[const SizedBox(height: 12), action],
-        ],
+          );
+        },
       ),
     );
   }

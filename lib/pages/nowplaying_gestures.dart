@@ -96,6 +96,14 @@ extension _NowPlayingGestures on _NowPlayingState {
     }
 
     if (!_pageController.hasClients) {
+      if (_compactShort) {
+        // 紧凑矮窗口只显示播放器态没有 PageView：先记下目标页（激活圆点 +
+        // 内容页挂载首帧落位），不要傻等一个不存在的挂载。
+        _visibleTab.value = requested;
+        _compactPendingPage = requested;
+        _compactPageJumpAttempts = 0;
+        return;
+      }
       // 挂载了但还没布局（请求落在 initState 与首帧之间）：初始页已在
       // initState 取过，这里只兜一次帧末补跳。
       WidgetsBinding.instance.addPostFrameCallback((_) {

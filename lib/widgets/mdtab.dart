@@ -17,11 +17,22 @@ class LyricsQueueDots extends StatefulWidget {
   /// 点击「已激活」圆点的回调；为空时点击已激活圆点无动作。
   final VoidCallback? onActiveTap;
 
+  /// 自定义切页回调：非空时接管**任意**圆点点击（包括激活圆点），由宿主
+  /// 决定何时跳页 / 先展开内容页；为空时保持默认的 PageController 切页与
+  /// [onActiveTap] 语义。
+  final ValueChanged<int>? onPageTap;
+
+  /// 外部选中的页下标：PageView 未挂载（紧凑矮窗口只显示播放器）时宿主用
+  /// 它同步激活圆点；为空时跟随 [pageController] 当前页。
+  final int? selectedPage;
+
   const LyricsQueueDots({
     super.key,
     required this.pages,
     required this.pageController,
     this.onActiveTap,
+    this.onPageTap,
+    this.selectedPage,
   });
 
   @override
@@ -29,12 +40,24 @@ class LyricsQueueDots extends StatefulWidget {
 }
 
 class _LyricsQueueDotsState extends State<LyricsQueueDots> {
-  late int currentPage = widget.pageController.initialPage;
+  late int currentPage =
+      widget.selectedPage ?? widget.pageController.initialPage;
+
+  int get _activePage => widget.selectedPage ?? currentPage;
 
   @override
   void initState() {
     super.initState();
     widget.pageController.addListener(_onPageChange);
+  }
+
+  @override
+  void didUpdateWidget(covariant LyricsQueueDots oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pageController != widget.pageController) {
+      oldWidget.pageController.removeListener(_onPageChange);
+      widget.pageController.addListener(_onPageChange);
+    }
   }
 
   @override
@@ -53,7 +76,13 @@ class _LyricsQueueDotsState extends State<LyricsQueueDots> {
   }
 
   void _selectPage(int index) {
-    if (index == currentPage) {
+    final custom = widget.onPageTap;
+    if (custom != null) {
+      HapticsService.lightImpact();
+      custom(index);
+      return;
+    }
+    if (index == _activePage) {
       // 再点已激活圆点：交给宿主（播放页 = 展开/收起切换）。
       widget.onActiveTap?.call();
       return;
@@ -74,6 +103,7 @@ class _LyricsQueueDotsState extends State<LyricsQueueDots> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final int activePage = _activePage;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -91,7 +121,7 @@ class _LyricsQueueDotsState extends State<LyricsQueueDots> {
                 height: 28,
                 child: Center(
                   child: _DotIndicator(
-                    selected: index == currentPage,
+                    selected: index == activePage,
                     activeColor: scheme.primary,
                     // 未选中是「非激活」指示，用中性 onSurfaceVariant
                     // （不抢强调色）。

@@ -9,6 +9,7 @@ import 'settings_section_availability_cases.dart'
 import 'sources_update_section_cases.dart' as widgets_sources_update_section;
 import 'lyrics_display_settings_pages_cases.dart'
     as widgets_lyrics_display_settings_pages;
+import 'compact_settings_cases.dart' as widgets_compact_settings;
 
 void main() {
   group('settings page', widgets_settings_page.main);
@@ -26,4 +27,5 @@ void main() {
     'lyrics display settings pages',
     widgets_lyrics_display_settings_pages.main,
   );
+  group('compact settings', widgets_compact_settings.main);
 }

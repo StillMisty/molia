@@ -335,7 +335,11 @@ class CoverSwapSession implements SnapshotSource<CoverSwapSnapshot> {
     if (state.awaitingReconcile || _phase == CoverSwapPhase.correcting) {
       return false;
     }
-    _dragActive = true;
+    if (!_dragActive) {
+      _dragActive = true;
+      // 拖动开始即撤下侧邻命中区（命中区存在条件包含 `!dragActive`）。
+      _changes.notify();
+    }
     return true;
   }
 
@@ -388,7 +392,9 @@ class CoverSwapSession implements SnapshotSource<CoverSwapSnapshot> {
 
   /// 松手：本次拖动结束；提交或回弹由调用方按手势判定续接。
   void dragEnd() {
+    if (!_dragActive) return;
     _dragActive = false;
+    _changes.notify();
   }
 
   /// 手势取消（系统打断 / 指针取消）：已提交的预览不因手势取消而撤下，
@@ -396,6 +402,7 @@ class CoverSwapSession implements SnapshotSource<CoverSwapSnapshot> {
   void dragCancel() {
     if (!_dragActive) return;
     _dragActive = false;
+    _changes.notify();
     if (!state.awaitingReconcile) releasePreview();
   }
 

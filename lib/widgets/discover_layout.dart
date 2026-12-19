@@ -23,6 +23,13 @@ const double discoverPlaylistTileMinWidth = 200;
 /// 热榜磁贴单列的最小宽度（决定宽屏列数）。
 const double discoverLeaderboardTileMinWidth = 240;
 
+/// 热榜磁贴退单列的内容宽阈值：两列最小宽 + 列距。
+///
+/// 低于它时两列各不到 240（紧凑矮窗口如 222×350 内容宽约 198），磁贴
+/// 标题会被压到只剩几个字；此时退单列，达到后仍按原公式至少 2 列。
+const double discoverLeaderboardTwoColumnMinWidth =
+    discoverLeaderboardTileMinWidth * 2 + discoverGridGap;
+
 /// 网格列距 / 行距。
 const double discoverGridGap = 12;
 
@@ -76,8 +83,12 @@ int _gridColumnsFor(double contentWidth, double minTileWidth) {
 int discoverPlaylistColumns(double contentWidth) =>
     _gridColumnsFor(contentWidth, discoverPlaylistTileMinWidth);
 
-/// 热榜磁贴列数：手机固定 2 列；宽屏每列至少 240，全宽后最多 6 列。
+/// 热榜磁贴列数：宽度放不下两列最小宽时单列；放得下后手机至少 2 列，
+/// 宽屏每列至少 240，全宽后最多 6 列。
 int discoverLeaderboardColumns(double contentWidth) {
+  if (contentWidth < discoverLeaderboardTwoColumnMinWidth) {
+    return 1;
+  }
   if (!discoverIsWide(contentWidth)) {
     return discoverGridMinColumns;
   }

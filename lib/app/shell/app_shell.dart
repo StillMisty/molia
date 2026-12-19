@@ -634,41 +634,6 @@ class _MyAppState extends ConsumerState<MyApp>
       );
     }
 
-    // 顶栏由 ShellChrome 统一构造（标题 / 动作 / 拖动区装配在 ShellAppBar）：
-    // 整条顶栏是窗口拖动区（隐藏标题栏后唯一的拖动入口），高度 = 56 工具行
-    // + 10 进度条槽，非桌面平台 WindowDragArea 是纯透传。
-    final bool showPlayerBar = _presentation.state.showsPlayerBar;
-    final appBar = chrome.appBar(
-      context: context,
-      title: WindowDoubleTapMaximize(
-        // 双击顶栏标题区（拖动区的非按钮部分）= 最大化 / 还原（桌面肌肉记忆）；
-        // 按钮区不参与，避免双击按钮顺带改窗口状态。
-        child: _ShellBarHeader(
-          key: const Key('shellBarPlayerSummary'),
-          morph: _morph,
-          reveal: _barReveal,
-          onOpenPlayer: _openPlayerFromBar,
-        ),
-      ),
-      actions: [
-        // 顶栏右侧：移动端顶栏是唯一迷你播放器 —— 不在播放页、或播放页
-        // 收起时显示播放/下一首；展开后让位给品牌位。
-        // 两个按钮与歌名/作者共用同一根入场弹簧（缩放 pop + 淡入）。
-        if (showPlayerBar) ...[
-          _BarPlayPauseButton(
-            key: const Key('shellBarPlayPause'),
-            reveal: _barReveal,
-          ),
-          _BarNextButton(key: const Key('shellBarNext'), reveal: _barReveal),
-        ],
-      ],
-      bottom: PreferredSize(
-        // 顶栏进度条槽高（见 `_shellBarProgressHeight`）。
-        preferredSize: const Size.fromHeight(_shellBarProgressHeight),
-        child: _ShellBarProgress(morph: _morph),
-      ),
-    );
-
     return _withBackScope(
       AdaptiveLayoutScope.host(
         child: DesktopLayout.host(
@@ -676,6 +641,49 @@ class _MyAppState extends ConsumerState<MyApp>
             builder: (context) {
               final adaptive = AdaptiveLayoutScope.of(context);
               final useRail = adaptive.usesNavigationRail;
+              final bool showPlayerBar = _presentation.state.showsPlayerBar;
+              // 顶栏由 ShellChrome 统一构造（标题 / 动作 / 拖动区装配在
+              // ShellAppBar）：整条顶栏是窗口拖动区，高度 = 工具行（默认 56，
+              // 紧凑矮窗口 48）+ 10 进度条槽，非桌面平台 WindowDragArea 是透传。
+              final appBar = chrome.appBar(
+                context: context,
+                title: WindowDoubleTapMaximize(
+                  // 双击顶栏标题区（拖动区的非按钮部分）= 最大化 / 还原；
+                  // 按钮区不参与，避免双击按钮顺带改窗口状态。
+                  child: _ShellBarHeader(
+                    key: const Key('shellBarPlayerSummary'),
+                    morph: _morph,
+                    reveal: _barReveal,
+                    onOpenPlayer: _openPlayerFromBar,
+                  ),
+                ),
+                actionsBuilder: (barWidth) => [
+                  // 顶栏右侧：移动端顶栏是唯一迷你播放器 —— 不在播放页、或
+                  // 播放页收起时显示播放 / 下一首；展开后让位给品牌位。
+                  // 极窄可用宽下先省略「下一首」，保住封面 + 标题可读宽。
+                  if (showPlayerBar) ...[
+                    _BarPlayPauseButton(
+                      key: const Key('shellBarPlayPause'),
+                      reveal: _barReveal,
+                    ),
+                    if (ShellChrome.showsMiniBarNext(barWidth))
+                      _BarNextButton(
+                        key: const Key('shellBarNext'),
+                        reveal: _barReveal,
+                      ),
+                  ],
+                ],
+                bottom: PreferredSize(
+                  // 顶栏进度条槽高（见 `_shellBarProgressHeight`）。
+                  preferredSize: const Size.fromHeight(_shellBarProgressHeight),
+                  child: _ShellBarProgress(morph: _morph),
+                ),
+                // 移动骨架没有桌面窗口三键。
+                includeWindowControls: false,
+              );
+              final bool useSmallBar =
+                  defaultTargetPlatform == TargetPlatform.iOS ||
+                  adaptive.isCompactShort;
               return Scaffold(
                 appBar: appBar,
                 // 短横屏的发现页不随键盘缩正文：手机横屏可用高本就只有 ~290，
@@ -715,8 +723,8 @@ class _MyAppState extends ConsumerState<MyApp>
                     : SafeArea(
                         bottom: false,
                         child: M3ENavigationBar(
-                          // iOS 使用紧凑高度（M3E 最小档 64）。
-                          size: defaultTargetPlatform == TargetPlatform.iOS
+                          // iOS / 紧凑矮窗口使用紧凑高度（M3E 最小档 64）。
+                          size: useSmallBar
                               ? M3ENavBarSize.small
                               : M3ENavBarSize.medium,
                           labelBehavior: M3ENavBarLabelBehavior.alwaysShow,

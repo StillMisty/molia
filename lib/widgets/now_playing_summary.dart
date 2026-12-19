@@ -144,7 +144,8 @@ class NowPlayingTrackText extends ConsumerWidget {
     : _bar = true,
       title = '',
       artist = '',
-      stacked = true;
+      stacked = true,
+      compact = false;
 
   /// 播放页标题块。
   const NowPlayingTrackText.page({
@@ -152,6 +153,7 @@ class NowPlayingTrackText extends ConsumerWidget {
     required this.title,
     required this.artist,
     required this.stacked,
+    this.compact = false,
   }) : _bar = false;
 
   final bool _bar;
@@ -164,6 +166,9 @@ class NowPlayingTrackText extends ConsumerWidget {
 
   /// true = 歌名 / 作者各占一行；false = 单行「歌名 · 作者」。
   final bool stacked;
+
+  /// 紧凑矮窗口播放页：标题 / 作者各降一档字阶，仍走主题字阶 token。
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -242,12 +247,14 @@ class NowPlayingTrackText extends ConsumerWidget {
   /// 播放页标题块：强调字阶只给可交互控件之外的标题，作者走次级色。
   Widget _buildPageText(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final titleStyle = context.emphasizedTypeScale.titleLarge.copyWith(
-      color: scheme.onSurface,
-    );
-    final artistStyle = context.typeScale.bodyMedium.copyWith(
-      color: scheme.onSurfaceVariant,
-    );
+    final titleStyle =
+        (compact
+                ? context.emphasizedTypeScale.titleMedium
+                : context.emphasizedTypeScale.titleLarge)
+            .copyWith(color: scheme.onSurface);
+    final artistStyle =
+        (compact ? context.typeScale.bodySmall : context.typeScale.bodyMedium)
+            .copyWith(color: scheme.onSurfaceVariant);
 
     if (stacked) {
       return Column(

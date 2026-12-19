@@ -22,6 +22,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/app/desktop/desktop_shell.dart';
 import 'package:molia/services/window/window_chrome.dart';
+import 'package:molia/widgets/mdtab.dart';
 
 import '../support/perf_app_harness.dart';
 
@@ -166,6 +167,46 @@ void main() {
       }
 
       await _capture(tester, 'desktop-brand-${width.toInt()}');
+    });
+  }
+
+  // 横屏 / 紧凑小窗：收藏页、只显示播放器态与点圆点展开后的内容态。
+  for (final (label, size) in const [
+    ('landscape-800x360', Size(800, 360)),
+    ('compact-230x360', Size(230, 360)),
+  ]) {
+    testWidgets('UI 预览 $label', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      WindowChrome.debugUsesCustomTitleBarOverride = false;
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        WindowChrome.debugUsesCustomTitleBarOverride = null;
+      });
+      await pumpPerfApp(
+        tester,
+        desktopShell: false,
+        favoritesCount: 8,
+        size: size,
+        wrap: (child) => RepaintBoundary(key: _previewKey, child: child),
+      );
+      await _pumpFrames(tester);
+      await _capture(tester, 'favorites-$label');
+
+      await _openPlayerDestination(tester);
+      await _pumpFrames(tester, frames: 150);
+      await _capture(tester, 'player-$label');
+
+      if (size.width < 600) {
+        final dots = find.descendant(
+          of: find.byType(LyricsQueueDots),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is GestureDetector && widget.onTap != null,
+          ),
+        );
+        await tester.tap(dots.at(1));
+        await _pumpFrames(tester, frames: 180);
+        await _capture(tester, 'player-content-$label');
+      }
     });
   }
 }

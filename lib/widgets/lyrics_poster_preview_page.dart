@@ -15,6 +15,7 @@ import '../services/covers/cover_resolution.dart';
 import '../services/haptics.dart';
 import '../services/save_as.dart';
 import '../services/lyrics_poster_service.dart';
+import 'clamped_menu.dart';
 import '../services/poster/poster_style_settings.dart';
 import '../services/system_fonts_service.dart';
 import '../l10n/app_localizations.dart';
@@ -645,7 +646,7 @@ class _LyricsPosterPreviewPageState
                       ),
                     ),
                     const SizedBox(width: 8),
-                    M3EMenu.entries(
+                    ClampedMenuEntries(
                       position: M3EMenuAnchorPosition.bottomEnd,
                       anchorBuilder: (context, open) => M3EIconButton(
                         key: const Key('posterOverflow'),

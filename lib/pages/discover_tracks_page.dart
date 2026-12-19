@@ -8,6 +8,7 @@ import '../domain/models/discover.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/discover_provider.dart';
 import '../providers/paged_list_controller.dart';
+import '../widgets/adaptive_layout.dart';
 import '../widgets/desktop_layout.dart';
 import '../widgets/detail_page/detail_cover_header.dart';
 import '../widgets/discover_actions.dart';
@@ -209,6 +210,8 @@ class _DiscoverTracksPageState extends ConsumerState<DiscoverTracksPage> {
     // 表格列判定用窗口宽 − 实际栏宽（判据唯一在 DesktopLayout）；行高按档
     // 取 M3E 列表 token（表格单行 56 / 非表格双行 72），与共享正文同源。
     final tableColumns = DesktopLayout.of(context).tableColumns;
+    final layout = AdaptiveLayoutScope.of(context);
+    final compactShort = layout.isCompact && layout.isShortViewport;
     // 详情正文按 detail 版式收口（桌面档 1080）：全宽窗口下歌单 / 榜单的
     // 表头与行不再横跨 1600+，正文与封面头部落在同一条阅读宽度里。
     return ResponsivePageContainer(
@@ -230,6 +233,7 @@ class _DiscoverTracksPageState extends ConsumerState<DiscoverTracksPage> {
             track: track,
             position: calculateCardPosition(index, count),
             tableSpec: columns ? TrackRowColumnSpec.standard : null,
+            dense: compactShort,
             onTap: () => _playFrom(index),
           );
         },

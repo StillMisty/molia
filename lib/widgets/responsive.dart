@@ -450,6 +450,11 @@ class ResponsiveNavigation {
           onDismissRequest: onDismissRequest,
           sheetThemeBuilder: sheetThemeBuilder,
           pageType: ResponsivePageType.modal,
+          // 矮视口页面型弹层近满高；简单弹窗（wrapContent）不受影响。
+          maxHeightFactorOverride:
+              AdaptiveLayoutScope.of(context).isShortViewport
+              ? pageModalShortHeightFactor
+              : null,
         );
       }
       return M3EDialog.show<T>(
@@ -593,12 +598,15 @@ class ResponsiveNavigation {
     M3EBottomSheetTheme Function(M3EBottomSheetTheme)? sheetThemeBuilder,
     AdaptiveModalContentLayout contentLayout =
         AdaptiveModalContentLayout.fillHeight,
+    double? maxHeightFactorOverride,
   }) {
     final spec = context.layoutType(pageType);
     final screenHeight = MediaQuery.sizeOf(context).height;
     // modalMaxHeightFactor 是内容最高占屏比例；换算成 M3E 的顶部留白，
     // 保持该比例不变。
-    final topMargin = screenHeight * (1 - spec.modalMaxHeightFactor);
+    final maxHeightFactor =
+        maxHeightFactorOverride ?? spec.modalMaxHeightFactor;
+    final topMargin = screenHeight * (1 - maxHeightFactor);
     final baseTheme = M3ETheme.of(context).bottomSheetTheme
         .copyWith(compactTopMargin: topMargin, wideTopMargin: topMargin);
     final theme = sheetThemeBuilder?.call(baseTheme) ?? baseTheme;

@@ -10,9 +10,10 @@ AppLocalizations _l10n(BuildContext context) =>
     AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('zh'));
 
 /// 宽屏表格列表头：艺术家 / 专辑 /（播放时间）/ 时长列，列宽与列构成走
-/// 行内同一份 [TrackRowColumnSpec]（改列宽只改规范一处）。
+/// 行内同一份 [TrackRowColumnSpec]（改列宽只改规范一处）。隐藏列（如精简档
+/// 省略的专辑列）在行与表头同时跳过，列左缘保持对齐。
 ///
-/// 是否渲染由调用方按 `DesktopLayout.tableColumns` 判定（判据唯一在
+/// 是否渲染由调用方按 `DesktopLayout.rowColumnsFor` 判定（判据唯一在
 /// desktop_layout.dart）；列表（是否给行传 `columns`）与表头必须共用同一
 /// 判定、同一 spec，否则迟早漂移成「有表头没列」或「有列没表头」。
 ///
@@ -69,8 +70,10 @@ class TrackTableHeader extends StatelessWidget {
           const Expanded(child: SizedBox.shrink()),
           SizedBox(width: gap),
           _buildCell(l10n.tableColumnArtist, spec.artistWidth, style),
-          SizedBox(width: gap),
-          _buildCell(l10n.tableColumnAlbum, spec.albumWidth, style),
+          if (spec.hasAlbumColumn) ...[
+            SizedBox(width: gap),
+            _buildCell(l10n.tableColumnAlbum, spec.albumWidth, style),
+          ],
           if (spec.hasTimeColumn) ...[
             SizedBox(width: gap),
             _buildCell(l10n.tableColumnPlayedAt, spec.timeWidth, style),

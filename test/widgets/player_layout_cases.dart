@@ -275,7 +275,24 @@ void main() {
     expect(find.bySemanticsLabel(l10n.previousTrackTooltip), findsOneWidget);
     expect(find.bySemanticsLabel(l10n.nextTrackTooltip), findsOneWidget);
 
-    // 可点时才给手型光标（桌面鼠标用户能看出封面能点）。
+    // 可点时才给手型光标（桌面鼠标用户能看出封面能点）；语义 / 光标已移到
+    // 独立透明命中区，视觉侧卡不重复挂。
+    for (final key in [
+      PlayerCoverDeck.leftHitZoneKey,
+      PlayerCoverDeck.rightHitZoneKey,
+    ]) {
+      final cursors = tester.widgetList<MouseRegion>(
+        find.descendant(
+          of: find.byKey(key),
+          matching: find.byType(MouseRegion),
+        ),
+      );
+      expect(
+        cursors.any((region) => region.cursor == SystemMouseCursors.click),
+        isTrue,
+        reason: '可点击的侧邻命中区应有手型光标',
+      );
+    }
     for (final key in [
       PlayerCoverDeck.sideCoverCardKey(left: true, id: previous.id),
       PlayerCoverDeck.sideCoverCardKey(left: false, id: next.id),
@@ -285,8 +302,8 @@ void main() {
       );
       expect(
         cursors.any((region) => region.cursor == SystemMouseCursors.click),
-        isTrue,
-        reason: '可点击的侧邻封面应有手型光标',
+        isFalse,
+        reason: '视觉侧卡不再重复挂手型光标',
       );
     }
     semantics.dispose();

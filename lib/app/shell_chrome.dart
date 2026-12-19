@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/nav_provider.dart';
 import '../services/window/window_chrome.dart';
+import '../widgets/adaptive_layout.dart';
 import '../widgets/nav_destination_style.dart';
 import 'desktop/window_controls.dart';
 import 'shell_app_bar.dart';
@@ -94,26 +95,76 @@ class ShellChrome {
     );
   }
 
-  /// 顶栏槽：工具行（M3E compact，56dp）+ 骨架自己的前置动作 / 底部槽。
+  /// 顶栏槽：工具行（M3E compact，56dp；紧凑矮窗口 48dp 基准）+ 骨架自己的
+  /// 前置动作 / 底部槽。
   ///
   /// [actions] 是骨架自己的前置动作（移动骨架的迷你播放 / 下一首）；
+  /// [actionsBuilder] 拿到标题行实际可用宽后决定前置动作（极窄时省略下一首）；
   /// [bottom] 是骨架自己的底部槽（移动骨架的顶栏进度条）。标题留白 / 拖动区 /
   /// 状态栏明暗由 [ShellAppBar] 统一处理，两套骨架共用这一份。
+  ///
+  /// [includeWindowControls] 仅桌面骨架为 true：移动骨架不挂桌面窗口三键，
+  /// 避免测试宿主（Linux）强制 desktopShell:false 时把桌面 chrome 塞进手机顶栏。
   PreferredSizeWidget appBar({
     required BuildContext context,
     required Widget title,
     List<Widget> actions = const [],
+    List<Widget> Function(double barWidth)? actionsBuilder,
     PreferredSizeWidget? bottom,
     double? titleInset,
-  }) => ShellAppBar(
-    title: title,
-    actions: [...actions, ..._trailingActions()],
-    bottom: bottom,
-    titleInset: titleInset,
-    // 标题块随系统字号增长；固定 56 在 200% 字号下会裁掉副标题。
-    toolbarHeight: MediaQuery.textScalerOf(context)
-        .scale(ShellAppBar.defaultToolbarHeight),
-  );
+    bool includeWindowControls = true,
+  }) {
+    assert(actionsBuilder == null || actions.isEmpty);
+    final layout = AdaptiveLayoutScope.of(context);
+    final double baseHeight = layout.isCompactShort
+        ? ShellAppBar.compactToolbarHeight
+        : ShellAppBar.defaultToolbarHeight;
+    final trailing = _trailingActions(
+      includeWindowControls: includeWindowControls,
+    );
+    return ShellAppBar(
+      title: title,
+      actions: actionsBuilder == null ? [...actions, ...trailing] : const [],
+      actionsBuilder: actionsBuilder == null
+          ? null
+          : (barWidth) => [...actionsBuilder(barWidth), ...trailing],
+      bottom: bottom,
+      titleInset: titleInset,
+      // 标题块随系统字号增长；固定 56 在 200% 字号下会裁掉副标题。紧凑矮
+      // 窗口用 48dp 基准，缩放规则不变。
+      toolbarHeight: MediaQuery.textScalerOf(context).scale(baseHeight),
+    );
+  }
+
+  /// 迷你播放条封面边长（与 `_ShellBarHeader` 的封面槽一致）。
+  static const double miniBarCoverSize = 40;
+
+  /// 封面与歌名块之间的间距（与 `NowPlayingSummary` 的排布契约一致）。
+  static const double miniBarCoverGap = 12;
+
+  /// 迷你条文本区最小可读宽：再窄优先省掉「下一首」而不是把标题压没。
+  static const double miniBarMinTitleWidth = 96;
+
+  /// 无窗口控件时设置按钮右侧的留白（见 [_trailingActions]）。
+  static const double _trailingGap = 8;
+
+  /// M3E `sm` 图标按钮默认触控格宽（播放 / 下一首 / 设置同档）。
+  static final double barActionSlotWidth = M3EIconButtonTheme.defaults
+      .target(M3EIconButtonSize.sm, M3EIconButtonWidth.defaultWidth)
+      .width;
+
+  /// 顶栏迷你播放条容纳「下一首」所需的最小标题行宽：
+  /// 封面 + 间距 + 最小可读标题 + 播放/下一首/设置三个动作格 + 尾部留白。
+  static double get miniBarNextMinWidth =>
+      miniBarCoverSize +
+      miniBarCoverGap +
+      miniBarMinTitleWidth +
+      barActionSlotWidth * 3 +
+      _trailingGap;
+
+  /// 给定标题行可用宽（已扣顶栏左右 inset 与安全区）是否显示「下一首」。
+  static bool showsMiniBarNext(double barWidth) =>
+      !barWidth.isFinite || barWidth >= miniBarNextMinWidth;
 
   /// 顶栏尾部动作：设置 + 窗口控件 + 右缘留白（两套骨架同一份）。
   ///
@@ -121,7 +172,7 @@ class ShellChrome {
   /// 右内边距 4 + 触控格到视觉格外扩 4 = 8，关闭键视觉右缘与工具行上下的
   /// 8dp 留白对齐。移动骨架 / macOS 没有自绘关闭键，仍补 8 让设置按钮维持
   /// 16dp 动作边距。
-  List<Widget> _trailingActions() => [
+  List<Widget> _trailingActions({required bool includeWindowControls}) => [
     M3EIconButton(
       variant: M3EIconButtonVariant.standard,
       onPressed: onOpenSettings,
@@ -130,7 +181,7 @@ class ShellChrome {
       semanticLabel: l10n.settingsTitle,
       icon: const Icon(Icons.settings_rounded),
     ),
-    if (WindowChrome.usesCustomTitleBar)
+    if (includeWindowControls && WindowChrome.usesCustomTitleBar)
       const WindowControls()
     else
       const SizedBox(width: 8),

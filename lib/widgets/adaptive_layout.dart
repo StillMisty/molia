@@ -76,6 +76,11 @@ class AdaptiveLayout {
   bool get isShortViewport =>
       WindowSizeClassResolver.isShortViewport(windowHeight);
 
+  /// 紧凑矮窗口：宽 < 600 且高 < 480（自由小窗 / 极窄横屏）。
+  ///
+  /// 派生判据，不新增全局断点；不参与 [==] / [hashCode]。
+  bool get isCompactShort => isCompact && isShortViewport;
+
   /// 结构导航：medium 起用导航轨；compact 用底栏。
   bool get usesNavigationRail => !isCompact;
 

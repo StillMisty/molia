@@ -12,14 +12,7 @@ import 'package:flutter/rendering.dart';
 import '../../domain/models/lyric_line.dart';
 import '../lyrics_scroll_policy.dart';
 import '../../theme/motion_policy.dart';
-
-/// 激活行锚点相对「可见区域中线」的上移比例（占视口高度）。
-///
-/// 顶栏（顶部渐隐带 + 圆点带）比底栏高，只按可见区域居中会让激活行
-/// 视觉偏下；0.14 使主行文本顶边落在视口约 38%–40% 高度（中上排版），
-/// 上下留白更平衡。
-/// 锚点作用于「主行文本块顶边」（整项还含翻译/罗马音，不参与锚定）。
-const double _activeLineUpwardBias = 0.14;
+import 'lyrics_layout_metrics.dart';
 
 /// 歌词列表的滚动宿主。
 ///
@@ -32,8 +25,12 @@ class LyricsScrollDriver {
     required this.bottomOverlay,
     required this.canScheduleWork,
     required this.onScrollableChanged,
+    required this.layoutMetrics,
   }) : controller = externalController ?? ScrollController(),
        ownsController = externalController == null;
+
+  /// 当前版式度量（锚点策略 / 偏置 / 尾部留白同源）。
+  final LyricsLayoutMetrics Function() layoutMetrics;
 
   /// 外部控制器由宿主释放；为空时本类自建并自行释放。
   final ScrollController controller;
@@ -83,25 +80,31 @@ class LyricsScrollDriver {
     controller.jumpTo(0);
   }
 
-  /// 激活行锚点：可见区域（去掉顶部渐隐带/底栏）的纵向中线，再整体上移
-  /// `_activeLineUpwardBias` 个视口高度（顶栏比底栏高，居中会视觉偏下）。
+  /// 激活行锚点：主行文本块顶边在视口中的比例。
   ///
-  /// 只返回「视口比例」，落点由 `anchoredLineOffset` 换算为主行文本块顶边。
+  /// 高窗口保持「可见区域中线再整体上移 0.14 视口高」的居中偏上排版；
+  /// 短视口 / 紧凑矮窗口改贴顶锚定（见 [effectiveAlignment] 的 topAnchor）。
   double get anchorFraction {
+    final metrics = layoutMetrics();
     if (!controller.hasClients) {
-      return 0.5 - _activeLineUpwardBias;
+      return metrics.topAnchorCurrentLine
+          ? 0.0
+          : (0.5 - metrics.activeLineUpwardBias);
     }
     final viewport = controller.position.viewportDimension;
     return effectiveAlignment(
       viewport: viewport,
       topOverlay: topOverlay(),
       bottomOverlay: bottomOverlay(),
-      upwardBias: _activeLineUpwardBias,
+      upwardBias: metrics.activeLineUpwardBias,
+      topAnchor: metrics.topAnchorCurrentLine,
+      topAnchorInset: metrics.anchorTopInset,
     );
   }
 
   /// 列表尾部留白：保证最后一行也能滚到锚点位置。
   double get tailSpacePixels {
+    final metrics = layoutMetrics();
     if (!controller.hasClients) return 400.0;
     final position = controller.position;
     if (!position.hasPixels || position.viewportDimension <= 0) {
@@ -111,7 +114,9 @@ class LyricsScrollDriver {
       viewport: position.viewportDimension,
       topOverlay: topOverlay(),
       bottomOverlay: bottomOverlay(),
-      upwardBias: _activeLineUpwardBias,
+      upwardBias: metrics.activeLineUpwardBias,
+      topAnchor: metrics.topAnchorCurrentLine,
+      topAnchorInset: metrics.anchorTopInset,
     );
   }
 

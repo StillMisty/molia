@@ -27,8 +27,8 @@ String _leaderboardCoverTag(DiscoverLeaderboard board) =>
 /// 资料页「热榜」tab：当前渠道的榜单磁贴（点击进入榜单曲目页）。
 ///
 /// 渠道可能有 30+ 榜单，全部直接铺开——热榜本身就是「挑一个榜看」，折叠
-/// 反而多一步；磁贴网格交给 sliver 懒构建，手机 2 列、宽屏按内容宽加列
-/// （全宽最多 6 列），没有展开 / 收起入口。磁贴不伪造排名数字：左侧 56dp
+/// 反而多一步；磁贴网格交给 sliver 懒构建，内容宽不足两列最小宽时单列、
+/// 手机 2 列、宽屏按内容宽加列（全宽最多 6 列），没有展开 / 收起入口。磁贴不伪造排名数字：左侧 56dp
 /// 榜单封面（平台轻量接口优先，失败用首曲封面 / 平台色占位）+ 榜单名。
 class DiscoverLeaderboardsTab extends ConsumerStatefulWidget {
   const DiscoverLeaderboardsTab({super.key, this.controller});

@@ -9,6 +9,7 @@ import '../../domain/models/lyric_line.dart';
 import '../lyric_karaoke_text.dart';
 import '../../services/lyrics_display/lyric_timing_policy.dart';
 import 'lyrics_controls.dart';
+import 'lyrics_layout_metrics.dart';
 import 'lyrics_models.dart';
 
 /// 一行歌词（含翻译 / 罗马音扩展行）。
@@ -28,7 +29,7 @@ class LyricsLineTile extends StatelessWidget {
     required this.isCurrentLine,
     required this.active,
     required this.copyMode,
-    required this.wideLayout,
+    required this.metrics,
     required this.showTranslation,
     required this.translation,
     required this.showRoma,
@@ -50,7 +51,7 @@ class LyricsLineTile extends StatelessWidget {
   final bool isCurrentLine;
   final bool active;
   final bool copyMode;
-  final bool wideLayout;
+  final LyricsLayoutMetrics metrics;
   final bool showTranslation;
   final String translation;
   final bool showRoma;
@@ -75,7 +76,7 @@ class LyricsLineTile extends StatelessWidget {
       LyricsLineRole.past => theme.colorScheme.onSurfaceVariant,
       LyricsLineRole.current => theme.colorScheme.primary,
     };
-    final double lyricFontSize = lyricsLineFontSize(wideLayout: wideLayout);
+    final double lyricFontSize = metrics.fontSize;
     // 扩展行样式：字号对齐桌面歌词规格（主字号 × 0.8），颜色保持行角色
     // 契约的次要文本，不参与 primary 强调。
     final TextStyle extendedLineStyle = TextStyle(
@@ -100,10 +101,10 @@ class LyricsLineTile extends StatelessWidget {
         duration: effectDuration,
         curve: M3EMotion.emphasizedDecelerate,
         padding: EdgeInsets.symmetric(
-          vertical: isCurrentLine ? 12.0 : 8.0,
-          // 宽版式（桌面右栏 / 平板两栏）与队列、详情同一内容边距（16，
-          // M3E 口径）；窄版式保持歌词行特有的 40。
-          horizontal: wideLayout ? 16.0 : 40.0,
+          vertical: isCurrentLine
+              ? metrics.currentVerticalPadding
+              : metrics.normalVerticalPadding,
+          horizontal: metrics.horizontalPadding,
         ),
         child: AnimatedDefaultTextStyle(
           duration: effectDuration,

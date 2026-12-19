@@ -1,6 +1,8 @@
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'clamped_menu.dart';
+
 /// 在鼠标落点弹出曲目行操作菜单（全 App「桌面右键菜单跟随落点」的唯一实现）。
 ///
 /// 为什么要有它：桌面端不再显示行尾 ⋮，行表面右键就是唯一入口，菜单必须在
@@ -76,18 +78,15 @@ class TrackActionsMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return M3EMenu.entries(
-      position: position,
-      anchorBuilder: (context, open) => M3EIconButton(
-        variant: M3EIconButtonVariant.standard,
-        size: compact ? M3EIconButtonSize.sm : M3EIconButtonSize.md,
-        visualSize: compact ? const Size(40, 40) : null,
-        icon: const Icon(Icons.more_vert_rounded),
-        semanticLabel: semanticLabel,
-        onPressed: enabled ? open : null,
-      ),
-      onSelected: onSelected,
+    return ClampedMenuButton(
       entries: entries,
+      onSelected: onSelected,
+      semanticLabel: semanticLabel,
+      position: position,
+      variant: M3EIconButtonVariant.standard,
+      size: compact ? M3EIconButtonSize.sm : M3EIconButtonSize.md,
+      visualSize: compact ? const Size(40, 40) : null,
+      enabled: enabled,
     );
   }
 }

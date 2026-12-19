@@ -13,7 +13,8 @@ import '../../l10n/app_localizations.dart';
 ///
 /// 逐帧只重建 opacity / IgnorePointer；位置与倾角始终是稳态，reveal<1 时
 /// 只做原位淡入/淡出。卡片在 reveal=0 也保持布局与图片状态（opacity 0），
-/// 避免尾段淡入时重建闪占位。
+/// 避免尾段淡入时重建闪占位。侧槽视觉层不参与命中：点击 / 语义归独立透明
+/// 命中区（[DeckSideHitZone]），本包装始终忽略指针。
 class SideRevealSlot extends StatelessWidget {
   const SideRevealSlot({
     super.key,
@@ -21,7 +22,6 @@ class SideRevealSlot extends StatelessWidget {
     required this.x,
     required this.rotation,
     required this.opacity,
-    required this.onTap,
     required this.child,
   });
 
@@ -29,7 +29,6 @@ class SideRevealSlot extends StatelessWidget {
   final double x;
   final double rotation;
   final double opacity;
-  final VoidCallback? onTap;
   final Widget child;
 
   @override
@@ -49,10 +48,7 @@ class SideRevealSlot extends StatelessWidget {
                   angle: rotation,
                   child: Opacity(
                     opacity: opacity,
-                    child: IgnorePointer(
-                      ignoring: onTap == null,
-                      child: content,
-                    ),
+                    child: IgnorePointer(child: content),
                   ),
                 ),
               );
@@ -67,7 +63,7 @@ class SideRevealSlot extends StatelessWidget {
                 angle: rotation,
                 child: Opacity(
                   opacity: opacity * eased,
-                  child: IgnorePointer(ignoring: true, child: content),
+                  child: IgnorePointer(child: content),
                 ),
               ),
             );
@@ -149,6 +145,47 @@ class DeckSideCoverSemantics extends StatelessWidget {
       onTap: onTap,
       excludeSemantics: true,
       child: MouseRegion(cursor: SystemMouseCursors.click, child: child),
+    );
+  }
+}
+
+/// 侧邻封面的独立透明命中区（位于视觉 deck 之下）。
+///
+/// 视觉侧卡被中心封面压住后露出的条太窄；本层用整块宿主宽度的透明区承接
+/// 上一首 / 下一首。按压走原始指针事件驱动既有侧槽 press scale；点击只走
+/// 一次 [onTap]（已含触感）；语义 / 手型光标只在本层挂一份，视觉卡片不再
+/// 重复。横滑由外层手势宿主的横向拖动识别器接管（tap 在竞技场落败）。
+class DeckSideHitZone extends StatelessWidget {
+  const DeckSideHitZone({
+    super.key,
+    required this.left,
+    required this.onTap,
+    required this.onPressStart,
+    required this.onPressEnd,
+  });
+
+  final bool left;
+  final VoidCallback onTap;
+  final VoidCallback onPressStart;
+  final VoidCallback onPressEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    return DeckSideCoverSemantics(
+      left: left,
+      onTap: onTap,
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (_) => onPressStart(),
+        onPointerUp: (_) => onPressEnd(),
+        onPointerCancel: (_) => onPressEnd(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: onTap,
+          child: const SizedBox.expand(),
+        ),
+      ),
     );
   }
 }

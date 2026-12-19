@@ -59,12 +59,16 @@ class DiscoverTrackTile extends ConsumerWidget {
   /// null = 双行档（逐像素不变）。
   final TrackRowColumnSpec? tableSpec;
 
+  /// 紧凑矮窗口的密集双行档（封面 / 行高收紧并把时长折进副标题）。
+  final bool dense;
+
   const DiscoverTrackTile({
     super.key,
     required this.track,
     required this.position,
     required this.onTap,
     this.tableSpec,
+    this.dense = false,
   });
 
   @override
@@ -86,7 +90,7 @@ class DiscoverTrackTile extends ConsumerWidget {
         album: track.album,
         trackId: TrackId(track.sourceKey, track.songId),
       ),
-      surface: TrackRowSurface(tableSpec: tableSpec),
+      surface: TrackRowSurface(tableSpec: tableSpec, dense: dense),
       position: position,
       onTap: onTap,
       favorite: favorite,

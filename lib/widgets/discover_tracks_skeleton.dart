@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import '../theme/m3e_context.dart';
 import 'responsive.dart';
+import 'detail_page/detail_hero_metrics.dart';
 import 'detail_page/detail_cover_header.dart';
 import 'detail_page/detail_page_chrome.dart';
 import 'row_extent.dart';
@@ -51,8 +54,17 @@ class DiscoverTracksSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = _l10n(context);
     final cardList = M3ETheme.of(context).listTheme.cardList;
-    final rowExtent =
-        TrackRow.extentOf(context, tableColumns: tableColumns) + cardList.gap;
+    final type = context.typeScale;
+    // 骨架行文字块之间还有 4dp 间距（SkeletonRow）；大字号下真实行高由
+    // 两行文本决定，这里补上这段间距，避免固定 extent 比骨架内容矮 4px。
+    final skeletonTextHeight =
+        scaledLineHeightOf(context, type.bodyLarge) +
+        4 +
+        scaledLineHeightOf(context, type.bodyMedium);
+    final rowExtent = math.max(
+      TrackRow.extentOf(context, tableColumns: tableColumns) + cardList.gap,
+      skeletonTextHeight + cardList.gap,
+    );
     final horizontal = context.horizontalPadding;
 
     return Semantics(
@@ -85,46 +97,82 @@ class DiscoverTracksSkeleton extends StatelessWidget {
   }
 
   Widget _header(BuildContext context) {
+    final metrics = DetailHeroMetrics.of(context);
     final type = context.typeScale;
     final horizontal = detailPageHorizontalPadding(context);
     final subtitleLine = scaledLineHeightOf(context, type.bodySmall);
     final descriptionLine = scaledLineHeightOf(context, type.bodySmall);
+    final descriptionBlocks = metrics.descriptionMaxLines <= 1 ? 1 : 2;
+    final action = const SkeletonBlock(width: 132, height: 40, radius: 20);
+
+    Widget identity({required bool includeDescription}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: metrics.titleMaxLines,
+          overflow: TextOverflow.ellipsis,
+          style: type.titleLarge,
+        ),
+        if (metrics.showSubtitle) ...[
+          SizedBox(height: metrics.titleSubtitleGap),
+          SkeletonBlock(widthFactor: 0.62, height: subtitleLine),
+        ],
+        if (includeDescription) ...[
+          SizedBox(height: metrics.descriptionTopGap),
+          for (var i = 0; i < descriptionBlocks; i++) ...[
+            if (i > 0) const SizedBox(height: 6),
+            SkeletonBlock(
+              widthFactor: i.isEven ? 0.96 : 0.72,
+              height: descriptionLine,
+            ),
+          ],
+        ],
+      ],
+    );
+
     return Padding(
-      padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      padding: metrics.paddingForHorizontal(horizontal),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (metrics.allowsInlineAction(constraints.maxWidth)) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _cover(context),
+                SizedBox(width: metrics.artworkGap),
+                Expanded(child: identity(includeDescription: true)),
+                SizedBox(width: metrics.inlineActionGap),
+                action,
+              ],
+            );
+          }
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _cover(context),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: type.titleLarge,
-                    ),
-                    const SizedBox(height: 6),
-                    SkeletonBlock(widthFactor: 0.62, height: subtitleLine),
-                  ],
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _cover(context),
+                  SizedBox(width: metrics.artworkGap),
+                  Expanded(child: identity(includeDescription: false)),
+                ],
               ),
+              if (metrics.descriptionMaxLines > 0) ...[
+                SizedBox(height: metrics.descriptionTopGap),
+                for (var i = 0; i < descriptionBlocks; i++) ...[
+                  if (i > 0) const SizedBox(height: 6),
+                  SkeletonBlock(
+                    widthFactor: i.isEven ? 0.96 : 0.72,
+                    height: descriptionLine,
+                  ),
+                ],
+              ],
+              SizedBox(height: metrics.actionTopGap),
+              action,
             ],
-          ),
-          const SizedBox(height: 12),
-          SkeletonBlock(widthFactor: 0.96, height: descriptionLine),
-          const SizedBox(height: 6),
-          SkeletonBlock(widthFactor: 0.72, height: descriptionLine),
-          const SizedBox(height: 12),
-          // 「播放全部」分裂按钮的占位：高度按 M3E 按钮常见行高，加载完成
-          // 后按钮在同一位置出现，列表不会整体上移。
-          const SkeletonBlock(width: 132, height: 40, radius: 20),
-        ],
+          );
+        },
       ),
     );
   }

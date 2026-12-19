@@ -9,6 +9,7 @@ import '../services/haptics.dart';
 import '../services/library/playlist_folder_prefs.dart';
 import '../theme/m3e_context.dart';
 import 'add_to_playlist_sheet.dart' show showPlaylistNameDialog;
+import 'clamped_menu.dart';
 import 'playlist_folder_dialog.dart';
 
 /// AppLocalizations 查找：测试等场景可能直接挂载弹层而不注册 delegate，
@@ -595,15 +596,10 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
                         ),
                         if (widget.onFolderRename != null ||
                             widget.onFolderDelete != null)
-                          M3EMenu.entries(
+                          ClampedMenuButton(
                             position: M3EMenuAnchorPosition.bottomEnd,
-                            anchorBuilder: (context, open) => M3EIconButton(
-                              variant: M3EIconButtonVariant.standard,
-                              size: M3EIconButtonSize.sm,
-                              icon: const Icon(Icons.more_vert_rounded),
-                              semanticLabel: l10n.playlistFolder,
-                              onPressed: open,
-                            ),
+                            size: M3EIconButtonSize.sm,
+                            semanticLabel: l10n.playlistFolder,
                             onSelected: (value) {
                               if (value == 'rename') {
                                 _renameFolder(entry);
@@ -711,14 +707,9 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (entry.playlistId != null)
-                              M3EMenu.entries(
+                              ClampedMenuButton(
                                 position: M3EMenuAnchorPosition.bottomEnd,
-                                anchorBuilder: (context, open) => M3EIconButton(
-                                  variant: M3EIconButtonVariant.standard,
-                                  icon: const Icon(Icons.more_vert_rounded),
-                                  semanticLabel: l10n.playlistRename,
-                                  onPressed: open,
-                                ),
+                                semanticLabel: l10n.playlistRename,
                                 onSelected: (value) {
                                   if (value == 'rename') {
                                     _rename(entry);

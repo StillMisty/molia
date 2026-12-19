@@ -20,12 +20,14 @@ import '../domain/ports/artist_repository.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/artist_view_model.dart';
+import '../widgets/adaptive_layout.dart';
 import '../widgets/responsive.dart';
 import '../widgets/detail_page/detail_cover_header.dart';
 import '../widgets/favorite_action.dart';
 import '../widgets/favorite_track_tile.dart';
 import '../widgets/paged_track_collection.dart';
 import '../widgets/track_handoff.dart';
+import '../widgets/track_row.dart';
 
 AppLocalizations _l10n(BuildContext context) =>
     AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('zh'));
@@ -187,11 +189,14 @@ class _ArtistPageState extends State<ArtistPage> {
     int index,
     int count,
   ) {
+    final layout = AdaptiveLayoutScope.of(context);
+    final compactShort = layout.isCompact && layout.isShortViewport;
     final track = viewState.items[index];
     return FavoriteTrackTile.track(
       track: track,
       fallbackCoverUrl: viewState.artist?.avatarUrl,
       position: calculateCardPosition(index, count),
+      surface: TrackRowSurface(dense: compactShort),
       onTap: () => _playFrom(index),
       // 菜单行：成功也确认一句（动作藏在弹层里，弹层关闭后需要回执）。
       onToggleFavorite: () => unawaited(toggleLibraryFavorite(context, track)),

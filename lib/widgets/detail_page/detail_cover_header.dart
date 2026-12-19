@@ -1,8 +1,9 @@
 /// 详情页共享封面头与「播放全部」分裂按钮。
 ///
-/// 专辑 / 歌手 / 发现详情三页的 96dp 封面头结构相同，差异只有裁切形状、
-/// 回退图标与查看器元数据；「播放全部」尾部菜单也只有「加入列表」可选。
-/// 收在一处是为了让「有封面才可点 / 按 96dp 解码 / 查看器标题与保存基名」
+/// 专辑 / 歌手 / 发现详情三页的封面头结构相同（尺寸按 [DetailHeroMetrics]
+/// 分 96 / 64 / 52 三档），差异只有裁切形状、回退图标与查看器元数据；
+/// 「播放全部」尾部菜单也只有「加入列表」可选。
+/// 收在一处是为了让「有封面才可点 / 按当前档位容器解码 / 查看器标题与保存基名」
 /// 这份策略只有一份实现：各页自己写时，漏掉 `memCacheWidth` 或改错保存
 /// 文件名只会出现在某一个入口，很难在视觉上发现。
 /// 查看原图始终展示原图。
@@ -19,18 +20,16 @@ import '../app_network_image.dart';
 import '../cover_hero.dart';
 import '../cover_tap_target.dart';
 import '../cover_viewer.dart';
+import 'detail_hero_metrics.dart';
 import 'detail_page_chrome.dart';
 
-/// 头部封面裁切：方形（16 圆角缩略图）或圆形（歌手头像）。
+/// 头部封面裁切：方形（圆角缩略图）或圆形（歌手头像）。
 enum DetailCoverShape { square, circle }
-
-const double _coverSize = 96;
-const double _squareRadius = 16;
 
 AppLocalizations _l10n(BuildContext context) =>
     AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('zh'));
 
-/// 详情页封面头：96dp 封面 + 标题 / 副标题 / 可选简介与行动。
+/// 详情页封面头：档位封面 + 标题 / 副标题 / 可选简介与行动。
 ///
 /// [coverUrl] 为空时只显示 [fallbackIcon] 占位，不挂可点层；有封面时才用
 /// [coverKey] 标记 [CoverTapTarget]，保持「无封面不可点查看器」的既有行为。
@@ -86,6 +85,8 @@ class DetailCoverHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = _l10n(context);
+    final metrics = DetailHeroMetrics.of(context);
+    final coverSize = metrics.coverSize;
     final coverUrl = this.coverUrl;
     final hasCover = coverUrl != null && coverUrl.isNotEmpty;
 
@@ -102,11 +103,11 @@ class DetailCoverHeader extends StatelessWidget {
       artwork = CoverTapTarget(
         // key 只挂在可点层上：无封面时页面里不应出现这个入口。
         key: coverKey,
-        size: _coverSize,
+        size: coverSize,
         // 交互层与裁切同形：圆形头像的触控高亮才不会被方形圆角切掉。
         borderRadius: shape == DetailCoverShape.circle
-            ? BorderRadius.circular(_coverSize / 2)
-            : BorderRadius.circular(_squareRadius),
+            ? BorderRadius.circular(coverSize / 2)
+            : BorderRadius.circular(metrics.squareRadius),
         semanticLabel: l10n.openCoverFor(title),
         onPressed: () {
           HapticsService.lightImpact();
@@ -134,7 +135,7 @@ class DetailCoverHeader extends StatelessWidget {
   }
 }
 
-/// 详情页封面视觉：96dp 方 / 圆 + 占位 + 可选共享元素。
+/// 详情页封面视觉：按 [DetailHeroMetrics] 取方 / 圆尺寸 + 占位 + 可选共享元素。
 ///
 /// 详情页加载骨架与加载完成后的头部共用同一份尺寸 / 占位 / 解码口径；
 /// 各写一份时 Hero 落位会看到圆角或占位图标跳变。
@@ -159,26 +160,28 @@ class DetailCoverArtwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final metrics = DetailHeroMetrics.of(context);
+    final coverSize = metrics.coverSize;
     final coverUrl = this.coverUrl;
     final hasCover = coverUrl != null && coverUrl.isNotEmpty;
     final placeholder = ColoredBox(
       color: theme.colorScheme.surfaceContainerHighest,
       child: Icon(
         fallbackIcon,
-        size: 40,
+        size: metrics.placeholderIconSize,
         color: theme.colorScheme.onSurfaceVariant,
       ),
     );
 
     Widget artwork = SizedBox.square(
-      dimension: _coverSize,
+      dimension: coverSize,
       child: hasCover
           ? AppNetworkImage(
               url: coverUrl,
               fit: BoxFit.cover,
-              // 头部只有 96dp：按容器解码，避免把整张原图留在内存里。
+              // 头部按当前档位容器解码，避免把整张原图留在内存里。
               memCacheWidth:
-                  (_coverSize * MediaQuery.devicePixelRatioOf(context)).round(),
+                  (coverSize * MediaQuery.devicePixelRatioOf(context)).round(),
               placeholder: ColoredBox(
                 color: theme.colorScheme.surfaceContainerHighest,
               ),
@@ -186,6 +189,7 @@ class DetailCoverArtwork extends StatelessWidget {
                 color: theme.colorScheme.surfaceContainerHighest,
                 child: Icon(
                   fallbackIcon,
+                  size: metrics.placeholderIconSize,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
@@ -194,7 +198,7 @@ class DetailCoverArtwork extends StatelessWidget {
     );
     artwork = switch (shape) {
       DetailCoverShape.square => ClipRRect(
-        borderRadius: BorderRadius.circular(_squareRadius),
+        borderRadius: BorderRadius.circular(metrics.squareRadius),
         child: artwork,
       ),
       DetailCoverShape.circle => ClipOval(child: artwork),

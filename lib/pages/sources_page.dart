@@ -17,6 +17,7 @@ import '../providers/app_providers.dart';
 import '../providers/sources_provider.dart';
 import '../services/bili_account_service.dart';
 import '../theme/app_semantic_colors.dart';
+import '../widgets/clamped_menu.dart';
 import '../widgets/card_list_surface.dart';
 import '../widgets/m3e_page_route.dart';
 import '../widgets/sources/sources_update_section.dart';
@@ -491,7 +492,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
           unawaited(provider.deactivate());
         }
       },
-      trailing: M3EMenu.entries(
+      trailing: ClampedMenuEntries(
         position: M3EMenuAnchorPosition.bottomEnd,
         anchorBuilder: (context, open) => M3EIconButton(
           variant: M3EIconButtonVariant.standard,

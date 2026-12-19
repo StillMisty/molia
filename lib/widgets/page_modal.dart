@@ -8,8 +8,18 @@
 /// 视觉上与 `M3EDialog` 同一套语言。
 library;
 
+import 'dart:math' as math;
+
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'adaptive_layout.dart';
+
+/// 矮视口下页面型弹层（PageModalCard / 页面底部弹层）的最高占屏比例。
+///
+/// 手机横屏 800×360 与紧凑矮窗 222×350 纵向本就不足，0.86/0.92 再留
+/// 一条明显顶部空隙会把设置页压到只剩两三行；近满高后由内容内部滚动。
+const double pageModalShortHeightFactor = 0.96;
 
 class PageModalCard extends StatelessWidget {
   const PageModalCard({
@@ -33,6 +43,10 @@ class PageModalCard extends StatelessWidget {
     final theme = M3ETheme.of(context);
     final M3EDialogTheme dialogTheme = theme.dialogTheme;
     final M3EColorScheme scheme = theme.colorScheme;
+    final layout = AdaptiveLayoutScope.of(context);
+    final effectiveHeightFactor = layout.isShortViewport
+        ? math.max(heightFactor, pageModalShortHeightFactor)
+        : heightFactor;
 
     return ConstrainedBox(
       // 用 ConstrainedBox 而非固定 SizedBox：键盘弹出时外层 `M3EDialogInset`
@@ -40,7 +54,7 @@ class PageModalCard extends StatelessWidget {
       // 上限，卡片会跟着外层约束回缩，不会把内容顶出屏幕。
       constraints: BoxConstraints(
         maxWidth: maxWidth ?? dialogTheme.maxWidth,
-        maxHeight: MediaQuery.sizeOf(context).height * heightFactor,
+        maxHeight: MediaQuery.sizeOf(context).height * effectiveHeightFactor,
       ),
       child: M3ECard(
         // 底色必须是 surface，不能沿用 M3EDialog 默认的 surfaceContainerHigh：

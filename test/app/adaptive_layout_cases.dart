@@ -40,6 +40,26 @@ void main() {
       expect(AdaptiveLayout.fromSize(915, 900).isShortViewport, isFalse);
     });
 
+    test('isCompactShort：compact 且短视口才为真', () {
+      expect(AdaptiveLayout.fromSize(222, 350).isCompactShort, isTrue);
+      expect(AdaptiveLayout.fromSize(599, 479).isCompactShort, isTrue);
+      expect(AdaptiveLayout.fromSize(500, 400).isCompactShort, isTrue);
+      expect(AdaptiveLayout.fromSize(600, 479).isCompactShort, isFalse);
+      expect(AdaptiveLayout.fromSize(599, 480).isCompactShort, isFalse);
+      expect(AdaptiveLayout.fromSize(800, 360).isCompactShort, isFalse);
+      expect(AdaptiveLayout.fromSize(915, 412).isCompactShort, isFalse);
+      expect(AdaptiveLayout.fromSize(900, 900).isCompactShort, isFalse);
+      // 派生判据不改变相等性：只由档位与短视口决定。
+      expect(
+        AdaptiveLayout.fromSize(222, 350),
+        AdaptiveLayout.fromSize(599, 479),
+      );
+      expect(
+        AdaptiveLayout.fromSize(222, 350),
+        isNot(AdaptiveLayout.fromSize(222, 480)),
+      );
+    });
+
     test('表格列只看内容宽，不看桌面平台标记', () {
       DesktopLayout layout({required bool desktop, required double width}) =>
           DesktopLayout(

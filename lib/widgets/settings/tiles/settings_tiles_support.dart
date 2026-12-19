@@ -26,8 +26,35 @@ const EdgeInsets kSettingsRowPadding = EdgeInsets.symmetric(
   vertical: 8,
 );
 
-/// 行首图标与标题之间的统一间距。
+/// 设置行首图标宽度（与 [SettingsTileIcon] 的 40dp 方块一致）。
+const double kSettingsTileIconWidth = 40.0;
+
+/// 行首图标与标题间距。
 const double _settingsTileLeadGap = 12.0;
+
+/// 标题与行尾动作的最小间距。
+const double _settingsTileTrailingGap = 8.0;
+
+/// 设置行尾动作与标题并排时，标题至少保留的可读宽度。
+///
+/// 低于该值时（如 222×350 紧凑小窗或 200% 字号）把行尾字段/动作换到标题
+/// 下方独占一行，避免固定宽下拉把标题挤没或直接横向溢出。
+const double kSettingsTileMinTitleWidth = 64.0;
+
+/// 行内可用宽（已扣卡片内边距）是否能同时容纳行首图标、最小标题宽与行尾
+/// 动作；只做纯宽度推导，不含平台/字号分支。
+bool settingsRowFitsSideBySide({
+  required double availableWidth,
+  required double trailingWidth,
+}) {
+  final titleWidth =
+      availableWidth -
+      kSettingsTileIconWidth -
+      _settingsTileLeadGap -
+      _settingsTileTrailingGap -
+      trailingWidth;
+  return titleWidth >= kSettingsTileMinTitleWidth;
+}
 
 /// 行尾动作图标（chevron / 编辑）的统一尺寸。
 const double kSettingsTileActionSize = 20.0;
