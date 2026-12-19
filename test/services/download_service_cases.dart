@@ -14,6 +14,7 @@ import 'package:molia/data/molia_database.dart';
 import 'package:molia/domain/models/download.dart';
 import 'package:molia/domain/models/failure.dart';
 import 'package:molia/domain/models/track.dart';
+import 'package:molia/domain/ports/music_source.dart';
 import 'package:molia/services/audio_cache_store.dart';
 import 'package:molia/services/cache_service.dart';
 import 'package:molia/services/cache_storage.dart';
@@ -71,6 +72,7 @@ void main() {
     DownloadNotifications? notifications,
     CacheService? cacheService,
     int Function()? clock,
+    DownloadConcurrencyConfig concurrency = const DownloadConcurrencyConfig(),
   }) {
     final registry = FakeSourceRegistry({'kw': kwSource, 'tx': txSource});
     return DownloadService(
@@ -89,6 +91,7 @@ void main() {
       cacheService: cacheService,
       preferredQuality: () => '320k',
       clock: clock ?? () => 1000,
+      concurrency: concurrency,
     );
   }
 
@@ -2179,6 +2182,116 @@ void main() {
       expect(storage.files.containsKey('/music/a.mp3'), isTrue);
       expect(storage.deleted, isNot(contains('/music/a.mp3')));
     });
+  });
+
+  test('分项下载可与运行中音频并行（默认分项并发 2）', () async {
+    final gate = Completer<void>();
+    kwSource.onResolve = (track, quality) async {
+      await gate.future;
+      return PlayableStream(Uri.parse('https://cdn.example.com/a.mp3'));
+    };
+    final dio = mockDio(
+      (options) => bytesResponse(
+        [1, 2, 3, 4],
+        headers: {
+          'content-length': ['4'],
+        },
+      ),
+    );
+    final service = makeService(
+      dio: dio,
+      lyrics: (track) async => const DownloadLyrics(lyric: '[00:01]词'),
+    );
+    addTearDown(service.dispose);
+    await service.init();
+    final audio = makeTrack(sourceKey: 'kw', songId: '1');
+    service.download(audio, includeLyrics: false, includeCover: false).ignore();
+    await waitForRunningTask(service, audio);
+
+    final part = makeTrack(sourceKey: 'tx', songId: '2', title: '第二首');
+    await service.downloadLyrics(part);
+
+    expect(service.records.recordFor('tx', '2')?.hasLyrics, isTrue);
+    expect(
+      service.taskForTrack(audio)?.status,
+      DownloadTaskStatus.running,
+      reason: '长音频未结束时其它曲目分项可完成',
+    );
+    gate.complete();
+    for (var i = 0; i < 200 && service.taskForTrack(audio) != null; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    await service.pendingTaskWrites;
+    expect(service.records.recordFor('kw', '1'), isNotNull);
+  });
+
+  test('批量并发音频：共享一条「N/N」通知并在全部完成后收尾', () async {
+    final gates = <String, Completer<void>>{};
+    kwSource.onResolve = (track, quality) async {
+      final gate = gates.putIfAbsent(track.id.id, Completer<void>.new);
+      await gate.future;
+      return PlayableStream(
+        Uri.parse('https://cdn.example.com/${track.id.id}.mp3'),
+      );
+    };
+    final dio = mockDio(
+      (options) => bytesResponse(
+        [1, 2],
+        headers: {
+          'content-length': ['2'],
+        },
+      ),
+    );
+    final notifications = FakeDownloadNotifications();
+    final service = makeService(
+      dio: dio,
+      notifications: notifications,
+      concurrency: const DownloadConcurrencyConfig(audioConcurrency: 2),
+    );
+    addTearDown(service.dispose);
+    await service.init();
+    final tracks = [
+      for (var i = 1; i <= 3; i++) makeTrack(songId: '$i', title: '歌曲 $i'),
+    ];
+    final batch = service.downloadBatch(tracks, onEnqueued: (_) {});
+    for (var i = 0; i < 200 && gates.length < 2; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(gates.keys, containsAll(['1', '2']));
+    expect(
+      [for (final task in audioTasksOf(service)) task.status],
+      [
+        DownloadTaskStatus.running,
+        DownloadTaskStatus.running,
+        DownloadTaskStatus.queued,
+      ],
+    );
+    expect(notifications.events.first.id, 'batch');
+    expect(notifications.events.first.method, 'start');
+    expect(
+      notifications.events.where((event) => event.id.startsWith('track:')),
+      isEmpty,
+    );
+
+    gates['1']!.complete();
+    for (var i = 0; i < 200 && !gates.containsKey('3'); i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(gates.containsKey('3'), isTrue);
+    gates['2']!.complete();
+    gates['3']!.complete();
+    expect(await batch, (3, 0));
+    expect(service.records.downloads, hasLength(3));
+    expect(
+      notifications.events.where(
+        (event) => event.method == 'stop' && event.id == 'batch',
+      ),
+      hasLength(1),
+    );
+    expect(
+      notifications.events.where((event) => event.id.startsWith('track:')),
+      isEmpty,
+    );
   });
 }
 

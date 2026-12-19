@@ -7,11 +7,14 @@
 /// 起过的」全部由本模块拥有；端口（[DownloadNotifications]）/ 设置 / 时钟都可
 /// 注入，编排与其测试不依赖 Android。
 ///
-/// 边界：只表达通知——不感知下载文件、记录与失败语义；通知是纯附加面
-/// （通道缺失 / 权限未授予 / 原生失败一律 no-op 只记日志），下载本身不变。
+/// 并发：多个单任务同时运行各有独立通知 id；批量内多个任务共用批量上下文
+/// （membership 按 key 集合记录，不限于最后一个开始的 key），批内进度统一
+/// 路由批量 id。通知端口异常一律 no-op 只记日志，不影响下载。
 library;
 
 import 'dart:async';
+
+import 'package:logging/logging.dart';
 
 import '../../data/downloads/download_notifications.dart';
 import '../../domain/models/track.dart';
@@ -30,6 +33,7 @@ class DownloadNotificationPresenter {
   final DownloadNotifications _notifications;
   final DownloadSettings? _settings;
   final int Function() _clock;
+  final Logger _logger = Logger('molia.download_notification_presenter');
 
   /// 批量通知 id：整批共享一条「N/N」通知。
   static const String _batchId = 'batch';
@@ -48,7 +52,9 @@ class DownloadNotificationPresenter {
   bool _batchRunning = false;
   bool _batchStarted = false;
   int _batchTotal = 0;
-  String? _batchActiveKey;
+
+  /// 属于当前活动批量的任务键（并发下多个批内任务可同时运行）。
+  final Set<String> _batchKeys = <String>{};
 
   /// 当前平台是否支持系统下载通知（仅 Android；UI 据此显隐设置开关）。
   bool get supported => _notifications.supported;
@@ -60,15 +66,24 @@ class DownloadNotificationPresenter {
   /// 单任务通知 id：一条下载一条通知，收尾时按同一 id 移除。
   static String _taskId(String key) => 'track:$key';
 
+  /// 调用通知端口：同步异常 / 异步失败都吞掉只记日志。
+  void _fire(Future<void> Function() action) {
+    unawaited(
+      Future<void>.sync(action).catchError((Object error, StackTrace _) {
+        _logger.warning('下载通知更新失败（忽略）: $error');
+      }),
+    );
+  }
+
   /// 起单任务通知（批量中的当前曲目由批量通知统一表达，避免 N 条通知连闪）。
   void startTask(String key, Track track) {
     if (!_enabled) return;
-    if (_batchActiveKey == key) return;
+    if (_batchKeys.contains(key)) return;
     final id = _taskId(key);
     _sentAt.remove(id);
     _started.add(id);
-    unawaited(
-      _notifications.start(
+    _fire(
+      () => _notifications.start(
         id: id,
         title: track.title,
         subtitle: track.artistLabel,
@@ -80,11 +95,11 @@ class DownloadNotificationPresenter {
   ///
   /// 不受「通知开关」影响：只收自己起过的，中途关掉开关也不残留。
   void stopTask(String key) {
-    if (_batchActiveKey == key) return;
+    if (_batchKeys.contains(key)) return;
     final id = _taskId(key);
     _sentAt.remove(id);
     if (!_started.remove(id)) return;
-    unawaited(_notifications.stop(id));
+    _fire(() => _notifications.stop(id));
   }
 
   /// 开始批量：返回 true 表示本批起了「N/N」通知。
@@ -96,27 +111,27 @@ class DownloadNotificationPresenter {
     _batchRunning = true;
     _batchStarted = false;
     _batchTotal = total;
-    _batchActiveKey = null;
+    _batchKeys.clear();
     return true;
   }
 
-  /// 批量进入下一首：[start] 建立通知，其余用 update 顺延序号与进度条。
+  /// 批量进入某一首：[start] 建立通知，其余用 update 顺延序号与进度条。
   ///
-  /// [index] 从 1 起（跳过项也占位：序号 = 曲目在入参里的位置）；[key] 供
-  /// 批内单任务通知按它抑制。
+  /// [index] 从 1 起（跳过项也占位：序号 = 曲目在入参里的位置）；[key] 记入
+  /// 批内集合，供批内单任务通知抑制与进度路由（并发批内任务都有效）。
   void enterBatch({
     required int index,
     required String key,
     required Track track,
   }) {
     if (!_batchRunning) return;
-    _batchActiveKey = key;
+    _batchKeys.add(key);
     final id = _batchId;
     _sentAt.remove(id);
     _started.add(id);
     if (_batchStarted) {
-      unawaited(
-        _notifications.update(
+      _fire(
+        () => _notifications.update(
           id: id,
           title: track.title,
           subtitle: track.artistLabel,
@@ -128,8 +143,8 @@ class DownloadNotificationPresenter {
         ),
       );
     } else {
-      unawaited(
-        _notifications.start(
+      _fire(
+        () => _notifications.start(
           id: id,
           title: track.title,
           subtitle: track.artistLabel,
@@ -146,23 +161,26 @@ class DownloadNotificationPresenter {
   /// 同 [stopTask]：收尾不受「通知开关」影响。
   void endBatch() {
     _sentAt.remove(_batchId);
-    if (_started.remove(_batchId)) unawaited(_notifications.stop(_batchId));
+    if (_started.remove(_batchId)) {
+      _fire(() => _notifications.stop(_batchId));
+    }
     _batchRunning = false;
     _batchStarted = false;
-    _batchActiveKey = null;
+    _batchKeys.clear();
   }
 
-  /// 进度 → 通知（单任务或批量：按「当前曲目是否属于批量」路由）。
+  /// 进度 → 通知（单任务或批量：按「曲目是否属于活动批量」路由）。
   ///
-  /// 未起过 / 已收尾的 id 由端口 / 原生侧忽略（收尾后迟到的进度不复活通知）。
+  /// 未起过 / 已收尾的 id 忽略（收尾后迟到的进度不复活通知）。
   void reportProgress(String key, int received, int? total) {
     if (!_enabled) return;
-    final id = _batchActiveKey == key ? _batchId : _taskId(key);
+    final id = _batchKeys.contains(key) ? _batchId : _taskId(key);
+    if (!_started.contains(id)) return;
     final now = _clock();
     final last = _sentAt[id];
     final complete = total != null && total > 0 && received >= total;
     if (last != null && !complete && now - last < _intervalMs) return;
     _sentAt[id] = now;
-    unawaited(_notifications.update(id: id, progress: received, max: total));
+    _fire(() => _notifications.update(id: id, progress: received, max: total));
   }
 }

@@ -43,6 +43,7 @@ class DownloadManagerState {
   }) : taskGroups = (
          running: List<DownloadTask>.unmodifiable(taskGroups.running),
          queued: List<DownloadTask>.unmodifiable(taskGroups.queued),
+         paused: List<DownloadTask>.unmodifiable(taskGroups.paused),
          failed: List<DownloadTask>.unmodifiable(taskGroups.failed),
        );
 
@@ -58,7 +59,7 @@ class DownloadManagerState {
   /// 下载记录是否已加载。
   final bool initialized;
 
-  /// 按状态分组的音频任务（运行 / 等待 / 失败）。
+  /// 按状态分组的音频任务（运行 / 等待 / 暂停 / 失败）。
   final DownloadTaskGroups taskGroups;
 
   /// 从实现（`DownloadService`）取当前能力位与任务结构。
@@ -95,16 +96,19 @@ abstract class DownloadManager implements SnapshotSource<DownloadManagerState> {
   /// 加载已有下载记录并探测存储可用性（幂等）。
   Future<void> init();
 
-  /// 按状态分组的音频任务（运行 / 等待 / 失败）。
+  /// 按状态分组的音频任务（运行 / 等待 / 暂停 / 失败）。
   DownloadTaskGroups get taskGroups;
 
-  /// 当前曲目的音频任务（排队 / 运行 / 失败）；无任务返回 null。
+  /// 当前曲目的音频任务（排队 / 运行 / 暂停 / 失败）；无任务返回 null。
   DownloadTask? taskForTrack(Track track);
 
   /// 重试失败任务。
   Future<void> retryTask(DownloadTask task);
 
-  /// 从失败区移除任务（不重试）。
+  /// 恢复暂停任务（默认复用重试入队路径）。
+  Future<void> resumeTask(DownloadTask task) => retryTask(task);
+
+  /// 从失败 / 暂停区移除任务（不重试、不恢复）。
   void dismissTask(DownloadTask task);
 
   /// 取消当前曲目的下载（排队或运行中）。

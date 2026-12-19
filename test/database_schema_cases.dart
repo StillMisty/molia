@@ -49,6 +49,7 @@ void main() {
       [for (final row in rows) row['name']],
       [
         'cache_entries',
+        'download_tasks',
         'downloads',
         'local_cache_index',
         'play_events',
@@ -79,6 +80,16 @@ void main() {
         "sourceKey|TEXT|1|''|0",
         "songId|TEXT|1|''|0",
         "quality|TEXT|1|''|0",
+      ],
+      'download_tasks': [
+        'key|TEXT|1|null|1',
+        'kind|TEXT|1|null|0',
+        'trackJson|TEXT|1|null|0',
+        "quality|TEXT|1|''|0",
+        'includeLyrics|INTEGER|1|1|0',
+        'includeCover|INTEGER|1|1|0',
+        'status|TEXT|1|null|0',
+        'updatedAt|INTEGER|1|0|0',
       ],
       'downloads': [
         'id|INTEGER|0|null|1',

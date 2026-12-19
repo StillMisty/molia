@@ -18,6 +18,7 @@ import 'generated/schema_v2.dart' as v2;
 import 'generated/schema_v3.dart' as v3;
 import 'generated/schema_v4.dart' as v4;
 import 'generated/schema_v5.dart' as v5;
+import 'generated/schema_v6.dart' as v6;
 
 /// v1 → v2：新增播放会话两表，现有资料库 / 统计 / 下载数据保留。
 void main() {
@@ -227,6 +228,7 @@ void main() {
   _v2ToV3Tests();
   _v3ToV4Tests();
   _v4ToV5Tests();
+  _v5ToV6Tests();
 }
 
 /// v3 → v4：新增设备本地缓存索引表；现有数据保留，迁移不回填索引。
@@ -338,6 +340,83 @@ void _v4ToV5Tests() {
         expect(entries, hasLength(1));
         expect(entries.single.bytes, 1024);
         expect(entries.single.sourceKey, 'wy');
+      },
+    );
+  });
+}
+
+/// v5 → v6：新增设备本地下载任务意图表；现有数据保留，迁移不回填。
+void _v5ToV6Tests() {
+  test('v5 → v6 creates download tasks and preserves data', () async {
+    final verifier = SchemaVerifier(GeneratedHelper());
+    const entry = v5.CacheEntriesData(
+      partition: 'audio',
+      fileName: 'ac_demo_320k',
+      bytes: 2048,
+      state: 'ready',
+      createdAt: 3000,
+      lastAccessAt: 4000,
+      sourceKey: 'wy',
+      songId: 'song-1',
+      quality: '320k',
+    );
+    const download = v5.DownloadsData(
+      id: 1,
+      originSourceKey: 'wy',
+      originSongId: 'song-1',
+      title: '歌曲一',
+      artist: '歌手',
+      album: '专辑',
+      raw: '{"id":"song-1"}',
+      quality: '320k',
+      filePath: '/downloads/song-1.mp3',
+      sizeBytes: 2048,
+      imported: 0,
+      downloadedAt: 500,
+    );
+
+    await verifier.testWithDataIntegrity(
+      oldVersion: 5,
+      newVersion: 6,
+      createOld: v5.DatabaseAtV5.new,
+      createNew: v6.DatabaseAtV6.new,
+      openTestedDatabase: MoliaDatabase.new,
+      createItems: (batch, oldDb) {
+        batch.insert(oldDb.cacheEntries, entry);
+        batch.insert(oldDb.downloads, download);
+      },
+      validateItems: (newDb) async {
+        final entries = await newDb.select(newDb.cacheEntries).get();
+        expect(entries, hasLength(1));
+        expect(entries.single.fileName, 'ac_demo_320k');
+        final downloads = await newDb.select(newDb.downloads).get();
+        expect(downloads, hasLength(1));
+        expect(downloads.single.raw, '{"id":"song-1"}');
+
+        // 迁移只建表，不回填任务意图。
+        expect(await newDb.select(newDb.downloadTasks).get(), isEmpty);
+
+        await newDb
+            .into(newDb.downloadTasks)
+            .insert(
+              v6.DownloadTasksCompanion.insert(
+                key: 'wy:song-1',
+                kind: 'audio',
+                trackJson: '{"sourceKey":"wy","id":"song-1","title":"歌曲一"}',
+                quality: const Value('320k'),
+                includeLyrics: const Value(1),
+                includeCover: const Value(0),
+                status: 'paused',
+                updatedAt: const Value(6000),
+              ),
+            );
+        final tasks = await newDb.select(newDb.downloadTasks).get();
+        expect(tasks, hasLength(1));
+        expect(tasks.single.key, 'wy:song-1');
+        expect(tasks.single.status, 'paused');
+        expect(tasks.single.includeLyrics, 1);
+        expect(tasks.single.includeCover, 0);
+        expect(tasks.single.updatedAt, 6000);
       },
     );
   });

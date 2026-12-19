@@ -12,6 +12,7 @@ import 'track_local_data_label.dart';
 String downloadTaskStatusLabel(AppLocalizations l10n, DownloadTask task) {
   return switch (task.status) {
     DownloadTaskStatus.queued => l10n.downloadStatusQueued,
+    DownloadTaskStatus.paused => l10n.downloadStatusPaused,
     DownloadTaskStatus.running => _runningLabel(l10n, task.progress),
     DownloadTaskStatus.failed => switch (task.failure) {
       final failure? => downloadFailureLabel(l10n, failure),

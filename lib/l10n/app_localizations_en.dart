@@ -4588,6 +4588,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadsRetryAll => 'Retry all';
 
   @override
+  String get downloadsResume => 'Resume';
+
+  @override
   String get downloadsRemove => 'Remove';
 
   @override
@@ -4595,6 +4598,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get downloadStatusQueued => 'Waiting';
+
+  @override
+  String get downloadStatusPaused => 'Paused';
 
   @override
   String downloadsQueued(int count) {

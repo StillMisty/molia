@@ -1,7 +1,7 @@
 /// 本地数据库（drift）：资料库（播放历史 / 用户列表 / 删除墓碑 / 同步已知版本）
 /// + 跨设备增量日志（sync_journal / sync_journal_state）+ 听歌统计
 /// （play_events / play_tracks）+ 本地下载 + 播放会话 + 设备本地缓存索引
-/// + 设备本地缓存目录（cache_entries）。
+/// + 设备本地缓存目录（cache_entries）+ 设备本地下载任务意图（download_tasks）。
 ///
 /// `schemaVersion = 1` 是 fresh 基线（库文件名见 [moliaDatabaseFileName]，
 /// 不迁移历史数据）；`2` 新增播放会话两表并保留 v1 数据（见
@@ -10,6 +10,7 @@
 /// + 扫描 / 缺文件字段 + 列表描述 / 封面 / 分组列（见
 /// docs/adr/0021-local-library-identity.md）；`4` 新增设备本地缓存索引
 /// （`local_cache_index`）；`5` 新增设备本地缓存目录（`cache_entries`），
+/// `6` 新增设备本地下载任务意图（`download_tasks`），
 /// 见 docs/adr/0008-local-data-two-tier.md。
 ///
 /// 文件复制 / 目录迁移收在 [appDataDirectory] 旁边的 helper 里（带 `dart:io`），
@@ -339,6 +340,30 @@ class Downloads extends Table {
   ];
 }
 
+/// 设备本地下载任务意图：重启后恢复为暂停任务的排队 / 失败意图与曲目快照。
+///
+/// 只保存任务意图与自包含曲目快照（含源脚本 `payload`），不保存取链直链与
+/// 字节偏移（重启后重新取链）。与 `local_cache_index` / `cache_entries` 一样
+/// 属于设备本地派生数据：没有同步版本三列、不写同步日志、不参与全库最大戳
+/// 扫描与完整备份；完成 / 取消时删行。
+@DataClassName('DownloadTaskRow')
+class DownloadTasks extends Table {
+  @override
+  String get tableName => 'download_tasks';
+
+  TextColumn get key => text()();
+  TextColumn get kind => text()();
+  TextColumn get trackJson => text()();
+  TextColumn get quality => text().withDefault(const Constant(''))();
+  BoolColumn get includeLyrics => boolean().withDefault(const Constant(true))();
+  BoolColumn get includeCover => boolean().withDefault(const Constant(true))();
+  TextColumn get status => text()();
+  IntColumn get updatedAt => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
 /// 统计曲目内容：元数据 + 取链参数，**每曲一行**（`UNIQUE (sourceKey, songId)`）。
 ///
 /// 为什么独立成表：`play_events` 是 append-only 的事件流，逐行复制元数据与
@@ -465,6 +490,7 @@ const String moliaDatabaseFileName = 'molia_database_v2';
     PlaybackSessionCursors,
     LocalCacheIndex,
     CacheEntries,
+    DownloadTasks,
   ],
 )
 class MoliaDatabase extends _$MoliaDatabase {
@@ -564,12 +590,13 @@ class MoliaDatabase extends _$MoliaDatabase {
   /// 当前 schema 版本：`1` 为 fresh 基线，`2` 新增播放会话两表，`3` 是本地
   /// 曲库 / 列表增强共享的迁移（见 [LocalIdentityMigration]），`4` 新增设备
   /// 本地缓存索引（不参与同步，不从历史回填），`5` 新增设备本地缓存目录
-  /// `cache_entries`（物理缓存条目，不参与同步 / 备份）。
+  /// `cache_entries`（物理缓存条目，不参与同步 / 备份），`6` 新增设备本地
+  /// 下载任务意图 `download_tasks`（重启恢复暂停任务，不保存直链 / 偏移）。
   ///
   /// 后续结构变更必须写增量迁移：提版本号 → `dart run drift_dev make-migrations`
   /// 生成 schema 快照 → 用 `stepByStep` 写迁移并保留数据（见 ADR-0005）。
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -608,6 +635,11 @@ class MoliaDatabase extends _$MoliaDatabase {
             // 缓存目录只存本机派生数据；迁移不回填，启动后的低优先级对账
             // 负责把旧文件一次性登记并把崩溃遗留 writing 条目收敛。
             await m.createTable(schema.cacheEntries);
+          },
+          from5To6: (m, schema) async {
+            // 下载任务意图只存本机任务 / 曲目快照；迁移不回填，旧版本没有
+            // 正在运行的任务需要恢复。
+            await m.createTable(schema.downloadTasks);
           },
         )(m, from, to);
       });

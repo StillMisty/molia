@@ -12,6 +12,7 @@ library;
 import 'dart:async';
 
 import '../../data/downloads/download_notifications.dart';
+import '../../data/download_tasks_repository.dart';
 import '../../data/downloads/download_storage.dart';
 import '../../data/files/app_data_directory.dart';
 import '../../data/files/music_folder_tree_io.dart';
@@ -242,6 +243,7 @@ Future<LocalDataStack> buildLocalDataStack({
     coverResolver: customCovers.resolution,
     preferredQuality: effectivePreferredQuality,
     writeGate: localWriteGate,
+    taskStore: DownloadTasksRepository(),
   );
   // 本地可直接播放副本解析（下载 / 导入记录优先，其次完整音频缓存）：
   // 播放取链与后续本地数据页共用这一唯一实例；只依赖记录 / 就绪回调 /

@@ -8,7 +8,7 @@
 ///
 /// 关键约束：下载目录与缓存隔离；所有产物先写 `.part` 暂存，提交清单
 /// journal 写入成功后进入不可取消提交段（rename → 落库，失败回滚 / 保留
-/// marker 下次恢复）；队列严格串行单 worker，进度只经 [DownloadTask] 节流
+/// marker 下次恢复）；队列按 lane 有界并发、同曲目互斥，进度只经 [DownloadTask] 节流
 /// 广播（100ms 合并，首个 / 100% / 终态立即送达）；运行中取消走 runner 的
 /// dio `CancelToken`，提交点前清理暂存并以 `cancelled` 收尾；歌词 / 封面
 /// best-effort；通知是纯附加面（Android，音频任务 / 批量共享一条，通道或
@@ -31,6 +31,7 @@ import '../../domain/models/download.dart';
 import '../../domain/models/failure.dart';
 import '../../domain/models/lyrics_result.dart';
 import '../../domain/models/track.dart';
+import '../../domain/ports/download_task_store.dart';
 import '../../providers/snapshot_source.dart';
 import '../../sources/source_track.dart' show pickQualityFor;
 import '../artwork/artwork_cache.dart';
@@ -51,6 +52,7 @@ import 'download_record_store.dart';
 import 'download_records.dart';
 import 'download_requests.dart';
 import 'download_settings.dart';
+import 'download_task_restore.dart';
 import 'download_task_artifacts.dart';
 import 'download_task_runner.dart' show DownloadTaskExecutor;
 import 'download_transaction.dart';
@@ -83,6 +85,8 @@ class DownloadService extends DownloadManager
     this._preferredQuality,
     int Function()? clock,
     LocalWriteGate? writeGate,
+    this.taskStore,
+    this.concurrency = const DownloadConcurrencyConfig(),
   }) : _storage = storage,
        _publicPublisher = DownloadPublicPublisher(
          publisher: publisher ?? const NoopDownloadsPublisher(),
@@ -134,6 +138,12 @@ class DownloadService extends DownloadManager
 
   final DownloadStorage _storage;
 
+  /// 任务意图持久化端口（生产注入 drift 仓库；测试可注入内存 fake）。
+  final DownloadTaskStore? taskStore;
+
+  /// 队列并发配置（默认音频 1 / 分项 2；可注入测试上限）。
+  final DownloadConcurrencyConfig concurrency;
+
   final String Function()? _preferredQuality;
 
   /// 记录装配模块：部分状态 → `DownloadedTrack` 的唯一装配点（见
@@ -175,10 +185,18 @@ class DownloadService extends DownloadManager
   /// 下载记录只读入口（组合根挂 Provider；测试直接读）。
   DownloadRecords get records => _recordStore.records;
 
-  /// 任务队列（严格串行单 worker；完成 / 取消即移除，失败保留供重试）。
+  /// 任务队列（有界并发 / 同曲目互斥；完成 / 取消即移除，失败与暂停保留）。
   ///
   /// 延迟初始化：runner 是实例方法，构造器初始化列表里拿不到 `this`。
-  late final DownloadQueue _queue = DownloadQueue(_runTask);
+  late final DownloadQueue _queue = DownloadQueue(
+    _runTask,
+    config: concurrency,
+    taskStore: taskStore,
+  );
+
+  /// 最近一次任务意图持久化完成时机（测试 / 收尾等待用）。
+  @visibleForTesting
+  Future<void> get pendingTaskWrites => _queue.pendingPersistence;
 
   /// dispose 幂等标记（运行中的 runner 可能晚于 service 销毁）。
   bool _disposed = false;
@@ -210,27 +228,23 @@ class DownloadService extends DownloadManager
   @override
   DownloadManagerState get state => DownloadManagerState.of(this);
 
-  /// 按状态分组的音频任务（运行在前），管理页不再逐条过滤三遍。
+  /// 按状态分组的音频任务（运行 / 等待 / 暂停 / 失败），管理页不再逐条过滤。
   @override
   DownloadTaskGroups get taskGroups {
     final groups = _queue.taskGroups;
+    List<DownloadTask> audioOf(List<DownloadTask> tasks) => [
+      for (final task in tasks)
+        if (task.kind == DownloadTaskKind.audio) task,
+    ];
     return (
-      running: [
-        for (final task in groups.running)
-          if (task.kind == DownloadTaskKind.audio) task,
-      ],
-      queued: [
-        for (final task in groups.queued)
-          if (task.kind == DownloadTaskKind.audio) task,
-      ],
-      failed: [
-        for (final task in groups.failed)
-          if (task.kind == DownloadTaskKind.audio) task,
-      ],
+      running: audioOf(groups.running),
+      queued: audioOf(groups.queued),
+      paused: audioOf(groups.paused),
+      failed: audioOf(groups.failed),
     );
   }
 
-  /// 当前曲目的音频任务（排队 / 运行 / 失败）；本地曲目与分项任务返回 null。
+  /// 当前曲目的音频任务（排队 / 运行 / 暂停 / 失败）；本地曲目与分项任务返回 null。
   @override
   DownloadTask? taskForTrack(Track track) {
     if (track.id.sourceKey == kLocalSourceKey) return null;
@@ -238,7 +252,7 @@ class DownloadService extends DownloadManager
     return task?.kind == DownloadTaskKind.audio ? task : null;
   }
 
-  /// 重试失败任务：新建一个不带批量位置的任务入队。
+  /// 重试失败 / 恢复暂停任务：新建一个不带批量位置的任务入队并重新取链。
   ///
   /// 批量位置是「这一批」的上下文，重试发生在批次结束之后；沿用旧任务会让
   /// 通知 presenter 走已结束的批量分支（no-op），或污染另一条正在跑的批次。
@@ -256,7 +270,7 @@ class DownloadService extends DownloadManager
     );
   }
 
-  /// 从失败区移除任务（不重试）。
+  /// 从失败 / 暂停区移除任务（不重试、不恢复）。
   @override
   void dismissTask(DownloadTask task) => _queue.dismiss(task.key);
 
@@ -391,7 +405,7 @@ class DownloadService extends DownloadManager
   /// 数；页面据此提示「已加入下载队列」，与实际列表一致。
   ///
   /// 页面调用后立即拿到「已加入队列」的反馈，不再被整批 await 锁住；队列
-  /// 本身严格串行（一次只跑一个）。不做断点续传（平台直链多为一次性签名
+  /// 按 lane 有界并发（音频默认单并发、分项可并行）。不做断点续传（平台直链多为一次性签名
   /// 地址）；单项失败不影响后续，返回 `(下载数, 失败数)`，失败音频任务
   /// 留在管理页失败区可重试。
   ///
@@ -485,6 +499,15 @@ class DownloadService extends DownloadManager
         // 崩溃遗留的半成品（.part）清扫：失败仅记日志，不影响记录可用。
         final cleaned = await cleanupIncompleteDownloads();
         if (cleaned > 0) _logger.info('清理未完成的下载文件 $cleaned 个');
+        // 记录就绪后恢复任务意图：一律 paused，不自动取链 / 消耗流量。
+        final store = taskStore;
+        if (store != null) {
+          final restored = await DownloadTaskRestore(
+            store: store,
+            logger: _logger,
+          ).load(records: _recordStore.records, recordsReady: true);
+          if (restored.isNotEmpty) _queue.restorePaused(restored);
+        }
       }
     } catch (e) {
       _logger.warning('下载初始化失败: $e');

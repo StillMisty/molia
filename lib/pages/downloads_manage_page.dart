@@ -1,11 +1,11 @@
-/// 下载管理页：任务队列（运行 / 等待 / 失败重试）/ 批量下载 / 文件维护。
+/// 下载管理页：任务队列（运行 / 等待 / 暂停 / 失败重试）/ 批量下载 / 文件维护。
 ///
 /// 从设置 › 数据与存储进入。口径：
-/// - 全局严格串行（单 worker FIFO），页面只展示可操作的任务，**不展示已
-///   完成列表**（已完成在收藏 › 本地歌曲）；
+/// - 有界并发调度（音频 / 分项分 lane、同曲目互斥），页面只展示可操作的
+///   任务，**不展示已完成列表**（已完成在收藏 › 本地歌曲）；
 /// - 批量下载只负责入队，页面不锁；失败音频任务留在失败区可重试；
-/// - **明确不做断点续传与队列跨重启恢复**：平台直链多为一次性签名地址，
-///   重启后只保留既有的 `.part` 清扫（页面内说明）。
+/// - **不做断点续传**：平台直链多为一次性签名地址，重启只保留任务意图并
+///   恢复为暂停任务，由用户点恢复后重新取链（平台说明在页面内保留）。
 library;
 
 import 'dart:async';
@@ -253,6 +253,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
     final groups = downloads.taskGroups;
     final running = groups.running;
     final queued = groups.queued;
+    final paused = groups.paused;
     final failed = groups.failed;
     final visibleQueued = _showAllQueued
         ? queued
@@ -264,7 +265,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
         SettingsSectionCard(
           title: l10n.downloadsTasksSection,
           children: [
-            if (running.isEmpty && queued.isEmpty)
+            if (running.isEmpty && queued.isEmpty && paused.isEmpty)
               SettingsInfoTile(
                 key: const Key('downloadsTasksEmpty'),
                 icon: Icons.check_circle_rounded,
@@ -274,6 +275,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
             else ...[
               for (final task in [...running, ...visibleQueued])
                 _taskTile(l10n, manager, task),
+              for (final task in paused) _pausedTile(l10n, manager, task),
               if (queued.length > _maxQueuedRows)
                 SettingsTileRow(
                   key: const Key('downloadsWaitingToggle'),
@@ -359,6 +361,52 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
           );
         },
       ),
+    );
+  }
+
+  /// 重启保留的暂停任务：状态「已暂停」+ 恢复 / 移除；恢复后才重新入队取链。
+  Widget _pausedTile(
+    AppLocalizations l10n,
+    DownloadManager downloads,
+    DownloadTask task,
+  ) {
+    return ListenableBuilder(
+      listenable: task.changes,
+      builder: (context, _) {
+        final status = downloadTaskStatusLabel(l10n, task);
+        final quality = task.quality.isEmpty
+            ? ''
+            : sourceQualityLabel(l10n, task.quality);
+        return SettingsInfoTile(
+          key: Key('downloadsTask_${task.key}'),
+          icon: Icons.pause_circle_outline_rounded,
+          title: task.track.title,
+          subtitle: [
+            status,
+            quality,
+          ].where((part) => part.isNotEmpty).join(' · '),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              M3EIconButton(
+                key: Key('downloadsPausedResume_${task.key}'),
+                variant: M3EIconButtonVariant.standard,
+                icon: const Icon(Icons.play_arrow_rounded),
+                semanticLabel: l10n.downloadsResume,
+                onPressed: () =>
+                    unawaited(_retryTask(downloads, task, notifyFailure: true)),
+              ),
+              M3EIconButton(
+                key: Key('downloadsPausedRemove_${task.key}'),
+                variant: M3EIconButtonVariant.standard,
+                icon: const Icon(Icons.close_rounded),
+                semanticLabel: l10n.downloadsRemove,
+                onPressed: () => downloads.dismissTask(task),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -515,7 +563,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
     await _batchDownload(domainTracks);
   }
 
-  /// 重试单条失败任务（失败再次落回失败区，并提示原因）。
+  /// 重试失败任务 / 恢复暂停任务（再次失败落回失败区，并提示原因）。
   Future<void> _retryTask(
     DownloadManager downloads,
     DownloadTask task, {
@@ -531,7 +579,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
     }
   }
 
-  /// 全部重试：逐条重新入队（队列仍然严格串行）。
+  /// 全部重试：逐条重新入队（队列按 lane 限额调度）。
   void _retryAll(DownloadManager downloads, List<DownloadTask> failed) {
     for (final task in failed) {
       unawaited(_retryTask(downloads, task, notifyFailure: false));

@@ -7748,6 +7748,525 @@ class CacheEntriesCompanion extends UpdateCompanion<CacheEntryRow> {
   }
 }
 
+class $DownloadTasksTable extends DownloadTasks
+    with TableInfo<$DownloadTasksTable, DownloadTaskRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DownloadTasksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _trackJsonMeta = const VerificationMeta(
+    'trackJson',
+  );
+  @override
+  late final GeneratedColumn<String> trackJson = GeneratedColumn<String>(
+    'trackJson',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _qualityMeta = const VerificationMeta(
+    'quality',
+  );
+  @override
+  late final GeneratedColumn<String> quality = GeneratedColumn<String>(
+    'quality',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _includeLyricsMeta = const VerificationMeta(
+    'includeLyrics',
+  );
+  @override
+  late final GeneratedColumn<bool> includeLyrics = GeneratedColumn<bool>(
+    'includeLyrics',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("includeLyrics" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _includeCoverMeta = const VerificationMeta(
+    'includeCover',
+  );
+  @override
+  late final GeneratedColumn<bool> includeCover = GeneratedColumn<bool>(
+    'includeCover',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("includeCover" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updatedAt',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    key,
+    kind,
+    trackJson,
+    quality,
+    includeLyrics,
+    includeCover,
+    status,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'download_tasks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DownloadTaskRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('trackJson')) {
+      context.handle(
+        _trackJsonMeta,
+        trackJson.isAcceptableOrUnknown(data['trackJson']!, _trackJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_trackJsonMeta);
+    }
+    if (data.containsKey('quality')) {
+      context.handle(
+        _qualityMeta,
+        quality.isAcceptableOrUnknown(data['quality']!, _qualityMeta),
+      );
+    }
+    if (data.containsKey('includeLyrics')) {
+      context.handle(
+        _includeLyricsMeta,
+        includeLyrics.isAcceptableOrUnknown(
+          data['includeLyrics']!,
+          _includeLyricsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('includeCover')) {
+      context.handle(
+        _includeCoverMeta,
+        includeCover.isAcceptableOrUnknown(
+          data['includeCover']!,
+          _includeCoverMeta,
+        ),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('updatedAt')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updatedAt']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  DownloadTaskRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DownloadTaskRow(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      trackJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trackJson'],
+      )!,
+      quality: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quality'],
+      )!,
+      includeLyrics: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}includeLyrics'],
+      )!,
+      includeCover: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}includeCover'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updatedAt'],
+      )!,
+    );
+  }
+
+  @override
+  $DownloadTasksTable createAlias(String alias) {
+    return $DownloadTasksTable(attachedDatabase, alias);
+  }
+}
+
+class DownloadTaskRow extends DataClass implements Insertable<DownloadTaskRow> {
+  final String key;
+  final String kind;
+  final String trackJson;
+  final String quality;
+  final bool includeLyrics;
+  final bool includeCover;
+  final String status;
+  final int updatedAt;
+  const DownloadTaskRow({
+    required this.key,
+    required this.kind,
+    required this.trackJson,
+    required this.quality,
+    required this.includeLyrics,
+    required this.includeCover,
+    required this.status,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['kind'] = Variable<String>(kind);
+    map['trackJson'] = Variable<String>(trackJson);
+    map['quality'] = Variable<String>(quality);
+    map['includeLyrics'] = Variable<bool>(includeLyrics);
+    map['includeCover'] = Variable<bool>(includeCover);
+    map['status'] = Variable<String>(status);
+    map['updatedAt'] = Variable<int>(updatedAt);
+    return map;
+  }
+
+  DownloadTasksCompanion toCompanion(bool nullToAbsent) {
+    return DownloadTasksCompanion(
+      key: Value(key),
+      kind: Value(kind),
+      trackJson: Value(trackJson),
+      quality: Value(quality),
+      includeLyrics: Value(includeLyrics),
+      includeCover: Value(includeCover),
+      status: Value(status),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory DownloadTaskRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DownloadTaskRow(
+      key: serializer.fromJson<String>(json['key']),
+      kind: serializer.fromJson<String>(json['kind']),
+      trackJson: serializer.fromJson<String>(json['trackJson']),
+      quality: serializer.fromJson<String>(json['quality']),
+      includeLyrics: serializer.fromJson<bool>(json['includeLyrics']),
+      includeCover: serializer.fromJson<bool>(json['includeCover']),
+      status: serializer.fromJson<String>(json['status']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'kind': serializer.toJson<String>(kind),
+      'trackJson': serializer.toJson<String>(trackJson),
+      'quality': serializer.toJson<String>(quality),
+      'includeLyrics': serializer.toJson<bool>(includeLyrics),
+      'includeCover': serializer.toJson<bool>(includeCover),
+      'status': serializer.toJson<String>(status),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+    };
+  }
+
+  DownloadTaskRow copyWith({
+    String? key,
+    String? kind,
+    String? trackJson,
+    String? quality,
+    bool? includeLyrics,
+    bool? includeCover,
+    String? status,
+    int? updatedAt,
+  }) => DownloadTaskRow(
+    key: key ?? this.key,
+    kind: kind ?? this.kind,
+    trackJson: trackJson ?? this.trackJson,
+    quality: quality ?? this.quality,
+    includeLyrics: includeLyrics ?? this.includeLyrics,
+    includeCover: includeCover ?? this.includeCover,
+    status: status ?? this.status,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  DownloadTaskRow copyWithCompanion(DownloadTasksCompanion data) {
+    return DownloadTaskRow(
+      key: data.key.present ? data.key.value : this.key,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      trackJson: data.trackJson.present ? data.trackJson.value : this.trackJson,
+      quality: data.quality.present ? data.quality.value : this.quality,
+      includeLyrics: data.includeLyrics.present
+          ? data.includeLyrics.value
+          : this.includeLyrics,
+      includeCover: data.includeCover.present
+          ? data.includeCover.value
+          : this.includeCover,
+      status: data.status.present ? data.status.value : this.status,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DownloadTaskRow(')
+          ..write('key: $key, ')
+          ..write('kind: $kind, ')
+          ..write('trackJson: $trackJson, ')
+          ..write('quality: $quality, ')
+          ..write('includeLyrics: $includeLyrics, ')
+          ..write('includeCover: $includeCover, ')
+          ..write('status: $status, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    key,
+    kind,
+    trackJson,
+    quality,
+    includeLyrics,
+    includeCover,
+    status,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DownloadTaskRow &&
+          other.key == this.key &&
+          other.kind == this.kind &&
+          other.trackJson == this.trackJson &&
+          other.quality == this.quality &&
+          other.includeLyrics == this.includeLyrics &&
+          other.includeCover == this.includeCover &&
+          other.status == this.status &&
+          other.updatedAt == this.updatedAt);
+}
+
+class DownloadTasksCompanion extends UpdateCompanion<DownloadTaskRow> {
+  final Value<String> key;
+  final Value<String> kind;
+  final Value<String> trackJson;
+  final Value<String> quality;
+  final Value<bool> includeLyrics;
+  final Value<bool> includeCover;
+  final Value<String> status;
+  final Value<int> updatedAt;
+  final Value<int> rowid;
+  const DownloadTasksCompanion({
+    this.key = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.trackJson = const Value.absent(),
+    this.quality = const Value.absent(),
+    this.includeLyrics = const Value.absent(),
+    this.includeCover = const Value.absent(),
+    this.status = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DownloadTasksCompanion.insert({
+    required String key,
+    required String kind,
+    required String trackJson,
+    this.quality = const Value.absent(),
+    this.includeLyrics = const Value.absent(),
+    this.includeCover = const Value.absent(),
+    required String status,
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       kind = Value(kind),
+       trackJson = Value(trackJson),
+       status = Value(status);
+  static Insertable<DownloadTaskRow> custom({
+    Expression<String>? key,
+    Expression<String>? kind,
+    Expression<String>? trackJson,
+    Expression<String>? quality,
+    Expression<bool>? includeLyrics,
+    Expression<bool>? includeCover,
+    Expression<String>? status,
+    Expression<int>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (kind != null) 'kind': kind,
+      if (trackJson != null) 'trackJson': trackJson,
+      if (quality != null) 'quality': quality,
+      if (includeLyrics != null) 'includeLyrics': includeLyrics,
+      if (includeCover != null) 'includeCover': includeCover,
+      if (status != null) 'status': status,
+      if (updatedAt != null) 'updatedAt': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DownloadTasksCompanion copyWith({
+    Value<String>? key,
+    Value<String>? kind,
+    Value<String>? trackJson,
+    Value<String>? quality,
+    Value<bool>? includeLyrics,
+    Value<bool>? includeCover,
+    Value<String>? status,
+    Value<int>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return DownloadTasksCompanion(
+      key: key ?? this.key,
+      kind: kind ?? this.kind,
+      trackJson: trackJson ?? this.trackJson,
+      quality: quality ?? this.quality,
+      includeLyrics: includeLyrics ?? this.includeLyrics,
+      includeCover: includeCover ?? this.includeCover,
+      status: status ?? this.status,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (trackJson.present) {
+      map['trackJson'] = Variable<String>(trackJson.value);
+    }
+    if (quality.present) {
+      map['quality'] = Variable<String>(quality.value);
+    }
+    if (includeLyrics.present) {
+      map['includeLyrics'] = Variable<bool>(includeLyrics.value);
+    }
+    if (includeCover.present) {
+      map['includeCover'] = Variable<bool>(includeCover.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (updatedAt.present) {
+      map['updatedAt'] = Variable<int>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DownloadTasksCompanion(')
+          ..write('key: $key, ')
+          ..write('kind: $kind, ')
+          ..write('trackJson: $trackJson, ')
+          ..write('quality: $quality, ')
+          ..write('includeLyrics: $includeLyrics, ')
+          ..write('includeCover: $includeCover, ')
+          ..write('status: $status, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MoliaDatabase extends GeneratedDatabase {
   _$MoliaDatabase(QueryExecutor e) : super(e);
   $MoliaDatabaseManager get managers => $MoliaDatabaseManager(this);
@@ -7770,6 +8289,7 @@ abstract class _$MoliaDatabase extends GeneratedDatabase {
     this,
   );
   late final $CacheEntriesTable cacheEntries = $CacheEntriesTable(this);
+  late final $DownloadTasksTable downloadTasks = $DownloadTasksTable(this);
   late final Index idxPlayHistoryPlayedAt = Index(
     'idx_play_history_playedAt',
     'CREATE INDEX idx_play_history_playedAt ON play_history (playedAt)',
@@ -7833,6 +8353,7 @@ abstract class _$MoliaDatabase extends GeneratedDatabase {
     playbackSessionCursors,
     localCacheIndex,
     cacheEntries,
+    downloadTasks,
     idxPlayHistoryPlayedAt,
     idxPlaylistsSyncId,
     idxPlaylistTracksOrder,
@@ -12110,6 +12631,282 @@ typedef $$CacheEntriesTableProcessedTableManager =
       CacheEntryRow,
       PrefetchHooks Function()
     >;
+typedef $$DownloadTasksTableCreateCompanionBuilder =
+    DownloadTasksCompanion Function({
+      required String key,
+      required String kind,
+      required String trackJson,
+      Value<String> quality,
+      Value<bool> includeLyrics,
+      Value<bool> includeCover,
+      required String status,
+      Value<int> updatedAt,
+      Value<int> rowid,
+    });
+typedef $$DownloadTasksTableUpdateCompanionBuilder =
+    DownloadTasksCompanion Function({
+      Value<String> key,
+      Value<String> kind,
+      Value<String> trackJson,
+      Value<String> quality,
+      Value<bool> includeLyrics,
+      Value<bool> includeCover,
+      Value<String> status,
+      Value<int> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$DownloadTasksTableFilterComposer
+    extends Composer<_$MoliaDatabase, $DownloadTasksTable> {
+  $$DownloadTasksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get trackJson => $composableBuilder(
+    column: $table.trackJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get quality => $composableBuilder(
+    column: $table.quality,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get includeLyrics => $composableBuilder(
+    column: $table.includeLyrics,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get includeCover => $composableBuilder(
+    column: $table.includeCover,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DownloadTasksTableOrderingComposer
+    extends Composer<_$MoliaDatabase, $DownloadTasksTable> {
+  $$DownloadTasksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get trackJson => $composableBuilder(
+    column: $table.trackJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get quality => $composableBuilder(
+    column: $table.quality,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get includeLyrics => $composableBuilder(
+    column: $table.includeLyrics,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get includeCover => $composableBuilder(
+    column: $table.includeCover,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DownloadTasksTableAnnotationComposer
+    extends Composer<_$MoliaDatabase, $DownloadTasksTable> {
+  $$DownloadTasksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get trackJson =>
+      $composableBuilder(column: $table.trackJson, builder: (column) => column);
+
+  GeneratedColumn<String> get quality =>
+      $composableBuilder(column: $table.quality, builder: (column) => column);
+
+  GeneratedColumn<bool> get includeLyrics => $composableBuilder(
+    column: $table.includeLyrics,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get includeCover => $composableBuilder(
+    column: $table.includeCover,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$DownloadTasksTableTableManager
+    extends
+        RootTableManager<
+          _$MoliaDatabase,
+          $DownloadTasksTable,
+          DownloadTaskRow,
+          $$DownloadTasksTableFilterComposer,
+          $$DownloadTasksTableOrderingComposer,
+          $$DownloadTasksTableAnnotationComposer,
+          $$DownloadTasksTableCreateCompanionBuilder,
+          $$DownloadTasksTableUpdateCompanionBuilder,
+          (
+            DownloadTaskRow,
+            BaseReferences<
+              _$MoliaDatabase,
+              $DownloadTasksTable,
+              DownloadTaskRow
+            >,
+          ),
+          DownloadTaskRow,
+          PrefetchHooks Function()
+        > {
+  $$DownloadTasksTableTableManager(
+    _$MoliaDatabase db,
+    $DownloadTasksTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DownloadTasksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DownloadTasksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DownloadTasksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> trackJson = const Value.absent(),
+                Value<String> quality = const Value.absent(),
+                Value<bool> includeLyrics = const Value.absent(),
+                Value<bool> includeCover = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DownloadTasksCompanion(
+                key: key,
+                kind: kind,
+                trackJson: trackJson,
+                quality: quality,
+                includeLyrics: includeLyrics,
+                includeCover: includeCover,
+                status: status,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String kind,
+                required String trackJson,
+                Value<String> quality = const Value.absent(),
+                Value<bool> includeLyrics = const Value.absent(),
+                Value<bool> includeCover = const Value.absent(),
+                required String status,
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DownloadTasksCompanion.insert(
+                key: key,
+                kind: kind,
+                trackJson: trackJson,
+                quality: quality,
+                includeLyrics: includeLyrics,
+                includeCover: includeCover,
+                status: status,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DownloadTasksTable, DownloadTaskRow>(table),
+                  BaseReferences<
+                    _$MoliaDatabase,
+                    $DownloadTasksTable,
+                    DownloadTaskRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DownloadTasksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$MoliaDatabase,
+      $DownloadTasksTable,
+      DownloadTaskRow,
+      $$DownloadTasksTableFilterComposer,
+      $$DownloadTasksTableOrderingComposer,
+      $$DownloadTasksTableAnnotationComposer,
+      $$DownloadTasksTableCreateCompanionBuilder,
+      $$DownloadTasksTableUpdateCompanionBuilder,
+      (
+        DownloadTaskRow,
+        BaseReferences<_$MoliaDatabase, $DownloadTasksTable, DownloadTaskRow>,
+      ),
+      DownloadTaskRow,
+      PrefetchHooks Function()
+    >;
 
 class $MoliaDatabaseManager {
   final _$MoliaDatabase _db;
@@ -12148,4 +12945,6 @@ class $MoliaDatabaseManager {
       $$LocalCacheIndexTableTableManager(_db, _db.localCacheIndex);
   $$CacheEntriesTableTableManager get cacheEntries =>
       $$CacheEntriesTableTableManager(_db, _db.cacheEntries);
+  $$DownloadTasksTableTableManager get downloadTasks =>
+      $$DownloadTasksTableTableManager(_db, _db.downloadTasks);
 }

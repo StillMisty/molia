@@ -2115,9 +2115,11 @@
   "downloadsFailedSection": "失败",
   "downloadsRetry": "重试",
   "downloadsRetryAll": "全部重试",
+  "downloadsResume": "恢复",
   "downloadsRemove": "移除",
   "downloadsCancelAll": "取消全部",
   "downloadStatusQueued": "等待中",
+  "downloadStatusPaused": "已暂停",
   "downloadsQueued": "已加入下载队列（{count} 首）",
   "@downloadsQueued": {
     "placeholders": {

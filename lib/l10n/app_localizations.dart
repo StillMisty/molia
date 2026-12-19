@@ -8212,6 +8212,12 @@ abstract class AppLocalizations {
   /// **'Retry all'**
   String get downloadsRetryAll;
 
+  /// No description provided for @downloadsResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume'**
+  String get downloadsResume;
+
   /// No description provided for @downloadsRemove.
   ///
   /// In en, this message translates to:
@@ -8229,6 +8235,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Waiting'**
   String get downloadStatusQueued;
+
+  /// No description provided for @downloadStatusPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get downloadStatusPaused;
 
   /// No description provided for @downloadsQueued.
   ///

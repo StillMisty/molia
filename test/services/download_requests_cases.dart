@@ -377,7 +377,7 @@ class _FakeDownloadManager extends DownloadManager {
 
   @override
   DownloadTaskGroups get taskGroups =>
-      (running: const [], queued: const [], failed: const []);
+      (running: const [], queued: const [], paused: const [], failed: const []);
 
   @override
   DownloadManagerState get state => DownloadManagerState(
