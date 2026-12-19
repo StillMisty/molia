@@ -11,6 +11,7 @@ import '../domain/models/ai_dj.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
+import 'settings/settings_tiles.dart';
 
 /// 首次开启前的隐私确认：未确认则弹窗，确认后落库；返回是否已确认。
 Future<bool> ensureAiDjConsent(
@@ -131,10 +132,11 @@ Future<void> confirmAndClearAiDjMemory(
           onPressed: () => navigator.pop(false),
           child: Text(l10n.cancel),
         ),
-        M3EButton.filled(
+        settingsDestructiveAction(
+          context,
           key: const Key('aiDjClearMemoryConfirm'),
           onPressed: () => navigator.pop(true),
-          child: Text(l10n.aiDjClearMemory),
+          label: l10n.aiDjClearMemory,
         ),
       ],
     ),

@@ -1,6 +1,9 @@
 /// 播放页小窗聚焦态 / 短横屏 / 歌词度量回归。
 library;
 
+import 'dart:ui' show Tristate;
+
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -311,6 +314,8 @@ void main() {
         textScaler: TextScaler.noScaling,
       );
       expect(defaultNarrow.fontSize, 22);
+      expect(defaultNarrow.lineHeight, 28);
+      expect(defaultNarrow.height, closeTo(28 / 22, 1e-9));
       expect(defaultNarrow.horizontalPadding, 40);
       expect(defaultNarrow.currentVerticalPadding, 12);
       expect(defaultNarrow.normalVerticalPadding, 8);
@@ -329,6 +334,8 @@ void main() {
         textScaler: TextScaler.noScaling,
       );
       expect(defaultWide.fontSize, 24);
+      expect(defaultWide.lineHeight, 32);
+      expect(defaultWide.height, closeTo(32 / 24, 1e-9));
       expect(defaultWide.horizontalPadding, 16);
 
       final shortWide = LyricsLayoutMetrics.resolve(
@@ -337,6 +344,8 @@ void main() {
         textScaler: TextScaler.noScaling,
       );
       expect(shortWide.fontSize, 21);
+      expect(shortWide.lineHeight, 28);
+      expect(shortWide.height, closeTo(28 / 21, 1e-9));
       expect(shortWide.horizontalPadding, 16);
       expect(shortWide.currentVerticalPadding, 8);
       expect(shortWide.normalVerticalPadding, 6);
@@ -353,6 +362,8 @@ void main() {
         textScaler: const TextScaler.linear(2),
       );
       expect(compact.fontSize, 18.5);
+      expect(compact.lineHeight, closeTo(18.5 * 32 / 24, 1e-9));
+      expect(compact.height, closeTo(32 / 24, 1e-9));
       expect(compact.horizontalPadding, 16);
       expect(compact.currentVerticalPadding, 8);
       expect(compact.normalVerticalPadding, 6);
@@ -374,6 +385,7 @@ void main() {
         textScaler: TextScaler.noScaling,
       );
       expect(tallNarrow.fontSize, 22);
+      expect(tallNarrow.lineHeight, 28);
       final forcedCompact = LyricsLayoutMetrics.resolve(
         layout: AdaptiveLayout.fromSize(360, 560),
         wideLayout: false,
@@ -381,6 +393,7 @@ void main() {
         forceCompact: true,
       );
       expect(forcedCompact.fontSize, 18.5);
+      expect(forcedCompact.lineHeight, closeTo(18.5 * 32 / 24, 1e-9));
       expect(forcedCompact.horizontalPadding, 16);
       expect(forcedCompact.listTopPadding, 8);
     });
@@ -410,6 +423,34 @@ void main() {
   });
 
   group('小窗聚焦态只显示播放器', () {
+    testWidgets('播放页圆点：按钮 / 选中语义唯一，36×28 命中区不变', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final l10n = lookupAppLocalizations(const Locale('zh'));
+      await pumpPlayerHarness(tester, size: const Size(222, 350));
+
+      expect(find.bySemanticsLabel(l10n.queueTab), findsOneWidget);
+      expect(find.bySemanticsLabel(l10n.lyricsTab), findsOneWidget);
+      expect(find.bySemanticsLabel(l10n.trackInfoTabTitle), findsOneWidget);
+
+      final queue = tester
+          .getSemantics(find.bySemanticsLabel(l10n.queueTab))
+          .getSemanticsData();
+      final lyrics = tester
+          .getSemantics(find.bySemanticsLabel(l10n.lyricsTab))
+          .getSemanticsData();
+      expect(queue.flagsCollection.isButton, isTrue);
+      expect(queue.flagsCollection.isSelected, Tristate.isFalse);
+      expect(lyrics.flagsCollection.isButton, isTrue);
+      expect(lyrics.flagsCollection.isSelected, Tristate.isTrue);
+      expect(queue.hasAction(SemanticsAction.tap), isTrue);
+      expect(lyrics.hasAction(SemanticsAction.tap), isTrue);
+      // ADR-0024：命中区不扩大。
+      expect(tester.getSize(dotFinder(0)), const Size(36, 28));
+      expect(tester.getSize(dotFinder(1)), const Size(36, 28));
+      expect(tester.getSize(dotFinder(2)), const Size(36, 28));
+      semantics.dispose();
+    });
+
     testWidgets('222×350 默认只挂播放器与圆点 footer，不挂内容页', (tester) async {
       await pumpShellOnPlayer(tester, size: const Size(222, 350));
 

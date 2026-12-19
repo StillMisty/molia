@@ -109,7 +109,7 @@ Widget buildFavoritesTitleRow(BuildContext context, FavoritesHeaderData data) {
                           PlaylistCover(
                             playlist: data.currentPlaylist!,
                             size: coverSize,
-                            borderRadius: 10,
+                            borderRadius: M3EShapes.medium,
                             fallback: spine,
                           )
                         else
@@ -227,6 +227,12 @@ Widget buildFavoritesReorderHeader(
               ? context.emphasizedTypeScale.titleLarge
               : context.emphasizedTypeScale.headlineSmall)
           .copyWith(letterSpacing: -0.4);
+  // 书脊高度与宽度口径与常驻标题行（buildFavoritesTitleRow）保持一致：
+  // 默认宽 3、随标题高度缩放，进入排序态不跳宽 / 跳高。
+  final spine = CollectionSpine(height: metrics.heightOf(context) * 0.72);
+  const spineWidth = 3.0;
+  final coverGap = metrics.isCompactShort ? 8.0 : 12.0;
+  final leadingInset = spineWidth + coverGap;
   return Padding(
     padding: EdgeInsets.fromLTRB(
       horizontalPadding,
@@ -242,15 +248,8 @@ Widget buildFavoritesReorderHeader(
             Expanded(
               child: Row(
                 children: [
-                  Container(
-                    width: 5,
-                    height: metrics.isCompactShort ? 32 : 38,
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primary,
-                      borderRadius: M3EShapes.radiusExtraSmall,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
+                  spine,
+                  SizedBox(width: coverGap),
                   Flexible(
                     child: Text(
                       data.view.displayName,
@@ -272,7 +271,7 @@ Widget buildFavoritesReorderHeader(
           ],
         ),
         Padding(
-          padding: const EdgeInsets.only(left: 17),
+          padding: EdgeInsets.only(left: leadingInset),
           child: Text(
             data.l10n.playlistReorderHint,
             style: context.typeScale.labelMedium.copyWith(

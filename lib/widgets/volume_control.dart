@@ -24,13 +24,21 @@ import 'icon_swap.dart';
 /// 图标按钮与面板两个锚点 key 由宿主给出：底栏与播放页各有自己的稳定 Key
 /// （测试定位入口与焦点包含判定）。
 class VolumeControl extends ConsumerStatefulWidget {
-  const VolumeControl({super.key, this.buttonKey, this.panelKey});
+  const VolumeControl({
+    super.key,
+    this.buttonKey,
+    this.panelKey,
+    this.visualSize,
+  });
 
   /// 图标按钮的稳定 Key（宿主 / 测试定位入口）。
   final Key? buttonKey;
 
   /// 弹层根节点的稳定 Key（定位面板与焦点包含判定）。
   final Key? panelKey;
+
+  /// 图标按钮视觉尺寸覆盖；null 保持 M3E small 档默认 40×40。
+  final Size? visualSize;
 
   @override
   ConsumerState<VolumeControl> createState() => _VolumeControlState();
@@ -57,10 +65,10 @@ class _VolumeControlState extends ConsumerState<VolumeControl>
   /// 关闭面板时 onTapOutside 会先关一次、onPressed 的 toggle 再把它开回来。
   final Object _tapGroup = Object();
 
-  /// 面板上限宽度：冷音键 48 + 滑杆 120 + 读数 40 + 内边距与间距 32。
+  /// 面板上限宽度：冷音键 48 + 滑杆 120 + 读数最小 40 + 内边距与间距 32。
   static const double _panelWidth = 240;
 
-  /// 面板下限宽度：固定项（内边距 16 + 静音键 48 + 间距 16 + 读数 40）+
+  /// 面板下限宽度：固定项（内边距 16 + 静音键 48 + 间距 16 + 读数最小 40）+
   /// 滑杆至少 32 可用宽。
   static const double _panelMinWidth = 152;
 
@@ -175,6 +183,7 @@ class _VolumeControlState extends ConsumerState<VolumeControl>
         child: M3EIconButton(
           key: widget.buttonKey,
           variant: M3EIconButtonVariant.standard,
+          visualSize: widget.visualSize,
           semanticLabel: l10n.playerBarVolume,
           icon: IconSwap<bool>(
             value: off,
@@ -292,8 +301,10 @@ class _VolumePanelState extends ConsumerState<_VolumePanel> {
                 ),
               ),
               const SizedBox(width: 8),
-              SizedBox(
-                width: 40,
+              // 百分比槽最小 40dp（默认 1x 视觉不变）；大字号按文本自然
+              // 宽度生长，由弹性滑杆让出宽度，避免固定宽裁切读数。
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 40),
                 child: Text(
                   percent,
                   maxLines: 1,

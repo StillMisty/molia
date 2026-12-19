@@ -28,6 +28,7 @@ class BottomNavSettingsPage extends ConsumerWidget {
       title: l10n.settingsBottomNavTitle,
       children: [
         SettingsSectionCard(
+          footer: SettingsSectionHint(text: l10n.settingsBottomNavHint),
           children: [
             SettingsReorderableRows(
               itemCount: order.length,
@@ -37,8 +38,6 @@ class BottomNavSettingsPage extends ConsumerWidget {
               onReorder: (oldIndex, newIndex) =>
                   nav.reorder(oldIndex, newIndex),
             ),
-            const SizedBox(height: kSettingsSmallSpacing),
-            SettingsSectionHint(text: l10n.settingsBottomNavHint),
           ],
         ),
       ],

@@ -351,7 +351,7 @@ Future<void> showSyncPassphraseDialog(
           children: [
             SelectableText(
               passphrase,
-              style: const TextStyle(fontWeight: FontWeight.w700),
+              style: context.emphasizedTypeScale.titleMedium,
             ),
             const SizedBox(height: 12),
             Text(
@@ -408,14 +408,15 @@ Future<void> _confirmPassphraseReset(
           onPressed: () => navigator.pop(),
           child: Text(l10n.cancelButton),
         ),
-        M3EButton.filled(
+        settingsDestructiveAction(
+          context,
           onPressed: () async {
             navigator.pop();
             await provider.commands.resetPassphrase();
             if (!context.mounted) return;
             await showSyncPassphraseDialog(context, provider, l10n);
           },
-          child: Text(l10n.syncPassphraseReset),
+          label: l10n.syncPassphraseReset,
         ),
       ],
     ),

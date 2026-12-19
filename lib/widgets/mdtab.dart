@@ -108,24 +108,33 @@ class _LyricsQueueDotsState extends State<LyricsQueueDots> {
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var index = 0; index < widget.pages.length; index++)
-          // 标题仅作为 tooltip/无障碍描述保留（不占视觉空间）。
+          // 标题仅作为 tooltip / 无障碍描述保留（不占视觉空间）。
           M3ETooltip(
             message: widget.pages[index].title,
-            child: GestureDetector(
-              // translucent：圆点浮在内容上，点击选中响应、同时让横向滑动
-              // 继续传给下方 PageView（opaque 会把翻页手势吃掉）。
-              behavior: HitTestBehavior.translucent,
+            child: Semantics(
+              container: true,
+              button: true,
+              selected: index == activePage,
+              label: widget.pages[index].title,
               onTap: () => _selectPage(index),
-              child: SizedBox(
-                width: 36,
-                height: 28,
-                child: Center(
-                  child: _DotIndicator(
-                    selected: index == activePage,
-                    activeColor: scheme.primary,
-                    // 未选中是「非激活」指示，用中性 onSurfaceVariant
-                    // （不抢强调色）。
-                    inactiveColor: scheme.onSurfaceVariant,
+              excludeSemantics: true,
+              child: GestureDetector(
+                // translucent：圆点浮在内容上，点击选中响应、同时让横向滑动
+                // 继续传给下方 PageView（opaque 会把翻页手势吃掉）。
+                behavior: HitTestBehavior.translucent,
+                excludeFromSemantics: true,
+                onTap: () => _selectPage(index),
+                child: SizedBox(
+                  width: 36,
+                  height: 28,
+                  child: Center(
+                    child: _DotIndicator(
+                      selected: index == activePage,
+                      activeColor: scheme.primary,
+                      // 未选中是「非激活」指示，用中性 onSurfaceVariant
+                      // （不抢强调色）。
+                      inactiveColor: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),

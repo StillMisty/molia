@@ -14,6 +14,7 @@ import '../domain/models/comment.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/comments_provider.dart';
 import '../theme/m3e_context.dart';
+import 'adaptive_layout.dart';
 import 'comment_avatar.dart';
 import 'detail_page/detail_page_chrome.dart';
 import 'paged_list_auto_load.dart';
@@ -146,6 +147,7 @@ class CommentRow extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final l10n = _l10n(context);
+    final compactShort = AdaptiveLayoutScope.of(context).isCompactShort;
     final nested = depth > 0;
     final avatarSize = nested ? 24.0 : 36.0;
     final replies = comment.replies.take(CommentListView.maxInlineReplies);
@@ -210,7 +212,11 @@ class CommentRow extends StatelessWidget {
 
     if (replies.isEmpty || depth >= maxDepth) return row;
 
-    final nextIndent = indent + 20 > 80 ? 80.0 : indent + 20;
+    final indentStep = compactShort ? 12.0 : 20.0;
+    final maxIndent = compactShort ? 48.0 : 80.0;
+    final nextIndent = indent + indentStep > maxIndent
+        ? maxIndent
+        : indent + indentStep;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -265,7 +271,7 @@ class _LikedCount extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(Icons.thumb_up_rounded, size: 13, color: color),
+        Icon(Icons.thumb_up_rounded, size: 16, color: color),
         const SizedBox(width: 3),
         Text(
           '$count',
@@ -329,7 +335,16 @@ class _RefreshableStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     return CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      slivers: [SliverFillRemaining(hasScrollBody: false, child: child)],
+      slivers: [
+        SliverLayoutBuilder(
+          builder: (context, constraints) => SliverToBoxAdapter(
+            child: SizedBox(
+              height: constraints.viewportMainAxisExtent,
+              child: child,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

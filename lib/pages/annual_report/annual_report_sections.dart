@@ -12,6 +12,9 @@ import '../../theme/m3e_context.dart';
 import '../../theme/motion_policy.dart';
 import '../../widgets/card_list_surface.dart';
 import '../../widgets/labels/listened_duration.dart';
+import '../../widgets/row_extent.dart';
+import '../../widgets/statistics/statistics_layout.dart';
+import '../../widgets/statistics/statistics_share_row.dart';
 import '../../widgets/track_row.dart';
 import 'annual_report_models.dart';
 
@@ -65,6 +68,11 @@ class AnnualReportHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final m3e = M3ETheme.of(context);
+    // M3EChip 高度固定为 32；大字号下按标签行高上推，避免文字被裁切。
+    final labelHeight =
+        scaledLineHeightOf(context, context.typeScale.labelLarge) + 8;
+    final chipHeight = labelHeight > 32 ? labelHeight : 32.0;
     return M3ECard(
       variant: M3ECardVariant.filled,
       color: scheme.primaryContainer,
@@ -72,39 +80,26 @@ class AnnualReportHero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
             children: [
-              Expanded(
-                child: Text(
-                  '${report.year}',
-                  style: context.emphasizedTypeScale.displaySmall.copyWith(
-                    color: scheme.onPrimaryContainer,
-                  ),
+              Text(
+                '${report.year}',
+                style: context.emphasizedTypeScale.displaySmall.copyWith(
+                  color: scheme.onPrimaryContainer,
                 ),
               ),
               if (report.asOfToday)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: scheme.onPrimaryContainer.withValues(alpha: 0.08),
-                      borderRadius: const BorderRadius.all(
-                        Radius.circular(M3EShapes.full),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        l10n.annualReportAsOfToday,
-                        style: context.typeScale.labelMedium.copyWith(
-                          color: scheme.onPrimaryContainer,
-                        ),
-                      ),
-                    ),
+                M3ETheme(
+                  data: m3e.copyWith(
+                    chipTheme: m3e.chipTheme.copyWith(height: chipHeight),
+                  ),
+                  child: M3EChip(
+                    type: M3EChipType.assist,
+                    label: l10n.annualReportAsOfToday,
                   ),
                 ),
             ],
@@ -120,7 +115,7 @@ class AnnualReportHero extends StatelessWidget {
           Text(
             l10n.annualReportListenedCaption,
             style: context.typeScale.bodyMedium.copyWith(
-              color: scheme.onPrimaryContainer.withValues(alpha: 0.8),
+              color: scheme.onPrimaryContainer,
             ),
           ),
         ],
@@ -148,34 +143,48 @@ class AnnualReportNumbers extends StatelessWidget {
       for (final metric in buildAnnualReportMetrics(l10n, report))
         _NumberTile(metric: metric),
     ];
-    if (wide) {
-      return Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final contentWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : double.infinity;
+        final columns = statisticsSummaryGridColumns(
+          wide: wide,
+          contentWidth: contentWidth,
+        );
+        if (columns == 4) return _row(tiles);
+        if (columns == 1) {
+          return Column(
+            children: [
+              for (final tile in tiles) ...[
+                if (tile != tiles.first) const SizedBox(height: 12),
+                tile,
+              ],
+            ],
+          );
+        }
+        return Column(
+          children: [
+            _row(tiles.sublist(0, 2)),
+            const SizedBox(height: 12),
+            _row(tiles.sublist(2, 4)),
+          ],
+        );
+      },
+    );
+  }
+
+  static Widget _row(List<Widget> tiles) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final tile in tiles) ...[
             if (tile != tiles.first) const SizedBox(width: 12),
             Expanded(child: tile),
           ],
         ],
-      );
-    }
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(child: tiles[0]),
-            const SizedBox(width: 12),
-            Expanded(child: tiles[1]),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(child: tiles[2]),
-            const SizedBox(width: 12),
-            Expanded(child: tiles[3]),
-          ],
-        ),
-      ],
+      ),
     );
   }
 }
@@ -243,7 +252,7 @@ class AnnualReportMonthly extends StatelessWidget {
                                 // 图例，也能一眼看出全年峰值。
                                 color: month == peakMonth
                                     ? scheme.primary
-                                    : scheme.primary.withValues(alpha: 0.45),
+                                    : scheme.primaryFixedDim,
                                 borderRadius: const BorderRadius.vertical(
                                   top: Radius.circular(M3EShapes.extraSmall),
                                 ),
@@ -257,10 +266,7 @@ class AnnualReportMonthly extends StatelessWidget {
               ],
             ),
           ),
-          Container(
-            height: 1,
-            color: scheme.outlineVariant.withValues(alpha: 0.6),
-          ),
+          const M3EDivider(thickness: 1),
           const SizedBox(height: 6),
           // 柱子自己的 Semantics 已经带月份与时长；这排数字只是视觉刻度，
           // 不重复读给读屏。
@@ -406,62 +412,23 @@ class AnnualReportPlatforms extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return _Section(
       title: l10n.annualReportPlatforms,
       child: Column(
         children: [
           for (var index = 0; index < report.platforms.length; index++) ...[
             if (index > 0) const SizedBox(height: 10),
-            Row(
-              children: [
-                SizedBox(
-                  width: 88,
-                  child: Text(
-                    annualReportSourceName(
-                      context,
-                      l10n,
-                      report.platforms[index].sourceKey,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.typeScale.labelMedium,
-                  ),
-                ),
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: M3EShapes.radiusExtraSmall,
-                    child: SizedBox(
-                      height: 8,
-                      child: ColoredBox(
-                        color: scheme.surfaceContainerHighest,
-                        child: FractionallySizedBox(
-                          alignment: Alignment.centerLeft,
-                          widthFactor: report.platforms[index].share.clamp(
-                            0,
-                            1,
-                          ),
-                          child: ColoredBox(color: scheme.primary),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 160),
-                  child: Text(
-                    '${formatListenedDuration(l10n, report.platforms[index].listenedMs)}'
-                    ' · ${(report.platforms[index].share * 100).round()}%',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: context.typeScale.labelSmall.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
+            StatisticsShareRow(
+              label: annualReportSourceName(
+                context,
+                l10n,
+                report.platforms[index].sourceKey,
+              ),
+              share: report.platforms[index].share.clamp(0, 1),
+              labelWidth: 88,
+              valueText:
+                  '${formatListenedDuration(l10n, report.platforms[index].listenedMs)}'
+                  ' · ${(report.platforms[index].share * 100).round()}%',
             ),
           ],
         ],
@@ -674,8 +641,10 @@ class _NumberTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 84,
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: statisticsMetricTileMinHeight(context),
+      ),
       child: M3ECard(
         variant: M3ECardVariant.filled,
         color: scheme.surfaceContainerHigh,

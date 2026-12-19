@@ -370,42 +370,84 @@ class DetailPageFailure extends StatelessWidget {
     final hint = this.hint;
     final retryLabel = this.retryLabel;
     final onRetry = this.onRetry;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.error_outline_rounded,
-              size: 40,
-              color: theme.colorScheme.error,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: context.typeScale.bodyMedium.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            if (hint != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                hint,
-                textAlign: TextAlign.center,
-                style: context.typeScale.bodySmall.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+    final retry = retryLabel != null && onRetry != null;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaler = MediaQuery.textScalerOf(context);
+        var required = 40 + 12 + scaler.scale(20) * 2;
+        if (hint != null) required += 6 + scaler.scale(16) * 2;
+        if (retry) required += 16 + 48;
+        final short =
+            constraints.maxHeight.isFinite && constraints.maxHeight < required;
+        if (short) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: context.typeScale.bodySmall.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-            ],
-            if (retryLabel != null && onRetry != null) ...[
-              const SizedBox(height: 16),
-              M3EButton.filled(onPressed: onRetry, child: Text(retryLabel)),
-            ],
-          ],
-        ),
-      ),
+                if (hint != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    hint,
+                    textAlign: TextAlign.center,
+                    style: context.typeScale.bodySmall.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (retry) ...[
+                  const SizedBox(height: 8),
+                  M3EButton.filled(onPressed: onRetry, child: Text(retryLabel)),
+                ],
+              ],
+            ),
+          );
+        }
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 40,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: context.typeScale.bodyMedium.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                if (hint != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    hint,
+                    textAlign: TextAlign.center,
+                    style: context.typeScale.bodySmall.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (retry) ...[
+                  const SizedBox(height: 16),
+                  M3EButton.filled(onPressed: onRetry, child: Text(retryLabel)),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

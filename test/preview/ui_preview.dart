@@ -22,8 +22,11 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/app/desktop/desktop_shell.dart';
 import 'package:molia/services/window/window_chrome.dart';
+import 'package:molia/domain/models/lyric_line.dart';
+import 'package:molia/providers/lyrics_provider.dart';
 import 'package:molia/widgets/mdtab.dart';
 
+import '../support/lyrics_test_support.dart';
 import '../support/perf_app_harness.dart';
 
 const Key _previewKey = Key('uiPreviewBoundary');
@@ -167,6 +170,44 @@ void main() {
       }
 
       await _capture(tester, 'desktop-brand-${width.toInt()}');
+    });
+  }
+
+  // 桌面播放页：左播放器 + 右队列/歌词/详细，对照桌面实际版式与歌词排版。
+  for (final size in const [Size(1000, 640), Size(1280, 800)]) {
+    testWidgets('UI 预览桌面播放页 ${size.width.toInt()}×${size.height.toInt()}', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      WindowChrome.debugUsesCustomTitleBarOverride = true;
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        WindowChrome.debugUsesCustomTitleBarOverride = null;
+      });
+      final previewLyrics = LyricsState(
+        trackId: 'perf:queue-0',
+        status: LyricsStatus.ready,
+        isSynced: true,
+        lines: [
+          for (var i = 0; i < 14; i++)
+            LyricLine(Duration(seconds: 5 + i * 6), 'Line ${i + 1} preview'),
+        ],
+      );
+      await pumpPerfApp(
+        tester,
+        desktopShell: true,
+        favoritesCount: 8,
+        size: size,
+        extraOverrides: [fixedLyricsOverride(previewLyrics)],
+        wrap: (child) => RepaintBoundary(key: _previewKey, child: child),
+      );
+      await _pumpFrames(tester);
+      await _openPlayerDestination(tester);
+      await _pumpFrames(tester, frames: 180);
+      await _capture(
+        tester,
+        'desktop-player-${size.width.toInt()}x${size.height.toInt()}',
+      );
     });
   }
 

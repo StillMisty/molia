@@ -186,6 +186,7 @@ Widget _checkEvidenceCard(AppLocalizations l10n, DiagnosticCheckRow row) {
       if (failure != null)
         SettingsInfoTile(
           icon: Icons.error_outline_rounded,
+          tone: SettingsInfoTone.error,
           title: l10n.diagnosticsCheckDetailFailure,
           subtitle: [
             diagnosticFailureReason(l10n, failure.kind),
@@ -264,6 +265,9 @@ Widget _stepsCard(AppLocalizations l10n, DiagnosticCheckRow row) {
           icon: diagnosticStatusIcon(
             service.result?.status ?? DiagnosticCheckStatus.skipped,
           ),
+          tone: _statusTone(
+            service.result?.status ?? DiagnosticCheckStatus.skipped,
+          ),
           title: diagnosticCheckLabel(l10n, service.id),
           subtitle: service.result == null
               ? l10n.diagnosticsStatusSkipped
@@ -280,6 +284,13 @@ Widget _stepsCard(AppLocalizations l10n, DiagnosticCheckRow row) {
     ],
   );
 }
+
+SettingsInfoTone _statusTone(DiagnosticCheckStatus status) => switch (status) {
+  DiagnosticCheckStatus.ok => SettingsInfoTone.success,
+  DiagnosticCheckStatus.warning => SettingsInfoTone.warning,
+  DiagnosticCheckStatus.failed => SettingsInfoTone.error,
+  DiagnosticCheckStatus.skipped => SettingsInfoTone.muted,
+};
 
 FailureKind? _adviceKind(DiagnosticAttentionItem item) {
   final issue = item.issue;

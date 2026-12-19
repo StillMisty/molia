@@ -107,6 +107,9 @@ Future<FakePlaybackFacade> pumpPerfApp(
   bool disableAnimations = false,
   void Function(AppRuntime runtime)? configureRuntime,
 
+  /// 额外 provider overrides（预览 / 特定状态场景注入用）。
+  List<Override> extraOverrides = const [],
+
   /// 在 MaterialApp 外再包一层（UI 预览用 RepaintBoundary 截图）；null = 原样。
   Widget Function(Widget child)? wrap,
 }) async {
@@ -252,6 +255,7 @@ Future<FakePlaybackFacade> pumpPerfApp(
       settingsRegistryProvider.overrideWithValue(testSettingsRegistry()),
       discoverSourcesProvider.overrideWithValue(const {}),
       ...realLibraryOverrides,
+      ...extraOverrides,
     ],
   );
   addTearDown(container.dispose);

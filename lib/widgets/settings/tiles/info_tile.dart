@@ -11,6 +11,8 @@ class SettingsInfoTile extends StatelessWidget {
     required this.subtitle,
     this.trailing,
     this.progress,
+    this.tone = SettingsInfoTone.neutral,
+    this.subtitleColor,
   });
 
   final IconData icon;
@@ -26,6 +28,12 @@ class SettingsInfoTile extends StatelessWidget {
   /// 普通信息行不要传，保持 56/72dp 的标准行高。
   final Widget? progress;
 
+  /// 状态语义色调（成功 / 警告 / 错误 / 跳过）；缺省保持中性图标底。
+  final SettingsInfoTone tone;
+
+  /// 副标题颜色覆盖；null = 由 [tone] 决定（中性时为默认次要文本色）。
+  final Color? subtitleColor;
+
   @override
   Widget build(BuildContext context) {
     return SettingsTileRow(
@@ -34,6 +42,8 @@ class SettingsInfoTile extends StatelessWidget {
       subtitle: subtitle,
       trailing: trailing,
       progress: progress,
+      tone: tone,
+      subtitleColor: subtitleColor,
       onPressed: null,
     );
   }

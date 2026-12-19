@@ -40,6 +40,7 @@ class DiagnosticsAttentionSection extends StatelessWidget {
                   SettingsInfoTile(
                     key: const Key('diagnosticsNoAttention'),
                     icon: _emptyIcon(checks),
+                    tone: _emptyTone(checks),
                     title: _emptyTitle(l10n, checks),
                     subtitle: '',
                   )
@@ -63,6 +64,20 @@ class DiagnosticsAttentionSection extends StatelessWidget {
         );
       },
     );
+  }
+
+  SettingsInfoTone _emptyTone(DiagnosticsChecksState checks) {
+    if (checks.running) return SettingsInfoTone.neutral;
+    final run = checks.run;
+    if (run == null || run.cancelled) return SettingsInfoTone.muted;
+    final results = checks.results;
+    if (results.isEmpty ||
+        results.every(
+          (result) => result.status == DiagnosticCheckStatus.skipped,
+        )) {
+      return SettingsInfoTone.muted;
+    }
+    return SettingsInfoTone.success;
   }
 
   IconData _emptyIcon(DiagnosticsChecksState checks) {

@@ -16,10 +16,59 @@ const double _menuItemChromeWidth = 48;
 const double _menuSelectedCheckWidth = 28;
 const double _widthSlack = 2;
 
-/// 紧凑触发按钮宽度：仅图标 + 展开箭头，不参与字号缩放。
-///
-/// 222dp 宽 + 三 tab 时渠道位只剩约 42dp，取 40 留 2dp 余量。
+/// 紧凑触发按钮视觉宽度：仅图标 + 展开箭头，不参与字号缩放。
 const double libraryChannelCompactTriggerWidth = 40;
+
+/// 紧凑触发按钮外层槽 / 命中区宽度：视觉仍 40dp，外层撑到 48dp 触控目标。
+const double libraryChannelCompactTriggerSlotWidth = 48;
+
+double _measureTextWidth(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+/// 渠道选择器按当前渠道名与字号需要的自然宽度（不含 maxWidth 夹取）。
+///
+/// 与 [ChannelPicker._fieldWidth] 同一口径：发现页顶栏据此判断给 tab
+/// 文案留出的槽位是否足够，避免把完整渠道名挤成紧凑图标。
+double libraryChannelSelectorNaturalWidth(
+  BuildContext context, {
+  required List<SourceDescriptor> channels,
+  required String selectedKey,
+}) {
+  final entries = _enabledOf(channels);
+  if (entries.length < 2) return 0;
+  final m3e = M3ETheme.of(context);
+  final selected = entries.firstWhere(
+    (channel) => channel.key == selectedKey,
+    orElse: () => entries.first,
+  );
+  var widestItem = 0.0;
+  for (final channel in entries) {
+    widestItem = math.max(
+      widestItem,
+      _measureTextWidth(context, channel.displayName, m3e.typeScale.bodyLarge),
+    );
+  }
+  final selectedWidth = _measureTextWidth(
+    context,
+    selected.displayName,
+    m3e.typeScale.bodyMedium,
+  );
+  final selectedCheck = entries.any((channel) => channel.key == selectedKey)
+      ? _menuSelectedCheckWidth
+      : 0.0;
+  final natural =
+      math.max(widestItem + 48 + selectedCheck, selectedWidth + 56) + 2;
+  return math.max(104.0, natural);
+}
 
 /// 可用宽是否不足以完整显示当前渠道名（含触发框与下拉项的最小宽度）。
 ///
@@ -89,30 +138,21 @@ class LibraryChannelSelector extends StatelessWidget {
       orElse: () => entries.first,
     );
     final m3e = M3ETheme.of(context);
-    final scaler = MediaQuery.textScalerOf(context);
-    final direction = Directionality.of(context);
-    double widthOf(String text, TextStyle style) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        maxLines: 1,
-        textDirection: direction,
-        textScaler: scaler,
-      )..layout();
-      final width = painter.width;
-      painter.dispose();
-      return width;
-    }
-
     var widestName = 0.0;
     for (final channel in entries) {
       widestName = math.max(
         widestName,
-        widthOf(channel.displayName, m3e.typeScale.bodyLarge),
+        _measureTextWidth(
+          context,
+          channel.displayName,
+          m3e.typeScale.bodyLarge,
+        ),
       );
     }
     final compact = libraryChannelSelectorNeedsCompactTrigger(
       maxWidth: maxWidth,
-      selectedNameWidth: widthOf(
+      selectedNameWidth: _measureTextWidth(
+        context,
         selected.displayName,
         m3e.typeScale.bodyMedium,
       ),
@@ -159,31 +199,31 @@ class _CompactChannelTrigger extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width = math.max(
+    final slotWidth = math.max(
       0.0,
-      math.min(libraryChannelCompactTriggerWidth, maxWidth),
+      math.min(libraryChannelCompactTriggerSlotWidth, maxWidth),
     );
+    final visualWidth = math.min(libraryChannelCompactTriggerWidth, slotWidth);
     return SizedBox(
-      width: width,
-      child: Builder(
-        builder: (anchorContext) => M3EIconButton(
-          key: triggerKey,
-          variant: M3EIconButtonVariant.standard,
-          size: M3EIconButtonSize.xs,
-          visualSize: const Size(
-            libraryChannelCompactTriggerWidth,
-            libraryChannelCompactTriggerWidth,
+      width: slotWidth,
+      height: libraryChannelCompactTriggerSlotWidth,
+      child: Center(
+        child: Builder(
+          builder: (anchorContext) => M3EIconButton(
+            key: triggerKey,
+            variant: M3EIconButtonVariant.standard,
+            size: M3EIconButtonSize.xs,
+            visualSize: Size(visualWidth, libraryChannelCompactTriggerWidth),
+            semanticLabel: selected.displayName,
+            icon: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.source_rounded, size: 18),
+                Icon(Icons.arrow_drop_down_rounded, size: 16),
+              ],
+            ),
+            onPressed: () => _openMenu(anchorContext),
           ),
-          inflateHitTarget: false,
-          semanticLabel: selected.displayName,
-          icon: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.source_rounded, size: 18),
-              Icon(Icons.arrow_drop_down_rounded, size: 16),
-            ],
-          ),
-          onPressed: () => _openMenu(anchorContext),
         ),
       ),
     );

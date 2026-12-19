@@ -259,6 +259,45 @@ void main() {
         isFalse,
       );
     });
+
+    test('顶部 tab 文案按可用宽显示，窄窗（222）退为仅图标', () {
+      expect(
+        discoverTabsShowLabels(
+          availableWidth: 198,
+          tabCount: 3,
+          hasSelector: true,
+          selectorWidth: 142,
+        ),
+        isFalse,
+      );
+      expect(
+        discoverTabsShowLabels(
+          availableWidth: 327,
+          tabCount: 3,
+          hasSelector: true,
+          selectorWidth: 142,
+        ),
+        isFalse,
+      );
+      expect(
+        discoverTabsShowLabels(
+          availableWidth: 328,
+          tabCount: 3,
+          hasSelector: true,
+          selectorWidth: 142,
+        ),
+        isTrue,
+      );
+      expect(
+        discoverTabsShowLabels(
+          availableWidth: 852,
+          tabCount: 3,
+          hasSelector: true,
+          selectorWidth: 142,
+        ),
+        isTrue,
+      );
+    });
   });
 
   group('发现 / 资料库页紧凑布局', () {
@@ -273,6 +312,13 @@ void main() {
 
       final triggerRect = tester.getRect(trigger);
       final tabsRect = tester.getRect(find.byType(M3ETabs));
+      expect(triggerRect.width, greaterThanOrEqualTo(48));
+      expect(triggerRect.height, greaterThanOrEqualTo(48));
+      expect(
+        tester.widget<M3EIconButton>(trigger).inflateHitTarget,
+        isTrue,
+        reason: '紧凑触发器视觉 40dp，外层命中区必须撑到 48dp',
+      );
       expect(triggerRect.right, lessThanOrEqualTo(tabsRect.left + 0.01));
       expect(
         (triggerRect.center.dy - tabsRect.center.dy).abs(),

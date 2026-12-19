@@ -16,7 +16,6 @@ import '../providers/sync_provider.dart';
 import '../providers/sync_commands.dart';
 import '../providers/sync_ui_state.dart';
 import '../theme/app_semantic_colors.dart';
-import '../theme/m3e_context.dart';
 import '../utils/device_id.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
@@ -564,42 +563,24 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
     AppLocalizations l10n,
   ) {
     final permanent = state.lanPermissionPermanentlyDenied;
-    final theme = Theme.of(context);
-    return Padding(
+    return SettingsInfoTile(
       key: const Key('settingsSyncLanPermissionItem'),
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            size: 18,
-            color: AppSemanticColors.of(context).warning,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              l10n.syncLanPermissionNeeded,
-              style: context.typeScale.bodySmall.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          M3EButton.icon(
-            key: const Key('settingsSyncLanPermissionGrant'),
-            style: M3EButtonStyle.text,
-            onPressed: () => unawaited(
-              permanent
-                  ? provider.commands.openSystemSettings()
-                  : _setLanEnabled(context, provider, l10n, true),
-            ),
-            icon: const Icon(Icons.lock_open_rounded, size: 18),
-            label: Text(
-              permanent
-                  ? l10n.syncOpenSystemSettings
-                  : l10n.syncLanPermissionGrant,
-            ),
-          ),
-        ],
+      icon: Icons.warning_amber_rounded,
+      tone: SettingsInfoTone.warning,
+      title: l10n.syncLanPermissionNeeded,
+      subtitle: '',
+      trailing: M3EButton.icon(
+        key: const Key('settingsSyncLanPermissionGrant'),
+        style: M3EButtonStyle.text,
+        onPressed: () => unawaited(
+          permanent
+              ? provider.commands.openSystemSettings()
+              : _setLanEnabled(context, provider, l10n, true),
+        ),
+        icon: const Icon(Icons.lock_open_rounded, size: 18),
+        label: Text(
+          permanent ? l10n.syncOpenSystemSettings : l10n.syncLanPermissionGrant,
+        ),
       ),
     );
   }

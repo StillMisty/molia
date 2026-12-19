@@ -50,11 +50,32 @@ const double discoverSectionGap = 8;
 double discoverGutterOf(BuildContext context) =>
     context.layoutType(ResponsivePageType.browse).horizontalPadding;
 
-/// 顶部工具行里每个可见 tab 至少预留的宽度（含触摸目标）。
+/// 顶部工具行里每个仅图标 tab 至少预留的槽位宽（M3E 48dp 触控目标）。
 ///
-/// 渠道触发框按当前名字自适应，宽度上限 = 行宽 − 可见 tab 数 × 本值 − 间距；
-/// 数字只在本文件维护，页面不要另写 48。
+/// 222dp 紧凑小窗：内容宽 198 = 48 渠道命中槽 + 6 间距 + 3×48 tab，
+/// 渠道触发器与三个 tab 的 48dp 目标同时保住且不溢出。数字只在本文件维护。
 const double discoverTabSlotMinWidth = 48;
+
+/// 顶部工具行里带文案 tab 至少预留的槽位宽（图标 + 间距 + 两字文案）。
+const double discoverTabLabelSlotMinWidth = 60;
+
+/// 渠道选择与 tab 之间的间距（222dp 下由 12 收紧到 6 以让出 tab 触控目标）。
+const double discoverTabGap = 6;
+
+/// 按可用宽决定顶部 tab 是否显示文案。
+///
+/// 槽位宽度随可用宽判定，不看平台：放得下「完整渠道触发框 + 带文案的
+/// tab」就显示文案，窄可用宽（如 222dp 小窗）退为仅图标紧凑形态。
+bool discoverTabsShowLabels({
+  required double availableWidth,
+  required int tabCount,
+  required bool hasSelector,
+  required double selectorWidth,
+}) {
+  final labelsWidth = tabCount * discoverTabLabelSlotMinWidth;
+  final selectorAndGap = hasSelector ? selectorWidth + discoverTabGap : 0.0;
+  return availableWidth >= labelsWidth + selectorAndGap;
+}
 
 /// 内容宽度 = 页面可用宽 − 两侧 gutter。
 double discoverContentWidthOf(BuildContext context, double availableWidth) {

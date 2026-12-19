@@ -123,7 +123,8 @@ class BackupRestorePage extends ConsumerWidget {
             onPressed: () => navigator.pop(),
             child: Text(l10n.cancelButton),
           ),
-          M3EButton.text(
+          settingsDestructiveAction(
+            context,
             onPressed: () async {
               navigator.pop();
               try {
@@ -146,7 +147,7 @@ class BackupRestorePage extends ConsumerWidget {
                 }
               }
             },
-            child: Text(l10n.importButton),
+            label: l10n.importButton,
           ),
         ],
       ),

@@ -8,6 +8,7 @@ import '../domain/models/bili_account.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../services/bili_account_service.dart';
+import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/card_list_surface.dart';
 import '../widgets/qr_code_view.dart';
@@ -213,6 +214,7 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
 
   Widget _qrView(BuildContext context, AppLocalizations l10n) {
     final scheme = Theme.of(context).colorScheme;
+    final semantic = AppSemanticColors.of(context);
     final typeScale = M3ETheme.of(context).typeScale;
     final showQr =
         _qrStatus == BiliQrPollStatus.waiting ||
@@ -244,7 +246,13 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
           statusText,
           textAlign: TextAlign.center,
           style: typeScale.bodyMedium.copyWith(
-            color: showQr ? scheme.onSurface : scheme.error,
+            color: switch (_qrStatus) {
+              BiliQrPollStatus.confirmed => semantic.success,
+              BiliQrPollStatus.expired ||
+              BiliQrPollStatus.failed => scheme.error,
+              BiliQrPollStatus.waiting ||
+              BiliQrPollStatus.scanned => scheme.onSurface,
+            },
           ),
         ),
         if (!showQr) ...[
@@ -346,9 +354,10 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
             onPressed: () => navigator.pop(false),
             child: Text(l10n.cancelButton),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             onPressed: () => navigator.pop(true),
-            child: Text(l10n.biliAccountLogoutAction),
+            label: l10n.biliAccountLogoutAction,
           ),
         ],
       ),

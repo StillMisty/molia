@@ -45,6 +45,7 @@ import '../../widgets/cover_picker_sheet.dart';
 import '../../widgets/download_data_saver_guard.dart';
 import '../../widgets/playlist_sheets.dart';
 import '../../widgets/row_actions.dart';
+import '../../widgets/settings/settings_tiles.dart';
 import '../../widgets/track_row.dart';
 import '../../widgets/track_row_actions.dart';
 import '../source_swap_page.dart';
@@ -93,9 +94,10 @@ Future<void> confirmClearFavoritesHistory({
           onPressed: () => Navigator.pop(context, false),
           child: Text(l10n.cancel),
         ),
-        M3EButton.filled(
+        settingsDestructiveAction(
+          context,
           onPressed: () => Navigator.pop(context, true),
-          child: Text(l10n.historyClear),
+          label: l10n.historyClear,
         ),
       ],
     ),

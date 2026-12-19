@@ -560,6 +560,33 @@ void main() {
     expect(harness.notifications.last, '报告已交给系统分享');
   });
 
+  testWidgets('导出弹层在 360 宽不溢出，复制主按钮常驻 actions', (tester) async {
+    final harness = await _Harness.create();
+    addTearDown(harness.dispose);
+    await _pumpPage(tester, harness, size: const Size(360, 800));
+
+    final exportItem = find.byKey(const Key('diagnosticsExportItem'));
+    await tester.scrollUntilVisible(
+      exportItem,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(exportItem);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final dialog = find.byType(M3EDialog);
+    final copy = find.descendant(
+      of: dialog,
+      matching: find.byKey(const Key('diagnosticsReportCopy')),
+    );
+    expect(copy, findsOneWidget);
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(harness.copied.last, 'diagnostics text');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('在 GitHub 反馈问题先复制报告再打开模板，URL 不带报告正文', (tester) async {
     final opened = <Uri>[];
     final harness = await _Harness.create(

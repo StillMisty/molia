@@ -436,6 +436,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
             const VolumeControl(
               buttonKey: Player.volumeButtonKey,
               panelKey: Player.volumePanelKey,
+              visualSize: Size(44, 44),
             ),
           ],
         ],

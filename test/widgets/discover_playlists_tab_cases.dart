@@ -10,6 +10,7 @@ import 'package:molia/providers/app_providers.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/widgets/discover_playlists_tab.dart';
+import 'package:molia/widgets/skeleton.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/cover_test_support.dart';
@@ -273,5 +274,41 @@ void main() {
       isEmpty,
     );
     expect(find.text('测试歌单'), findsOneWidget);
+  });
+
+  testWidgets('骨架圆角走 M3E 令牌，减弱动效关闭脉冲', (tester) async {
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        home: const Scaffold(
+          body: MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: SkeletonPulse(
+              child: Column(
+                children: [
+                  SkeletonBlock(height: 12),
+                  SkeletonRow(gap: 0, coverSize: 40),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.descendant(
+        of: find.byType(SkeletonPulse),
+        matching: find.byType(FadeTransition),
+      ),
+      findsNothing,
+    );
+    final blocks = tester
+        .widgetList<SkeletonBlock>(find.byType(SkeletonBlock))
+        .toList();
+    expect(blocks.first.radius, M3EShapes.small);
+    expect(blocks[1].radius, M3EShapes.medium);
   });
 }

@@ -13,6 +13,7 @@ import '../adaptive_layout.dart';
 class LyricsLayoutMetrics {
   const LyricsLayoutMetrics({
     required this.fontSize,
+    required this.lineHeight,
     required this.horizontalPadding,
     required this.currentVerticalPadding,
     required this.normalVerticalPadding,
@@ -31,6 +32,7 @@ class LyricsLayoutMetrics {
   /// 高窗口普通单栏的兜底值（组件首次构建 / 滚动回调使用）。
   static const LyricsLayoutMetrics defaultNarrow = LyricsLayoutMetrics(
     fontSize: 22,
+    lineHeight: 28,
     horizontalPadding: 40,
     currentVerticalPadding: 12,
     normalVerticalPadding: 8,
@@ -48,6 +50,15 @@ class LyricsLayoutMetrics {
 
   /// 歌词主字号（逻辑像素；渲染时仍由 MediaQuery.textScaler 缩放）。
   final double fontSize;
+
+  /// 主字号对应的字阶行高（逻辑像素；与 [fontSize] 的比值即 `TextStyle.height`）。
+  ///
+  /// 取自 M3E 字阶（宽版式 24/32 = headlineSmall，窄版式 22/28 = titleLarge；
+  /// 短横屏 / 紧凑档按同一比例缩放），不再使用 1.1 的过紧固定行高。
+  final double lineHeight;
+
+  /// `TextStyle.height` 倍数（字阶行高 / 字号）。
+  double get height => lineHeight / fontSize;
 
   /// 歌词行左右内边距：窄版式 40，宽版式 / 紧凑 16。
   final double horizontalPadding;
@@ -97,6 +108,7 @@ class LyricsLayoutMetrics {
     if (compactShort) {
       return LyricsLayoutMetrics(
         fontSize: 18.5,
+        lineHeight: 18.5 * 32 / 24,
         horizontalPadding: 16,
         currentVerticalPadding: 8,
         normalVerticalPadding: 6,
@@ -115,6 +127,7 @@ class LyricsLayoutMetrics {
     if (layout.isShortViewport) {
       return LyricsLayoutMetrics(
         fontSize: 21,
+        lineHeight: 28,
         horizontalPadding: 16,
         currentVerticalPadding: 8,
         normalVerticalPadding: 6,
@@ -132,6 +145,7 @@ class LyricsLayoutMetrics {
     }
     return LyricsLayoutMetrics(
       fontSize: wideLayout ? 24 : 22,
+      lineHeight: wideLayout ? 32 : 28,
       horizontalPadding: wideLayout ? 16 : 40,
       currentVerticalPadding: 12,
       normalVerticalPadding: 8,

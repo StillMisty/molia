@@ -23,13 +23,13 @@ import '../../providers/favorites_view_model.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/lyrics_provider.dart';
 import '../../services/download/download_records.dart';
-import '../../theme/m3e_context.dart';
 import '../../widgets/responsive.dart';
 import '../../utils/sync_format.dart';
 import '../../widgets/adaptive_layout.dart';
 import '../../widgets/collection_mode_switch.dart';
 import '../../widgets/collection_track_list.dart';
 import '../../widgets/desktop_layout.dart';
+import '../../widgets/detail_page/detail_page_chrome.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/library_browse_view.dart';
 import '../../widgets/local_audio_import.dart' show importLocalAudioFilesFlow;
@@ -315,15 +315,10 @@ Widget buildFavoritesReadFailed(
   required AppLocalizations l10n,
   required VoidCallback onRetry,
 }) {
-  return Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(l10n.libraryLoadFailed, style: context.typeScale.bodyLarge),
-        const SizedBox(height: 12),
-        M3EButton.filled(onPressed: onRetry, child: Text(l10n.retryButton)),
-      ],
-    ),
+  return DetailPageFailure(
+    message: l10n.libraryLoadFailed,
+    retryLabel: l10n.retryButton,
+    onRetry: onRetry,
   );
 }
 

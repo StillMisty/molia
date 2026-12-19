@@ -12,7 +12,15 @@ import 'package:material_ui/material_ui.dart';
 import '../../responsive.dart';
 import '../../card_list_surface.dart';
 import '../../m3e_page_route.dart';
+import '../../../theme/app_semantic_colors.dart';
 import '../../../theme/motion_policy.dart';
+
+/// 设置信息行的语义色调：状态不只靠默认的中性 `secondaryContainer` 图标底。
+///
+/// `neutral` 保持既有观感（图标底 `secondaryContainer`、副标题默认次要文本色）；
+/// `success` / `warning` / `error` 使用成对语义容器与前景色；`muted` 用于跳过 /
+/// 未检查等「无状态」信息。调用方也可显式传 `subtitleColor` 覆盖副标题色。
+enum SettingsInfoTone { neutral, success, warning, error, muted }
 
 /// 设置页统一间距常量。
 const double kSettingsPadding = 16.0;
@@ -267,7 +275,7 @@ class SettingsRowContent extends StatelessWidget {
 class SettingsTileRow extends StatelessWidget {
   const SettingsTileRow({
     super.key,
-    required this.icon,
+    this.icon,
     required this.title,
     required this.subtitle,
     required this.onPressed,
@@ -275,11 +283,14 @@ class SettingsTileRow extends StatelessWidget {
     this.progress,
     this.enabled = true,
     this.isDestructive = false,
+    this.selected = false,
+    this.tone = SettingsInfoTone.neutral,
     this.subtitleColor,
     this.semanticLabel,
   });
 
-  final IconData icon;
+  /// 行首 40dp 图标；null = 不占图标槽（如单选弹层里只保留行尾对勾的选项）。
+  final IconData? icon;
   final String title;
   final String subtitle;
   final VoidCallback? onPressed;
@@ -287,6 +298,12 @@ class SettingsTileRow extends StatelessWidget {
   final Widget? progress;
   final bool enabled;
   final bool isDestructive;
+
+  /// 选中态：底色取主题 selectedColor、形状取 16dp（单选弹层 / 录制态）。
+  final bool selected;
+
+  /// 状态语义色调；缺省 `neutral` 与旧行为一致。
+  final SettingsInfoTone tone;
   final Color? subtitleColor;
   final String? semanticLabel;
 
@@ -294,10 +311,41 @@ class SettingsTileRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final label =
         semanticLabel ?? (subtitle.isEmpty ? title : '$title, $subtitle');
+    final scheme = M3ETheme.of(context).colorScheme;
+    final semantic = AppSemanticColors.of(context);
+    final ({Color? container, Color? foreground, Color? text}) toneColors =
+        switch (tone) {
+          SettingsInfoTone.neutral => (
+            container: null,
+            foreground: null,
+            text: null,
+          ),
+          SettingsInfoTone.success => (
+            container: semantic.successContainer,
+            foreground: semantic.onSuccessContainer,
+            text: semantic.success,
+          ),
+          SettingsInfoTone.warning => (
+            container: semantic.warningContainer,
+            foreground: semantic.onWarningContainer,
+            text: semantic.warning,
+          ),
+          SettingsInfoTone.error => (
+            container: scheme.errorContainer,
+            foreground: scheme.onErrorContainer,
+            text: scheme.error,
+          ),
+          SettingsInfoTone.muted => (
+            container: scheme.surfaceContainerHigh,
+            foreground: scheme.onSurfaceVariant,
+            text: scheme.onSurfaceVariant,
+          ),
+        };
     return CardListSurface(
       position: SettingsRowPosition.of(context),
       padding: kSettingsRowPadding,
       semanticLabel: label,
+      selected: selected,
       onPressed: enabled ? onPressed : null,
       child: Opacity(
         opacity: enabled ? 1.0 : 0.45,
@@ -305,8 +353,15 @@ class SettingsTileRow extends StatelessWidget {
           hasSubtitle: subtitle.isNotEmpty,
           child: Row(
             children: [
-              SettingsTileIcon(icon: icon, isDestructive: isDestructive),
-              const SizedBox(width: _settingsTileLeadGap),
+              if (icon != null) ...[
+                SettingsTileIcon(
+                  icon: icon!,
+                  isDestructive: isDestructive,
+                  containerColor: toneColors.container,
+                  foregroundColor: toneColors.foreground,
+                ),
+                const SizedBox(width: _settingsTileLeadGap),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -316,7 +371,7 @@ class SettingsTileRow extends StatelessWidget {
                       title: title,
                       subtitle: subtitle,
                       isDestructive: isDestructive,
-                      subtitleColor: subtitleColor,
+                      subtitleColor: subtitleColor ?? toneColors.text,
                     ),
                     if (progress != null) ...[
                       const SizedBox(height: 6),

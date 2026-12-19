@@ -19,7 +19,10 @@ import '../services/notification_service.dart';
 import '../theme/m3e_context.dart';
 import '../widgets/ai_dj_shared.dart';
 import '../widgets/card_list_surface.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
+import '../widgets/track_artwork.dart';
 
 class AiDjHistoryPage extends ConsumerStatefulWidget {
   const AiDjHistoryPage({super.key});
@@ -150,60 +153,44 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
     final l10n = AppLocalizations.of(context)!;
     final state = ref.watch(aiDjProvider);
     final entries = state.historyEntries;
-    return Scaffold(
-      appBar: M3EAppBar.top(
-        title: Text(l10n.aiDjHistoryTitle),
-        automaticallyImplyLeading: true,
-        actions: [
-          if (entries.length > 1)
-            M3EButton.text(
-              key: const Key('aiDjHistoryClearButton'),
-              onPressed: state.isBusy ? null : _clearHistory,
-              child: Text(l10n.aiDjHistoryClear),
-            ),
-        ],
-      ),
-      body: SafeArea(
-        child: entries.isEmpty
-            ? _empty(l10n)
-            : ListView.separated(
-                key: const Key('aiDjHistoryList'),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                itemCount: entries.length,
-                separatorBuilder: (context, index) =>
-                    const SizedBox(height: 10),
-                itemBuilder: (context, index) =>
-                    _entryCard(l10n, state, entries[index]),
+    final gap = M3ETheme.of(context).listTheme.cardList.gap;
+    return SettingsSubPage.body(
+      title: l10n.aiDjHistoryTitle,
+      safeArea: true,
+      actions: [
+        if (entries.length > 1)
+          M3EButton.text(
+            key: const Key('aiDjHistoryClearButton'),
+            onPressed: state.isBusy ? null : _clearHistory,
+            child: Text(l10n.aiDjHistoryClear),
+          ),
+      ],
+      body: entries.isEmpty
+          ? _empty(l10n)
+          : ListView.separated(
+              key: const Key('aiDjHistoryList'),
+              padding: const EdgeInsets.all(kSettingsPadding),
+              itemCount: entries.length,
+              separatorBuilder: (context, index) => SizedBox(height: gap),
+              itemBuilder: (context, index) => _entryCard(
+                l10n,
+                state,
+                entries[index],
+                index,
+                entries.length,
               ),
-      ),
+            ),
     );
   }
 
   Widget _empty(AppLocalizations l10n) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.history_rounded,
-              size: 40,
-              color: scheme.onSurfaceVariant,
-            ),
-            const SizedBox(height: 12),
-            Text(l10n.aiDjHistoryEmpty, style: context.typeScale.titleMedium),
-            const SizedBox(height: 4),
-            Text(
-              l10n.aiDjHistoryEmptyHint,
-              textAlign: TextAlign.center,
-              style: context.typeScale.bodySmall.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ],
+        child: EmptyState(
+          icon: Icons.history_rounded,
+          message: l10n.aiDjHistoryEmpty,
+          hint: l10n.aiDjHistoryEmptyHint,
         ),
       ),
     );
@@ -213,9 +200,10 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
     AppLocalizations l10n,
     AiDjState state,
     AiDjHistoryEntry entry,
+    int index,
+    int count,
   ) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final scheme = Theme.of(context).colorScheme;
     final active = state.isActiveBatch(entry.id);
     final expanded = _expanded.contains(entry.id);
     final batch = _batches[entry.id];
@@ -244,8 +232,7 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
     ];
     return CardListSurface(
       key: Key('aiDjHistoryEntry_${entry.id}'),
-      position: M3ECardPosition.single,
-      color: scheme.surfaceContainerHigh,
+      position: calculateCardPosition(index, count),
       onPressed: null,
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
       child: Column(
@@ -364,22 +351,42 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
               )
             else if (batch != null)
               for (final (index, item) in batch.items.indexed)
-                M3ETappable(
-                  onTap: state.queueBusy
-                      ? null
-                      : () => unawaited(
-                          _controller.playHistoryBatch(
-                            entry.id,
-                            startIndex: index,
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: CardListSurface(
+                    position: calculateCardPosition(index, batch.items.length),
+                    onPressed: state.queueBusy
+                        ? null
+                        : () => unawaited(
+                            _controller.playHistoryBatch(
+                              entry.id,
+                              startIndex: index,
+                            ),
                           ),
-                        ),
-                  enabled: !state.queueBusy,
-                  mouseCursor: SystemMouseCursors.click,
-                  semanticButton: true,
-                  builder:
-                      (BuildContext context, M3EInteractionState interaction) =>
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    semanticLabel: [
+                      item.track.title,
+                      if (item.track.artistLabel.isNotEmpty)
+                        item.track.artistLabel,
+                    ].join(' · '),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Row(
+                        children: [
+                          TrackArtwork(
+                            track: item.track,
+                            size: 40,
+                            borderRadius: M3EShapes.radiusMedium,
+                            memCacheWidth:
+                                (40 * MediaQuery.devicePixelRatioOf(context))
+                                    .round(),
+                            fallbackColor: scheme.surfaceContainerHighest,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -407,6 +414,10 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
                               ],
                             ),
                           ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
           ],
         ],

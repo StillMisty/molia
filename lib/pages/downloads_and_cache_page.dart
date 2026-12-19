@@ -126,9 +126,10 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
             onPressed: () => navigator.pop(false),
             child: Text(l10n.cancel),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             onPressed: () => navigator.pop(true),
-            child: Text(l10n.clear),
+            label: l10n.clear,
           ),
         ],
       ),
@@ -160,9 +161,10 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
             onPressed: () => navigator.pop(false),
             child: Text(l10n.cancel),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             onPressed: () => navigator.pop(true),
-            child: Text(l10n.cacheClearAll),
+            label: l10n.cacheClearAll,
           ),
         ],
       ),
@@ -441,10 +443,8 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
           SettingsInfoTile(
             key: Key('cacheClear${_partitionSuffix(partition)}Item'),
             icon: _partitionIcon(partition),
-            title: l10n.cacheUsageTitle,
-            subtitle:
-                '${_partitionLabel(l10n, partition)} · '
-                '${_usageText(l10n, partition)}',
+            title: _partitionLabel(l10n, partition),
+            subtitle: _usageText(l10n, partition),
             trailing: _clearButton(l10n, partition),
           ),
       ],
@@ -604,23 +604,33 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    '${l10n.downloadFilenamePreview}: $preview',
-                    style: context.typeScale.bodySmall.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${l10n.downloadFilenamePreview}: $preview',
+                          style: context.typeScale.bodySmall.copyWith(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: kSettingsSmallSpacing),
+                      M3EButton.text(
+                        key: const Key('downloadFilenameReset'),
+                        onPressed: () {
+                          controller.text = kDefaultFilenameTemplate;
+                          setDialogState(() {});
+                        },
+                        child: Text(l10n.downloadReset),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
             actions: [
-              M3EButton.text(
-                onPressed: () {
-                  controller.text = kDefaultFilenameTemplate;
-                  setDialogState(() {});
-                },
-                child: Text(l10n.downloadReset),
-              ),
               M3EButton.text(
                 onPressed: () => navigator.pop(),
                 child: Text(l10n.cancel),

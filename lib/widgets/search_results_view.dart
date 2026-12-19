@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,7 @@ import 'app_scrollbar.dart';
 import 'responsive.dart';
 import 'artist_row.dart';
 import 'desktop_layout.dart';
+import 'empty_state.dart';
 import 'key_claim_scope.dart';
 import 'paged_list_auto_load.dart';
 import 'row_actions.dart';
@@ -196,9 +198,13 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       controller: controller,
       slivers: [
         if (showEmptyState)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: _pageEmptyView(l10n, projection),
+          SliverLayoutBuilder(
+            builder: (context, constraints) => SliverToBoxAdapter(
+              child: SizedBox(
+                height: constraints.viewportMainAxisExtent,
+                child: _pageEmptyView(l10n, projection),
+              ),
+            ),
           )
         else
           ..._resultSlivers(
@@ -352,7 +358,6 @@ class _SearchResultsViewState extends State<SearchResultsView> {
 
   /// 空状态区分：无可用来源 / 当前渠道不支持搜索 / 未输入 / 当前渠道无结果。
   Widget _pageEmptyView(AppLocalizations l10n, SearchProjection projection) {
-    final theme = Theme.of(context);
     final IconData icon;
     final String title;
     String? hint;
@@ -378,37 +383,26 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       title = l10n.noResultsFound;
       if (sourceName != null) hint = l10n.searchNoResultsInSource(sourceName);
     }
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: theme.colorScheme.onSurfaceVariant),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: context.typeScale.titleMedium,
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(0, constraints.maxHeight - 48),
+          ),
+          child: Center(
+            child: EmptyState(
+              icon: icon,
+              message: title,
+              hint: hint,
+              action: widget.correction == null
+                  ? null
+                  : M3EButton.text(
+                      onPressed: widget.onCorrectionTap,
+                      child: Text(l10n.searchDidYouMean(widget.correction!)),
+                    ),
             ),
-            if (hint != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                hint,
-                textAlign: TextAlign.center,
-                style: context.typeScale.bodyMedium.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            if (widget.correction != null) ...[
-              const SizedBox(height: 8),
-              M3EButton.text(
-                onPressed: widget.onCorrectionTap,
-                child: Text(l10n.searchDidYouMean(widget.correction!)),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );

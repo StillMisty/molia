@@ -529,9 +529,10 @@ class _ManualPeerDialogState extends State<_ManualPeerDialog> {
             onPressed: () => navigator.pop(false),
             child: Text(l10n.cancelButton),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             onPressed: () => navigator.pop(true),
-            child: Text(l10n.delete),
+            label: l10n.delete,
           ),
         ],
       ),

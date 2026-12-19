@@ -286,67 +286,81 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
         .toList(growable: false);
     final selected = await M3EBottomSheet.show<String>(
       context,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
-              child: Text(
-                l10n.discoverAllTags,
-                style: sheetContext.typeScale.titleMedium,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  // 「全部」是清空筛选的唯一出口；返回空串 = 无标签。
-                  M3EChip(
-                    key: const Key('discoverAllTagsChip'),
-                    type: M3EChipType.filter,
-                    label: l10n.discoverAll,
-                    selected: _selectedTag.isEmpty,
-                    onPressed: () => Navigator.of(sheetContext).pop(''),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                children: [
-                  for (final category in categories) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8, bottom: 4),
-                      child: Text(
-                        category.name,
-                        style: sheetContext.typeScale.titleSmall,
+      builder: (sheetContext) {
+        final sheetTheme = M3ETheme.of(sheetContext);
+        return SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: sheetTheme.bottomSheetTheme.fullScreenHeaderHeight,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      l10n.discoverAllTags,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: sheetTheme.typeScale.titleLarge.copyWith(
+                        color: sheetTheme.colorScheme.onSurface,
                       ),
                     ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final tag in category.tags)
-                          M3EChip(
-                            type: M3EChipType.filter,
-                            label: tag.name,
-                            selected: _selectedTag == tag.id,
-                            onPressed: () =>
-                                Navigator.of(sheetContext).pop(tag.id),
-                          ),
-                      ],
+                  ),
+                ),
+              ),
+              const M3EDivider(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    // 「全部」是清空筛选的唯一出口；返回空串 = 无标签。
+                    M3EChip(
+                      key: const Key('discoverAllTagsChip'),
+                      type: M3EChipType.filter,
+                      label: l10n.discoverAll,
+                      selected: _selectedTag.isEmpty,
+                      onPressed: () => Navigator.of(sheetContext).pop(''),
                     ),
                   ],
-                ],
+                ),
               ),
-            ),
-          ],
-        ),
-      ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  children: [
+                    for (final category in categories) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 4),
+                        child: Text(
+                          category.name,
+                          style: sheetContext.typeScale.titleSmall,
+                        ),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final tag in category.tags)
+                            M3EChip(
+                              type: M3EChipType.filter,
+                              label: tag.name,
+                              selected: _selectedTag == tag.id,
+                              onPressed: () =>
+                                  Navigator.of(sheetContext).pop(tag.id),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
     if (selected != null) _selectTag(selected);
   }

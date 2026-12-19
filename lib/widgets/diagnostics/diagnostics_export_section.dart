@@ -100,117 +100,112 @@ Future<void> showDiagnosticsExportSheet(
   );
   return M3EDialog.show<void>(
     context,
-    dialog: M3EDialog(
-      title: l10n.diagnosticsExportAction,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ValueListenableBuilder<DiagnosticsAppInfo?>(
-                valueListenable: provider.appInfo,
-                builder: (context, info, _) {
-                  if (info == null) return const SizedBox.shrink();
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      l10n.diagnosticsAppInfoValue(
-                        info.version,
-                        info.buildNumber,
-                        info.platform,
-                      ),
-                      style: M3ETheme.of(context).typeScale.bodySmall.copyWith(
-                        color: M3ETheme.of(context)
-                            .colorScheme
-                            .onSurfaceVariant,
-                      ),
+    dialog: ValueListenableBuilder<DiagnosticsReportState>(
+      valueListenable: provider.reportState,
+      builder: (context, report, _) {
+        final busy = report.busy;
+        return M3EDialog(
+          title: l10n.diagnosticsExportAction,
+          content: SizedBox(
+            width: settingsDialogWidth(context),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ValueListenableBuilder<DiagnosticsAppInfo?>(
+                    valueListenable: provider.appInfo,
+                    builder: (context, info, _) {
+                      if (info == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          l10n.diagnosticsAppInfoValue(
+                            info.version,
+                            info.buildNumber,
+                            info.platform,
+                          ),
+                          style: M3ETheme.of(context).typeScale.bodySmall
+                              .copyWith(
+                                color: M3ETheme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                      );
+                    },
+                  ),
+                  Text(
+                    l10n.diagnosticsReportSheetPrivacy,
+                    style: M3ETheme.of(context).typeScale.bodySmall.copyWith(
+                      color: M3ETheme.of(context).colorScheme.onSurfaceVariant,
                     ),
-                  );
-                },
-              ),
-              Text(
-                l10n.diagnosticsReportSheetPrivacy,
-                style: M3ETheme.of(context).typeScale.bodySmall.copyWith(
-                  color: M3ETheme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 12),
-              FutureBuilder<String>(
-                future: preview,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Center(child: M3EProgressIndicator.circular()),
-                    );
-                  }
-                  if (snapshot.hasError || !snapshot.hasData) {
-                    return Text(l10n.diagnosticsReportUnavailable);
-                  }
-                  return _previewBox(context, snapshot.data!);
-                },
-              ),
-              const SizedBox(height: 8),
-              SettingsSectionHint(text: l10n.diagnosticsReportLimitsHint),
-              const SizedBox(height: 16),
-              ValueListenableBuilder<DiagnosticsReportState>(
-                valueListenable: provider.reportState,
-                builder: (context, report, _) {
-                  final busy = report.busy;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  ),
+                  const SizedBox(height: 12),
+                  FutureBuilder<String>(
+                    future: preview,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Center(child: M3EProgressIndicator.circular()),
+                        );
+                      }
+                      if (snapshot.hasError || !snapshot.hasData) {
+                        return Text(l10n.diagnosticsReportUnavailable);
+                      }
+                      return _previewBox(context, snapshot.data!);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  SettingsSectionHint(text: l10n.diagnosticsReportLimitsHint),
+                  const SizedBox(height: 16),
+                  Row(
                     children: [
-                      M3EButton.filled(
-                        key: const Key('diagnosticsReportCopy'),
-                        enabled: !busy,
-                        onPressed: () =>
-                            _copy(context, provider, l10n, size, dpr),
-                        child: Text(l10n.diagnosticsCopyReport),
+                      Expanded(
+                        child: M3EButton.text(
+                          key: const Key('diagnosticsReportSave'),
+                          enabled: !busy,
+                          onPressed: () =>
+                              _save(context, provider, l10n, size, dpr),
+                          child: Text(l10n.diagnosticsSaveReportAction),
+                        ),
                       ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: M3EButton.text(
-                              key: const Key('diagnosticsReportSave'),
-                              enabled: !busy,
-                              onPressed: () =>
-                                  _save(context, provider, l10n, size, dpr),
-                              child: Text(l10n.diagnosticsSaveReportAction),
-                            ),
-                          ),
-                          Expanded(
-                            child: M3EButton.text(
-                              key: const Key('diagnosticsReportShare'),
-                              enabled: !busy,
-                              onPressed: () =>
-                                  _share(context, provider, l10n, size, dpr),
-                              child: Text(l10n.diagnosticsShareReport),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      M3EButton.text(
-                        key: const Key('diagnosticsReportIssue'),
-                        enabled: !busy,
-                        onPressed: () =>
-                            _reportIssue(context, provider, l10n, size, dpr),
-                        child: Text(l10n.diagnosticsReportIssue),
+                      Expanded(
+                        child: M3EButton.text(
+                          key: const Key('diagnosticsReportShare'),
+                          enabled: !busy,
+                          onPressed: () =>
+                              _share(context, provider, l10n, size, dpr),
+                          child: Text(l10n.diagnosticsShareReport),
+                        ),
                       ),
                     ],
-                  );
-                },
+                  ),
+                  const SizedBox(height: 4),
+                  M3EButton.text(
+                    key: const Key('diagnosticsReportIssue'),
+                    enabled: !busy,
+                    onPressed: () =>
+                        _reportIssue(context, provider, l10n, size, dpr),
+                    child: Text(l10n.diagnosticsReportIssue),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
-      actions: [
-        M3EButton.text(onPressed: navigator.pop, child: Text(l10n.close)),
-      ],
+          actions: [
+            M3EButton.text(onPressed: navigator.pop, child: Text(l10n.close)),
+            // 复制报告是主操作：提升到 actions 常驻，不随长预览滚走。
+            M3EButton.filled(
+              key: const Key('diagnosticsReportCopy'),
+              enabled: !busy,
+              onPressed: () => _copy(context, provider, l10n, size, dpr),
+              child: Text(l10n.diagnosticsCopyReport),
+            ),
+          ],
+        );
+      },
     ),
   );
 }

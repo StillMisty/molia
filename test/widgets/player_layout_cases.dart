@@ -131,6 +131,12 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.byKey(Player.volumeButtonKey), findsOneWidget);
+      expect(
+        tester
+            .widget<M3EIconButton>(find.byKey(Player.volumeButtonKey))
+            .visualSize,
+        const Size(44, 44),
+      );
       // 音量入口占用后进度条仍要留出可拖宽度（不是只剩滑杆两端）。
       expect(
         tester.getSize(find.byType(PlaybackSeekBar)).width,
@@ -142,6 +148,33 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(Player.volumePanelKey), findsOneWidget);
+    });
+  });
+
+  testWidgets('音量面板 200% 字号：百分比读数自适应宽度且不溢出', (tester) async {
+    await withPlatform(TargetPlatform.linux, () async {
+      emitSingle(track('1'));
+
+      await tester.pumpWidget(
+        host(const Player(), size: const Size(480, 640), textScale: 2),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(Player.volumeButtonKey));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final panel = find.byKey(Player.volumePanelKey);
+      expect(panel, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final percent = find.descendant(
+        of: panel,
+        matching: find.textContaining('%'),
+      );
+      expect(percent, findsOneWidget);
+      final panelRect = tester.getRect(panel);
+      final textRect = tester.getRect(percent);
+      expect(textRect.left, greaterThanOrEqualTo(panelRect.left - 0.5));
+      expect(textRect.right, lessThanOrEqualTo(panelRect.right + 0.5));
     });
   });
 

@@ -63,7 +63,7 @@ class DeckVisualState {
   Track? get leftSlotOutgoing => _leftSlotOutgoing;
   Track? get rightSlotOutgoing => _rightSlotOutgoing;
 
-  /// 中心封面同 id、封面 URL 变化（音源补图）：以约 250ms 交叉淡化换图。
+  /// 中心封面同 id、封面 URL 变化（音源补图）：以 medium1 交叉淡化换图。
   ///
   /// 只在同一曲目 id 内换 URL 时触发；id 变化（切歌/对账落位）由切歌与校正
   /// 路径负责，这里只接管新身份、不播换图淡化。淡化起点必须在新 URL 渲染
@@ -107,7 +107,7 @@ class DeckVisualState {
   }) {
     final current = snapshot.current;
     final currentId = trackKeyOf(current);
-    // 中心封面同 id、URL 变化（音源补图）：250ms 交叉淡化换图，不播切歌动画。
+    // 中心封面同 id、URL 变化（音源补图）：medium1 交叉淡化换图，不播切歌动画。
     // current 已变（切歌/清空）时由切歌与校正路径接管，不做换图淡化。
     if (currentId != null &&
         currentId == animatedTrackId &&
@@ -137,7 +137,7 @@ class DeckVisualState {
   }
 
   /// 空闲期槽位身份变化（加歌/删歌/开关随机导致上一首/下一首换人）：
-  /// 以约 180ms 原位交叉淡化表达；身份变为空则淡出为空。
+  /// 以 short4 原位交叉淡化表达；身份变为空则淡出为空。
   ///
   /// 门控：只在会话 idle 且过渡动画已停下时接管——拖动/提交/校正期间槽位
   /// 身份由会话窗口负责，不得叠加。左槽身份取自会话（`previous`），与渲染

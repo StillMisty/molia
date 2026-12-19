@@ -272,32 +272,27 @@ class _AnyListenPageState extends ConsumerState<AnyListenPage> {
                       value: _enabled,
                       onChanged: (value) => unawaited(_setEnabled(value)),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(
-                        top: kSettingsSmallSpacing,
-                      ),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: M3EButton.tonal(
-                          key: const Key('anyListenTestButton'),
-                          enabled: !_testing,
-                          onPressed: _test,
-                          icon: _testing
-                              ? const _ButtonSpinner()
-                              : const Icon(Icons.network_check_rounded),
-                          label: Text(l10n.anyListenTest),
-                        ),
-                      ),
-                    ),
-                    if (_testMessage != null)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          top: kSettingsSmallSpacing,
-                        ),
-                        child: _testResultRow(context, _testMessage!),
-                      ),
                   ],
                 ),
+                const SizedBox(height: kSettingsElementSpacing),
+                // 测试动作与结果不属于分段卡片行：卡片外独立摆放。
+                SizedBox(
+                  width: double.infinity,
+                  child: M3EButton.tonal(
+                    key: const Key('anyListenTestButton'),
+                    enabled: !_testing,
+                    onPressed: _test,
+                    icon: _testing
+                        ? const _ButtonSpinner()
+                        : const Icon(Icons.network_check_rounded),
+                    label: Text(l10n.anyListenTest),
+                  ),
+                ),
+                if (_testMessage != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: kSettingsSmallSpacing),
+                    child: _testResultRow(context, _testMessage!),
+                  ),
               ],
             ),
     );

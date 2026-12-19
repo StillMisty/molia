@@ -16,7 +16,6 @@ import '../l10n/app_localizations.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
 import '../services/notification_service.dart';
-import '../theme/m3e_context.dart';
 import '../widgets/ai_dj_feedback_dialog.dart';
 import '../widgets/ai_dj_scope_sheet.dart';
 import '../widgets/ai_dj_shared.dart';
@@ -98,10 +97,11 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
             onPressed: () => navigator.pop(false),
             child: Text(l10n.cancel),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             key: const Key('aiDjPrefsResetConfirm'),
             onPressed: () => navigator.pop(true),
-            child: Text(l10n.aiDjPrefsReset),
+            label: l10n.aiDjPrefsReset,
           ),
         ],
       ),
@@ -170,9 +170,10 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: kSettingsElementSpacing),
         _sectionTitle(l10n.aiDjPrefsExplorationTitle),
         _optionChips(
+          groupLabel: l10n.aiDjPrefsExplorationTitle,
           options: kAiExplorationOptions,
           selected: {prefs.exploration},
           labelOf: (value) => aiDjExplorationLabel(l10n, value),
@@ -182,6 +183,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
         ),
         _sectionTitle(l10n.aiDjPrefsStylesGroup),
         _optionChips(
+          groupLabel: l10n.aiDjPrefsStylesGroup,
           options: kAiStyleOptions,
           selected: prefs.styles.toSet(),
           labelOf: (value) => aiDjStyleLabel(l10n, value),
@@ -193,6 +195,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
         ),
         _sectionTitle(l10n.aiDjPrefsScenesGroup),
         _optionChips(
+          groupLabel: l10n.aiDjPrefsScenesGroup,
           options: kAiSceneOptions,
           selected: prefs.scenes.toSet(),
           labelOf: (value) => aiDjSceneLabel(l10n, value),
@@ -204,6 +207,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
         ),
         _sectionTitle(l10n.aiDjPrefsLanguagesGroup),
         _optionChips(
+          groupLabel: l10n.aiDjPrefsLanguagesGroup,
           options: kAiLanguageOptions,
           selected: prefs.languages.toSet(),
           labelOf: (value) => aiDjLanguageLabel(l10n, value),
@@ -219,6 +223,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
         ),
         _sectionTitle(l10n.aiDjPrefsEraGroup),
         _optionChips(
+          groupLabel: l10n.aiDjPrefsEraGroup,
           options: kAiEraOptions,
           selected: {prefs.era},
           labelOf: (value) => aiDjEraLabel(l10n, value),
@@ -229,7 +234,6 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
         M3ETextField(
           key: const Key('aiDjPrefExtraField'),
           controller: _extraController,
-          label: l10n.aiDjPrefsExtraGroup,
           supportingText: l10n.aiDjPrefsExtraHint,
           maxLength: AiPreferences.extraPromptLimit,
           showCounter: true,
@@ -237,7 +241,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
           minLines: 1,
           onChanged: _saveExtraSoon,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: kSettingsSectionSpacing),
         SettingsSectionCard(
           children: [
             SettingsNavTile(
@@ -249,7 +253,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
             ),
           ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: kSettingsSectionSpacing),
         SettingsSectionCard(
           children: [
             SettingsNavTile(
@@ -267,7 +271,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
             ),
           ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: kSettingsSectionSpacing),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: M3EButton.text(
@@ -294,35 +298,50 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
   }
 
   Widget _sectionTitle(String title) {
+    final m3e = M3ETheme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 24, bottom: 8),
-      child: Text(title, style: context.typeScale.titleMedium),
+      padding: const EdgeInsets.fromLTRB(
+        4,
+        kSettingsSectionSpacing,
+        4,
+        kSettingsSmallSpacing,
+      ),
+      child: Text(
+        title,
+        style: m3e.typeScale.titleSmall.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 
   Widget _optionChips({
+    required String groupLabel,
     required List<String> options,
     required Set<String> selected,
     required String Function(String) labelOf,
     required ValueChanged<String> onToggle,
     bool singleSelect = false,
   }) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final option in options)
-          M3EChip(
-            key: Key('aiDjPrefOption_$option'),
-            type: M3EChipType.filter,
-            label: labelOf(option),
-            selected: selected.contains(option),
-            onPressed: () {
-              if (singleSelect && selected.contains(option)) return;
-              onToggle(option);
-            },
-          ),
-      ],
+    return M3EChipGroup(
+      groupLabel: groupLabel,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final option in options)
+            M3EChip(
+              key: Key('aiDjPrefOption_$option'),
+              type: M3EChipType.filter,
+              label: labelOf(option),
+              selected: selected.contains(option),
+              onPressed: () {
+                if (singleSelect && selected.contains(option)) return;
+                onToggle(option);
+              },
+            ),
+        ],
+      ),
     );
   }
 }

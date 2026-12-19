@@ -128,7 +128,7 @@ class _SyncAdvancedPageState extends ConsumerState<SyncAdvancedPage> {
           icon: Icons.lan_rounded,
           title: l10n.syncNetworkAddresses,
           subtitle: endpoints == null
-              ? l10n.syncNetworkAddressesCount(0)
+              ? l10n.loading
               : endpoints.isEmpty
               ? l10n.syncLocalAddressesEmptyTitle
               : l10n.syncNetworkAddressesCount(endpoints.length),

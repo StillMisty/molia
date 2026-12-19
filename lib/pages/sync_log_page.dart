@@ -52,8 +52,8 @@ class SyncLogPage extends ConsumerWidget {
             if (entries.isEmpty)
               SettingsInfoTile(
                 icon: Icons.history_rounded,
-                title: l10n.syncLogSection,
-                subtitle: l10n.syncLogEmpty,
+                title: l10n.syncLogEmpty,
+                subtitle: '',
               )
             else
               for (final entry in entries)

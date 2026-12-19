@@ -11,9 +11,9 @@ import '../../providers/theme_provider.dart';
 import '../../services/lyrics_display/lyric_color_resolver.dart';
 import '../../services/lyrics_display/lyrics_display_settings.dart';
 import '../../services/lyrics_display/lyrics_output.dart';
-import '../../theme/app_semantic_colors.dart';
 import '../../theme/m3e_context.dart';
 import '../../theme/scheme_builder.dart';
+import '../../widgets/card_list_surface.dart';
 import '../../widgets/settings/settings_subpage.dart';
 import '../../widgets/settings/settings_tiles.dart';
 import 'desktop_lyrics_advanced_page.dart';
@@ -49,6 +49,7 @@ class DesktopLyricsSettingsPage extends ConsumerWidget {
       title: l10n.lyricsDesktopTitle,
       children: [
         SettingsSectionCard(
+          footer: SettingsSectionHint(text: l10n.lyricsDesktopColorThemeHint),
           children: [
             SettingsSwitchTile(
               icon: Icons.picture_in_picture_alt_rounded,
@@ -67,32 +68,16 @@ class DesktopLyricsSettingsPage extends ConsumerWidget {
               },
             ),
             if (capability == LyricsOutputCapability.needsPermission)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      size: 18,
-                      color: AppSemanticColors.of(context).warning,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        l10n.lyricsDesktopPermissionNeeded,
-                        style: context.typeScale.bodySmall.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    M3EButton.icon(
-                      style: M3EButtonStyle.text,
-                      onPressed:
-                          displayController?.requestDesktopOverlayPermission,
-                      icon: const Icon(Icons.lock_open_rounded, size: 18),
-                      label: Text(l10n.lyricsDesktopPermissionGrant),
-                    ),
-                  ],
+              SettingsInfoTile(
+                icon: Icons.warning_amber_rounded,
+                tone: SettingsInfoTone.warning,
+                title: l10n.lyricsDesktopPermissionNeeded,
+                subtitle: '',
+                trailing: M3EButton.icon(
+                  style: M3EButtonStyle.text,
+                  onPressed: displayController?.requestDesktopOverlayPermission,
+                  icon: const Icon(Icons.lock_open_rounded, size: 18),
+                  label: Text(l10n.lyricsDesktopPermissionGrant),
                 ),
               ),
             _previewCard(context, l10n, settings, scheme),
@@ -188,67 +173,71 @@ class DesktopLyricsSettingsPage extends ConsumerWidget {
                 await controller?.setDesktopUnplayedColor(value);
               },
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 2, bottom: 4),
-              child: Text(
-                l10n.lyricsDesktopColorThemeHint,
-                style: context.typeScale.bodySmall.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
           ],
         ),
         const SizedBox(height: kSettingsSectionSpacing),
-        SettingsSectionCard(
-          title: l10n.lyricsDesktopBehaviorSection,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SettingsSwitchTile(
-              icon: Icons.lock_rounded,
-              title: l10n.lyricsDesktopLock,
-              subtitle: '',
-              value: settings.desktopLock,
-              onChanged: (value) => controller?.setDesktopLock(value),
-            ),
-            SettingsSelectRow<DesktopScrollMode>(
-              key: const Key('desktopScrollModeRow'),
-              icon: Icons.keyboard_double_arrow_right_rounded,
-              title: l10n.lyricsDesktopScrollMode,
-              subtitle: l10n.lyricsDesktopScrollModeSubtitle,
-              value: settings.desktopScrollMode,
-              options: [
-                (
-                  DesktopScrollMode.followSinging,
-                  l10n.lyricsDesktopScrollFollow,
+            SettingsSectionCard(
+              title: l10n.lyricsDesktopBehaviorSection,
+              children: [
+                SettingsSwitchTile(
+                  icon: Icons.lock_rounded,
+                  title: l10n.lyricsDesktopLock,
+                  subtitle: '',
+                  value: settings.desktopLock,
+                  onChanged: (value) => controller?.setDesktopLock(value),
                 ),
-                (DesktopScrollMode.constant, l10n.lyricsDesktopScrollConstant),
+                SettingsSelectRow<DesktopScrollMode>(
+                  key: const Key('desktopScrollModeRow'),
+                  icon: Icons.keyboard_double_arrow_right_rounded,
+                  title: l10n.lyricsDesktopScrollMode,
+                  subtitle: l10n.lyricsDesktopScrollModeSubtitle,
+                  value: settings.desktopScrollMode,
+                  options: [
+                    (
+                      DesktopScrollMode.followSinging,
+                      l10n.lyricsDesktopScrollFollow,
+                    ),
+                    (
+                      DesktopScrollMode.constant,
+                      l10n.lyricsDesktopScrollConstant,
+                    ),
+                  ],
+                  onChanged: (value) => controller?.setDesktopScrollMode(value),
+                ),
+                SettingsSwitchTile(
+                  icon: Icons.visibility_off_rounded,
+                  title: l10n.lyricsDesktopHideOnPause,
+                  subtitle: l10n.lyricsDesktopHideOnPauseSubtitle,
+                  value: settings.desktopHideOnPause,
+                  onChanged: (value) =>
+                      controller?.setDesktopHideOnPause(value),
+                ),
+                SettingsNavTile(
+                  key: const Key('lyricsDesktopAdvancedItem'),
+                  icon: Icons.tune_rounded,
+                  title: l10n.lyricsDesktopAdvancedTitle,
+                  subtitle: l10n.lyricsDesktopAdvancedSubtitle,
+                  onTap: () => openSettingsSubPage(
+                    context,
+                    const DesktopLyricsAdvancedPage(),
+                  ),
+                ),
               ],
-              onChanged: (value) => controller?.setDesktopScrollMode(value),
             ),
-            SettingsSwitchTile(
-              icon: Icons.visibility_off_rounded,
-              title: l10n.lyricsDesktopHideOnPause,
-              subtitle: l10n.lyricsDesktopHideOnPauseSubtitle,
-              value: settings.desktopHideOnPause,
-              onChanged: (value) => controller?.setDesktopHideOnPause(value),
-            ),
-            SettingsNavTile(
-              key: const Key('lyricsDesktopAdvancedItem'),
-              icon: Icons.tune_rounded,
-              title: l10n.lyricsDesktopAdvancedTitle,
-              subtitle: l10n.lyricsDesktopAdvancedSubtitle,
-              onTap: () => openSettingsSubPage(
-                context,
-                const DesktopLyricsAdvancedPage(),
-              ),
-            ),
+            // 重置位置是卡片外的独立动作，不再作为分段行插进卡片。
             Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: M3EButton.icon(
-                style: M3EButtonStyle.tonal,
-                onPressed: displayController?.resetDesktopPosition,
-                icon: const Icon(Icons.center_focus_strong_rounded),
-                label: Text(l10n.lyricsDesktopResetPosition),
+              padding: const EdgeInsets.only(top: kSettingsSmallSpacing),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: M3EButton.icon(
+                  style: M3EButtonStyle.tonal,
+                  onPressed: displayController?.resetDesktopPosition,
+                  icon: const Icon(Icons.center_focus_strong_rounded),
+                  label: Text(l10n.lyricsDesktopResetPosition),
+                ),
               ),
             ),
           ],
@@ -314,28 +303,38 @@ class DesktopLyricsSettingsPage extends ConsumerWidget {
         ),
       );
     }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l10n.lyricsDesktopPreview),
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-            decoration: BoxDecoration(
-              // 预览画布用应用表面；文字颜色跟随「取色来源」解析出的方案，
-              // 与悬浮窗实际下发一致。
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              borderRadius: M3EShapes.radiusMedium,
+    return Builder(
+      builder: (context) => CardListSurface(
+        position: SettingsRowPosition.of(context),
+        padding: kSettingsRowPadding,
+        // 预览行保留页面底色：内部预览画布用 surfaceContainerHighest 与
+        // 原来的对比关系一致，不会和行表面糊成一块。
+        color: Theme.of(context).colorScheme.surface,
+        onPressed: null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l10n.lyricsDesktopPreview,
+              style: context.typeScale.titleSmall,
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: previewLines,
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+              decoration: BoxDecoration(
+                // 预览画布用应用表面；文字颜色跟随「取色来源」解析出的方案，
+                // 与悬浮窗实际下发一致。
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: M3EShapes.radiusMedium,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: previewLines,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

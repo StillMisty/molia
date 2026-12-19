@@ -76,6 +76,12 @@ class ShellAppBar extends StatelessWidget implements PreferredSizeWidget {
     // 这里补上本地声明：状态栏画在顶栏这一层之上，缺省时会回退到系统配色
     // （深色壁纸下图标可能看不见）。
     final overlay = Theme.of(context).appBarTheme.systemOverlayStyle;
+    // 标题槽随系统字号放大，但仍夹在工具行内：默认 1x 下保持 44dp
+    // （紧凑档 48dp 工具行同样不缩），大字号下按字号倍率增长避免标题裁切。
+    final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final double titleSlotHeight = (44 * (textScale < 1 ? 1 : textScale))
+        .clamp(0.0, toolbarHeight)
+        .toDouble();
     final Widget bar = M3EAppBar.top(
       density: M3EAppBarDensity.compact,
       toolbarHeight: toolbarHeight,
@@ -88,7 +94,7 @@ class ShellAppBar extends StatelessWidget implements PreferredSizeWidget {
       // 左右安全区只补在内容层：M3EAppBar 只处理 top，横屏的刘海 / 侧边系统栏
       // 会盖住品牌和右侧按钮；顶栏背景仍满宽绘制，不在挖孔两侧留色带。
       title: SizedBox(
-        height: 44,
+        height: titleSlotHeight,
         child: SafeArea(
           top: false,
           bottom: false,

@@ -38,7 +38,7 @@ class _AiDjThinProgressState extends State<AiDjThinProgress>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: M3EMotion.extraLong4,
     );
   }
 
@@ -86,10 +86,8 @@ class _AiDjThinProgressState extends State<AiDjThinProgress>
             if (widget.value != null)
               TweenAnimationBuilder<double>(
                 tween: Tween<double>(begin: 0, end: fraction),
-                duration: disabled
-                    ? Duration.zero
-                    : const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
+                duration: effectDurationOf(context, M3EMotion.medium1),
+                curve: M3EMotion.emphasizedDecelerate,
                 builder: (context, value, _) => Align(
                   alignment: Alignment.centerLeft,
                   child: FractionallySizedBox(

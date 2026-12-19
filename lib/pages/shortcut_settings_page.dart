@@ -12,6 +12,8 @@ import '../services/shortcut_settings.dart';
 import '../services/shortcuts.dart';
 import '../services/window/app_tray.dart';
 import '../services/window/window_chrome.dart';
+import '../theme/app_semantic_colors.dart';
+import '../theme/m3e_context.dart';
 import '../widgets/card_list_surface.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
@@ -161,7 +163,7 @@ class _ShortcutSettingsPageState extends ConsumerState<ShortcutSettingsPage> {
         // 注册失败（被别的应用占用 / 系统不支持 / 用户拒绝）时给出可见反馈：
         // lastError 由 GlobalHotkeys 逐条记录，这里只是展示，不参与判定。
         if (scope == ShortcutScope.global && GlobalHotkeys.lastError != null)
-          SettingsSectionHint(
+          _ShortcutRegistrationFailureHint(
             text: l10n.shortcutsGlobalFailed(GlobalHotkeys.lastError!),
           ),
         if (AppTray.isLinuxDesktop)
@@ -289,6 +291,34 @@ Future<bool> showShortcutSwapDialog(
     ),
   );
   return confirmed ?? false;
+}
+
+/// 全局热键注册失败提示：警告图标 + warning 语义色，不只是中性说明文本。
+class _ShortcutRegistrationFailureHint extends StatelessWidget {
+  const _ShortcutRegistrationFailureHint({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final warning = AppSemanticColors.of(context).warning;
+    return Padding(
+      padding: const EdgeInsets.only(top: kSettingsSmallSpacing),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded, size: 18, color: warning),
+          const SizedBox(width: kSettingsSmallSpacing),
+          Expanded(
+            child: Text(
+              text,
+              style: context.typeScale.bodySmall.copyWith(color: warning),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 组级「恢复默认」行：全默认时置灰（没有可恢复的覆盖）。

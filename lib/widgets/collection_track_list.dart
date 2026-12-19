@@ -144,8 +144,8 @@ class CollectionTrackList<T> extends StatelessWidget {
     }
     controller.animateTo(
       target,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOutCubic,
+      duration: effectDurationOf(context, M3EMotion.medium2),
+      curve: M3EMotion.emphasizedDecelerate,
     );
   }
 }

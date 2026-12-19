@@ -32,6 +32,7 @@ import '../../services/poster/poster_render_style.dart';
 import '../../widgets/clamped_menu.dart';
 import '../../services/statistics/listening_statistics.dart';
 import '../../theme/m3e_context.dart';
+import '../../widgets/detail_page/detail_page_chrome.dart';
 import '../../widgets/poster_share_sheet.dart';
 import '../../widgets/responsive.dart';
 import '../../widgets/settings/settings_subpage.dart';
@@ -292,20 +293,10 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
   }
 
   Widget _errorState(AppLocalizations l10n, PlayStatisticsProvider provider) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.error_outline_rounded, size: 40),
-          const SizedBox(height: 12),
-          Text(l10n.statsEmpty),
-          const SizedBox(height: 12),
-          M3EButton.filled(
-            onPressed: () => unawaited(provider.refresh()),
-            child: Text(l10n.retry),
-          ),
-        ],
-      ),
+    return DetailPageFailure(
+      message: l10n.statsEmpty,
+      retryLabel: l10n.retry,
+      onRetry: () => unawaited(provider.refresh()),
     );
   }
 

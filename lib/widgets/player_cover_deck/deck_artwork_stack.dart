@@ -524,8 +524,8 @@ class DeckArtworkStack extends StatelessWidget {
     );
   }
 
-  /// 封面卡（三封面/飞行副本共用 [CoverCard]）：外观（r18 + 1px 描边 +
-  /// 柔和阴影、裁剪 17）由 [CoverAppearance.page] 统一给出，与飞行副本同源。
+  /// 封面卡（三封面/飞行副本共用 [CoverCard]）：外观（r20 + 1px 描边 +
+  /// 柔和阴影、裁剪 19）由 [CoverAppearance.page] 统一给出，与飞行副本同源。
   ///
   /// 统一走无缩放缓存键（与顶栏/迷你条/预加载一致），邻位封面升到中间
   /// 只是 transform 插值，不会因缓存键不同重新解码、闪占位图。

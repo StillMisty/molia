@@ -9,8 +9,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models/play_statistics.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/m3e_context.dart';
-import '../../theme/motion_policy.dart';
 import '../../widgets/labels/listened_duration.dart';
+import '../../widgets/statistics/statistics_layout.dart';
+import '../../widgets/statistics/statistics_share_bar.dart';
+import '../../widgets/statistics/statistics_share_row.dart';
 import 'statistics_models.dart';
 
 /// 汇总数字块 ×4：播放次数 / 时长 / 曲目数 / 起始日期。
@@ -68,34 +70,48 @@ class StatisticsSummaryBlocks extends StatelessWidget {
       ),
     ];
 
-    if (wide) {
-      return Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final contentWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : double.infinity;
+        final columns = statisticsSummaryGridColumns(
+          wide: wide,
+          contentWidth: contentWidth,
+        );
+        if (columns == 4) return _row(blocks);
+        if (columns == 1) {
+          return Column(
+            children: [
+              for (final block in blocks) ...[
+                if (block != blocks.first) const SizedBox(height: 12),
+                block,
+              ],
+            ],
+          );
+        }
+        return Column(
+          children: [
+            _row(blocks.sublist(0, 2)),
+            const SizedBox(height: 12),
+            _row(blocks.sublist(2, 4)),
+          ],
+        );
+      },
+    );
+  }
+
+  static Widget _row(List<Widget> blocks) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final block in blocks) ...[
             if (block != blocks.first) const SizedBox(width: 12),
             Expanded(child: block),
           ],
         ],
-      );
-    }
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(child: blocks[0]),
-            const SizedBox(width: 12),
-            Expanded(child: blocks[1]),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(child: blocks[2]),
-            const SizedBox(width: 12),
-            Expanded(child: blocks[3]),
-          ],
-        ),
-      ],
+      ),
     );
   }
 }
@@ -169,8 +185,10 @@ class StatisticsStatBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final type = context.typeScale;
     final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 84,
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: statisticsMetricTileMinHeight(context),
+      ),
       child: M3ECard(
         variant: M3ECardVariant.filled,
         color: scheme.surfaceContainerHigh,
@@ -250,49 +268,6 @@ class StatisticsRateCard extends StatelessWidget {
   }
 }
 
-/// 细圆角占比条（指标卡 / 来源分布共用）。
-class StatisticsShareBar extends StatelessWidget {
-  const StatisticsShareBar({
-    super.key,
-    required this.share,
-    required this.background,
-    required this.color,
-  });
-
-  static const double _height = 8;
-
-  final double share;
-  final Color background;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final double target = share.clamp(0.0, 1.0);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(_height / 2),
-      child: Container(
-        height: _height,
-        color: background,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          // 一次性入场 / 数值变化动画（不是常驻 ticker）：落定后停在目标
-          // 占比；减弱动效零时长硬切到目标。
-          child: TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0, end: target),
-            duration: effectDurationOf(context, M3EMotion.short4),
-            curve: M3EMotion.emphasizedDecelerate,
-            builder: (context, value, _) => FractionallySizedBox(
-              widthFactor: value,
-              heightFactor: 1,
-              child: ColoredBox(color: color),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SourcesCard extends StatelessWidget {
   const _SourcesCard({
     required this.l10n,
@@ -322,34 +297,10 @@ class _SourcesCard extends StatelessWidget {
           const SizedBox(height: 12),
           for (var i = 0; i < sources.length; i++) ...[
             if (i > 0) const SizedBox(height: 10),
-            Row(
-              children: [
-                SizedBox(
-                  width: 64,
-                  child: Text(
-                    sourceName(sources[i].sourceKey),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.typeScale.labelMedium,
-                  ),
-                ),
-                Expanded(
-                  child: StatisticsShareBar(
-                    share: maxListened <= 0
-                        ? 0
-                        : sources[i].listenedMs / maxListened,
-                    background: scheme.surfaceContainerHighest,
-                    color: scheme.primary,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  formatListenedDuration(l10n, sources[i].listenedMs),
-                  style: context.typeScale.labelSmall.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+            StatisticsShareRow(
+              label: sourceName(sources[i].sourceKey),
+              share: maxListened <= 0 ? 0 : sources[i].listenedMs / maxListened,
+              valueText: formatListenedDuration(l10n, sources[i].listenedMs),
             ),
           ],
         ],

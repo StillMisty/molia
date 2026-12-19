@@ -149,9 +149,10 @@ Future<bool?> _confirmDeleteLocalSongs({
           onPressed: () => Navigator.pop(context, false),
           child: Text(l10n.cancel),
         ),
-        M3EButton.filled(
+        settingsDestructiveAction(
+          context,
           onPressed: () => Navigator.pop(context, true),
-          child: Text(l10n.delete),
+          label: l10n.delete,
         ),
       ],
     ),

@@ -142,6 +142,7 @@ class _ShortcutRecorderTileState extends State<ShortcutRecorderTile> {
       child: CardListSurface(
         position: SettingsRowPosition.of(context),
         padding: kSettingsRowPadding,
+        selected: _recording,
         semanticLabel: '${widget.title}, $valueText',
         onPressed: _toggleRecording,
         child: ConstrainedBox(
@@ -170,7 +171,9 @@ class _ShortcutRecorderTileState extends State<ShortcutRecorderTile> {
                 M3EIconButton(
                   key: widget.resetKey,
                   variant: M3EIconButtonVariant.standard,
-                  semanticLabel: l10n.shortcutsResetAll,
+                  // 复用既有单数文案（恢复默认 / Reset to default），不再用
+                  // 组级「恢复全部」的语义标签（不新增 l10n key）。
+                  semanticLabel: l10n.downloadReset,
                   icon: const Icon(Icons.restart_alt_rounded),
                   onPressed: widget.onReset,
                 ),

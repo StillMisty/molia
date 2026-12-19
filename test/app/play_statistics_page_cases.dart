@@ -11,6 +11,8 @@ import 'package:molia/domain/models/play_statistics.dart';
 import 'package:molia/pages/play_statistics_page.dart';
 import 'package:molia/pages/statistics/play_statistics_page.dart'
     show playStatisticsPosterFileName;
+import 'package:molia/pages/statistics/statistics_summary.dart';
+import 'package:molia/widgets/statistics/statistics_layout.dart';
 import 'package:molia/providers/app_providers.dart';
 import 'package:molia/providers/play_statistics_provider.dart';
 import 'package:molia/services/notification_service.dart';
@@ -265,5 +267,140 @@ void main() {
     expect(call.mimeType, 'application/json');
     final payload = jsonDecode(utf8.decode(call.bytes)) as Map<String, dynamic>;
     expect(payload, isNotEmpty);
+  });
+
+  test('汇总宫格与分布行断点纯函数', () {
+    expect(statisticsSummaryGridColumns(wide: true, contentWidth: 120), 4);
+    expect(statisticsSummaryGridColumns(wide: false, contentWidth: 299.9), 1);
+    expect(statisticsSummaryGridColumns(wide: false, contentWidth: 300), 2);
+    expect(
+      statisticsShareRowStacks(
+        contentWidth: 299.9,
+        textScaler: TextScaler.noScaling,
+      ),
+      isTrue,
+    );
+    expect(
+      statisticsShareRowStacks(
+        contentWidth: 300,
+        textScaler: TextScaler.noScaling,
+      ),
+      isFalse,
+    );
+    expect(
+      statisticsShareRowStacks(
+        contentWidth: 400,
+        textScaler: TextScaler.linear(1.5),
+      ),
+      isTrue,
+    );
+    expect(
+      statisticsMetricTileMinHeightFor(
+        titleLineHeight: 30,
+        labelLineHeight: 16,
+      ),
+      84,
+    );
+    expect(
+      statisticsMetricTileMinHeightFor(
+        titleLineHeight: 60,
+        labelLineHeight: 32,
+      ),
+      118,
+    );
+  });
+
+  testWidgets('汇总数字宫格：极窄内容宽单列，常规宽两列；200% 字号不裁切', (tester) async {
+    const snapshot = ListeningStatisticsSnapshot(
+      summary: PlayStatisticsSummary(
+        playCount: 12,
+        qualifiedPlayCount: 9,
+        totalListenedMs: 3600000,
+        uniqueTrackCount: 6,
+        completionRate: 0.75,
+        skipRate: 0.25,
+      ),
+      topTracks: [],
+      topArtists: [],
+      daily: [],
+      byWeekdayHour: [],
+      sources: [
+        SourceListened(sourceKey: 'wy', listenedMs: 2400000, playCount: 6),
+        SourceListened(sourceKey: 'kw', listenedMs: 1200000, playCount: 3),
+      ],
+    );
+    Future<void> pumpSummary({
+      required double width,
+      double textScale = 1,
+    }) async {
+      await tester.pumpWidget(
+        M3EMaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: const [Locale('zh')],
+          data: M3EThemeData.fromMaterial(ThemeData.light()),
+          theme: ThemeData.light(),
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(textScale)),
+              child: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: width,
+                    child: SingleChildScrollView(
+                      child: StatisticsSummaryBlocks(
+                        l10n: AppLocalizations.of(context)!,
+                        snapshot: snapshot,
+                        now: DateTime(2026),
+                        wide: false,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pumpSummary(width: 190);
+    final narrowBlocks = find.byType(StatisticsStatBlock);
+    expect(narrowBlocks, findsNWidgets(4));
+    final ys = [
+      for (var i = 0; i < 4; i++) tester.getTopLeft(narrowBlocks.at(i)).dy,
+    ];
+    expect(ys[0], lessThan(ys[1]));
+    expect(ys[1], lessThan(ys[2]));
+    expect(ys[2], lessThan(ys[3]));
+    expect(tester.getSize(narrowBlocks.first).height, 84);
+
+    await pumpSummary(width: 328);
+    final wideBlocks = find.byType(StatisticsStatBlock);
+    expect(
+      tester.getTopLeft(wideBlocks.at(0)).dy,
+      tester.getTopLeft(wideBlocks.at(1)).dy,
+    );
+    expect(
+      tester.getTopLeft(wideBlocks.at(2)).dy,
+      tester.getTopLeft(wideBlocks.at(3)).dy,
+    );
+    expect(
+      tester.getTopLeft(wideBlocks.at(2)).dy,
+      greaterThan(tester.getTopLeft(wideBlocks.at(0)).dy),
+    );
+    expect(tester.getSize(wideBlocks.first).height, 84);
+
+    await pumpSummary(width: 328, textScale: 2);
+    expect(tester.takeException(), isNull);
+    final scaledHeight = tester
+        .getSize(find.byType(StatisticsStatBlock).first)
+        .height;
+    expect(scaledHeight, greaterThan(84));
   });
 }

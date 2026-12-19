@@ -764,7 +764,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       dialog: M3EDialog(
         title: l10n.sourcesPasteTitle,
         content: SizedBox(
-          width: 480,
+          width: settingsDialogWidth(context),
           child: M3ETextField(
             controller: controller,
             maxLines: 12,
@@ -809,7 +809,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       dialog: M3EDialog(
         title: l10n.sourcesImportFromUrl,
         content: SizedBox(
-          width: 420,
+          width: settingsDialogWidth(context),
           child: M3ETextField(
             controller: controller,
             variant: M3ETextFieldVariant.outlined,

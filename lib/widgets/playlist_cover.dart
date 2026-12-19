@@ -7,6 +7,7 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/library.dart';
@@ -18,7 +19,7 @@ class PlaylistCover extends ConsumerWidget {
     super.key,
     required this.playlist,
     this.size = 40,
-    this.borderRadius = 10,
+    this.borderRadius = M3EShapes.medium,
     this.fallback,
   });
 

@@ -80,6 +80,10 @@ class _NearbyPairingDialogState extends State<_NearbyPairingDialog> {
   String _code = '';
   bool _finished = false;
   bool _disposed = false;
+  Timer? _ticker;
+  int _expiresAt = 0;
+  int _totalMs = 0;
+  int _remainingMs = 0;
 
   String get _peerName =>
       _nearbyDisplayName(widget.device.name, widget.device.deviceId);
@@ -97,6 +101,8 @@ class _NearbyPairingDialogState extends State<_NearbyPairingDialog> {
   @override
   void dispose() {
     _disposed = true;
+    _ticker?.cancel();
+    _ticker = null;
     unawaited(_attempts?.cancel());
     _attempts = null;
     // 一般路径下取消订阅；只有「关窗后等 requestId 再取消」的移交订阅
@@ -121,6 +127,8 @@ class _NearbyPairingDialogState extends State<_NearbyPairingDialog> {
     unawaited(_pendingCancel?.cancel());
     _pendingCancel = null;
     _pendingCancelHandedOff = false;
+    _ticker?.cancel();
+    _ticker = null;
     if (_finished || _disposed || !mounted) return;
     _finished = true;
     final l10n = AppLocalizations.of(context)!;
@@ -136,15 +144,40 @@ class _NearbyPairingDialogState extends State<_NearbyPairingDialog> {
     if (attempt.status != SyncPairingStatus.pending) return;
     if (_requestId != null && attempt.requestId != _requestId) return;
     if (_finished || _disposed || !mounted) return;
+    final first = _requestId == null;
+    final remaining = attempt.expiresAt - widget.provider.state.nowMs;
     setState(() {
       _requestId = attempt.requestId;
       _code = attempt.code;
+      _expiresAt = attempt.expiresAt;
+      if (first) {
+        _totalMs = remaining > 0 ? remaining : 0;
+        _remainingMs = _totalMs;
+      } else {
+        _remainingMs = remaining > 0 ? remaining : 0;
+      }
+    });
+    if (first && _totalMs > 0) _startTicker();
+  }
+
+  void _startTicker() {
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || _finished || _disposed) return;
+      final remaining = _expiresAt - widget.provider.state.nowMs;
+      setState(() => _remainingMs = remaining > 0 ? remaining : 0);
+      if (remaining <= 0) {
+        _ticker?.cancel();
+        _ticker = null;
+      }
     });
   }
 
   Future<void> _cancel() async {
     if (_finished) return;
     _finished = true;
+    _ticker?.cancel();
+    _ticker = null;
     final id = _requestId;
     if (id != null) {
       await widget.provider.commands.pairing.cancel(id);
@@ -230,6 +263,10 @@ class _NearbyPairingDialogState extends State<_NearbyPairingDialog> {
                 textAlign: TextAlign.center,
                 style: context.typeScale.bodyMedium,
               ),
+              if (_totalMs > 0) ...[
+                const SizedBox(height: kSettingsSmallSpacing),
+                _PairingCountdown(remainingMs: _remainingMs, totalMs: _totalMs),
+              ],
               const SizedBox(height: kSettingsSmallSpacing),
               Text(
                 l10n.syncNearbyCheckCode,
@@ -298,6 +335,9 @@ class _IncomingPairingDialog extends StatefulWidget {
 
 class _IncomingPairingDialogState extends State<_IncomingPairingDialog> {
   Timer? _expiry;
+  Timer? _ticker;
+  int _totalMs = 0;
+  int _remainingMs = 0;
   bool _busy = false;
   bool _accepting = false;
   bool _finished = false;
@@ -311,21 +351,37 @@ class _IncomingPairingDialogState extends State<_IncomingPairingDialog> {
   void initState() {
     super.initState();
     final remaining = _request.expiresAt - widget.provider.state.nowMs;
+    _totalMs = remaining > 0 ? remaining : 0;
+    _remainingMs = _totalMs;
     _expiry = Timer(
-      Duration(milliseconds: remaining > 0 ? remaining : 0),
+      Duration(milliseconds: _totalMs),
       () => unawaited(_onExpired()),
     );
+    if (_totalMs > 0) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted || _finished || _busy) return;
+        final next = _request.expiresAt - widget.provider.state.nowMs;
+        setState(() => _remainingMs = next > 0 ? next : 0);
+        if (next <= 0) {
+          _ticker?.cancel();
+          _ticker = null;
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
     _expiry?.cancel();
+    _ticker?.cancel();
     super.dispose();
   }
 
   Future<void> _onExpired() async {
     if (_finished || _busy || !mounted) return;
     _finished = true;
+    _ticker?.cancel();
+    _ticker = null;
     // 本地计时器与服务 sweep 有毫秒级偏差：本地先到也要主动拒绝一次，
     // 释放服务里的 active prompt（对已过期条目是幂等的），否则服务端可能
     // 仍占着唯一的待确认槽位，后续请求要等它自己的定时器才推进。
@@ -360,6 +416,8 @@ class _IncomingPairingDialogState extends State<_IncomingPairingDialog> {
     if (!mounted || _finished) return;
     _finished = true;
     _expiry?.cancel();
+    _ticker?.cancel();
+    _ticker = null;
     final l10n = widget.l10n;
     final message = switch (outcome) {
       SyncPairingOutcome.accepted => l10n.syncNearbyJoined,
@@ -411,6 +469,10 @@ class _IncomingPairingDialogState extends State<_IncomingPairingDialog> {
                 color: theme.colorScheme.primary,
               ),
             ),
+            if (_totalMs > 0) ...[
+              const SizedBox(height: kSettingsSmallSpacing),
+              _PairingCountdown(remainingMs: _remainingMs, totalMs: _totalMs),
+            ],
             const SizedBox(height: kSettingsElementSpacing),
             Text(
               invitation
@@ -443,6 +505,43 @@ class _IncomingPairingDialogState extends State<_IncomingPairingDialog> {
                   ],
                 )
               : Text(l10n.syncNearbyAccept),
+        ),
+      ],
+    );
+  }
+}
+
+/// 配对码剩余有效时间：复用既有「N 秒」文案 + 线性进度条（不新增 l10n key）。
+class _PairingCountdown extends StatelessWidget {
+  const _PairingCountdown({required this.remainingMs, required this.totalMs});
+
+  final int remainingMs;
+  final int totalMs;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final seconds = ((remainingMs + 999) ~/ 1000).clamp(0, 999).toInt();
+    final fraction = totalMs > 0
+        ? (remainingMs / totalMs).clamp(0.0, 1.0)
+        : 0.0;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          l10n.statsDurationSeconds(seconds),
+          textAlign: TextAlign.center,
+          style: context.typeScale.bodySmall.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 4),
+        ExcludeSemantics(
+          child: M3EProgressIndicator.linear(
+            value: fraction,
+            linearSize: M3EProgressIndicatorSize.s,
+          ),
         ),
       ],
     );

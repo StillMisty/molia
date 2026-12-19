@@ -571,7 +571,6 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   }
 
   List<Widget> _configSection(AppLocalizations l10n, AiDjState state) {
-    final scheme = Theme.of(context).colorScheme;
     return [
       const SizedBox(height: _sectionGap),
       _sectionHeader(
@@ -587,7 +586,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
       const SizedBox(height: 8),
       if (_editingConfig) _configForm(l10n) else _configSummary(l10n, state),
       const SizedBox(height: 12),
-      M3EDivider(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      const M3EDivider(),
       const SizedBox(height: 4),
       // 两个配置动作（测试连接 / 清除配置）平级，收进同一组：tonal 统一语气，
       // 按下即分发命令（selectedIndex 恒空、不留选中态）。
@@ -624,26 +623,29 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final preset in LlmProviderPreset.builtIn)
+        M3EChipGroup(
+          groupLabel: l10n.aiDjConfigTitle,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final preset in LlmProviderPreset.builtIn)
+                M3EChip(
+                  label: preset.name,
+                  type: M3EChipType.filter,
+                  selected: _baseUrlController.text.trim() == preset.baseUrl,
+                  onPressed: () => _applyPreset(preset),
+                ),
               M3EChip(
-                label: preset.name,
+                key: const Key('aiDjCustomPresetChip'),
+                label: l10n.aiDjPresetCustom,
                 type: M3EChipType.filter,
-                selected: _baseUrlController.text.trim() == preset.baseUrl,
-                onPressed: () => _applyPreset(preset),
+                selected: !_matchesAnyPreset(),
+                // 选「自定义」= 继续编辑地址：把焦点送回 URL 输入框。
+                onPressed: () => _baseUrlFocus.requestFocus(),
               ),
-            M3EChip(
-              key: const Key('aiDjCustomPresetChip'),
-              label: l10n.aiDjPresetCustom,
-              type: M3EChipType.filter,
-              selected: !_matchesAnyPreset(),
-              // 选「自定义」= 继续编辑地址：把焦点送回 URL 输入框。
-              onPressed: () => _baseUrlFocus.requestFocus(),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: 12),
         M3ETextField(

@@ -5,6 +5,7 @@
 library;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -53,7 +54,9 @@ class SideRevealSlot extends StatelessWidget {
                 ),
               );
             }
-            final double eased = Curves.easeOutCubic.transform(progress);
+            final double eased = M3EMotion.emphasizedDecelerate.transform(
+              progress,
+            );
             // 侧槽只做原位淡入/淡出：位置与倾角保持稳态，不再从中心
             // 平移/缩放。否则飞行动画里侧图会先沿水平方向滑出，随后才
             // 显出倾角（用户反馈的「先水平平移再倾斜」）。

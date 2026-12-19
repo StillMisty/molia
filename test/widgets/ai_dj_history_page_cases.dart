@@ -14,6 +14,7 @@ import 'package:molia/services/ai/ai_settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/ai_dj_test_support.dart';
+import '../support/cover_test_support.dart';
 import '../support/fake_ai_generator.dart';
 import '../support/fake_library_repository.dart';
 import '../support/fakes.dart';
@@ -90,6 +91,7 @@ Future<_HistoryHarness> _pumpHistory(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   final scope = ProviderTestScope()..put<AiDjProvider>(ai);
+  putCoverStore(scope);
   await tester.pumpWidget(
     scope.wrap(
       M3EMaterialApp(
@@ -205,6 +207,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final scope = ProviderTestScope()..put<AiDjProvider>(ai);
+    putCoverStore(scope);
     await tester.pumpWidget(
       scope.wrap(
         M3EMaterialApp(

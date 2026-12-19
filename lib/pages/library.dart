@@ -353,9 +353,27 @@ class _LibraryState extends ConsumerState<Library> {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
+          final selectorWidth = multiChannel
+              ? libraryChannelSelectorNaturalWidth(
+                  context,
+                  channels: channels,
+                  selectedKey: selectedKey,
+                )
+              : 0.0;
+          final showLabels =
+              showTabBar &&
+              discoverTabsShowLabels(
+                availableWidth: constraints.maxWidth,
+                tabCount: visibleTabs.length,
+                hasSelector: multiChannel,
+                selectorWidth: selectorWidth,
+              );
           final reserved = showTabBar
-              ? visibleTabs.length * discoverTabSlotMinWidth +
-                    (multiChannel ? 12 : 0)
+              ? visibleTabs.length *
+                        (showLabels
+                            ? discoverTabLabelSlotMinWidth
+                            : discoverTabSlotMinWidth) +
+                    (multiChannel ? discoverTabGap : 0)
               : 0;
           final pickerMaxWidth = math.max(
             0.0,
@@ -370,7 +388,7 @@ class _LibraryState extends ConsumerState<Library> {
                 maxWidth: pickerMaxWidth,
               ),
               if (showTabBar) ...[
-                if (multiChannel) const SizedBox(width: 12),
+                if (multiChannel) const SizedBox(width: discoverTabGap),
                 Expanded(
                   child: M3ETabs(
                     // 次 tab：图标在文案左侧同一行、行高 48；渠道选择与
@@ -379,7 +397,10 @@ class _LibraryState extends ConsumerState<Library> {
                     // 触摸端 / 桌面都等分铺满渠道选择之后的剩余宽度，tab 栏
                     // 右缘与内容右缘对齐。
                     alignment: M3ETabsAlignment.fill,
-                    tabs: [for (final tab in visibleTabs) _tabSpec(l10n, tab)],
+                    tabs: [
+                      for (final tab in visibleTabs)
+                        _tabSpec(l10n, tab, showLabels: showLabels),
+                    ],
                     selectedIndex: selectedIndex,
                     onTabSelected: (index) =>
                         setState(() => _tab = visibleTabs[index]),
@@ -425,27 +446,38 @@ class _LibraryState extends ConsumerState<Library> {
     ),
   };
 
-  M3ETab _tabSpec(AppLocalizations l10n, _LibraryTab tab) => switch (tab) {
+  M3ETab _tabSpec(
+    AppLocalizations l10n,
+    _LibraryTab tab, {
+    required bool showLabels,
+  }) => switch (tab) {
     _LibraryTab.search => _buildTab(
       icon: Icons.search_rounded,
       label: l10n.libraryTabSearch,
+      showLabel: showLabels,
     ),
     _LibraryTab.leaderboards => _buildTab(
       icon: Icons.leaderboard_rounded,
       label: l10n.libraryTabLeaderboards,
+      showLabel: showLabels,
     ),
     _LibraryTab.playlists => _buildTab(
       icon: Icons.queue_music_rounded,
       label: l10n.libraryTabPlaylists,
+      showLabel: showLabels,
     ),
   };
 
-  /// 单个 tab：桌面端图标 + 文案，触摸端只留图标（文案走无障碍名）。
+  /// 单个 tab：可用宽足够时图标 + 文案，窄可用宽只留图标（文案走无障碍名）。
   ///
-  /// 触摸端去掉文案：窄屏上「渠道选择 + 三 tab」挤在一行，文案会被压到
-  /// 逐字换行 / 截断；桌面窗口富余、文案与图标同行也更有可读性，保持原样。
-  M3ETab _buildTab({required IconData icon, required String label}) {
-    final showLabel = isDesktopPlatform();
+  /// 是否显示文案按顶部工具行可用宽判定（见 [discoverTabsShowLabels]），
+  /// 不再按桌面 / 触摸平台一刀切：平板 / 横屏 / 桌面都能拿到可读文案，
+  /// 极窄窗口（222dp 等）自动退为仅图标紧凑形态。
+  M3ETab _buildTab({
+    required IconData icon,
+    required String label,
+    required bool showLabel,
+  }) {
     return M3ETab(
       icon: Icon(icon),
       label: showLabel ? label : null,

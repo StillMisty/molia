@@ -106,6 +106,7 @@ class _DiagnosticsLogPageState extends ConsumerState<DiagnosticsLogPage> {
               hint: l10n.diagnosticsLogsUnavailableHint,
             ),
           ),
+          const SizedBox(height: kSettingsSectionSpacing),
           _openDirectoryRow(context, provider, l10n),
         ],
       );
@@ -113,41 +114,61 @@ class _DiagnosticsLogPageState extends ConsumerState<DiagnosticsLogPage> {
     return ListView(
       padding: const EdgeInsets.all(kSettingsPadding),
       children: [
-        M3ESegmentedButton<DiagnosticsLogLevelFilter>(
-          semanticLabel: l10n.diagnosticsLogsFilterSemantics,
-          segments: [
-            M3ESegment(
-              value: DiagnosticsLogLevelFilter.all,
-              label: l10n.diagnosticsLogsLevelAll,
-            ),
-            M3ESegment(
-              value: DiagnosticsLogLevelFilter.warning,
-              label: l10n.diagnosticsLogsLevelWarning,
-            ),
-            M3ESegment(
-              value: DiagnosticsLogLevelFilter.error,
-              label: l10n.diagnosticsLogsLevelError,
+        SettingsSectionCard(
+          children: [
+            Builder(
+              builder: (context) => CardListSurface(
+                position: SettingsRowPosition.of(context),
+                padding: const EdgeInsets.all(kSettingsElementSpacing),
+                onPressed: null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    M3ESegmentedButton<DiagnosticsLogLevelFilter>(
+                      semanticLabel: l10n.diagnosticsLogsFilterSemantics,
+                      segments: [
+                        M3ESegment(
+                          value: DiagnosticsLogLevelFilter.all,
+                          label: l10n.diagnosticsLogsLevelAll,
+                        ),
+                        M3ESegment(
+                          value: DiagnosticsLogLevelFilter.warning,
+                          label: l10n.diagnosticsLogsLevelWarning,
+                        ),
+                        M3ESegment(
+                          value: DiagnosticsLogLevelFilter.error,
+                          label: l10n.diagnosticsLogsLevelError,
+                        ),
+                      ],
+                      selected: {_level},
+                      onSelectionChanged: (selection) {
+                        if (selection.isNotEmpty) {
+                          setState(() => _level = selection.first);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: kSettingsElementSpacing),
+                    M3ETextField(
+                      key: const Key('diagnosticsLogSearch'),
+                      controller: _search,
+                      placeholder: l10n.diagnosticsLogsSearchHint,
+                      leading: const Icon(Icons.search_rounded),
+                      onChanged: (value) => setState(() => _keyword = value),
+                    ),
+                    const SizedBox(height: kSettingsSmallSpacing),
+                    Text(
+                      l10n.diagnosticsLogsResultCount(filtered.length),
+                      style: M3ETheme.of(context).typeScale.bodySmall.copyWith(
+                        color: M3ETheme.of(context)
+                            .colorScheme
+                            .onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
-          selected: {_level},
-          onSelectionChanged: (selection) {
-            if (selection.isNotEmpty) setState(() => _level = selection.first);
-          },
-        ),
-        const SizedBox(height: kSettingsElementSpacing),
-        M3ETextField(
-          key: const Key('diagnosticsLogSearch'),
-          controller: _search,
-          placeholder: l10n.diagnosticsLogsSearchHint,
-          leading: const Icon(Icons.search_rounded),
-          onChanged: (value) => setState(() => _keyword = value),
-        ),
-        const SizedBox(height: kSettingsSmallSpacing),
-        Text(
-          l10n.diagnosticsLogsResultCount(filtered.length),
-          style: M3ETheme.of(context).typeScale.bodySmall.copyWith(
-            color: M3ETheme.of(context).colorScheme.onSurfaceVariant,
-          ),
         ),
         const SizedBox(height: kSettingsElementSpacing),
         if (logs.entries.isEmpty)
@@ -169,18 +190,19 @@ class _DiagnosticsLogPageState extends ConsumerState<DiagnosticsLogPage> {
             ),
           )
         else
-          for (final entry in filtered.reversed)
-            Padding(
-              padding: const EdgeInsets.only(bottom: kSettingsSmallSpacing),
-              child: _LogEntryRow(
-                key: ValueKey(
-                  'diagnosticsLogEntry-${entry.time.millisecondsSinceEpoch}-'
-                  '${entry.logger}',
+          SettingsSectionCard(
+            children: [
+              for (final entry in filtered.reversed)
+                _LogEntryRow(
+                  key: ValueKey(
+                    'diagnosticsLogEntry-${entry.time.millisecondsSinceEpoch}-'
+                    '${entry.logger}',
+                  ),
+                  entry: entry,
                 ),
-                entry: entry,
-              ),
-            ),
-        const SizedBox(height: kSettingsSmallSpacing),
+            ],
+          ),
+        const SizedBox(height: kSettingsSectionSpacing),
         _openDirectoryRow(context, provider, l10n),
       ],
     );

@@ -140,6 +140,7 @@ class _UpdateSection extends StatelessWidget {
       UpdateInstallResult.succeeded => SettingsInfoTile(
         key: const Key('settingsUpdateInstallResultItem'),
         icon: Icons.check_circle_rounded,
+        tone: SettingsInfoTone.success,
         title: l10n.updateInstallSucceeded(
           state.installResultVersion ?? state.currentVersionLabel,
         ),
@@ -148,6 +149,7 @@ class _UpdateSection extends StatelessWidget {
       UpdateInstallResult.incomplete => SettingsInfoTile(
         key: const Key('settingsUpdateInstallResultItem'),
         icon: Icons.error_outline_rounded,
+        tone: SettingsInfoTone.error,
         title: l10n.updateInstallIncomplete,
         subtitle: l10n.updateInstallIncompleteHint,
       ),
@@ -170,45 +172,41 @@ class _ReleaseSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final release = state.release!;
-    final theme = Theme.of(context);
-    final m3e = M3ETheme.of(context);
     final releasedAt = release.releasedAt;
     // 与真正下载共用同一次产物选择：Windows 便携版这里显示的是 zip 大小。
     final size = state.releaseAsset?.size;
 
-    return SettingsSectionCard(
-      title: l10n.updateReleaseSection,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsInfoTile(
-          key: const Key('settingsUpdateReleaseItem'),
-          icon: Icons.new_releases_rounded,
-          title: l10n.updateReleaseTitle(release.version),
-          subtitle: releasedAt == null
-              ? l10n.updateReleaseDateUnknown
-              : l10n.updateReleaseDate(_releaseDateFormat.format(releasedAt)),
-        ),
-        if (size != null)
-          SettingsInfoTile(
-            key: const Key('settingsUpdateSizeItem'),
-            icon: Icons.inventory_2_rounded,
-            title: l10n.updatePackageSizeTitle,
-            subtitle: _formatPackageSize(size),
-          ),
-        if (release.notes.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 4,
-              vertical: kSettingsSmallSpacing,
+        SettingsSectionCard(
+          title: l10n.updateReleaseSection,
+          // 更新说明是卡片说明而不是列表行：放 footer，避免打断分段卡片
+          // 行形状；整页本身可滚动，不再套 maxHeight 内层滚动区。
+          footer: release.notes.isNotEmpty
+              ? SettingsSectionHint(text: release.notes)
+              : null,
+          children: [
+            SettingsInfoTile(
+              key: const Key('settingsUpdateReleaseItem'),
+              icon: Icons.new_releases_rounded,
+              title: l10n.updateReleaseTitle(release.version),
+              subtitle: releasedAt == null
+                  ? l10n.updateReleaseDateUnknown
+                  : l10n.updateReleaseDate(
+                      _releaseDateFormat.format(releasedAt),
+                    ),
             ),
-            // 更新说明直接内联：整页本身可滚动，再套一个 maxHeight 内层
-            // 滚动区会出现「滚到一半卡住」的双层滚动。
-            child: Text(
-              release.notes,
-              style: m3e.typeScale.bodySmall.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            if (size != null)
+              SettingsInfoTile(
+                key: const Key('settingsUpdateSizeItem'),
+                icon: Icons.inventory_2_rounded,
+                title: l10n.updatePackageSizeTitle,
+                subtitle: _formatPackageSize(size),
               ),
-            ),
-          ),
+          ],
+        ),
+        // 进度条与操作按钮不属于分段卡片行：卡片外独立摆放。
         if (state.status == UpdateStatus.downloading)
           _DownloadProgress(provider: controller, l10n: l10n),
         _ReleaseActions(state: state, controller: controller, l10n: l10n),
@@ -362,7 +360,7 @@ class _ReleaseActions extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.only(top: kSettingsSmallSpacing),
+      padding: const EdgeInsets.only(top: kSettingsElementSpacing),
       child: Wrap(
         spacing: kSettingsSmallSpacing,
         runSpacing: kSettingsSmallSpacing,

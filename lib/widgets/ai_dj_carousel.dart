@@ -22,6 +22,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,10 +107,8 @@ class AiDjCarouselTitle extends StatelessWidget {
 }
 
 class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
-  /// 骨架卡/占位卡宽度（真实卡片宽度由 M3ECarousel 布局决定）。
-  static const double _placeholderWidth = 132;
-
   /// carousel 高度：封面 + 槽位文字（文字由 carousel 叠在封面上）。
+  /// 真实轮播与加载骨架共用同一高度。
   static const double _carouselHeight = 198;
 
   /// 桌面滚轮翻卡的累计位移阈值（逻辑像素）：一格滚轮就能翻一张，
@@ -334,33 +333,53 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
   }
 
   Widget _skeleton(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    Widget box() => Container(
-      width: _placeholderWidth,
-      height: _placeholderWidth,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh,
-        borderRadius: M3EShapes.radiusExtraLarge,
-      ),
-    );
-    return SizedBox(
-      height: _placeholderWidth,
-      child: SkeletonPulse(
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.symmetric(horizontal: discoverGutterOf(context)),
-          children: [
-            box(),
-            const SizedBox(width: 10),
-            box(),
-            const SizedBox(width: 10),
-            box(),
-            const SizedBox(width: 10),
-            box(),
-          ],
-        ),
-      ),
+    final carouselTheme = M3ETheme.of(context).carouselTheme;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewport = constraints.maxWidth;
+        final container = reduced
+            ? EdgeInsets.zero
+            : carouselTheme.containerPaddingFor(M3ECarouselType.contained);
+        final trackMain = math.max(0.0, viewport - container.horizontal);
+        final itemPadding = reduced ? 0.0 : carouselTheme.itemGap;
+        final cardHeight = math.max(0.0, _carouselHeight - container.vertical);
+        final radius = carouselTheme.radiusFor(M3ECarouselType.contained);
+        final slots = reduced
+            ? <double>[trackMain]
+            : M3ECarouselLayout.clampWeights(
+                pattern: viewport >= carouselTheme.expandedBreakpoint
+                    ? const [4, 3, 2, 1]
+                    : const [5, 4, 1],
+                viewport: trackMain,
+                smallMin: carouselTheme.smallMinWidth,
+                smallMax: carouselTheme.smallMaxWidth,
+                largeMax: carouselTheme.largeMaxWidth,
+              ).map((slot) => slot.toDouble()).toList(growable: false);
+        final cardWidths = [
+          for (final slot in slots) math.max(0.0, slot - itemPadding),
+        ];
+        return SizedBox(
+          height: _carouselHeight,
+          child: SkeletonPulse(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.symmetric(horizontal: container.left),
+              children: [
+                for (var i = 0; i < cardWidths.length; i++) ...[
+                  if (i > 0) SizedBox(width: itemPadding),
+                  SkeletonBlock(
+                    width: cardWidths[i],
+                    height: cardHeight,
+                    radius: radius,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

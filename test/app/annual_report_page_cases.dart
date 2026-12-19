@@ -3,7 +3,9 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/data/molia_database.dart';
 import 'package:molia/data/play_statistics_repository.dart';
+import 'package:molia/domain/models/annual_report.dart';
 import 'package:molia/l10n/app_localizations.dart';
+import 'package:molia/pages/annual_report/annual_report_sections.dart';
 import 'package:molia/pages/annual_report_page.dart';
 import 'package:molia/providers/annual_report_provider.dart';
 import 'package:molia/providers/app_providers.dart';
@@ -247,5 +249,95 @@ void main() {
     expect(find.text('这一年还没有听歌记录'), findsOneWidget);
     expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
     expect(find.text('存成歌单'), findsNothing);
+  });
+
+  testWidgets('极窄内容宽 + 200% 字号：年度汇总与平台分布不溢出', (tester) async {
+    tester.view.physicalSize = const Size(222, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final report = AnnualReport(
+      year: 2026,
+      totalListenedMs: 3600000,
+      countablePlayCount: 12,
+      qualifiedPlayCount: 9,
+      uniqueTrackCount: 6,
+      uniqueArtistCount: 4,
+      topTracks: const [],
+      topArtists: const [],
+      topAlbums: const [],
+      platforms: const [
+        AnnualPlatformShare(
+          sourceKey: 'wy',
+          listenedMs: 2400000,
+          playCount: 6,
+          share: 0.67,
+        ),
+        AnnualPlatformShare(
+          sourceKey: 'kw',
+          listenedMs: 1200000,
+          playCount: 3,
+          share: 0.33,
+        ),
+      ],
+      monthlyListenedMs: const [0, 0, 0, 3600000, 0, 0, 0, 0, 0, 0, 0, 0],
+      streak: AnnualListeningStreak.none,
+      firstPlay: null,
+      lastPlay: null,
+      coverageStart: null,
+      coverageEnd: null,
+      notice: AnnualReportNotice.none,
+      asOfToday: true,
+    );
+    final scope = ProviderTestScope();
+    await tester.pumpWidget(
+      scope.wrap(
+        M3EMaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: const [Locale('zh')],
+          data: M3EThemeData.fromMaterial(ThemeData.light()),
+          theme: ThemeData.light(),
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      AnnualReportHero(
+                        l10n: AppLocalizations.of(context)!,
+                        report: report,
+                      ),
+                      const SizedBox(height: 20),
+                      AnnualReportNumbers(
+                        l10n: AppLocalizations.of(context)!,
+                        report: report,
+                        wide: false,
+                      ),
+                      const SizedBox(height: 24),
+                      AnnualReportPlatforms(
+                        l10n: AppLocalizations.of(context)!,
+                        report: report,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('平台分布'), findsOneWidget);
+    expect(find.text('截至今天'), findsOneWidget);
   });
 }

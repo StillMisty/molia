@@ -5,6 +5,7 @@
 /// AI 推荐与发现详情页早先共用同一份 [SkeletonPulse]，这里把占位块也收进来。
 library;
 
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/m3e_context.dart';
@@ -66,17 +67,18 @@ class _SkeletonPulseBuilderState extends State<_SkeletonPulseBuilder>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: M3EMotion.extraLong3,
     );
     _opacity = Tween<double>(
       begin: 0.5,
       end: 1,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
+    ).animate(CurvedAnimation(parent: _controller, curve: M3EMotion.standard));
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _controller.duration = effectDurationOf(context, M3EMotion.extraLong3);
     if (reduceMotionOf(context)) {
       _controller.stop();
       _controller.value = 1;
@@ -105,7 +107,7 @@ class SkeletonBlock extends StatelessWidget {
     required this.height,
     this.width,
     this.widthFactor,
-    this.radius = 8,
+    this.radius = M3EShapes.small,
   });
 
   /// 块高。文字行占位传 `scaledLineHeightOf` 的结果，随系统字号增长。
@@ -117,7 +119,8 @@ class SkeletonBlock extends StatelessWidget {
   /// 相对可用宽的占比（左对齐）。
   final double? widthFactor;
 
-  /// 圆角；封面类占位通常给 10，文字行保持默认 8。
+  /// 圆角；封面类占位给 [M3EShapes.medium]（12），文字行保持默认
+  /// [M3EShapes.small]（8）。
   final double radius;
 
   @override
@@ -170,7 +173,11 @@ class SkeletonRow extends StatelessWidget {
       padding: EdgeInsets.only(bottom: gap),
       child: Row(
         children: [
-          SkeletonBlock(width: coverSize, height: coverSize, radius: 10),
+          SkeletonBlock(
+            width: coverSize,
+            height: coverSize,
+            radius: M3EShapes.medium,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -220,7 +227,11 @@ class SkeletonGridTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SkeletonBlock(width: coverSize, height: coverSize, radius: 10),
+          SkeletonBlock(
+            width: coverSize,
+            height: coverSize,
+            radius: M3EShapes.medium,
+          ),
           const SizedBox(height: 8),
           // 与真实卡片同高：标题占两行、副标题一行，加载完成后文字基线不跳。
           SkeletonBlock(height: titleLine * 2, widthFactor: 0.8),

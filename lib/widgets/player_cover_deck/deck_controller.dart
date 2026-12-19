@@ -61,22 +61,22 @@ class DeckController implements CoverSwapHost {
     )..value = 1.0;
 
     _sourceNeighborFade = AnimationController(
-      duration: _reconcileFadeDuration,
+      duration: M3EMotion.short4,
       vsync: vsync,
       value: 1.0,
     );
     _reconcileCorrection = AnimationController(
-      duration: _reconcileCorrectionDuration,
+      duration: M3EMotion.medium1,
       vsync: vsync,
       value: 1.0,
     );
     _slotIdentityFade = AnimationController(
-      duration: _slotIdentityFadeDuration,
+      duration: M3EMotion.short4,
       vsync: vsync,
       value: 1.0,
     );
     _artworkRefreshFade = AnimationController(
-      duration: _artworkRefreshFadeDuration,
+      duration: M3EMotion.medium1,
       vsync: vsync,
       value: 1.0,
     );
@@ -133,24 +133,20 @@ class DeckController implements CoverSwapHost {
   /// 离散视觉变化（中心换图 / 槽位身份淡换撤销 / 校正结束）：入口组件 setState。
   final VoidCallback onVisualsChanged;
 
-  /// 拖动对账落位后源侧新身份的纯透明度淡入时长。
-  static const Duration _reconcileFadeDuration = Duration(milliseconds: 180);
-
-  /// 对账校正时长：到位曲目与预览目标不一致时，中心封面原位交叉淡化校正。
-  static const Duration _reconcileCorrectionDuration = Duration(
-    milliseconds: 220,
-  );
-
-  /// 空闲期槽位身份交叉淡化时长（原位、纯透明度）。
-  static const Duration _slotIdentityFadeDuration = Duration(milliseconds: 180);
-
-  /// 中心封面同 id 换图（音源补图）交叉淡化时长。
-  static const Duration _artworkRefreshFadeDuration = Duration(
-    milliseconds: 250,
-  );
-
   /// 封面按压反馈：按下缩放比例；进/出走 M3E 按压弹簧（见控制器注释）。
   static const double _pressScale = 0.96;
+
+  /// 把 effects 时长按宿主 context 的字号 / 减弱动效策略折算：
+  /// [effectDurationOf] 在减弱动效下返回零时长，动画直接落位。
+  ///
+  /// 在控制器创建后再由入口组件于 `didChangeDependencies` 注入（控制器
+  /// 自身不持有 BuildContext；首帧前各控制器先用 M3E 原始时长占位）。
+  void updateEffectDurationResolver(Duration Function(Duration) resolve) {
+    _sourceNeighborFade.duration = resolve(M3EMotion.short4);
+    _reconcileCorrection.duration = resolve(M3EMotion.medium1);
+    _slotIdentityFade.duration = resolve(M3EMotion.short4);
+    _artworkRefreshFade.duration = resolve(M3EMotion.medium1);
+  }
 
   /// 拖动方向反转的判定阈值（进度域）：超过它才把手势视为回拖。
   ///
@@ -757,16 +753,16 @@ class DeckController implements CoverSwapHost {
       handoffTails: _handoffs.tails,
       leftOutgoing: _visuals.leftSlotOutgoing,
       rightOutgoing: _visuals.rightSlotOutgoing,
-      sourceFade: Curves.easeOut.transform(
+      sourceFade: M3EMotion.emphasizedDecelerate.transform(
         _sourceNeighborFade.value.clamp(0.0, 1.0),
       ),
-      identityFade: Curves.easeOut.transform(
+      identityFade: M3EMotion.emphasizedDecelerate.transform(
         _visuals.slotIdentityValue.clamp(0.0, 1.0),
       ),
-      artworkFade: Curves.easeOut.transform(
+      artworkFade: M3EMotion.emphasizedDecelerate.transform(
         _visuals.artworkRefreshValue.clamp(0.0, 1.0),
       ),
-      correctionFade: Curves.easeOut.transform(
+      correctionFade: M3EMotion.emphasizedDecelerate.transform(
         _reconcileCorrection.value.clamp(0.0, 1.0),
       ),
       sideTransitioning:

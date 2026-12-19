@@ -11,13 +11,14 @@
 ///
 /// 两条不变量在这里是代数关系，不靠注释约定：
 /// - 描边透明度 = 描边宽度（顶栏端 0 = 无描边，播放页端 1 = 1px）；
-/// - 图片裁剪半径 = 外圆角 − 描边宽度（顶栏端 8，播放页端 17），
+/// - 图片裁剪半径 = 外圆角 − 描边宽度（顶栏端 8，播放页端 19），
 ///   因此飞行中图片边缘恰好等于描边带内缘：既不留缝，也不探入带内。
 library;
 
 import 'dart:ui' show lerpDouble;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/track.dart';
@@ -78,13 +79,13 @@ class CoverAppearance {
 
   /// 顶栏端（40×40 封面真身：r8、无描边阴影）。
   static const CoverAppearance bar = CoverAppearance(
-    radius: 8,
+    radius: M3EShapes.small,
     iconSize: barCoverFallbackIconSize,
   );
 
-  /// 播放页端（cover deck 封面真身：r18 + 1px 描边 + 柔和阴影）。
+  /// 播放页端（cover deck 封面真身：r20 + 1px 描边 + 柔和阴影）。
   static const CoverAppearance page = CoverAppearance(
-    radius: 18,
+    radius: M3EShapes.largeIncreased,
     stroke: 1,
     shadow: 1,
   );

@@ -63,7 +63,7 @@ class AnnualReportEntryCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: context.typeScale.bodySmall.copyWith(
                     color: prominent
-                        ? scheme.onPrimaryContainer.withValues(alpha: 0.82)
+                        ? scheme.onPrimaryContainer
                         : scheme.onSurfaceVariant,
                   ),
                 ),

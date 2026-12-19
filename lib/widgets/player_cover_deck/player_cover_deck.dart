@@ -167,9 +167,13 @@ class _PlayerCoverDeckState extends ConsumerState<PlayerCoverDeck>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // effects 时长统一经 motion_policy 折算（减弱动效零时长直接落位）。
+    _controller.updateEffectDurationResolver(
+      (duration) => effectDurationOf(context, duration),
+    );
     // 快照监听：切歌检测完全由通知驱动（build 期间不判定切歌）。
     _bindPlaybackIfNeeded();
-    // 自定义封面索引变化：同 id 换图走既有 250ms 中心淡化。
+    // 自定义封面索引变化：同 id 换图走既有中心淡化（medium1）。
     _bindCoversIfNeeded();
     // 页面可见性（tab 切换）：任一方向翻转都立即落位。
     _syncTickerMode();
@@ -185,7 +189,7 @@ class _PlayerCoverDeckState extends ConsumerState<PlayerCoverDeck>
     // provider 可能被替换：父级重建时重新检查订阅（此时 widget.displayTrack
     // 已来自新快照）。
     _bindPlaybackIfNeeded();
-    // 中心封面同 id、URL 更新（音源补图）：250ms 交叉淡化换图，不播切歌动画。
+    // 中心封面同 id、URL 更新（音源补图）：medium1 交叉淡化换图，不播切歌动画。
     _controller.syncCenterArtwork(widget.displayTrack);
   }
 

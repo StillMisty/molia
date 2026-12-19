@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../theme/m3e_context.dart';
+import 'settings_tiles.dart';
 
 /// 缓存策略数值的显示：整 GB 显示为 GB（1024 → 1 GB），其余 MB。
 String cachePolicySizeLabel(AppLocalizations l10n, int value) {
@@ -46,7 +47,7 @@ Future<int?> showCachePolicyValueDialog(
         return M3EDialog(
           title: title,
           content: SizedBox(
-            width: 320,
+            width: settingsDialogWidth(context),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,

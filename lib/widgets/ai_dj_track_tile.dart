@@ -142,10 +142,9 @@ class AiDjTrackTile extends ConsumerWidget {
                         track.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: context.typeScale.bodyLarge.copyWith(
+                        style: context.typeScale.titleSmall.copyWith(
                           // 强调色只给「正在播放」这一状态。
                           color: isCurrent ? scheme.primary : scheme.onSurface,
-                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),

@@ -281,9 +281,10 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
             onPressed: () => navigator.pop(false),
             child: Text(l10n.cancel),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             onPressed: () => navigator.pop(true),
-            child: Text(l10n.delete),
+            label: l10n.delete,
           ),
         ],
       ),
@@ -331,9 +332,10 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
             onPressed: () => navigator.pop(false),
             child: Text(l10n.cancel),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             onPressed: () => navigator.pop(true),
-            child: Text(l10n.delete),
+            label: l10n.delete,
           ),
         ],
       ),
@@ -366,9 +368,10 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
             onPressed: () => navigator.pop(false),
             child: Text(l10n.cancel),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             onPressed: () => navigator.pop(true),
-            child: Text(l10n.delete),
+            label: l10n.delete,
           ),
         ],
       ),
@@ -471,8 +474,11 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
     final selected = _selectedQualityFor(data);
     final state = data?.audioState ?? LocalPartState.none;
     final downloaded = state == LocalPartState.downloaded;
+    final loading = data == null;
     final supported = downloads != null && downloads.supported;
     final active = task?.isActive ?? false;
+    final scheme = Theme.of(context).colorScheme;
+    final type = context.typeScale;
     return [
       SettingsSectionCard(
         title: l10n.downloadAudioSection,
@@ -483,33 +489,67 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
             : null,
         children: [
           for (final quality in qualities)
-            M3EListItem(
-              key: Key('localDataQuality_$quality'),
-              leading: Icon(
-                quality == selected
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_unchecked_rounded,
+            MergeSemantics(
+              child: Semantics(
+                selected: quality == selected,
+                child: SettingsTileRow(
+                  key: Key('localDataQuality_$quality'),
+                  icon: null,
+                  title: sourceQualityLabel(l10n, quality),
+                  subtitle: '',
+                  selected: quality == selected,
+                  enabled: !downloaded,
+                  onPressed: downloaded
+                      ? null
+                      : () => setState(() => _quality = quality),
+                  trailing:
+                      (data?.cachedQualities.contains(quality) ?? false) ||
+                          quality == selected
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (data?.cachedQualities.contains(quality) ??
+                                false)
+                              Text(
+                                l10n.downloadQualityCached,
+                                style: type.labelSmall.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            if ((data?.cachedQualities.contains(quality) ??
+                                    false) &&
+                                quality == selected)
+                              const SizedBox(width: 6),
+                            if (quality == selected)
+                              Icon(
+                                Icons.check_rounded,
+                                size: kSettingsTileActionSize,
+                                color: scheme.primary,
+                              ),
+                          ],
+                        )
+                      : null,
+                ),
               ),
-              headline: sourceQualityLabel(l10n, quality),
-              trailingText: (data?.cachedQualities.contains(quality) ?? false)
-                  ? l10n.downloadQualityCached
-                  : null,
-              selected: quality == selected,
-              enabled: !downloaded,
-              onTap: downloaded
-                  ? null
-                  : () => setState(() => _quality = quality),
             ),
           SettingsInfoTile(
             key: const Key('localDataAudioStatus'),
-            icon: switch (state) {
-              LocalPartState.downloaded => Icons.download_done_rounded,
-              LocalPartState.cached => Icons.offline_pin_rounded,
-              LocalPartState.none =>
-                active ? Icons.downloading_rounded : Icons.download_rounded,
-            },
-            title: localPartStateLabel(l10n, state),
-            subtitle: _audioSubtitle(l10n, data, task, audioEnabled),
+            icon: loading
+                ? Icons.hourglass_top_rounded
+                : switch (state) {
+                    LocalPartState.downloaded => Icons.download_done_rounded,
+                    LocalPartState.cached => Icons.offline_pin_rounded,
+                    LocalPartState.none =>
+                      active
+                          ? Icons.downloading_rounded
+                          : Icons.download_rounded,
+                  },
+            title: loading
+                ? l10n.cacheUsageComputing
+                : localPartStateLabel(l10n, state),
+            subtitle: loading
+                ? ''
+                : _audioSubtitle(l10n, data, task, audioEnabled),
           ),
           ..._buildAudioActions(l10n, data, task, supported),
         ],
@@ -616,7 +656,9 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
         icon: Icons.download_rounded,
         title: cached ? l10n.localDataTransferToFolder : l10n.downloadAction,
         subtitle: '',
-        onTap: !supported || _busy ? null : () => unawaited(_downloadAudio()),
+        onTap: data == null || !supported || _busy
+            ? null
+            : () => unawaited(_downloadAudio()),
       ),
     ];
   }
@@ -639,6 +681,7 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
         lyrics: false,
       ),
     ];
+    final loading = data == null;
     return SettingsSectionCard(
       title: l10n.downloadExtrasSection,
       children: [
@@ -647,16 +690,19 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
             key: part.key,
             icon: part.icon,
             title: part.title,
-            subtitle: switch (part.state) {
-              LocalPartState.downloaded => l10n.downloadStatusDownloaded,
-              LocalPartState.cached => l10n.localDataTransferHint,
-              LocalPartState.none =>
-                downloads == null
-                    ? l10n.downloadStatusNotDownloaded
-                    : l10n.downloadAction,
-            },
+            subtitle: loading
+                ? l10n.cacheUsageComputing
+                : switch (part.state) {
+                    LocalPartState.downloaded => l10n.downloadStatusDownloaded,
+                    LocalPartState.cached => l10n.localDataTransferHint,
+                    LocalPartState.none =>
+                      downloads == null
+                          ? l10n.downloadStatusNotDownloaded
+                          : l10n.downloadAction,
+                  },
             onTap:
-                part.state == LocalPartState.downloaded ||
+                loading ||
+                    part.state == LocalPartState.downloaded ||
                     downloads == null ||
                     _busy
                 ? null
@@ -673,13 +719,30 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
   ) {
     return SettingsSectionCard(
       title: l10n.localDataCacheSection,
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (data != null && !data.hasAnyCache) ...[
+            SettingsSectionHint(text: l10n.trackCacheEmpty),
+            const SizedBox(height: kSettingsSmallSpacing),
+          ],
+          M3EButton.icon(
+            style: M3EButtonStyle.tonal,
+            onPressed: data == null || _busy || !data.hasAnyCache
+                ? null
+                : _clearAllCache,
+            icon: const Icon(Icons.delete_sweep_rounded),
+            label: Text(l10n.trackCacheClearAll),
+          ),
+        ],
+      ),
       children: [
         for (final part in _cacheParts)
-          M3EListItem(
+          SettingsInfoTile(
             key: Key('localDataCache_${part.name}'),
-            leading: Icon(_cachePartIcon(part)),
-            headline: localDataPartLabel(l10n, part),
-            supportingText: data == null
+            icon: _cachePartIcon(part),
+            title: localDataPartLabel(l10n, part),
+            subtitle: data == null
                 ? l10n.cacheUsageComputing
                 : _cachePartSubtitle(l10n, part, data, audioEnabled),
             trailing: M3EIconButton(
@@ -692,27 +755,6 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
                   : () => unawaited(_clearCache(part)),
             ),
           ),
-        if (data != null && !data.hasAnyCache)
-          Padding(
-            padding: const EdgeInsets.only(top: kSettingsSectionSpacing / 2),
-            child: Text(
-              l10n.trackCacheEmpty,
-              style: context.typeScale.bodySmall.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.only(top: kSettingsSectionSpacing / 2),
-          child: M3EButton.icon(
-            style: M3EButtonStyle.tonal,
-            onPressed: data == null || _busy || !data.hasAnyCache
-                ? null
-                : _clearAllCache,
-            icon: const Icon(Icons.delete_sweep_rounded),
-            label: Text(l10n.trackCacheClearAll),
-          ),
-        ),
       ],
     );
   }

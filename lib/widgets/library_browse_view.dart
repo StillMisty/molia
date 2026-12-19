@@ -412,7 +412,7 @@ class _LibraryBrowseViewState extends State<LibraryBrowseView> {
                     final row = rows[index];
                     final favorite = widget.isFavorite(row.track);
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
+                      padding: EdgeInsets.only(bottom: TrackRow.gapOf(context)),
                       child: CollectionTrackRow(
                         row: TrackRowModel(
                           title: row.track.title,
@@ -426,7 +426,7 @@ class _LibraryBrowseViewState extends State<LibraryBrowseView> {
                           ),
                           selected: _selectedTracks.contains(row.track.key),
                         ),
-                        position: M3ECardPosition.single,
+                        position: calculateCardPosition(index, rows.length),
                         trailing: row.versionCount > 1
                             ? M3EButton.text(
                                 key: ValueKey('versions-${row.track.key}'),

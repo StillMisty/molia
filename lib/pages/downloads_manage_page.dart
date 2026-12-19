@@ -36,6 +36,7 @@ import '../widgets/labels/download_failure_label.dart';
 import '../widgets/labels/download_task_label.dart';
 import '../widgets/labels/source_quality_label.dart';
 import '../widgets/download_data_saver_guard.dart';
+import '../widgets/icon_swap.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 
@@ -274,11 +275,9 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
               for (final task in [...running, ...visibleQueued])
                 _taskTile(l10n, manager, task),
               if (queued.length > _maxQueuedRows)
-                SettingsNavTile(
+                SettingsTileRow(
                   key: const Key('downloadsWaitingToggle'),
-                  icon: _showAllQueued
-                      ? Icons.expand_less_rounded
-                      : Icons.expand_more_rounded,
+                  icon: Icons.schedule_rounded,
                   // 收起态说「还有 N 首」；展开后总数已经全部铺在列表中，
                   // 标题改成「等待中 N 首」，不再重复「还有」的暗示。
                   title: _showAllQueued
@@ -287,7 +286,18 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
                   subtitle: _showAllQueued
                       ? l10n.downloadsWaitingCollapse
                       : l10n.downloadsWaitingShowAll,
-                  onTap: () => setState(() => _showAllQueued = !_showAllQueued),
+                  onPressed: () =>
+                      setState(() => _showAllQueued = !_showAllQueued),
+                  trailing: IconSwap<bool>(
+                    value: _showAllQueued,
+                    builder: (context, expanded) => Icon(
+                      expanded
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: kSettingsTileActionSize,
+                      color: M3ETheme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
             ],
           ],
@@ -384,6 +394,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
         return SettingsInfoTile(
           key: Key('downloadsFailed_${task.key}'),
           icon: Icons.error_outline_rounded,
+          tone: SettingsInfoTone.error,
           title: task.track.title,
           subtitle: reason,
           trailing: Row(

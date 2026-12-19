@@ -8,6 +8,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../theme/m3e_context.dart';
 import '../../theme/motion_policy.dart';
 import 'lyrics_models.dart';
 
@@ -31,9 +32,8 @@ class LyricsLoadingState extends StatelessWidget {
           const SizedBox(height: 16),
           Text(
             message,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
+            textAlign: TextAlign.center,
+            style: context.typeScale.titleSmall.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
@@ -57,9 +57,7 @@ class LyricsEmptyState extends StatelessWidget {
         child: Text(
           message,
           textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
+          style: context.typeScale.titleSmall.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),

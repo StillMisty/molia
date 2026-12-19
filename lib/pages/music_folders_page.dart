@@ -39,7 +39,10 @@ class MusicFoldersPage extends ConsumerWidget {
       title: l10n.musicFoldersTitle,
       children: [
         SettingsSectionCard(
-          title: l10n.musicFoldersTitle,
+          // 页面顶栏已是「音乐文件夹」，卡内不再重复标题。
+          footer: defaultTargetPlatform == TargetPlatform.android
+              ? SettingsSectionHint(text: l10n.musicFoldersAndroidNote)
+              : null,
           children: [
             SettingsNavTile(
               key: const Key('musicFoldersAdd'),
@@ -70,8 +73,6 @@ class MusicFoldersPage extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (defaultTargetPlatform == TargetPlatform.android)
-              SettingsSectionHint(text: l10n.musicFoldersAndroidNote),
           ],
         ),
         if (folders.isEmpty)

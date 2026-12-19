@@ -236,6 +236,9 @@ class QueueDisplay extends ConsumerWidget {
                       mode: queueState.mode,
                     ),
                     textAlign: TextAlign.center,
+                    style: context.typeScale.bodyMedium.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),

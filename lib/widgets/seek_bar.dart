@@ -77,15 +77,13 @@ class SeekBar extends StatelessWidget {
   final bool wavy;
 
   /// tabular figures：等宽数字避免每秒文本宽度变化把滑杆左右推挤。
-  TextStyle? _labelStyle(BuildContext context, {required bool faint}) {
-    final TextStyle base = context.typeScale.labelSmall.copyWith(
+  ///
+  /// 时间读数直接使用主题文字色（不带额外透明度）：当前值 `onSurface`、
+  /// 总时长 `onSurfaceVariant`，既保留层次又保证对比度。
+  TextStyle _labelStyle(BuildContext context, {required Color color}) {
+    return context.typeScale.labelMedium.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
-    );
-    if (!faint) return base;
-    // 读数不该与滑杆抢注意力：比默认 labelSmall 更淡一档。
-    return base.copyWith(
-      color: Theme.of(context).colorScheme.onSurfaceVariant
-          .withValues(alpha: 0.6),
+      color: color,
     );
   }
 
@@ -101,9 +99,18 @@ class SeekBar extends StatelessWidget {
     String current,
     String total,
   ) {
-    final bool faint = timeLabels == SeekTimeLabels.below;
-    final TextStyle? style = _labelStyle(context, faint: faint);
-    Widget slot(String text, TextAlign align) => SizedBox(
+    final scheme = Theme.of(context).colorScheme;
+    final TextStyle currentStyle = _labelStyle(
+      context,
+      color: scheme.onSurface,
+    );
+    final TextStyle totalStyle = _labelStyle(
+      context,
+      color: timeLabels == SeekTimeLabels.below
+          ? scheme.onSurfaceVariant
+          : scheme.onSurface,
+    );
+    Widget slot(String text, TextAlign align, TextStyle style) => SizedBox(
       width: _labelSlotWidth,
       child: Text(text, style: style, maxLines: 1, textAlign: align),
     );
@@ -112,9 +119,9 @@ class SeekBar extends StatelessWidget {
     if (timeLabels == SeekTimeLabels.inline) {
       return Row(
         children: [
-          slot(current, TextAlign.start),
+          slot(current, TextAlign.start, currentStyle),
           Expanded(child: slider),
-          slot(total, TextAlign.end),
+          slot(total, TextAlign.end, totalStyle),
         ],
       );
     }
@@ -140,12 +147,12 @@ class SeekBar extends StatelessWidget {
                 children: [
                   Transform.translate(
                     offset: const Offset(-_labelSlotWidth / 2, 0),
-                    child: slot(current, TextAlign.center),
+                    child: slot(current, TextAlign.center, currentStyle),
                   ),
                   const Spacer(),
                   Transform.translate(
                     offset: const Offset(_labelSlotWidth / 2, 0),
-                    child: slot(total, TextAlign.center),
+                    child: slot(total, TextAlign.center, totalStyle),
                   ),
                 ],
               ),

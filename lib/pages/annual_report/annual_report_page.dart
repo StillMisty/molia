@@ -22,6 +22,7 @@ import '../../providers/app_providers.dart';
 import '../../services/notification_service.dart';
 import '../../theme/m3e_context.dart';
 import '../../widgets/clamped_menu.dart';
+import '../../widgets/detail_page/detail_page_chrome.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/settings/settings_subpage.dart';
 import 'annual_report_poster.dart';
@@ -158,20 +159,10 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
       return const Center(child: M3ELoadingIndicator());
     }
     if (provider.hasError && !provider.hasLoaded) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline_rounded, size: 40),
-            const SizedBox(height: 12),
-            Text(l10n.annualReportLoadFailed),
-            const SizedBox(height: 12),
-            M3EButton.filled(
-              onPressed: () => unawaited(provider.refresh()),
-              child: Text(l10n.retry),
-            ),
-          ],
-        ),
+      return DetailPageFailure(
+        message: l10n.annualReportLoadFailed,
+        retryLabel: l10n.retry,
+        onRetry: () => unawaited(provider.refresh()),
       );
     }
     final report = provider.report;

@@ -14,7 +14,8 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../theme/m3e_context.dart';
-import '../theme/motion_policy.dart';
+import '../domain/models/source.dart' show SourceKind;
+import '../widgets/cross_fade_swap.dart';
 import '../widgets/labels/source_quality_label.dart';
 import '../widgets/settings/settings_tiles.dart';
 
@@ -102,15 +103,10 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
                 ),
                 const SizedBox(height: 8),
                 Expanded(
-                  // 每一步用同一根淡入（key 变化即重跑）；减弱动效时零时长硬切。
-                  // 不用 AnimatedSwitcher：它是图标切换的专用件（架构约定）。
-                  child: TweenAnimationBuilder<double>(
-                    key: ValueKey<int>(_step),
-                    tween: Tween<double>(begin: 0, end: 1),
-                    duration: effectDurationOf(context, M3EMotion.short3),
-                    curve: M3EMotion.emphasizedDecelerate,
-                    builder: (context, opacity, child) =>
-                        Opacity(opacity: opacity, child: child),
+                  // 步骤内容换身份统一走共享 CrossFadeSwap（effects 时长 +
+                  // 减弱动效零时长硬切），不手写动画控制器。
+                  child: CrossFadeSwap(
+                    value: _step,
                     child: SingleChildScrollView(
                       child: _buildStep(context, ref, l10n, _step),
                     ),
@@ -232,30 +228,33 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
             ),
           )
         else
-          for (final channel in channels)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      channel.displayName,
-                      style: context.typeScale.bodyLarge,
-                    ),
+          SettingsSectionCard(
+            children: [
+              for (final channel in channels)
+                SettingsSwitchTile(
+                  switchKey: ValueKey<String>(
+                    'onboardingChannel-${channel.key}',
                   ),
-                  M3ESwitch(
-                    key: ValueKey<String>('onboardingChannel-${channel.key}'),
-                    value: channel.enabled,
-                    onChanged: (value) => unawaited(
-                      controller.setChannelEnabled(channel.key, value),
-                    ),
+                  icon: _channelIcon(channel.kind),
+                  title: channel.displayName,
+                  subtitle: '',
+                  value: channel.enabled,
+                  onChanged: (value) => unawaited(
+                    controller.setChannelEnabled(channel.key, value),
                   ),
-                ],
-              ),
-            ),
+                ),
+            ],
+          ),
       ],
     );
   }
+
+  static IconData _channelIcon(SourceKind kind) => switch (kind) {
+    SourceKind.lx => Icons.code_rounded,
+    SourceKind.anyListen => Icons.cloud_rounded,
+    SourceKind.local => Icons.folder_rounded,
+    SourceKind.builtin => Icons.radio_rounded,
+  };
 
   Widget _qualityStep(
     BuildContext context,
@@ -265,7 +264,6 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     final sources = ref.watch(sourcesProvider);
     final controller = ref.read(sourcesControllerProvider);
     final dataSaver = ref.watch(maybeDataSaverServiceProvider);
-    final scheme = Theme.of(context).colorScheme;
     final quality = sources.preferredQuality;
     final options = sources.qualityOptions;
     return Column(
@@ -295,39 +293,18 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
         ),
         if (dataSaver != null) ...[
           const SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l10n.onboardingDataSaver,
-                      style: context.typeScale.bodyLarge,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      l10n.onboardingDataSaverHint,
-                      style: context.typeScale.bodySmall.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              M3ESwitch(
-                key: const Key('onboardingDataSaver'),
-                value: dataSaver.enabled,
-                onChanged: (value) {
-                  final controller = ref.read(
-                    dataSaverServiceControllerProvider,
-                  );
-                  if (controller != null) {
-                    unawaited(controller.setEnabled(value));
-                  }
-                },
-              ),
-            ],
+          SettingsSwitchTile(
+            switchKey: const Key('onboardingDataSaver'),
+            icon: Icons.data_saver_on_rounded,
+            title: l10n.onboardingDataSaver,
+            subtitle: l10n.onboardingDataSaverHint,
+            value: dataSaver.enabled,
+            onChanged: (value) {
+              final controller = ref.read(dataSaverServiceControllerProvider);
+              if (controller != null) {
+                unawaited(controller.setEnabled(value));
+              }
+            },
           ),
         ],
       ],

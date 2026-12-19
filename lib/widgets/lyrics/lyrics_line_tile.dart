@@ -6,8 +6,9 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/lyric_line.dart';
-import '../lyric_karaoke_text.dart';
 import '../../services/lyrics_display/lyric_timing_policy.dart';
+import '../../theme/m3e_context.dart';
+import '../lyric_karaoke_text.dart';
 import 'lyrics_controls.dart';
 import 'lyrics_layout_metrics.dart';
 import 'lyrics_models.dart';
@@ -77,11 +78,28 @@ class LyricsLineTile extends StatelessWidget {
       LyricsLineRole.current => theme.colorScheme.primary,
     };
     final double lyricFontSize = metrics.fontSize;
+    // 主行按 M3E 字阶取样式：宽版式 headlineSmall(24/32)，其余用
+    // titleLarge(22/28) 再按紧凑档字号等比缩放；当前行走 emphasized 字阶
+    // 的档位 / 字重，保留「高亮行更重」的两级对照与 primary 颜色契约。
+    final bool wideScale = lyricFontSize >= 24;
+    final TextStyle roleStyle = isCurrentLine
+        ? (wideScale
+              ? context.emphasizedTypeScale.headlineSmall
+              : context.emphasizedTypeScale.titleLarge)
+        : (wideScale
+              ? context.typeScale.headlineSmall
+              : context.typeScale.titleLarge);
+    final TextStyle lineStyle = roleStyle.copyWith(
+      fontSize: lyricFontSize,
+      height: metrics.height,
+      color: baseTextColor,
+    );
     // 扩展行样式：字号对齐桌面歌词规格（主字号 × 0.8），颜色保持行角色
-    // 契约的次要文本，不参与 primary 强调。
-    final TextStyle extendedLineStyle = TextStyle(
+    // 契约的次要文本，不参与 primary 强调；行高沿用主行字阶比例。
+    final TextStyle extendedLineStyle = context.typeScale.bodyMedium.copyWith(
       fontSize: lyricFontSize * 0.8,
       fontWeight: FontWeight.w500,
+      height: metrics.height,
       color: theme.colorScheme.onSurfaceVariant,
     );
     // 逐字渲染：仅当前行 + 有词时间轴 + 非复制模式；已唱/未唱用
@@ -109,14 +127,7 @@ class LyricsLineTile extends StatelessWidget {
         child: AnimatedDefaultTextStyle(
           duration: effectDuration,
           curve: M3EMotion.emphasizedDecelerate,
-          style: DefaultTextStyle.of(context).style.copyWith(
-            fontSize: lyricFontSize,
-            // M3E 没有 w600 档：当前行 w700、其余 w500，
-            // 保留「高亮行更重」的两级对照（原来 w700/w600）。
-            fontWeight: isCurrentLine ? FontWeight.w700 : FontWeight.w500,
-            color: baseTextColor,
-            height: 1.1,
-          ),
+          style: DefaultTextStyle.of(context).style.merge(lineStyle),
           child: AnimatedOpacity(
             duration: effectDuration,
             curve: M3EMotion.emphasizedDecelerate,

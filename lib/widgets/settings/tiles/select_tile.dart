@@ -182,13 +182,12 @@ Future<void> showSettingsSelectDialog<T>(
                     selected: option.$1 == value,
                     child: SettingsTileRow(
                       key: ValueKey('settingsSelectOption-$index'),
-                      icon:
-                          icons?[option.$1] ??
-                          (option.$1 == value
-                              ? Icons.radio_button_checked_rounded
-                              : Icons.radio_button_unchecked_rounded),
+                      // 选项自带图标才显示行首图标；未配图标的选项只用选中
+                      // 行底色 + 行尾对勾，不再叠 radio + check 两套标识。
+                      icon: icons?[option.$1],
                       title: option.$2,
                       subtitle: '',
+                      selected: option.$1 == value,
                       enabled: optionEnabled?.call(option.$1) ?? true,
                       trailing: option.$1 == value
                           ? Icon(

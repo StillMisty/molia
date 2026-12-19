@@ -26,8 +26,8 @@ const double deckTakeoverTailFadeSpan = 0.45;
 /// [deckSideSlotScale] 一起缩放。
 ///
 /// 换场结束时，滑出卡是「主封面尺寸 × scale 0.78」，而稳态侧槽卡是
-/// 「侧槽尺寸 × scale 1」。若侧槽仍用页面端 r18/1px/24px 阴影，落位帧
-/// 圆角会从 18×0.78 跳到 18、描边从 0.78 跳到 1、阴影也突然变重；
+/// 「侧槽尺寸 × scale 1」。若侧槽仍用页面端 r20/1px/24px 阴影，落位帧
+/// 圆角会从 20×0.78 跳到 20、描边从 0.78 跳到 1、阴影也突然变重；
 /// 缩放过外观后两段视觉完全一致，交接无跳变。
 final CoverAppearance deckSideSlotAppearance = CoverAppearance(
   radius: CoverAppearance.page.radius * deckSideSlotScale,
@@ -124,16 +124,16 @@ class DeckArtworkFrame {
   final Track? leftOutgoing;
   final Track? rightOutgoing;
 
-  /// 对账落位后源侧身份的纯淡入进度（已 easeOut）。
+  /// 对账落位后源侧身份的纯淡入进度（已按 emphasizedDecelerate 缓动）。
   final double sourceFade;
 
-  /// 空闲槽位身份交叉淡化进度（已 easeOut）。
+  /// 空闲槽位身份交叉淡化进度（已按 emphasizedDecelerate 缓动）。
   final double identityFade;
 
-  /// 中心同 id 换图淡化进度（已 easeOut）。
+  /// 中心同 id 换图淡化进度（已按 emphasizedDecelerate 缓动）。
   final double artworkFade;
 
-  /// 对账校正交叉淡化进度（已 easeOut）。
+  /// 对账校正交叉淡化进度（已按 emphasizedDecelerate 缓动）。
   final double correctionFade;
 
   /// 邻位是否正在借用当前封面作过渡占位。

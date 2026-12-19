@@ -11,6 +11,7 @@ import '../theme/m3e_context.dart';
 import 'add_to_playlist_sheet.dart' show showPlaylistNameDialog;
 import 'clamped_menu.dart';
 import 'playlist_folder_dialog.dart';
+import 'settings/settings_tiles.dart';
 
 /// AppLocalizations 查找：测试等场景可能直接挂载弹层而不注册 delegate，
 /// 此时回退到简体中文（与收藏页 / 其它弹层同一约定）。
@@ -362,9 +363,10 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
             onPressed: () => Navigator.pop(context, false),
             child: Text(l10n.cancel),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.delete),
+            label: l10n.delete,
           ),
         ],
       ),
@@ -478,9 +480,10 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
             onPressed: () => Navigator.pop(context, false),
             child: Text(l10n.cancel),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.delete),
+            label: l10n.delete,
           ),
         ],
       ),

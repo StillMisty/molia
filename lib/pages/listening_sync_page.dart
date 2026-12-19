@@ -14,7 +14,7 @@ import '../domain/models/scrobble.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../services/scrobble/scrobble_service.dart';
-import '../theme/m3e_context.dart';
+import '../widgets/card_list_surface.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 
@@ -69,10 +69,9 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
             icon: Icons.sync_rounded,
             title: l10n.listeningSyncMaster,
             subtitle: l10n.listeningSyncMasterSubtitle,
+            enabled: !_busy,
             value: state.masterEnabled,
-            onChanged: _busy
-                ? (_) {}
-                : (value) => service.setMasterEnabled(value),
+            onChanged: (value) => service.setMasterEnabled(value),
           ),
         ],
       ),
@@ -130,22 +129,25 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
     required String text,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: kSettingsRowPadding,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: scheme.onSurfaceVariant),
-          const SizedBox(width: kSettingsSmallSpacing + 4),
-          Expanded(
-            child: Text(
-              text,
-              style: context.typeScale.bodyMedium.copyWith(
-                color: scheme.onSurface,
+    return Builder(
+      builder: (context) => CardListSurface(
+        position: SettingsRowPosition.of(context),
+        padding: kSettingsRowPadding,
+        onPressed: null,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: scheme.onSurfaceVariant),
+            const SizedBox(width: kSettingsSmallSpacing + 4),
+            Expanded(
+              child: Text(
+                text,
+                style: M3ETheme.of(context).typeScale.bodyMedium
+                    .copyWith(color: scheme.onSurface),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -168,7 +170,7 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
     final queued = state.queuedFor(target);
     final statusText = _statusText(l10n, state, target, status, queued);
     return SettingsSectionCard(
-      title: title,
+      // 卡片标题与行标题去重：卡片内首行已以服务名作标题。
       footer: Align(
         alignment: Alignment.centerLeft,
         child: M3EButton.text(
@@ -393,10 +395,11 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
                 Navigator.of(context, rootNavigator: true).pop(false),
             child: Text(l10n.listeningSyncCancel),
           ),
-          M3EButton.filled(
+          settingsDestructiveAction(
+            context,
             onPressed: () =>
                 Navigator.of(context, rootNavigator: true).pop(true),
-            child: Text(l10n.listeningSyncDisconnect),
+            label: l10n.listeningSyncDisconnect,
           ),
         ],
       ),
