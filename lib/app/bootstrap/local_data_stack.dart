@@ -98,23 +98,35 @@ Future<LocalDataStack> buildLocalDataStack({
   final lyricsCache = LyricsCache.appSupport();
   // 旧版把每首歌词写成一条 prefs 键；文件后端启用后这些键永远不会再读，
   // 却会随任意偏好变更被整文件重写（Windows 实测约 43 万字节）。启动时
-  // 一次性清掉；没有旧键时只是一次 getKeys 扫描。await 保证首次同步状态
-  // 写入前完成，避免又触发一轮 500KB 写放大。
+  // 一次性清掉；没有旧键时只是一次 getKeys 扫描。与其它偏好读取并行，
+  // 在首次同步状态写入前完成，避免又触发一轮 500KB 写放大。
   final lyricsPrefsWatch = Stopwatch()..start();
-  await lyricsCache.cleanupLegacyPreferences();
-  markStartupStep('sub.lyricsPrefsCleanup', lyricsPrefsWatch);
 
   // 省流模式（仅移动数据生效）：必须在解析/播放/封面链路创建前就绪，
   // 供取链回调、封面网关与播放 provider 共享同一实例。
-  // 下载设置（设备本地：保存位置 / 文件名格式 / 标签嵌入开关）与省流
-  // 互不依赖：两者并行初始化（纯 prefs 读，等待时间取最大值）。
+  // 下载设置（设备本地：保存位置 / 文件名格式 / 标签嵌入开关）、歌词旧
+  // prefs 清理与自定义封面索引互不依赖：并行读偏好，等待时间取最大值。
+  // 自定义封面只读索引（逐文件裁剪放到首帧后）。
   final dataSaverWatch = Stopwatch()..start();
   final dataSaver = DataSaverService();
   final downloadSettings = DownloadSettings();
   // 省流只读偏好、不探测网络：connectivity_plus 的探测与订阅由首帧后的
   // `startMonitoring` 启动（见 post_frame_init.dart）。
-  await (dataSaver.init(monitor: false), downloadSettings.init()).wait;
-  markStartupStep('sub.dataSaver/downloadSettings', dataSaverWatch);
+  final customCoversWatch = Stopwatch()..start();
+  final localCustomCovers = CustomCoverStore();
+  await (
+    lyricsCache.cleanupLegacyPreferences().whenComplete(
+      () => markStartupStep('sub.lyricsPrefsCleanup', lyricsPrefsWatch),
+    ),
+    (dataSaver.init(monitor: false), downloadSettings.init()).wait.whenComplete(
+      () => markStartupStep('sub.dataSaver/downloadSettings', dataSaverWatch),
+    ),
+    localCustomCovers
+        .load(pruneMissing: false)
+        .whenComplete(
+          () => markStartupStep('sub.customCovers.load', customCoversWatch),
+        ),
+  ).wait;
   // 缓存门面与封面缓存的唯一实例：组合根构造后显式注入 LyricsService /
   // DownloadService / LocalMediaLookup / AudioPredownloader / 播放链与 UI。
   // 缓存目录走 drift 仓库，不再有进程级单例或运行期回填。
@@ -149,12 +161,9 @@ Future<LocalDataStack> buildLocalDataStack({
   catalog.localFileProbe.attach(downloadStorage.fileExists);
 
   // 自定义封面（每曲 + 默认）：设备本地文件 + prefs 索引。启动只读索引 /
-  // 剔除丢失文件，不解码图片。这里构造本进程唯一实例，后续 UI 走 Provider，
-  // 下载 / 播放 / 同步 / 取色走构造参数。
-  final customCoversWatch = Stopwatch()..start();
-  final customCovers = CustomCoverStore();
-  await customCovers.load();
-  markStartupStep('sub.customCovers.load', customCoversWatch);
+  // 剔除丢失文件，不解码图片（索引读取已与上面的偏好读取并行完成；丢失
+  // 文件裁剪留给首帧后的 `pruneMissingFiles`）。这里构造本进程唯一实例。
+  final customCovers = localCustomCovers;
 
   // 歌词服务提前创建（见文件头：与下载服务互为依赖的构建顺序）。
   // 曲目原生取词经 SourceManager 统一路由：脚本 lyric action →

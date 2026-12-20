@@ -184,6 +184,30 @@ void main() {
     expect(again.trackCoverPath(id), isNull);
   });
 
+  test('load(pruneMissing: false) 只读索引；首帧后 pruneMissingFiles 补裁剪', () async {
+    const id = TrackId('kw', 'deferred-prune');
+    await store.setTrackCover(id, _bytes(7));
+    final path = store.trackCoverPath(id)!;
+    File(path).deleteSync();
+
+    final deferred = buildStore();
+    await deferred.load(pruneMissing: false);
+    expect(deferred.trackCoverPath(id), path, reason: '首帧前不逐文件查存在性，先按索引展示');
+
+    await deferred.pruneMissingFiles();
+    expect(deferred.trackCoverPath(id), isNull);
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString(CustomCoverStore.prefsKey),
+      isNot(contains('deferred-prune')),
+      reason: '裁剪后索引落盘',
+    );
+    // 幂等：再次裁剪不再改动 revision。
+    final revision = deferred.revision.value;
+    await deferred.pruneMissingFiles();
+    expect(deferred.revision.value, revision);
+  });
+
   test('换源跟随：复制到新曲目键，旧封面保留', () async {
     const oldTrack = Track(
       id: TrackId('wy', '1'),

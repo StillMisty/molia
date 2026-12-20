@@ -41,6 +41,14 @@ typedef PlatformBootstrap = ({
   PlaybackPowerPolicy powerPolicy,
   bool mobilePowerPolicy,
   NotificationService notifications,
+
+  /// 首帧已绘制信号（`markFirstFrame` 在首帧回调里完成）。
+  ///
+  /// 供不参与首帧内容、但需要在首帧后尽快启动的子系统做门控（例如 Android
+  /// 系统媒体会话的 Media3 服务激活）；后台无界面冷启动不会绘制首帧，相关
+  /// 路径仍按自身后台判定立即推进，不能只等这个 Future。
+  Future<void> firstFrame,
+  void Function() markFirstFrame,
 });
 
 /// 核心栈产物：目录 → 本地数据 / 资料库 → 播放 → 渠道 / 搜索 → 观察者初接线。

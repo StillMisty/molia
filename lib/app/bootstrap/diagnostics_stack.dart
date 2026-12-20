@@ -24,13 +24,15 @@ typedef DiagnosticsStack = ({
 /// 构造诊断核心并挂上 `package:logging` 的文件监听。
 ///
 /// 控制台 handler 不变；文件 sink 失败只影响落盘，不影响启动 / 播放。
-DiagnosticsStack buildDiagnosticsStack() {
+/// [startPaused] 为 true 时启动日志先缓存在内存队列，首帧回调里 `resume()`。
+DiagnosticsStack buildDiagnosticsStack({bool startPaused = false}) {
   final failures = FailureRingBuffer();
   final sink = RotatingFileLogSink(
     directory: () async {
       final data = await appDataDirectory();
       return Directory(p.join(data.path, 'logs'));
     },
+    startPaused: startPaused,
   );
   sink.attach(Logger.root.onRecord);
   final service = DiagnosticsService(failures: failures, logSink: sink);

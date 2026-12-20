@@ -348,13 +348,16 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     _sourceManager?.changes.addListener(_onSourceManagerChanged);
     _dataSaver?.changes.addListener(_onDataSaverChanged);
     _preferencesReady = () async {
-      if (_observer != null) await _observer.ready;
-      await _loadDefaultPlayMode();
-      // 手感必须先于恢复态装载：协调者生成恢复态本轮洗牌时要读智能随机
-      // 开关，晚加载会让「关闭」的用户仍拿到一轮加权顺序。
-      await _loadPlaybackFeel();
+      // 观察者初始读取、默认模式、手感、音量互不依赖：并行；手感必须先于
+      // 恢复态装载（协调者生成恢复态本轮洗牌时要读智能随机开关），观察者
+      // 先于恢复态（恢复态展示回调会更新观察者的「最后播放」字段）。
+      await Future.wait([
+        if (_observer != null) _observer.ready,
+        _loadDefaultPlayMode(),
+        _loadPlaybackFeel(),
+        _loadVolume(),
+      ]);
       await _loadPlaybackSession();
-      await _loadVolume();
     }();
     // 构造时同步一次快照（系统媒体会话可能在构造前已恢复曲目）。
     _handlePlaybackSnapshot();

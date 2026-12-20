@@ -9,7 +9,8 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, ValueListenable, defaultTargetPlatform;
 
 import '../../data/mapping/track_mapper.dart';
 import '../../data/playback/playback_engine.dart';
@@ -88,6 +89,7 @@ class LocalPlaybackChain {
     playWithOtherApps: playWithOtherApps,
     audioSession: audioSession,
     recentTrackIds: recentTrackIds,
+    deferAudioSessionUntilPlay: defaultTargetPlatform == TargetPlatform.android,
     cacheService: local.cacheService,
     // 下一首预载：起播后预热直链（命中取链缓存）+ 音频字节预取到缓存。
     nextTrackPreloader: NextTrackPreloader(

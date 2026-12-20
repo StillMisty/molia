@@ -31,31 +31,21 @@ class LyricsChannelHandler(
 
     private val appContext = context.applicationContext ?: context
     private val channel = MethodChannel(messenger, CHANNEL_NAME)
-    private val audioManager =
+    private val audioManager by lazy {
         appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val mainHandler = Handler(Looper.getMainLooper())
+    }
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     private var lastA2dp = false
     private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var controller: LyricsOverlayController? = null
     private var disposed = false
 
-    private val controller = LyricsOverlayHost.acquire(
-        context = appContext,
-        onAction = { action ->
-            invokeOnMain {
-                channel.invokeMethod("desktop.onAction", mapOf("action" to action))
-            }
-        },
-        onScreenState = { on ->
-            invokeOnMain {
-                channel.invokeMethod("desktop.onScreenState", mapOf("on" to on))
-            }
-        },
-    )
-
     init {
+        // 只挂轻量通道 dispatcher：悬浮窗 controller（读取自己的 SharedPreferences /
+        // WindowManager、注册音频设备回调）推迟到 Dart 首帧后第一次使用歌词通道时
+        // 再创建，不占启动主线程。
         channel.setMethodCallHandler(this)
-        registerAudioDeviceCallback()
     }
 
     /**
@@ -73,7 +63,32 @@ class LyricsChannelHandler(
             }
         }
         audioDeviceCallback = null
-        LyricsOverlayHost.release(controller)
+        controller?.let { LyricsOverlayHost.release(it) }
+        controller = null
+    }
+
+    private fun ensureController(): LyricsOverlayController {
+        controller?.let { return it }
+        val created = LyricsOverlayHost.acquire(
+            context = appContext,
+            onAction = { action ->
+                invokeOnMain {
+                    if (!disposed) {
+                        channel.invokeMethod("desktop.onAction", mapOf("action" to action))
+                    }
+                }
+            },
+            onScreenState = { on ->
+                invokeOnMain {
+                    if (!disposed) {
+                        channel.invokeMethod("desktop.onScreenState", mapOf("on" to on))
+                    }
+                }
+            },
+        )
+        controller = created
+        registerAudioDeviceCallback()
+        return created
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -82,8 +97,12 @@ class LyricsChannelHandler(
             return
         }
         try {
+            if (call.method == "desktop.isSupported") {
+                result.success(true)
+                return
+            }
+            val controller = ensureController()
             when (call.method) {
-                "desktop.isSupported" -> result.success(true)
                 "desktop.canDrawOverlays" -> result.success(controller.canDrawOverlays())
                 "desktop.openOverlayPermission" -> {
                     val intent = Intent(
@@ -142,6 +161,7 @@ class LyricsChannelHandler(
      */
     fun onResume() {
         if (disposed) return
+        val controller = controller ?: return
         val granted = controller.canDrawOverlays()
         if (!granted && controller.isShown()) {
             controller.hide()

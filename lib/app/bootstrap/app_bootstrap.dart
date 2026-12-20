@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/onboarding_store.dart';
+import '../../services/playback_session_store.dart';
 import '../../services/window/window_chrome.dart';
 import '../perf/data_path_scenario.dart';
 import '../perf/frame_stats.dart';
@@ -29,6 +30,12 @@ import 'startup_trace.dart';
 
 /// 启动 Molia：平台装配 → 各栈按序构建 → runApp → 首帧收尾。
 Future<void> runMoliaApp() async {
+  // 恢复会话与偏好 / 栈装配并行预取（Android 生产走短命 isolate 读 SQLite，
+  // 不占 UI isolate；未启用恢复时首帧也不等它）。
+  PlaybackSessionStore.startStartupPrefetch();
+  // 引导标记只决定首帧挂引导还是正常壳层；与平台装配 / 栈构建并行读取，
+  // 首帧前 await 一次即可（失败按未完成处理）。
+  final onboardingFuture = OnboardingStore().isCompleted();
   final platform = await bootstrapPlatform();
   final core = await buildCoreStacks(platform: platform);
   // Riverpod 容器在功能栈之前创建：主题 / 导航等状态 provider 由容器持有，
@@ -62,9 +69,7 @@ Future<void> runMoliaApp() async {
     container: container,
   );
 
-  // 首次引导标记：在 runApp 前读一次，首帧要么是引导、要么是正常壳层，
-  // 不会先闪一下首页。读失败按「未完成」处理。
-  final onboardingCompleted = await OnboardingStore().isCompleted();
+  final onboardingCompleted = await onboardingFuture;
   runApp(
     buildRootWidget(
       dependencies: dependencies,
@@ -76,9 +81,14 @@ Future<void> runMoliaApp() async {
   // （托盘落地 + 更新准备/自动检查 + 同步启动 + 音源初始化）。
   WidgetsBinding.instance.addPostFrameCallback((_) {
     platform.revealFallback.cancel();
+    platform.diagnostics.logSink.resume();
     markStartupStep('首帧', platform.startup);
     FrameStats.instance.reportNow('first-frame');
+    platform.markFirstFrame();
     unawaited(WindowChrome.show());
+    startMainDatabaseAfterFirstFrame();
+    // 诊断历史恢复 / 会话前台标记不参与首帧内容：首帧后再读偏好与包信息。
+    unawaited(platform.diagnostics.service.initialize());
     initAfterFirstFrame(
       catalog: core.catalog,
       local: core.local,

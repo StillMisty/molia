@@ -5,8 +5,6 @@
 /// 设置注册表的「模块自绑 reload」也在这里完成装配。
 library;
 
-import 'dart:async';
-
 import '../../data/catalog/album_service.dart';
 import '../../data/catalog/artist_service.dart';
 import '../../data/catalog/catalog_service.dart';
@@ -116,9 +114,8 @@ CatalogStack buildCatalogStack({
     settings: biliSettings,
     builtinTransport: builtinTransport,
   );
-  // 凭据在本机凭据库（明文 SQLite）：启动即可懒读，登录用户的字幕链路
-  // 不依赖「先打开账号页」；读取失败按匿名会话降级。
-  unawaited(biliAccount.init());
+  // 凭据在本机凭据库（明文 SQLite）：启动读取在首帧后（`post_frame_init`
+  // 触发），避免第二个 SQLite isolate 与首帧前的资料库预热抢启动资源。
 
   // 音源管理器的按键作用域：any-listen 连接 3 键 + 渠道偏好 3 键。两组
   // 重载路径不同（连接配置回读 / 渠道偏好整表重读），但同属一个挂载点。

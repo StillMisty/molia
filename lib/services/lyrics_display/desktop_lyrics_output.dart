@@ -23,11 +23,13 @@ class DesktopLyricsOutput implements InteractiveLyricsOutput {
   DesktopLyricsOutput({
     LyricsChannel? channel,
     bool? supported,
+    bool deferInitialCapabilityCheck = false,
     this._colorScheme,
     this._artworkColorScheme,
     this._appFontFamily,
   }) : _channel = channel ?? LyricsChannel.instance,
-       _supported = supported ?? LyricsChannel.isSupportedPlatform {
+       _supported = supported ?? LyricsChannel.isSupportedPlatform,
+       _skipCapabilityInStart = deferInitialCapabilityCheck {
     if (_supported) {
       _eventSub = _channel.events.listen(_onChannelEvent);
     }
@@ -35,6 +37,10 @@ class DesktopLyricsOutput implements InteractiveLyricsOutput {
 
   final LyricsChannel _channel;
   final bool _supported;
+
+  /// 首次 `start` 不查原生权限（组合根首帧前构造时跳过平台通道，
+  /// 首帧后 `refreshCapabilities` 或下一次 `start` 再查）。
+  bool _skipCapabilityInStart;
 
   /// 应用主题色板提供者（跟随主题的来源之一；为空时只有自定义色可用）。
   final ColorScheme Function()? _colorScheme;
@@ -170,8 +176,12 @@ class DesktopLyricsOutput implements InteractiveLyricsOutput {
   Future<void> start(LyricsDisplaySettingsState settings) async {
     _settings = settings;
     if (!_supported || _stopped) return;
+    if (_skipCapabilityInStart) {
+      _skipCapabilityInStart = false;
+      return;
+    }
     // 设置 / 主题变化都可能伴随权限变化（例如刚从系统设置页返回）：
-    // 复查是廉价通道调用，保留原有「每次 start 都复查」的语义。
+    // 每次 start 复查一次能力，是廉价通道调用。
     await refreshCapability();
   }
 

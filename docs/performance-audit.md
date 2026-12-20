@@ -1186,3 +1186,28 @@ A/B LocalSend；同时采窗口矩形与光标位置、窗口消息循环响应�
   上大概率仍是 Skia），Molia 的 3.14 引擎同时带 Impeller / Skia。要排除渲染
   后端，用 `--no-enable-impeller` 构建一次 Windows profile 包做同探针 A/B；
   该开关只在引擎命令行，已安装的 release 包不能靠环境变量临时切换。
+
+## 2026-12-20 Android 冷启动首帧前收敛（模拟器 A/B）
+
+> 详细口径与改动表见 `docs/performance.md` §7.2。同模拟器（`emulator-5554`，
+> x86_64，headless 软件渲染）、release APK、`tool/agent/startup.sh android --runs 5`。
+> 改前原始日志：`/tmp/molia-agent/startup-android-20261220-210654`；改后：
+> `/tmp/molia-agent/startup-android-20261220-214250`。
+
+| 口径 | 改前中位 | 改后中位 |
+| --- | ---: | ---: |
+| `Activity TotalTime` | 1111 | 861 |
+| 应用内「首帧」 | 208 | 107 |
+| 本地数据/资料库栈 | 119 | 16 |
+| 播放栈（含媒体会话） | 186 | 20 |
+| 主题/歌词显示 | 195 | 41 |
+
+- 首帧前不再等主库 Drift 预热、第二个 SQLite 凭据 isolate、桌面窗口 / 托盘
+  装配、诊断历史与日志落盘、歌词权限通道、音频会话通道、媒体会话激活；Android
+  生产会话恢复改为启动最早阶段的短命 isolate 原始 SQLite 快读（首次写入有效，
+  旧 schema / 异常回退 Drift）。
+- 后台冷启动与 Android Auto 保留原语义：不等首帧、不激活系统媒体会话，收到
+  播放入口再激活；原生歌词控制器首次使用时才创建。
+- 验证：全量 `flutter test --no-pub` 通过；`flutter analyze --no-pub` 0 issue；
+  注入恢复会话后冷启动日志确认恢复（3 首 / 下标 1 / 20s），无插件或 Media3
+  崩溃。真机与干净首装大样本未测。

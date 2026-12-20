@@ -147,15 +147,6 @@ Future<DesktopStack> buildDesktopStack({
   // 托盘与关闭行为（设备本地偏好，不登记设置注册表）：关闭窗口时默认
   // 最小化到托盘（播放不中断）；偏好可在设置 › 通用 › 桌面 切换为直接退出。
   final traySettings = container.read(traySettingsProvider.notifier);
-  await traySettings.preferencesReady;
-
-  // Windows 任务栏缩略图工具栏：与托盘共用同一批动作与同一份文案，
-  // 非 Windows 平台上所有方法都是空操作。
-  final taskbar = TaskbarThumbBar();
-
-  // macOS 顶层「播放」菜单：命令落到下面同一批闭包（恢复态路由 / 会话落盘
-  // 只在 provider 命令面一处）；非 macOS 平台是空操作（ADR-0036）。
-  final playbackMenu = PlaybackMenu();
 
   // 菜单动作（托盘菜单与任务栏按钮共用）：全部落到既有 provider。
   void togglePlay() => unawaited(playback.togglePlayPause());
@@ -195,6 +186,29 @@ Future<DesktopStack> buildDesktopStack({
   // 定时关闭勾选「退出应用」时也走同一条退出路径：会话提交、音频收尾、
   // 统计落盘完成后才真正退出。provider 建好后回填（此时 quitApp 已可用）。
   playback.attachQuitApp(quitApp);
+
+  // 移动端没有桌面托盘 / 任务栏 / 窗口：只保留统一退出路径，跳过托盘偏好
+  // 首帧前等待与整套桌面同步监听（不占启动关键路径，也不在移动端每拍进度
+  // 触发空操作）。
+  if (defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
+    return (
+      traySettings: traySettings,
+      quitApp: quitApp,
+      handleExitRequest: quitController.handleExitRequest,
+      initDesktopSurfaces: () {},
+    );
+  }
+
+  await traySettings.preferencesReady;
+
+  // Windows 任务栏缩略图工具栏：与托盘共用同一批动作与同一份文案，
+  // 非 Windows 平台上所有方法都是空操作。
+  final taskbar = TaskbarThumbBar();
+
+  // macOS 顶层「播放」菜单：命令落到下面同一批闭包（恢复态路由 / 会话落盘
+  // 只在 provider 命令面一处）；非 macOS 平台是空操作（ADR-0036）。
+  final playbackMenu = PlaybackMenu();
 
   // 关闭请求（顶栏关闭键 / 系统关闭按钮 / 任务栏「关闭窗口」）→ 按设置
   // 分流：隐藏到托盘或退出。

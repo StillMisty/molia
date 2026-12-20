@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_media_session/flutter_media_session.dart';
 
-import '../app/bootstrap/startup_trace.dart';
 import '../domain/models/track.dart' show TrackId;
 import '../services/artwork/artwork_cache.dart';
 import '../services/covers/cover_resolution.dart';
@@ -13,12 +12,10 @@ import '../services/lyrics_display/media_lyric_composer.dart';
 import '../sources/source_track.dart';
 import 'artwork_cache_resolver.dart';
 import 'car_media_session_bridge.dart';
-import 'local_playback_service.dart';
 import 'media_artwork_uri.dart';
 import 'media_session_backend.dart';
 import 'media_session_backend_factory.dart';
 import 'media_session_copy.dart';
-import 'media_session_copy_source.dart';
 import 'media_session_metadata.dart';
 import 'media_session_read_model.dart';
 import 'playback_commands.dart';
@@ -70,52 +67,6 @@ const Map<bool, String> favoriteActionIcons = {
   true: 'ic_notification_favorite_filled',
 };
 
-/// 初始化系统媒体会话（后台播放 + 通知栏/锁屏/耳机键/媒体浮层）。
-///
-/// 平台不支持或初始化失败时返回 null，播放功能降级为应用内播放，
-/// 不阻塞启动。调用点应在 `runApp` 之前（Android / Windows 的媒体会话
-/// 需要尽早接管冷启动时的媒体键事件）。
-///
-/// [commands] 是播放写入口（组合根注入 `PlaybackSessionCoordinator`）：
-/// handler 只把系统动作翻译成命令，恢复态路由与落盘时机都由命令面负责。
-/// [copy] 是界面文案来源（默认跟随全局语言）；handler 不读全局 locale。
-/// [artworkBlocked] 为省流模式封面网关；[artworkCache] 为组合根注入的唯一
-/// 封面缓存（带 UA + Referer 落到本地文件后补发，未命中回落远程 URL）。
-Future<LocalAudioHandler?> initSystemMediaSession(
-  LocalPlaybackService service, {
-  required PlaybackCommandPort commands,
-  ValueListenable<MediaSessionCopy>? copy,
-  bool Function()? artworkBlocked,
-  CoverResolver? coverResolver,
-  ArtworkCache? artworkCache,
-}) async {
-  if (!isSystemMediaSessionSupported) {
-    return null;
-  }
-  try {
-    final backend = createSystemMediaSessionBackend();
-    if (backend == null) return null;
-    final buildWatch = Stopwatch()..start();
-    final handler = LocalAudioHandler(
-      LocalPlaybackMediaSessionReadModel(service),
-      commands: commands,
-      copy: copy ?? LocalizedMediaSessionCopy(),
-      backend: backend,
-      artworkBlocked: artworkBlocked,
-      coverResolver: coverResolver,
-      artworkCache: artworkCache,
-    );
-    markStartupStep('sub.mediaSession.build', buildWatch);
-    final activateWatch = Stopwatch()..start();
-    await handler.activate();
-    markStartupStep('sub.mediaSession.activate（handler）', activateWatch);
-    return handler;
-  } catch (e) {
-    debugPrint('[Molia] 系统媒体会话初始化失败，降级为应用内播放: $e');
-    return null;
-  }
-}
-
 /// 把媒体会话读取面（[MediaSessionReadModel]）的状态映射为系统媒体会话所需
 /// 的 [MediaMetadata] / [PlaybackState]，并把通知栏 / 锁屏 / 耳机键 / 媒体浮层
 /// 的控制请求翻译成 [PlaybackCommandPort] 命令。
@@ -139,6 +90,7 @@ class LocalAudioHandler {
     ArtworkCache? artworkCache,
     Future<String?> Function(String url)? artworkUriResolver,
     bool? periodicPositionStateUpdates,
+    Future<void>? activationGate,
   }) : _backend =
            backend ??
            createSystemMediaSessionBackend() ??
@@ -148,7 +100,9 @@ class LocalAudioHandler {
            artworkUriResolver ?? artworkUriResolverFor(artworkCache),
        _periodicPositionStateUpdates =
            periodicPositionStateUpdates ??
-           defaultTargetPlatform != TargetPlatform.android {
+           defaultTargetPlatform != TargetPlatform.android,
+       _activationGate = activationGate,
+       _platformReady = activationGate == null {
     _carBridge = CarMediaSessionBridge(
       backend: _backend,
       copy: _copy,
@@ -198,14 +152,32 @@ class LocalAudioHandler {
   /// 平台会话是否已激活；后台冷启动时为 false，等真正播放请求再激活。
   bool _sessionActive = false;
 
+  /// 平台通道可下发（已过首帧门 / 服务已激活）前为 false：期间只更新本地
+  /// 字段与缓存，不提前向原生发元数据 / 动作 / 车机媒体库通道调用。
+  bool _platformReady;
+
+  /// 首帧后再激活的门（生产 Android 注入 `PlatformBootstrap.firstFrame`；
+  /// 其它平台 / 测试为 null，`runApp` 前激活）。
+  final Future<void>? _activationGate;
+
+  /// 车机媒体库回调在平台就绪前晚绑定时暂存，就绪后补注册。
+  CarMediaLibrary? _carLibrary;
+
   /// 在途激活（并发动作共用一次 `activate`，失败后允许重试）。
   Future<void>? _activation;
 
   /// 启动后端并订阅系统控制。
   ///
-  /// 由 [initSystemMediaSession] 在 `runApp` 前调用；失败时向上抛，让组合根
-  /// 回退为「无媒体会话」（应用内播放继续，仅无系统媒体控制与媒体键）。
+  /// 由 [initSystemMediaSession] 调用；[activationGate] 非空时在首帧后
+  /// 订阅并激活，避免 Media3 服务启动与首帧争用主线程。失败时向上抛，
+  /// 让组合根回退为「无媒体会话」（应用内播放继续，仅无系统媒体控制与媒体键）。
   Future<void> activate() async {
+    // 车机 / 媒体浏览器在后台冷启动：只挂监听与媒体库，不激活会话——
+    // 激活会让本应用成为系统恢复目标，抢走正在播放的其它应用。真正收到
+    // 播放请求（play / playFromMediaId / playFromSearch）再激活。
+    final background = await _backend.wasStartedInBackground();
+    final gate = _activationGate;
+    if (!background && gate != null) await gate;
     if (!_attached) {
       _attached = true;
       _actionSubscription ??= _backend.actions.listen(
@@ -213,11 +185,15 @@ class LocalAudioHandler {
         onError: (Object e) => debugPrint('[Molia] 系统媒体动作流错误: $e'),
       );
     }
-    // 车机 / 媒体浏览器在后台冷启动：只挂监听与媒体库，不激活会话——
-    // 激活会让本应用成为系统恢复目标，抢走正在播放的其它应用。真正收到
-    // 播放请求（play / playFromMediaId / playFromSearch）再激活。
-    if (await _backend.wasStartedInBackground()) return;
-    await _ensureSessionActive();
+    if (!background) await _ensureSessionActive();
+    if (!_platformReady) {
+      _platformReady = true;
+      final carLibrary = _carLibrary;
+      if (carLibrary != null) {
+        _send(() => _carBridge.attach(carLibrary));
+      }
+      _syncFromService(force: true);
+    }
   }
 
   /// 幂等激活：并发动作共用一次平台激活；失败后下一次动作可重试。
@@ -237,7 +213,7 @@ class LocalAudioHandler {
   Future<void> _activateNow() async {
     await _backend.activate();
     _sessionActive = true;
-    _syncFromService(force: true);
+    if (_platformReady) _syncFromService(force: true);
   }
 
   /// 解除监听（应用内 handler 与进程同生命周期；测试用于避免串场）。
@@ -311,6 +287,7 @@ class LocalAudioHandler {
     _localArtworkSourceUrl = null;
     _localArtworkUri = null;
     _lastArtworkUrl = _coverUrlOf(track);
+    if (!_platformReady) return;
     _sendMetadataOnly();
     // 重置自定义封面后会回落到原始网络封面：仍按常规补一次本地化，避免
     // 通知 / 锁屏直接让平台下载（部分 CDN 对默认 UA 返回 403）。
@@ -358,11 +335,15 @@ class LocalAudioHandler {
   /// 服务时（非 Android）后端保持 no-op。语言切换不需要重新注册：每次
   /// 请求都从当前文案快照取根分组名。
   void attachCarMediaLibrary(CarMediaLibrary library) {
+    _carLibrary = library;
+    if (!_platformReady) return;
     _send(() => _carBridge.attach(library));
   }
 
   /// 关闭车机媒体库（测试 / 后端释放用）。
   void detachCarMediaLibrary() {
+    _carLibrary = null;
+    if (!_platformReady) return;
     _send(_carBridge.detach);
   }
 
@@ -513,6 +494,7 @@ class LocalAudioHandler {
   }
 
   void _syncFromService({bool force = false}) {
+    if (!_platformReady) return;
     final track = _readModel.currentTrack;
     final trackId = track?.id;
     final playing = _readModel.isPlaying;
@@ -632,6 +614,7 @@ class LocalAudioHandler {
   }
 
   void _send(Future<void> Function() operation) {
+    if (!_platformReady) return;
     unawaited(
       operation().catchError((Object e) {
         debugPrint('[Molia] 系统媒体会话更新失败: $e');

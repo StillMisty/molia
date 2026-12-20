@@ -131,18 +131,41 @@ void main() {
       if (await root.exists()) await root.delete(recursive: true);
     });
 
-    RotatingFileLogSink buildSink({int maxBytes = 5 * 1024 * 1024}) {
+    RotatingFileLogSink buildSink({
+      int maxBytes = 5 * 1024 * 1024,
+      bool startPaused = false,
+    }) {
       final sink = RotatingFileLogSink(
         directory: () async => root,
         maxBytes: maxBytes,
         maxFiles: 3,
         maxMessageBytes: 1024,
         flushInterval: Duration.zero,
+        startPaused: startPaused,
       );
       sink.attach(records.stream);
       addTearDown(sink.close);
       return sink;
     }
+
+    test('startPaused：首帧前日志只入队，resume 后补写全部行', () async {
+      final sink = buildSink(startPaused: true);
+      final active = File('${root.path}/${RotatingFileLogSink.activeFileName}');
+      records
+        ..add(LogRecord(Level.INFO, 'before-frame-1', 'molia.test'))
+        ..add(LogRecord(Level.INFO, 'before-frame-2', 'molia.test'));
+      await Future<void>.delayed(Duration.zero);
+      expect(active.existsSync(), isFalse, reason: '暂停期间不解析目录 / 不写盘');
+
+      sink.resume();
+      records.add(LogRecord(Level.INFO, 'after-frame', 'molia.test'));
+      await Future<void>.delayed(Duration.zero);
+      await sink.flush();
+      final text = active.readAsStringSync();
+      expect(text, contains('before-frame-1'));
+      expect(text, contains('before-frame-2'));
+      expect(text, contains('after-frame'));
+    });
 
     test('molia FINE 保留、依赖 FINE 过滤、依赖 INFO 保留，含日期 / 级别 / logger', () async {
       final sink = buildSink();

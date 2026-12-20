@@ -35,6 +35,9 @@ void initAfterFirstFrame({
   // 托盘与 Windows 任务栏按钮在首帧后创建：此时图标资源可读，且不占启动
   // 关键路径。宿主探测预热：关闭策略首次触发时直接读缓存结果（并留下启动日志）。
   desktop.initDesktopSurfaces();
+  // 凭据库（B 站账号等）不在首帧前开第二个 SQLite isolate；字幕 / 歌词
+  // 消费方经 `BiliSession.ready` 等这次读取完成。
+  unawaited(catalog.biliAccount.init());
 
   // AI 配置 / 听歌同步凭据都在本机凭据库（明文 SQLite）：首帧后读；
   // 页面直接打开时也会再调一次（幂等）。
@@ -75,6 +78,8 @@ void initAfterFirstFrame({
     // 崩溃遗留的 writing 条目，并通知本地歌曲与本地数据刷新。
     await local.cacheService.cleanupAudioPartials();
   }());
+  // 自定义封面索引的逐文件存在性裁剪（首帧前只读了索引）。
+  unawaited(local.customCovers.pruneMissingFiles());
 
   // 设备本地缓存索引：只做最小装载，让收藏页「本地歌曲」退出加载态。
   // 启动不再读历史 / 扫缓存做隐性扫描；旧版本缓存 / 进程被杀丢失的完成
