@@ -12,6 +12,7 @@ import '../services/artwork/artwork_cache.dart';
 import '../theme/motion_policy.dart';
 import '../services/covers/local_image_provider.dart';
 import 'molia_mark.dart';
+import 'scheduled_image.dart';
 
 /// 统一网络图片组件：封面/头像等所有远端图片都走这里。
 ///
@@ -105,11 +106,11 @@ class AppNetworkImage extends ConsumerWidget {
     final localProvider = localFileImageProvider(imageUrl);
     if (localProvider != null) {
       final bounds = _decodeBounds(context);
-      return Image(
+      return ScheduledImage(
         // 动图不能套 ResizeImage：重编码后的解码路径可能只保留首帧。
         // 静态图仍按目标尺寸解码（FileImage 自身不认 memCacheWidth，
         // 1k 封面按原图解码会占数 MB）。
-        image: _isAnimatedLocalImage(imageUrl)
+        provider: _isAnimatedLocalImage(imageUrl)
             ? localProvider
             : ResizeImage.resizeIfNeeded(
                 bounds.width,
@@ -165,18 +166,23 @@ class AppNetworkImage extends ConsumerWidget {
     required ArtworkCache cache,
   }) {
     final bounds = _decodeBounds(context);
-    return CachedNetworkImage(
-      imageUrl: imageUrl,
+    final provider = CachedNetworkImageProvider(
+      imageUrl,
+      headers: ArtworkCache.headersFor(imageUrl),
       cacheManager: manager,
-      httpHeaders: ArtworkCache.headersFor(imageUrl),
-      width: width,
-      height: height,
-      fit: fit,
-      memCacheWidth: bounds.width,
-      memCacheHeight: bounds.height,
       // 动图网络封面（GIF / WebP / APNG）短帧下限：与图像提供方共用
       // 同一口径，避免 ≤10ms 的「零延迟」帧按 100fps 解码。
       minFrameDuration: ArtworkCache.animatedFrameFloor,
+    );
+    return ScheduledImage(
+      provider: ResizeImage.resizeIfNeeded(
+        bounds.width,
+        bounds.height,
+        provider,
+      ),
+      width: width,
+      height: height,
+      fit: fit,
       // 默认 fadeIn 500ms / fadeOut 1000ms（占位层要在图片上方淡出近 1s），
       // 切歌时整块封面会「糊」很久；收到 M3E effects 档：图片快速淡入、
       // 占位层短促让位。减弱动效时两个方向都硬切。
@@ -184,8 +190,8 @@ class AppNetworkImage extends ConsumerWidget {
       fadeInCurve: M3EMotion.emphasizedDecelerate,
       fadeOutDuration: effectDurationOf(context, M3EMotion.short2),
       fadeOutCurve: M3EMotion.emphasizedAccelerate,
-      placeholder: (_, _) => placeholder ?? _placeholder(context),
-      errorWidget: (_, _, error) {
+      placeholder: placeholder ?? _placeholder(context),
+      errorBuilder: (_, error, _) {
         if (!isFallback) _notifyError(error);
         return _errorFallback(context, isFallback: isFallback, cache: cache);
       },

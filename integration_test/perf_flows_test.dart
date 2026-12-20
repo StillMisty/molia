@@ -16,6 +16,7 @@ import 'package:molia/widgets/player.dart';
 import 'package:motor/motor.dart';
 
 import '../test/support/perf_app_harness.dart';
+import '../test/support/perf_covers.dart';
 import '../test/support/perf_scenarios.dart';
 
 /// 帧体检场景：profile 模式下驱动真实壳层，FrameStats 按场景输出汇总。
@@ -57,6 +58,7 @@ const Set<String> _mobileFlowScenes = {
   'mobile-nowplaying-leave-return',
 };
 const Set<String> _mobileMiniScenes = {'mobile-mini-expand'};
+const Set<String> _mobileCoversScenes = {'mobile-favorites-covers-scroll'};
 const Set<String> _desktopToggleScenes = {'desktop-favorites-toggle'};
 const Set<String> _desktopStatsScenes = {'desktop-statistics-open'};
 const Set<String> _desktopResizeScenes = {'desktop-window-resize'};
@@ -225,6 +227,33 @@ void main() {
     },
     semanticsEnabled: _withAt,
     skip: !_wantsScenes(_mobileFlowScenes),
+  );
+
+  testWidgets(
+    '移动壳：带封面收藏列表快速滚动',
+    (tester) async {
+      final covers = PerfCoversFixture();
+      addTearDown(covers.dispose);
+      await pumpPerfApp(
+        tester,
+        desktopShell: false,
+        favoritesCount: 400,
+        size: const Size(420, 900),
+        favoritesCoverBaseUrl: 'https://perf.invalid/covers',
+        configureRuntime: covers.install,
+      );
+      await pumpFrames(tester, frames: 90);
+      expectOnFavorites(tester);
+
+      FrameStats.instance.beginScenario('mobile-favorites-covers-scroll');
+      // 每帧 100px（≈1.3 行）：快速滚动持续产生新封面请求，滚动后留出
+      // 恢复窗口让延迟加载的可见封面完成解码 / 淡入，避免只测到「没干活」。
+      await scrollList(tester, times: 8, step: 100);
+      await pumpFrames(tester, frames: 60);
+      FrameStats.instance.reportNow('end');
+    },
+    semanticsEnabled: _withAt,
+    skip: !_wantsScenes(_mobileCoversScenes),
   );
 
   testWidgets(
