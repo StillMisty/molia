@@ -93,11 +93,13 @@ class RotatingFileLogSink {
     this.flushInterval = const Duration(seconds: 1),
     this.maxConsecutiveFailures = 3,
     DateTime Function()? now,
+    bool startPaused = false,
   }) : assert(maxBytes > 0),
        assert(maxFiles >= 2),
        assert(backlogLimit > 0),
        _store = store ?? IoDiagnosticLogStore(),
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _paused = startPaused;
 
   final Future<Directory> Function() _directory;
   final DiagnosticLogStore _store;
@@ -108,6 +110,7 @@ class RotatingFileLogSink {
   final Duration flushInterval;
   final int maxConsecutiveFailures;
   final DateTime Function() _now;
+  bool _paused;
 
   final ListQueue<_PendingLine> _queue = ListQueue();
   StreamSubscription<LogRecord>? _subscription;
@@ -225,8 +228,25 @@ class RotatingFileLogSink {
     _scheduleDrain();
   }
 
+  /// 首帧前暂停落盘（日志仍入内存队列）；首帧后 [resume] 统一刷出，避免
+  /// 启动关键路径上解析日志目录 / 写盘（默认构造即可落盘，暂停由调用方显式开启）。
+  void pause() {
+    _paused = true;
+    _flushTimer?.cancel();
+    _flushTimer = null;
+  }
+
+  /// 恢复落盘（首帧回调 / 测试用）；幂等。
+  void resume() {
+    if (!_paused) return;
+    _paused = false;
+    if (_queue.isNotEmpty) _scheduleDrain();
+  }
+
   void _scheduleDrain() {
-    if (_closed || _status != DiagnosticLogStatus.recording) return;
+    if (_closed || _paused || _status != DiagnosticLogStatus.recording) {
+      return;
+    }
     if (_draining || _flushTimer != null) return;
     final last = _lastWriteAt;
     if (last == null || _now().difference(last) >= flushInterval) {

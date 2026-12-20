@@ -42,10 +42,9 @@ Future<PlatformBootstrap> bootstrapPlatform() async {
   // 日志装配（package:logging 的 handler / level 只在这里和测试配置里设一次）
   initAppLogging();
   // 诊断核心（失败缓冲 + 轮转文件日志）：构造无 I/O；文件 sink 在首次写入时
-  // 才解析应用数据目录，启动不等待磁盘。历史恢复与会话前台标记立刻起跑：
-  // 必须在 catalog / playback 可能产生失败之前完成，且不能阻塞启动。
-  final diagnostics = buildDiagnosticsStack();
-  unawaited(diagnostics.service.initialize());
+  // 才解析应用数据目录，启动不等待磁盘。历史恢复 / 会话标记在首帧回调里
+  // 启动（`app_bootstrap.dart`），不占首帧前的原生互操作与偏好写盘。
+  final diagnostics = buildDiagnosticsStack(startPaused: true);
 
   // 帧统计：默认编译期关闭；`MOLIA_PERF_TRACE=true` 时才注册回调。
   FrameStats.instance.install();
@@ -56,43 +55,41 @@ Future<PlatformBootstrap> bootstrapPlatform() async {
   // 系统低内存：只释放可重建的浏览 / 搜索 / 目录缓存（见 onMemoryPressure）。
   installMemoryPressureObserver();
 
-  // 窗口行为偏好（设备本地）/ 系统 UI 字体 / 单实例锁互不依赖：并行等待
-  // （串行是几段相加，并行取最大值）。都完成才建窗，语义与拆分前一致。
-  //
-  // - 窗口几何的恢复/保存在建窗之前就要判定，因此必须 await；
-  // - 系统字体在首帧前解析好，避免先用引擎默认字体画一帧再跳变；Windows
-  //   读一次注册表（毫秒级），其它平台是空操作；
-  // - 单实例（桌面）：nativeapi 锁被拒绝 → 请主实例显示窗口后立即退出；
-  //   此刻窗口还没显示，不会闪一下再消失。其余平台 / 抢锁异常按主实例继续；
-  //   debug 构建跳过（上游 hot restart 缺陷，见 ADR-0042）。
-  final windowSettingsWatch = Stopwatch()..start();
-  final windowSettingsFuture =
+  // 桌面才有窗口几何 / 系统字体 / 单实例：移动端不建这些无意义的 Future，
+  // 也不做桌面平台探测（少一轮事件循环与平台接口查询）。
+  final desktopPlatform =
       defaultTargetPlatform == TargetPlatform.linux ||
-          defaultTargetPlatform == TargetPlatform.windows ||
-          defaultTargetPlatform == TargetPlatform.macOS
-      // 窗口几何只属于桌面；Android/iOS 不读这个设备键，别让首帧
-      // 等一次用不到的 prefs 读取。
-      ? WindowSettings.load()
-      : Future<void>.value();
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+  final windowSettingsWatch = Stopwatch()..start();
   final windowPrefixWatch = Stopwatch()..start();
-  final (_, _, instanceRole) = await (
-    windowSettingsFuture,
-    SystemFontsService.loadPlatformDefaultFamily(),
-    SingleInstance.instance.acquire(),
-  ).wait;
-  markStartupStep('sub.windowSettings.load', windowSettingsWatch);
-  markStartupStep('sub.window.prefix', windowPrefixWatch);
-  if (instanceRole == SingleInstanceRole.secondary) {
-    exit(0);
-  }
-
-  // 桌面窗口 chrome（Linux/Windows/macOS）：隐藏原生标题栏（macOS 保留原生
-  // 标题栏）并恢复几何。Linux/Windows 先建不显、首帧回调里再亮出来（其余平台
-  // 是空操作）；macOS 的窗口随 NIB 显示（隐藏窗口会停帧，首帧回调里再 show
-  // 起来），那里 `show()` 只是幂等重复。
   final chromeWatch = Stopwatch()..start();
-  await WindowChrome.ensureInitialized();
-  markStartupStep('sub.windowChrome.init', chromeWatch);
+  if (desktopPlatform) {
+    final windowSettingsFuture = WindowSettings.load();
+    final (_, _, instanceRole) = await (
+      windowSettingsFuture,
+      SystemFontsService.loadPlatformDefaultFamily(),
+      SingleInstance.instance.acquire(),
+    ).wait;
+    markStartupStep('sub.windowSettings.load', windowSettingsWatch);
+    markStartupStep('sub.window.prefix', windowPrefixWatch);
+    if (instanceRole == SingleInstanceRole.secondary) {
+      exit(0);
+    }
+
+    // 桌面窗口 chrome（Linux/Windows/macOS）：隐藏原生标题栏（macOS 保留原生
+    // 标题栏）并恢复几何。Linux/Windows 先建不显、首帧回调里再亮出来（其余平台
+    // 是空操作）；macOS 的窗口随 NIB 显示（隐藏窗口会停帧，首帧回调里再 show
+    // 起来），那里 `show()` 只是幂等重复。
+    await WindowChrome.ensureInitialized();
+    markStartupStep('sub.windowChrome.init', chromeWatch);
+  } else {
+    // 窗口几何只属于桌面；Android/iOS 不读这个设备键，别让首帧等一次用不到
+    // 的 prefs 读取。
+    markStartupStep('sub.windowSettings.load', windowSettingsWatch);
+    markStartupStep('sub.window.prefix', windowPrefixWatch);
+    markStartupStep('sub.windowChrome.init', chromeWatch);
+  }
   // 显示兜底：首帧回调是主路径；装配异常 / 卡住时窗口也必须出现（show 幂等）。
   final revealFallback = Timer(
     const Duration(seconds: 5),
@@ -122,6 +119,7 @@ Future<PlatformBootstrap> bootstrapPlatform() async {
   // 提示出口（纯构造，无插件、无 await）：播放 provider 的 UiMessenger
   // 与 Provider 树共用同一实例。
   final notifications = NotificationService(hostContextKey: appRootKey);
+  final firstFrame = Completer<void>();
 
   return (
     startup: startup,
@@ -130,5 +128,9 @@ Future<PlatformBootstrap> bootstrapPlatform() async {
     powerPolicy: powerPolicy,
     mobilePowerPolicy: mobilePowerPolicy,
     notifications: notifications,
+    firstFrame: firstFrame.future,
+    markFirstFrame: () {
+      if (!firstFrame.isCompleted) firstFrame.complete();
+    },
   );
 }

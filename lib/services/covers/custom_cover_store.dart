@@ -186,22 +186,40 @@ class CustomCoverStore implements cover_resolution.CoverIndex {
   CustomCoverEntry? _defaultCover;
 
   Future<void>? _loadFuture;
+  Future<void>? _pruneFuture;
+  bool _pruned = false;
   int _writeSequence = 0;
   bool _loaded = false;
 
   /// 索引是否已读入（未 load 时所有查询返回空）。
   bool get isLoaded => _loaded;
 
-  /// 读取索引并剔除已丢失的文件（幂等；启动只调用一次）。
-  Future<void> load() => _loadFuture ??= _load();
+  /// 读取索引；[pruneMissing] 为 false 时只读持久化索引，把逐文件存在性
+  /// 检查留给首帧后的 [pruneMissingFiles]（大量自定义封面不必占启动关键路径）。
+  Future<void> load({bool pruneMissing = true}) async {
+    await (_loadFuture ??= _loadIndex());
+    if (pruneMissing) await pruneMissingFiles();
+  }
 
-  Future<void> _load() async {
+  /// 剔除已丢失文件的索引条目并落盘（幂等；只在首帧前 `load` 未裁剪时补跑）。
+  Future<void> pruneMissingFiles() async {
+    if (_pruned) return;
+    await (_pruneFuture ??= _pruneMissingFiles());
+  }
+
+  Future<void> _loadIndex() async {
     try {
       // Windows：先把旧 Roaming 目录的封面文件复制到 LocalAppData，并把
-      // prefs 索引里的旧 base 路径改写掉；否则下面的「剔除丢失文件」会把
+      // prefs 索引里的旧 base 路径改写掉；否则后面的「剔除丢失文件」会把
       // 用户封面全部剪掉。复制失败的文件保留旧路径（旧文件仍在，可继续用）。
-      final support = await _supportDirectory();
-      if (_migrateLegacy) await _migrateLegacyDirectory(support);
+      // 非 Windows 旧目录为 null：不解析当前数据目录，省掉一次启动路径查询。
+      if (_migrateLegacy) {
+        final legacy = await _legacyDirectory();
+        if (legacy != null) {
+          final support = await _supportDirectory();
+          await _migrateLegacyDirectory(legacy, support);
+        }
+      }
       final prefs = await _preferences();
       final raw = prefs.getString(prefsKey);
       if (raw != null && raw.isNotEmpty) {
@@ -230,7 +248,11 @@ class CustomCoverStore implements cover_resolution.CoverIndex {
       _tracks.clear();
       _defaultCover = null;
     }
+    _loaded = true;
+    _bumpRevision();
+  }
 
+  Future<void> _pruneMissingFiles() async {
     var pruned = false;
     for (final entry in _tracks.entries.toList()) {
       if (!await _fileExists(entry.value.path)) {
@@ -256,17 +278,18 @@ class CustomCoverStore implements cover_resolution.CoverIndex {
         debugPrint('[Molia] 清理自定义封面索引失败: $e');
       }
     }
-    _loaded = true;
-    _bumpRevision();
+    _pruned = true;
+    if (pruned) _bumpRevision();
   }
 
   /// Windows 旧目录（Roaming）→ LocalAppData：复制封面并改写索引路径。
   ///
   /// 只在存在旧目录且与新目录不同时执行；复制失败只记日志，旧文件保留，
   /// 索引里对应路径不改写（文件仍可读），下次启动继续尝试。
-  Future<void> _migrateLegacyDirectory(Directory support) async {
-    final legacy = await _legacyDirectory();
-    if (legacy == null) return;
+  Future<void> _migrateLegacyDirectory(
+    Directory legacy,
+    Directory support,
+  ) async {
     if (p.normalize(p.absolute(legacy.path)) ==
         p.normalize(p.absolute(support.path))) {
       return;

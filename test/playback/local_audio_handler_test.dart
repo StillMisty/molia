@@ -1177,6 +1177,59 @@ void main() {
       expect(backend.lastResumption?.item?.id, 'wy:186016');
     });
 
+    test('activationGate 未完成：不发激活 / 元数据 / 车机媒体库，完成后一次补发', () async {
+      final service = FakeMediaSessionReadModel()..currentTrack = _track();
+      addTearDown(service.dispose);
+      final backend = FakeMediaSessionBackend();
+      final gate = Completer<void>();
+      final handler = LocalAudioHandler(
+        service,
+        commands: _FakeCommands(),
+        copy: _copy,
+        backend: backend,
+        activationGate: gate.future,
+        artworkUriResolver: (_) async => null,
+      );
+      addTearDown(handler.dispose);
+      final library = _FakeCarLibrary();
+      handler.attachCarMediaLibrary(library);
+
+      final activation = handler.activate();
+      await pumpEventQueue();
+      expect(backend.activateCalls, 0);
+      expect(backend.metadataUpdates, isEmpty);
+      expect(backend.mediaLibraryUpdates, isEmpty, reason: '晚绑定先暂存');
+
+      gate.complete();
+      await activation;
+      await pumpEventQueue();
+      expect(backend.activateCalls, 1);
+      expect(backend.metadataUpdates, isNotEmpty);
+      expect(backend.mediaLibraryUpdates, hasLength(1));
+    });
+
+    test('activationGate 对后台冷启动不生效：不等首帧，不激活会话', () async {
+      final service = FakeMediaSessionReadModel()..currentTrack = _track();
+      addTearDown(service.dispose);
+      final backend = FakeMediaSessionBackend()..startedInBackground = true;
+      final gate = Completer<void>();
+      final handler = LocalAudioHandler(
+        service,
+        commands: _FakeCommands(),
+        copy: _copy,
+        backend: backend,
+        activationGate: gate.future,
+        artworkUriResolver: (_) async => null,
+      );
+      addTearDown(handler.dispose);
+
+      await handler.activate().timeout(const Duration(seconds: 1));
+      await pumpEventQueue();
+      expect(backend.activateCalls, 0);
+      expect(backend.metadataUpdates, isNotEmpty);
+      expect(gate.isCompleted, isFalse);
+    });
+
     test('deactivate 释放平台媒体会话（退出前停止 Android 前台服务）', () async {
       final service = FakeMediaSessionReadModel();
       addTearDown(service.dispose);

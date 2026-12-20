@@ -72,7 +72,6 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
   // 导航偏好由 Riverpod provider 持有：作用域挂载与远端重载都在 provider 内；
   // 首帧前等一次读盘，壳层可直接读启动落点。
   final nav = container.read(navProvider.notifier);
-  await nav.preferencesReady;
   // 封面取色服务：全局主题、桌面歌词、海报共用的唯一取色入口。
   // seed 持久化按封面内容身份（URL + 文件大小 + 修改时间），设备本地派生
   // 缓存，不参与同步；启动命中时不必再解码封面。
@@ -107,7 +106,7 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
     ),
   );
   lyricsDisplaySettings = LyricsDisplaySettings(settings: lyricsSettingsScope);
-  await lyricsDisplaySettings.init();
+  final lyricsSettingsReady = lyricsDisplaySettings.init();
   // 桌面歌词是否可能展示 = 平台支持 ∩ 用户开启（未授予悬浮窗权限也算：
   // 最多多付一次 5Hz 采样，换授权后歌词 / 颜色不必等下一次切换）。
   // 监听设置在 init 之后挂：设置页开关、跨设备同步应用远端配置都会通知。
@@ -126,11 +125,11 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
   syncDesktopLyricsActive();
   lyricsDisplaySettings.changes.addListener(syncDesktopLyricsActive);
   final audioRouteMonitor = AudioRouteMonitor();
-  unawaited(audioRouteMonitor.init());
   final lyricsDisplay = LyricsDisplayProvider(
     settings: lyricsDisplaySettings,
     outputs: [
       DesktopLyricsOutput(
+        deferInitialCapabilityCheck: true,
         colorScheme: () => container.read(themeProvider).colorScheme,
         artworkColorScheme: () =>
             container.read(themeProvider).artworkColorScheme,
@@ -234,8 +233,10 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
     theme.preferencesReady,
     playback.preferencesReady,
     nav.preferencesReady,
+    lyricsSettingsReady,
   ).wait;
   markStartupStep('sub.theme/nav/playback.prefs', prefsWatch);
+  syncDesktopLyricsActive();
   theme.applyPlatformBrightness(
     WidgetsBinding.instance.platformDispatcher.platformBrightness,
   );
@@ -285,6 +286,14 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
       );
     }
   }
+
+  // 原生歌词通道（权限能力 / A2DP）不参与首帧：首帧后再复查并驱动输出。
+  // 否则首帧前就会发 `desktop.canDrawOverlays` 等平台通道调用，在慢启动
+  // 宿主上争抢主线程消息队列。设置页打开 / 回前台仍会再次复查。
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(audioRouteMonitor.init());
+    unawaited(lyricsDisplay.refreshCapabilities());
+  });
 
   return (
     themeProvider: theme,

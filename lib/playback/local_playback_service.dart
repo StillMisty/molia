@@ -158,6 +158,14 @@ class LocalPlaybackService
   /// 播放器回收进行中的 Future：双击换队列 / 换队列同时 stop 时只回收一次。
   Future<void>? _playerRecycleFuture;
 
+  /// 在途音频会话启动：只在首次起播前建立端口 / 监听，不在构造时打开
+  /// audio_session 平台通道（首帧前不触达插件）。
+  Future<void>? _audioSessionStartFuture;
+
+  /// 起播前确保音频会话端口与焦点 / 设备监听已装配（幂等）。
+  Future<void> _ensureAudioSessionStarted() =>
+      _audioSessionStartFuture ??= _startAudioSession();
+
   /// 播放器是否已在退出收尾里释放。
   ///
   /// 退出路径不经过 provider dispose：`shutdownAudioForQuit()` 与 [dispose]
@@ -394,6 +402,10 @@ class LocalPlaybackService
     // 在 play() 里激活会话会让「打开应用」或「暂停后」都抢音频（ADR-0035）。
     handleInterruptions: false,
     handleAudioSessionActivation: false,
+    // 音频属性配置也由 AudioSessionLifecycle 统一负责；关掉 just_audio 的
+    // `AudioSession.instance` 订阅，避免启动构造播放器时提前打开 audio_session
+    // 平台通道。
+    androidApplyAudioAttributes: false,
   );
 
   LocalPlaybackService({
@@ -419,6 +431,9 @@ class LocalPlaybackService
     @visibleForTesting AudioPlayer? player,
     // 单测注入「换队列时创建新播放器」的工厂；生产缺省为真实播放器。
     AudioPlayer Function()? playerFactory,
+    // Android 生产：构造时不打开 audio_session 平台通道，等到首次起播前再
+    // 建立端口并挂中断 / 设备监听；其它平台与单测默认构造即装配。
+    bool deferAudioSessionUntilPlay = false,
   }) : _player = player ?? (playerFactory ?? _newAudioPlayer)(),
        _playerFactory = player == null
            ? (playerFactory ?? _newAudioPlayer)
@@ -455,9 +470,12 @@ class LocalPlaybackService
     // 轮询；后台暂停 = 不采样），切换时先取消旧订阅 / Timer。
     _powerPolicy.changes.addListener(_syncPositionSampling);
     _syncPositionSampling();
-    // 配置平台音频会话并接入中断 / 耳机拔出 / 输出设备变化。会话的配置与
-    // 激活归生命周期；这里只负责把事件接到播放动作。不阻塞构造。
-    unawaited(_startAudioSession());
+    // 配置平台音频会话并接入中断 / 耳机拔出 / 输出设备变化。Android 生产
+    // 延迟到首次起播前（`_ensureAudioSessionStarted`），不在构造 / 首帧前
+    // 打开 audio_session 平台通道；其它平台与单测保持构造即装配。
+    if (!deferAudioSessionUntilPlay) {
+      unawaited(_startAudioSession());
+    }
   }
 
   /// 当前位置采样档位（测试观察用；生产只经 [_syncPositionSampling] 演进）。
@@ -662,6 +680,8 @@ class LocalPlaybackService
   /// 中断结束重试，最多约 5 秒；超时按可重试的播放失败上报，不静默挂起。
   /// [requestId] 用于丢弃已被新一次装载取代的起播请求。
   Future<bool> _activateAndPlay({required bool fadeIn, int? requestId}) async {
+    if (_playerDisposed) return false;
+    await _ensureAudioSessionStarted();
     if (_playerDisposed) return false;
     final granted = await _audioSession.onStartRequested();
     if (_playerDisposed) return false;

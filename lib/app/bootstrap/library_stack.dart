@@ -54,10 +54,13 @@ Future<LibraryStack> buildLibraryStack({
   bool deferStampSeed = false,
 }) async {
   // 跨设备同步状态提前初始化：资料库/统计的写路径需要设备 id 打同步戳。
+  // 与三组偏好读取互不依赖（独立存储键），并行等待取最大值。
+  final settingsWatch = Stopwatch()..start();
   final syncStateWatch = Stopwatch()..start();
   final syncState = SyncStateStore();
-  await syncState.init();
-  markStartupStep('sub.syncState.init', syncStateWatch);
+  final syncStateInit = syncState.init().whenComplete(
+    () => markStartupStep('sub.syncState.init', syncStateWatch),
+  );
   // 增量日志：资料库 / 统计的本机写入在**同一个 drift 事务**里追加
   // （对端按游标只拉变更；见 ADR-0003 v2 §5）。
   final syncJournal = SyncJournalRepository(
@@ -77,18 +80,6 @@ Future<LibraryStack> buildLibraryStack({
   // 资料库仓库：播放历史 / 我的列表 / 收藏；播放开始时由播放观察者写历史，
   // 资料库页经 LibraryProvider 读取（内存缓存）。版本戳与内容时间分开注入
   // （发号器唯一、时钟管内容时间；见 ADR-0003 v2 §2）。
-  final libraryRepository = LibraryRepository(
-    clock: () => syncState.nowMs(),
-    stamps: syncState.stampIssuer,
-    journal: syncJournal,
-    addToTop: () => libraryAddSettings.addToTop,
-    // 全库最大戳的查询后移到首帧（`startLibraryAfterFirstFrame`）；在那之前
-    // 写入方不得取号，否则新戳可能低于库内已有记录。
-    beforeWrite: () => syncState.stampSeedReady,
-  );
-  // 发号器基线 ≧ 全库最大戳：即使状态存储没来得及落盘（进程被杀）或时钟回拨，
-  // 重启后的新写入也不会输给库内已有记录。
-  //
   // 听歌统计：事件级采集（play_events）与查询；与「最近播放」（play_history，
   // 500 条上限）是两套数据。采集是纯观察者（服务不持有 provider），
   // 快照 / 进度经 [wirePlayStatistics] 接线；上次进程被杀遗留的进行中事件
@@ -128,17 +119,26 @@ Future<LibraryStack> buildLibraryStack({
     ),
   );
   sourceSwapSettings = SourceSwapSettings(settings: sourceSwapScope);
-  // 统计服务 init / 换源偏好 init / 加入位置偏好 init 互不依赖：并行执行。
-  // 全库最大戳查询要打开 drift 库（含迁移），不参与首帧内容，后移到
-  // `startLibraryAfterFirstFrame`。写入方经 `beforeWrite` 等 `stampSeedReady`，
-  // 不会在校验前取号。
-  final settingsWatch = Stopwatch()..start();
+  // 同步状态 init / 统计服务 init / 换源偏好 init / 加入位置偏好 init
+  // 互不依赖：并行执行。全库最大戳查询要打开 drift 库（含迁移），不参与
+  // 首帧内容，后移到 `startLibraryAfterFirstFrame`。写入方经 `beforeWrite`
+  // 等 `stampSeedReady`，不会在校验前取号。
   await (
+    syncStateInit,
     playStatisticsService.init(),
     sourceSwapSettings.init(),
     libraryAddSettings.init(),
   ).wait;
   markStartupStep('sub.library.settingsInit', settingsWatch);
+  final libraryRepository = LibraryRepository(
+    clock: () => syncState.nowMs(),
+    stamps: syncState.stampIssuer,
+    journal: syncJournal,
+    addToTop: () => libraryAddSettings.addToTop,
+    // 全库最大戳的查询后移到首帧（`startLibraryAfterFirstFrame`）；在那之前
+    // 写入方不得取号，否则新戳可能低于库内已有记录。
+    beforeWrite: () => syncState.stampSeedReady,
+  );
   // 统计收尾 / 裁剪同属启动维护，也由首帧后统一触发。
   final autoSourceSwapService = AutoSourceSwapService(
     catalog: catalog.catalogService,

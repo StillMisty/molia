@@ -118,10 +118,11 @@
                 android:resource="@xml/music_widget_info" />
         </receiver>
 
-        <!-- EmojiCompat 是给 Android TextView / AppCompat 用的；Flutter 文本由
-             引擎自绘，原生只有 RemoteViews（系统 TextView），不需要它在每次
-             进程启动时初始化并拉 emoji 字体。保留 InitializationProvider 的
-             其余初始化项（ProcessLifecycle / ProfileInstaller）。 -->
+        <!-- EmojiCompat / ProcessLifecycle 是给 Android TextView / AppCompat /
+             其它 AndroidX 组件用的；Flutter 文本由引擎自绘，原生只有 RemoteViews，
+             本应用没有 ProcessLifecycleOwner 订阅者。两者都不需要每次进程启动
+             初始化并拉字体 / 注册 Activity 回调。保留 InitializationProvider 的
+             ProfileInstaller（基线 profile 安装）。 -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
@@ -129,6 +130,9 @@
             tools:node="merge">
             <meta-data
                 android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+            <meta-data
+                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
                 tools:node="remove" />
         </provider>
 

@@ -1,6 +1,8 @@
 /// 播放会话仓库：单行 upsert、payload / cursor 分离、事务回滚。
 library;
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/molia_database.dart';
@@ -131,5 +133,82 @@ void main() {
           ),
         );
     expect(await repository.loadRaw(), isNull);
+  });
+
+  group('启动快读快照合并', () {
+    test('未处理 / 空 payload / 损坏 / 非对象 JSON → 正确标记且有告警', () {
+      expect(
+        mergeStartupSessionSnapshot(const [false, null, 0, null, null, 0]),
+        (handled: false, raw: null),
+      );
+      expect(
+        mergeStartupSessionSnapshot(const [true, null, 0, null, null, 0]),
+        (handled: true, raw: null),
+      );
+      final warnings = <String>[];
+      expect(
+        mergeStartupSessionSnapshot(const [
+          true,
+          '{bad',
+          0,
+          null,
+          null,
+          0,
+        ], onCorruptPayload: warnings.add),
+        (handled: true, raw: null),
+      );
+      expect(warnings, hasLength(1));
+      expect(
+        mergeStartupSessionSnapshot(const [true, '[1,2]', 0, null, null, 0]),
+        (handled: true, raw: null),
+      );
+    });
+
+    test('游标不早于 payload 内容时间才覆盖下标 / 进度 / savedAt', () {
+      final payload = jsonEncode({
+        'index': 0,
+        'positionMs': 1000,
+        'savedAt': 10,
+        'tracks': <Object>[],
+      });
+
+      final merged = mergeStartupSessionSnapshot([
+        true,
+        payload,
+        10,
+        2,
+        3456,
+        12,
+      ]);
+      expect(merged.handled, isTrue);
+      expect(merged.raw!['index'], 2);
+      expect(merged.raw!['positionMs'], 3456);
+      expect(merged.raw!['savedAt'], 12);
+
+      final stale = mergeStartupSessionSnapshot([
+        true,
+        payload,
+        10,
+        2,
+        3456,
+        9,
+      ]);
+      expect(stale.raw!['index'], 0);
+      expect(stale.raw!['positionMs'], 1000);
+      expect(stale.raw!['savedAt'], 10);
+
+      // payload 没写 savedAt 时以库行 updatedAt 作为内容时间基线。
+      final fromUpdatedAt = mergeStartupSessionSnapshot([
+        true,
+        jsonEncode({'index': 0}),
+        10,
+        0,
+        777,
+        10,
+      ]);
+      expect(fromUpdatedAt.raw!['index'], 0);
+      expect(fromUpdatedAt.raw!['positionMs'], 777);
+      expect(fromUpdatedAt.raw!['savedAt'], 10);
+    });
   });
 }

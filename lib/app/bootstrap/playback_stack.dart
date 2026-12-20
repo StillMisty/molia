@@ -115,7 +115,8 @@ Future<PlaybackStack> buildPlaybackStack({
     ),
   );
   audioFocusSettings = AudioFocusSettings(settings: audioFocusScope);
-  await audioFocusSettings.init();
+  // 读偏好与后面的同步构造并行，返回前确保就绪。
+  final audioFocusReady = audioFocusSettings.init();
 
   final LocalPlaybackService? localPlaybackService;
   final PlaybackFacade playbackFacade;
@@ -226,6 +227,7 @@ Future<PlaybackStack> buildPlaybackStack({
     attempts: attempts,
   );
   playbackObserver.attach();
+  await audioFocusReady;
 
   // 定时关闭补检：熄屏 / 后台时 Dart 定时器可能被节流或整段冻结，
   // 回到前台时按绝对 deadline 补触发（语义见 `providers/sleep_timer.dart`）。

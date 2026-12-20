@@ -249,7 +249,7 @@ class PlaybackSessionCoordinator
       await _store.cleanupLegacyPreferences();
       _restoreSessionEnabled = await _settings.read(kRestoreSessionEnabled);
       if (!_restoreSessionEnabled) return false;
-      final session = await _store.load();
+      final session = await _store.load(startup: true);
       if (session == null || session.current == null) return false;
       if (_facade.snapshot.value.current != null) return false;
       // 同步 reload 可能反复装载同一会话：同一份恢复队列（模式 / 光标 /

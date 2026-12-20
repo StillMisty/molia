@@ -509,14 +509,25 @@ class MoliaDatabase extends _$MoliaDatabase {
   /// 单例懒加载：不在 app 启动时强制打开数据库，首个查询才建连接。
   static MoliaDatabase get instance => _instance ??= MoliaDatabase(_open());
 
+  static Future<File>? _databaseFileFuture;
+
+  /// 主库文件路径（目录解析只做一次；后台连接 / 启动会话快读共用）。
+  static Future<File> databaseFile() =>
+      _databaseFileFuture ??= _resolveDatabaseFile();
+
+  static Future<File> _resolveDatabaseFile() async {
+    final directory = await _databaseDirectory();
+    return File(p.join(directory.path, '$moliaDatabaseFileName.sqlite'));
+  }
+
   static QueryExecutor _open() {
     return DatabaseConnection.delayed(
       Future(() async {
-        final directory = await _databaseDirectory();
-        final tempDirectory = await getTemporaryDirectory();
-        final file = File(
-          p.join(directory.path, '$moliaDatabaseFileName.sqlite'),
-        );
+        // 目录解析（两个独立的平台/插件查询）并行等待，再交给后台 isolate 开库。
+        final fileFuture = databaseFile();
+        final tempFuture = getTemporaryDirectory();
+        final file = await fileFuture;
+        final tempDirectory = await tempFuture;
         _pendingSnapshotPath = file.path;
         return openAt(file, tempDirectory);
       }),
@@ -525,12 +536,12 @@ class MoliaDatabase extends _$MoliaDatabase {
 
   /// 文件库执行器：后台 isolate 打开，与界面线程解耦。
   ///
-  /// `sqlite3.tempDirectory` 必须在主 isolate 和后台 isolate 各设一次：
-  /// 两者不共享全局变量，Android 的默认 `/tmp` 又不可写。
+  /// `sqlite3.tempDirectory` 必须在后台 isolate 里设置一次：连接与该
+  /// isolate 的临时表共用它，Android 的默认 `/tmp` 又不可写。界面主 isolate
+  /// 不打开 SQLite 连接，不在这里加载 sqlite3 原生库。
   ///
   /// 资料库与独立的凭据库共用这一份打开参数（WAL / busy_timeout / 临时表）。
   static DatabaseConnection openAt(File file, Directory tempDirectory) {
-    sqlite3.sqlite3.tempDirectory = tempDirectory.path;
     return NativeDatabase.createBackgroundConnection(
       file,
       setup: (db) {

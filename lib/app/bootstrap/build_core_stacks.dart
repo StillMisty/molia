@@ -9,11 +9,13 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:logging/logging.dart';
 
 import '../../data/diagnostics/source_health_probe.dart';
 import '../../data/molia_database.dart';
-import '../../playback/local_audio_handler.dart';
+import '../../playback/media_session_init.dart';
 import '../../providers/library_provider.dart';
 import '../../services/diagnostics/source_health_checker.dart';
 import 'app_dependencies.dart';
@@ -31,6 +33,22 @@ import 'wiring/observers_wiring.dart';
 /// 启动期主库预热失败的告警（与阶段行同一 logger，release 也输出）。
 final _startupLog = Logger('molia.startup');
 
+/// 首帧后再预热主库：资料库 / 统计 / 同步 / 下载加载都在首帧后；播放会话
+/// 冷启动恢复走启动快读（见 `PlaybackSessionRepository.loadStartupRaw`），
+/// 后台 Drift isolate 不占首帧关键路径。
+void startMainDatabaseAfterFirstFrame() {
+  final dbPrewarmWatch = Stopwatch()..start();
+  unawaited(() async {
+    try {
+      await MoliaDatabase.instance.customSelect('SELECT 1').get();
+    } catch (e) {
+      _startupLog.warning('主库预热失败（首个查询会重试）：$e');
+    } finally {
+      markStartupStep('sub.db.prewarm', dbPrewarmWatch);
+    }
+  }());
+}
+
 /// 装配 runApp 前必须就绪的核心业务栈。
 Future<CoreStacks> buildCoreStacks({
   required PlatformBootstrap platform,
@@ -40,18 +58,6 @@ Future<CoreStacks> buildCoreStacks({
 
   // ① 音源与目录（设置注册表 → SourceManager → 目录/评论/专辑/歌手）。
   final catalog = buildCatalogStack(failures: diagnostics.failures);
-  // 主库预热：播放会话首帧前就要读（恢复态可见），提前与本地数据 / 资料库
-  // 并行开库。Windows 首次启动的旧库复制 + v1→v2 迁移是一次性成本，单独埋点。
-  final dbPrewarmWatch = Stopwatch()..start();
-  final databasePrewarm = () async {
-    try {
-      await MoliaDatabase.instance.customSelect('SELECT 1').get();
-    } catch (e) {
-      _startupLog.warning('主库预热失败（首个查询会重试）：$e');
-    } finally {
-      markStartupStep('sub.db.prewarm', dbPrewarmWatch);
-    }
-  }();
   // ② 本地数据（省流 + 封面网关 + 下载链路 + 歌词服务 + 缓存写入器）
   //    与 ③ 资料库 / 统计 / 换源偏好互不依赖：并行装配，等待取最大值
   //    （串行等待是两段相加，实测该段是启动装配里最大的一块）。
@@ -61,7 +67,6 @@ Future<CoreStacks> buildCoreStacks({
     // （写入方经 stampSeedReady 等种子，不会提前取号）。
     buildLibraryStack(catalog: catalog, deferStampSeed: true),
   ).wait;
-  await databasePrewarm;
   markStartupStep('本地数据/资料库栈', startup);
   // 音源引擎随网络恢复自愈：断网把引擎打进 failed 后，换网 / 重连事件是
   // 比 UI 重试按钮更可靠的恢复时机（组合根持有订阅，进程销毁时取消）。
@@ -100,6 +105,11 @@ Future<CoreStacks> buildCoreStacks({
       artworkCache: local.artworkCache,
       // 自定义 → 原始 → 默认封面；本地文件由 handler 按平台转裸路径 / URI。
       coverResolver: local.customCovers.resolution,
+      // Android 的 Media3 服务激活与平台通道放到首帧后（不占启动关键路径；
+      // 后台冷启动仍由 handler 的 `wasStartedInBackground` 判定立即推进）。
+      activationGate: defaultTargetPlatform == TargetPlatform.android
+          ? platform.firstFrame
+          : null,
     ),
   );
   // 标题编辑直接写会话 JSON：先等会话层排空，避免被在途保存写回旧标题。

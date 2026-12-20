@@ -10,5 +10,5 @@ import 'package:flutter/widgets.dart' show ImageProvider;
 import 'local_image_provider_io.dart' as platform;
 
 /// `file://` URI → [ImageProvider]；非 file URI / 路径无法解析时返回 null。
-ImageProvider? localFileImageProvider(String url) =>
+ImageProvider<Object>? localFileImageProvider(String url) =>
     platform.localFileImageProvider(url);

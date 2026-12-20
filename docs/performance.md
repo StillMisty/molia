@@ -306,6 +306,48 @@ Linux microbenchmark（非端到端启动采样，绝对值只用于比较量级
   适配风险。按 Flutter 官方建议，只做「首帧后初始化非关键子系统」和平台
   条件分支；剩余部分等 Flutter 引擎 / 真机数据。
 
+### 7.2 2026-12-20 Android 冷启动首帧前收敛（模拟器 A/B）
+
+同一模拟器（`emulator-5554`，x86_64，`molia_api37`，headless 软件渲染）、同一
+`tool/agent/startup.sh android --runs 5`、release APK 冷启动（`am start -W -S`）。
+改前原始日志：`/tmp/molia-agent/startup-android-20261220-210654`；改后：
+`/tmp/molia-agent/startup-android-20261220-214250`。
+
+| 口径 | 改前中位 | 改后中位 | 改后最小–最大 |
+| --- | ---: | ---: | ---: |
+| `Activity TotalTime` | 1111 | 861 | 821–880 |
+| 应用内「首帧」 | 208 | 107 | 63–125 |
+| ├ 窗口就绪 | 25 | 2 | 1–4 |
+| ├ 本地数据/资料库栈 | 119 | 16 | 6–81 |
+| ├ 播放栈（含媒体会话） | 186 | 20 | 8–83 |
+| ├ 主题/歌词显示 | 195 | 41 | 34–91 |
+| └ 同步 / 更新栈（装配完成） | 195 | 44 | 34–91 |
+
+- **首帧前只留首帧内容**：桌面专用装配在移动端跳过（窗口几何 / 系统字体 /
+  单实例 / 窗口 chrome / 托盘偏好 / 任务栏 / 菜单 / 关闭监听）；资料库、省流与
+  下载设置、歌词旧键清理、自定义封面索引改并行读取；自定义封面丢失文件裁剪、
+  主库预热、诊断历史与日志落盘、B 站账号加载、歌词通道能力复查与 A2DP 监听、
+  桌面歌词首次权限查询、音频会话端口装配、Media3 媒体会话激活全部后移到首帧
+  回调；Android 上删除未使用的 `ProcessLifecycleInitializer`（`EmojiCompat`
+  保持删除，保留 `ProfileInstaller`）。
+- **会话恢复不占首帧**：Android 生产在启动最早阶段用短命 isolate 直接读主库
+  会话两表（`PlaybackSessionRepository.loadStartupRaw`），与偏好 / 栈装配并行；
+  只有首次写入前才走快读，解析 / cursor 合并为纯函数并单测覆盖；未建库直接按
+  无会话处理，旧 schema / 异常回退 Drift 正常开库与迁移。主 isolate 不再加载
+  `sqlite3` 原生库或设置其临时目录，主库 Drift 预热后移到首帧后。
+- **后台 / 平台语义不变**：Android 媒体会话用首帧 Future 作为激活门，但后台
+  冷启动（`wasStartedInBackground`）不等首帧、不激活会话，只挂监听与车机媒体
+  库，收到播放请求才激活；原生歌词 controller / 音频设备回调在首次通道调用时
+  才创建（`desktop.isSupported` 立即返回），`onResume` 未创建时为空操作。
+- **验证**：`flutter analyze --no-pub` 0 issue；`flutter test --no-pub` 全量通过；
+  向已有主库注入 3 首恢复会话（下标 1 / 20s）后冷启动日志确认恢复
+  `已恢复上次播放会话: 晴天 @20s`，无插件 / Media3 崩溃；新增单测覆盖启动
+  快照合并、首帧激活门 / 后台路径、暂停日志 sink、封面延迟裁剪。
+- **未测 / 口径**：未做真机与干净首装（无会话）大样本；模拟器上 `sub.session.load`
+  仍有 1–45ms 抖动（短命 isolate 预取与启动并发），同一分支前一构建曾测到
+  首帧 91ms / TotalTime 744ms，样本间宿主抖动不小；首帧后 Media3 激活约
+  181ms 属首帧后成本；桌面尚未用同分支重测。
+
 ## 8. 未覆盖
 
 - **iOS**：本轮未采集 iOS 设备侧数据；做法同 Android（release 构建 + 平台日志）。

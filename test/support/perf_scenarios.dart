@@ -43,7 +43,11 @@ Future<void> ctrlDigit(WidgetTester tester, int digit) async {
 ///
 /// 逐帧 jumpTo 而不是 fling：桌面壳的列表中心可能被固定表头 / 壳层 chrome
 /// 盖住，手势会命中不到；这里只测「滚动时列表构建 / 布局 / 光栅」的帧成本。
-Future<void> scrollList(WidgetTester tester, {int times = 10}) async {
+Future<void> scrollList(
+  WidgetTester tester, {
+  int times = 10,
+  double step = 50,
+}) async {
   final finder = find
       .descendant(
         of: find.byWidgetPredicate((widget) => widget is CollectionTrackList),
@@ -56,7 +60,7 @@ Future<void> scrollList(WidgetTester tester, {int times = 10}) async {
     // 逐帧推进而不是 fling：桌面壳的列表中心可能被固定表头 / 壳层 chrome
     // 盖住，手势会命中不到；这里只测「滚动时列表构建 / 布局 / 光栅」的帧成本。
     for (var step = 0; step < 12; step++) {
-      final pos = math.min(position.pixels + 50, position.maxScrollExtent);
+      final pos = math.min(position.pixels + step, position.maxScrollExtent);
       position.jumpTo(pos);
       await tester.pump(const Duration(milliseconds: 16));
     }

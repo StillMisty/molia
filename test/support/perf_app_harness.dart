@@ -103,6 +103,7 @@ Future<FakePlaybackFacade> pumpPerfApp(
   WidgetTester tester, {
   required bool desktopShell,
   int favoritesCount = 1000,
+  String? favoritesCoverBaseUrl,
   Size size = const Size(1440, 900),
   bool showOnboarding = false,
   bool resetPreferences = true,
@@ -147,6 +148,9 @@ Future<FakePlaybackFacade> pumpPerfApp(
         title: 'Performance Track $i',
         artist: 'Perf Artist ${i % 100}',
         album: 'Perf Album ${i % 40}',
+        coverUrl: favoritesCoverBaseUrl == null
+            ? null
+            : '$favoritesCoverBaseUrl/${i + 1}.jpg',
         durationMs: 180000 + i * 1000,
         addedAt: now + i,
         sortOrder: i,

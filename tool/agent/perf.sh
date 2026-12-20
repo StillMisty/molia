@@ -108,6 +108,7 @@ KNOWN_FRAME_SCENES=(
   mobile-nowplaying-toggle
   mobile-nowplaying-leave-return
   mobile-mini-expand
+  mobile-favorites-covers-scroll
   desktop-favorites-toggle
   desktop-statistics-open
   desktop-window-resize

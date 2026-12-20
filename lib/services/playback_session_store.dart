@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -136,6 +138,12 @@ class PlaybackSessionStore {
   @visibleForTesting
   static MoliaDatabase Function()? debugDatabaseOverride;
 
+  /// 启动早期后台预取恢复会话（与平台装配 / 栈构建并行；测试注入库时跳过）。
+  static void startStartupPrefetch() {
+    if (debugDatabaseOverride != null || !Platform.isAndroid) return;
+    startPlaybackSessionStartupPrefetch();
+  }
+
   /// 会话落盘回调（组合根在同步栈建好后接线：标记「会话待外发」）。
   void Function()? onSaved;
 
@@ -258,6 +266,7 @@ class PlaybackSessionStore {
     Future<void> Function(PlaybackSessionRepository repository) write, {
     bool notify = false,
   }) {
+    _wroteAnything = true;
     final pending = _pendingWrite;
     final next = pending == null
         ? _runWrite(write, notify: notify)
@@ -279,12 +288,14 @@ class PlaybackSessionStore {
     }
   }
 
-  Future<PlaybackSession?> load() async {
+  /// 读取已保存会话；[startup] 为 true 时（冷启动恢复）在首次写入前可走
+  /// Android 启动快读，避免首帧等待后台 SQLite isolate。
+  Future<PlaybackSession?> load({bool startup = false}) async {
     // 启动埋点：首帧前的恢复态读取（含首次开库 / Windows 旧库迁移成本）。
     final watch = Stopwatch()..start();
     final cacheEpoch = _queueCacheEpoch;
     try {
-      final json = await loadRaw();
+      final json = await loadRaw(startup: startup);
       if (json == null) return null;
       final session = PlaybackSession.fromJson(json);
       if (session == null) return null;
@@ -309,9 +320,15 @@ class PlaybackSessionStore {
     }
   }
 
+  bool _wroteAnything = false;
+
   /// 原始 JSON（含 [savedAtKey]；cursor 以 savedAt 合并）：无记录或损坏返回 null。
-  Future<Map<String, dynamic>?> loadRaw() async {
+  Future<Map<String, dynamic>?> loadRaw({bool startup = false}) async {
     await cleanupLegacyPreferences();
+    if (startup && !_wroteAnything) {
+      final fast = await _repository.loadStartupRaw();
+      if (fast.handled) return fast.raw;
+    }
     try {
       return await _repository.loadRaw();
     } catch (e) {
