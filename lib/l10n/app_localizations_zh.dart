@@ -5448,6 +5448,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get musicFoldersRemove => '移除';
 
   @override
+  String get musicFoldersRemoveConfirmTitle => '移除文件夹';
+
+  @override
+  String musicFoldersRemoveConfirmBody(String name) {
+    return '移除「$name」后不再扫描，不会删除文件。';
+  }
+
+  @override
+  String get musicFoldersRemoved => '已移除文件夹';
+
+  @override
   String get musicFoldersAdded => '已添加文件夹';
 
   @override

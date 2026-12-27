@@ -3121,6 +3121,16 @@
   "musicFoldersCancelled": "Scanning stopped",
   "musicFoldersRescan": "Rescan",
   "musicFoldersRemove": "Remove",
+  "musicFoldersRemoveConfirmTitle": "Remove folder",
+  "musicFoldersRemoveConfirmBody": "Molia will stop scanning “{name}”. Files stay where they are.",
+  "@musicFoldersRemoveConfirmBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "musicFoldersRemoved": "Folder removed",
   "musicFoldersAdded": "Folder added",
   "musicFoldersDuplicate": "This folder is already added",
   "musicFoldersNested": "Pick the parent folder instead",

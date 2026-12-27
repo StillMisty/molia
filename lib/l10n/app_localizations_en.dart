@@ -5698,6 +5698,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get musicFoldersRemove => 'Remove';
 
   @override
+  String get musicFoldersRemoveConfirmTitle => 'Remove folder';
+
+  @override
+  String musicFoldersRemoveConfirmBody(String name) {
+    return 'Molia will stop scanning “$name”. Files stay where they are.';
+  }
+
+  @override
+  String get musicFoldersRemoved => 'Folder removed';
+
+  @override
   String get musicFoldersAdded => 'Folder added';
 
   @override

@@ -2704,6 +2704,16 @@
   "musicFoldersCancelled": "扫描已取消",
   "musicFoldersRescan": "重新扫描",
   "musicFoldersRemove": "移除",
+  "musicFoldersRemoveConfirmTitle": "移除文件夹",
+  "musicFoldersRemoveConfirmBody": "移除「{name}」后不再扫描，不会删除文件。",
+  "@musicFoldersRemoveConfirmBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "musicFoldersRemoved": "已移除文件夹",
   "musicFoldersAdded": "已添加文件夹",
   "musicFoldersDuplicate": "这个文件夹已经添加过了",
   "musicFoldersNested": "请选择上层文件夹",
