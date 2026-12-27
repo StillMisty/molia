@@ -8,7 +8,7 @@
       --sha256 <molia-0.5.0-beta.8-linux-x64.tar.gz 的 sha256>
 
 只改 `packaging/aur/molia-bin/{PKGBUILD,.SRCINFO}`，不访问网络、不提交。
-发布 Linux 产物后运行本脚本，再把两个文件推到 AUR。
+正式版发布后由 `.github/workflows/aur.yml` 自动调用并推送 AUR。
 """
 
 from __future__ import annotations

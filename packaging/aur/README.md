@@ -17,28 +17,51 @@ makepkg -si
 libsecret、`xdg-utils`、`desktop-file-utils`。发布包**不含 libmpv**，
 所以 `mpv` 是必需依赖；GNOME 托盘图标需要 AppIndicator 扩展（optdepends）。
 
-## 发新版本
+## 发新版本（GitHub Actions 自动）
 
-**正式版** Linux 产物发布后，用当前 release 的 tar.gz 校验和更新两个文件：
+**正式版**发布后由 `.github/workflows/aur.yml` 自动更新：
+
+1. `release.yml` 成功结束后触发；`workflow_dispatch` 可手动补发已发布的正式版
+   （`gh workflow run aur.yml -f tag=v0.5.0`）。
+2. 校验 tag 为正式版 `vX.Y.Z` 且 Release 非 prerelease，下载 Linux x64 tar.gz 并与
+   `SHA256SUMS.txt` 交叉校验。
+3. 运行 `tool/ci/update_aur.py` 更新 `PKGBUILD` 与 `.SRCINFO`。
+4. 使用仓库 secret `AUR_SSH_PRIVATE_KEY` 推送 `PKGBUILD`、`.SRCINFO`、
+   `molia-bin.install` 到 `ssh://aur@aur.archlinux.org/molia-bin.git`，并把更新后的
+   主仓库元数据提交回 `main`。beta 与 dry-run 不会触发。
+
+### 一次性配置
+
+1. 生成专用 SSH 密钥（无口令）：
+
+   ```bash
+   ssh-keygen -t ed25519 -C "molia-github-actions-aur" -N "" -f /tmp/aur_key
+   ```
+
+2. 把公钥 `/tmp/aur_key.pub` 添加到 AUR 账号的 **My Account → SSH Public Key**。
+3. 把私钥写入 GitHub 仓库 secret（Settings → Secrets and variables → Actions）：
+
+   ```bash
+   gh secret set AUR_SSH_PRIVATE_KEY --repo StillMisty/molia < /tmp/aur_key
+   ```
+
+   然后删除本地私钥文件。`aur.yml` 固定使用 AUR 的 ed25519 主机公钥校验连接。
+4. 首次配置前已发布的正式版可手动补发：`gh workflow run aur.yml -f tag=v0.5.0`。
+
+### 本地手动排查
+
+脚本只改 `PKGBUILD` 与 `.SRCINFO`，不访问网络、不提交：
 
 ```bash
 sha256sum molia-<版本>-linux-x64.tar.gz
 python3 tool/ci/update_aur.py \
   --version <版本> \
   --sha256 <上面的 sha256>
-```
-
-脚本只改 `PKGBUILD` 与 `.SRCINFO`，不访问网络、不提交。确认后：
-
-```bash
 cd packaging/aur/molia-bin
 namcap PKGBUILD
 makepkg --printsrcinfo > .SRCINFO   # 有 makepkg 时可作为二次校验
-cd -
-git diff -- packaging/aur/molia-bin
 ```
 
-把 `PKGBUILD`、`.SRCINFO`、`molia-bin.install` 推送到 AUR 仓库即可。
 脚本只接受不带 `-` 的正式版版本号；beta 版本会直接报错，避免把测试版推进 AUR。
 
 ## 约定

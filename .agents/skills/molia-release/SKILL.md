@@ -18,6 +18,7 @@ description: 发布 Molia 版本，或改动发布产物 / 更新清单 / 平台
 |---|---|---|
 | `ci.yml` | PR / push main / 手动 | docs check + analyze + 单测 + 工具 CLI 冒烟 + 生成物 drift + Windows / macOS debug |
 | `release.yml` | 推 `v*` tag | 矩阵构建 → 产物 + sha256 + `latest.json` → GitHub Release |
+| `aur.yml` | `release.yml` 成功完成后 / 手动 | 正式版更新 AUR `molia-bin`；beta 与 dry-run 跳过 |
 
 集成测试不进 CI（需要真实设备 / 显示，见 `docs/dev_workflow.md` §5.3）；本地用
 `dart run tool/agent/cli.dart test linux|android`。
@@ -48,9 +49,10 @@ description: 发布 Molia 版本，或改动发布产物 / 更新清单 / 平台
 5. 看 `release.yml` 跑完：版本校验 → 矩阵构建 → 汇总产物 + sha256 + `latest.json`
    → GitHub Release；测试版为 prerelease，并原地覆盖滚动 `beta` release 的
    `latest.json`（不删除 release、不动 tag target），避免删除重建期间客户端取
-   清单 404。
+   清单 404。正式版完成后 `aur.yml` 自动更新 AUR `molia-bin` 并同步主仓库元数据。
 
-完成判据：Release 页出现该 tag，资产含全部平台产物 + `latest.json` + `SHA256SUMS.txt`。
+完成判据：Release 页出现该 tag，资产含全部平台产物 + `latest.json` + `SHA256SUMS.txt`；
+正式版的 `aur.yml` 成功。
 
 ## 3. 渠道与构建号
 
@@ -75,9 +77,13 @@ description: 发布 Molia 版本，或改动发布产物 / 更新清单 / 平台
    | `ANDROID_KEY_PASSWORD` | key 口令 |
    | `MOLIA_LASTFM_API_KEY` | Last.fm API key（**可空**） |
    | `MOLIA_LASTFM_API_SECRET` | Last.fm 请求签名用 shared secret（**可空**） |
+   | `AUR_SSH_PRIVATE_KEY` | 推送 AUR `molia-bin` 的专用 SSH 私钥；对应公钥配置在 AUR 账号 |
 
    **签名必须与用户已安装的 APK 一致**，否则系统安装器拒绝覆盖安装；
    keystore 必须长期保存（丢了就只能让用户卸载重装）。
+
+   `AUR_SSH_PRIVATE_KEY` 只影响正式版 AUR 自动更新；缺失时 `aur.yml` 失败但不影响
+   GitHub Release 本身。生成与配置步骤见 `packaging/aur/README.md`。
 
    Last.fm 两项按桌面 scrobbler 惯例内置进构建、不提交进仓库；release.yml 各平台构建
    都以 `--dart-define` 传入，未配置时为空字符串，应用照常构建，但设置页的 Last.fm
@@ -112,16 +118,24 @@ Actions 运行页下载的 artifact 是「zip 套 zip」（CI 中间产物），
 
 ## 6. AUR 二进制包
 
-**只更新正式版**；beta 不发布到 AUR。正式版 Linux 发布后更新 `molia-bin`：
+**只更新正式版**；beta 不发布到 AUR。`release.yml` 成功后由 `aur.yml` 自动完成：
+
+1. 校验标签是 `vX.Y.Z` 且 Release 不是预发布；
+2. 下载 `molia-<版本>-linux-x64.tar.gz`，与 Release 的 `SHA256SUMS.txt` 交叉校验；
+3. 运行 `tool/ci/update_aur.py` 更新 `packaging/aur/molia-bin/`；
+4. 用 `AUR_SSH_PRIVATE_KEY` 推 `PKGBUILD`、`.SRCINFO`、`molia-bin.install`
+   到 `ssh://aur@aur.archlinux.org/molia-bin.git`，并同步主仓库元数据。
+
+手动补发已发布正式版：
 
 ```bash
-sha256sum molia-<版本>-linux-x64.tar.gz
-python3 tool/ci/update_aur.py --version <版本> --sha256 <sha256>
-cd packaging/aur/molia-bin && namcap PKGBUILD
+gh workflow run aur.yml -f tag=v0.5.0
 ```
 
-把 `packaging/aur/molia-bin/` 下的 `PKGBUILD`、`.SRCINFO`、
-`molia-bin.install` 推到 AUR 仓库。依赖与取舍见 `packaging/aur/README.md`。
+本地只更新文件、不提交的排查方式：`sha256sum molia-<版本>-linux-x64.tar.gz` 后运行
+`python3 tool/ci/update_aur.py --version <版本> --sha256 <sha256>`，可再
+`cd packaging/aur/molia-bin && namcap PKGBUILD`。依赖与取舍见
+`packaging/aur/README.md`。
 
 ## 7. 本地验证
 
