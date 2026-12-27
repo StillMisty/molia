@@ -804,6 +804,13 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     final controller = TextEditingController();
     // 同 _confirmDelete：弹层在 root navigator，关闭需显式定向。
     final navigator = Navigator.of(context, rootNavigator: true);
+    var submitted = false;
+    void submit() {
+      if (submitted) return;
+      submitted = true;
+      navigator.pop(controller.text.trim());
+    }
+
     final input = await M3EDialog.show<String>(
       context,
       dialog: M3EDialog(
@@ -814,6 +821,9 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
             controller: controller,
             variant: M3ETextFieldVariant.outlined,
             placeholder: 'https://example.com/source.js',
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => submit(),
           ),
         ),
         actions: [
@@ -822,7 +832,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
             child: Text(l10n.cancel),
           ),
           M3EButton.filled(
-            onPressed: () => navigator.pop(controller.text.trim()),
+            onPressed: submit,
             child: Text(l10n.sourcesDownloadAndImport),
           ),
         ],

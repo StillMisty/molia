@@ -513,6 +513,20 @@ class _UpdateSourceSection extends StatelessWidget {
   }) async {
     final controller = TextEditingController(text: initial);
     final navigator = Navigator.of(context, rootNavigator: true);
+    var submitting = false;
+    var closed = false;
+    Future<void> submit() async {
+      if (submitting || closed) return;
+      submitting = true;
+      try {
+        await onSave(controller.text);
+        closed = true;
+        navigator.pop();
+      } finally {
+        submitting = false;
+      }
+    }
+
     await M3EDialog.show<void>(
       context,
       dialog: M3EDialog(
@@ -524,6 +538,8 @@ class _UpdateSourceSection extends StatelessWidget {
             placeholder: hint,
             leading: const Icon(Icons.link_rounded),
             autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => submit(),
           ),
         ),
         actions: [
@@ -531,13 +547,7 @@ class _UpdateSourceSection extends StatelessWidget {
             onPressed: () => navigator.pop(),
             child: Text(l10n.cancel),
           ),
-          M3EButton.filled(
-            onPressed: () async {
-              await onSave(controller.text);
-              navigator.pop();
-            },
-            child: Text(l10n.saveChanges),
-          ),
+          M3EButton.filled(onPressed: submit, child: Text(l10n.saveChanges)),
         ],
       ),
     );
