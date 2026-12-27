@@ -13,6 +13,7 @@ import '../../domain/models/failure.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/diagnostics/diagnostics_view_models.dart';
 import '../../theme/app_semantic_colors.dart';
+import '../settings/tiles/settings_tiles_support.dart';
 
 final DateFormat _shortTimeFormat = DateFormat('MM-dd HH:mm');
 final DateFormat _detailTimeFormat = DateFormat('yyyy-MM-dd HH:mm:ss');
@@ -52,6 +53,23 @@ Color diagnosticStatusColor(
       context,
     ).colorScheme.onSurfaceVariant,
   };
+}
+
+/// 检查状态 → 设置语义 tone（成功 / 警告 / 错误 / 跳过）。
+SettingsInfoTone diagnosticStatusTone(DiagnosticCheckStatus status) =>
+    switch (status) {
+      DiagnosticCheckStatus.ok => SettingsInfoTone.success,
+      DiagnosticCheckStatus.warning => SettingsInfoTone.warning,
+      DiagnosticCheckStatus.failed => SettingsInfoTone.error,
+      DiagnosticCheckStatus.skipped => SettingsInfoTone.muted,
+    };
+
+/// 日志级别 → 语义 tone（错误 / 警告 / 中性）。
+SettingsInfoTone diagnosticLogLevelTone(String level) {
+  final upper = level.toUpperCase();
+  if (upper == 'SEVERE' || upper == 'SHOUT') return SettingsInfoTone.error;
+  if (upper == 'WARNING') return SettingsInfoTone.warning;
+  return SettingsInfoTone.neutral;
 }
 
 String diagnosticGroupLabel(
@@ -122,7 +140,8 @@ String diagnosticCheckRowDetail(AppLocalizations l10n, DiagnosticCheckRow row) {
     }
   } else {
     final result = row.steps[row.id]!;
-    parts.add(diagnosticStatusText(l10n, result.status));
+    // 标题已含状态（「检查名 · 状态」），副标题只补充原因 / 短值与耗时，
+    // 不再重复状态词。
     final failure = result.failure;
     if (failure != null &&
         (result.status == DiagnosticCheckStatus.failed ||

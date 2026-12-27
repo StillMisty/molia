@@ -12,7 +12,9 @@ import '../providers/discover_provider.dart';
 import '../providers/paged_list_controller.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
+import 'app_dialogs.dart';
 import 'app_inline_notice.dart';
+import 'app_sheet.dart';
 import 'app_scrollbar.dart';
 import 'channel_search_bar.dart';
 import 'cover_hero.dart';
@@ -247,36 +249,29 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
   Future<void> _openLinkDialog() async {
     final l10n = _l10n(context);
     final controller = TextEditingController();
-    final input = await M3EDialog.show<String>(
+    final input = await showAppFormDialog<String>(
       context,
-      dialog: M3EDialog(
-        title: l10n.discoverOpenPlaylist,
-        content: M3ETextField(
-          controller: controller,
-          placeholder: l10n.discoverOpenPlaylistHint,
-          autofocus: true,
-          onSubmitted: (value) => Navigator.of(context).pop(value.trim()),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(l10n.cancel),
-          ),
-          M3EButton.filled(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: Text(l10n.discoverOpen),
-          ),
-        ],
+      title: l10n.discoverOpenPlaylist,
+      confirmLabel: l10n.discoverOpen,
+      cancelLabel: l10n.cancel,
+      contentBuilder: (context, form) => M3ETextField(
+        controller: controller,
+        label: l10n.discoverOpenPlaylistHint,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => form.close(controller.text.trim()),
       ),
+      onSubmit: (form) async => form.close(controller.text.trim()),
     );
-    if (!mounted || input == null || input.isEmpty) return;
+    controller.dispose();
+    if (!mounted || input == null || input.trim().isEmpty) return;
     final provider = _provider;
     Navigator.of(context).push(
       M3EPageRoute<void>(
         builder: (_) => DiscoverTracksPage(
           title: l10n.discoverOpenPlaylist,
           importable: true,
-          loader: (page) => provider.loadPlaylistDetail(input, page),
+          loader: (page) => provider.loadPlaylistDetail(input.trim(), page),
         ),
       ),
     );
@@ -288,83 +283,61 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
     final categories = _tagCategories
         .where((category) => category.tags.isNotEmpty)
         .toList(growable: false);
-    final selected = await M3EBottomSheet.show<String>(
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final selected = await showAppSheet<String>(
       context,
-      builder: (sheetContext) {
-        final sheetTheme = M3ETheme.of(sheetContext);
-        return SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                height: sheetTheme.bottomSheetTheme.fullScreenHeaderHeight,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
+      title: l10n.discoverAllTags,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                // 「全部」是清空筛选的唯一出口；返回空串 = 无标签。
+                M3EChip(
+                  key: const Key('discoverAllTagsChip'),
+                  type: M3EChipType.filter,
+                  label: l10n.discoverAll,
+                  selected: _selectedTag.isEmpty,
+                  onPressed: () => navigator.pop(''),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              children: [
+                for (final category in categories) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 4),
                     child: Text(
-                      l10n.discoverAllTags,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: sheetTheme.typeScale.titleLarge.copyWith(
-                        color: sheetTheme.colorScheme.onSurface,
-                      ),
+                      category.name,
+                      style: context.typeScale.titleSmall,
                     ),
                   ),
-                ),
-              ),
-              const M3EDivider(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    // 「全部」是清空筛选的唯一出口；返回空串 = 无标签。
-                    M3EChip(
-                      key: const Key('discoverAllTagsChip'),
-                      type: M3EChipType.filter,
-                      label: l10n.discoverAll,
-                      selected: _selectedTag.isEmpty,
-                      onPressed: () => Navigator.of(sheetContext).pop(''),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  children: [
-                    for (final category in categories) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8, bottom: 4),
-                        child: Text(
-                          category.name,
-                          style: sheetContext.typeScale.titleSmall,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final tag in category.tags)
+                        M3EChip(
+                          type: M3EChipType.filter,
+                          label: tag.name,
+                          selected: _selectedTag == tag.id,
+                          onPressed: () => navigator.pop(tag.id),
                         ),
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final tag in category.tags)
-                            M3EChip(
-                              type: M3EChipType.filter,
-                              label: tag.name,
-                              selected: _selectedTag == tag.id,
-                              onPressed: () =>
-                                  Navigator.of(sheetContext).pop(tag.id),
-                            ),
-                        ],
-                      ),
                     ],
-                  ],
-                ),
-              ),
-            ],
+                  ),
+                ],
+              ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
     if (selected != null) _selectTag(selected);
   }

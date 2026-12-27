@@ -124,4 +124,26 @@ void main() {
     Navigator.of(host).pop();
     await tester.pumpAndSettle();
   });
+
+  testWidgets('222×350 + 200% 字号：勾选单列且不溢出', (tester) async {
+    setScreenSize(tester, const Size(222, 350));
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final host = await pumpHost(tester);
+    await openSheet(tester, host);
+
+    expect(tester.takeException(), isNull);
+    final exit = find.byKey(const Key('sleepTimerExitAppCheckbox'));
+    final wait = find.byKey(const Key('sleepTimerWaitForTrackCheckbox'));
+    expect(exit, findsOneWidget);
+    expect(wait, findsOneWidget);
+    expect(
+      tester.getCenter(wait).dy,
+      greaterThan(tester.getCenter(exit).dy),
+      reason: '窄宽把两个勾选改成单列',
+    );
+
+    Navigator.of(host).pop();
+    await tester.pumpAndSettle();
+  });
 }

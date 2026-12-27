@@ -82,10 +82,9 @@ class _DiagnosticsPageState extends ConsumerState<DiagnosticsPage> {
     DiagnosticsProvider provider,
     AppLocalizations l10n,
   ) async {
-    final notifications = ref.read(notificationServiceProvider);
     final ok = await provider.startChecks();
-    if (!ok) {
-      notifications.showSnackBar(l10n.diagnosticsCheckStartFailed);
+    if (!ok && mounted) {
+      showAppMessage(context, ref, l10n.diagnosticsCheckStartFailed);
     }
   }
 }

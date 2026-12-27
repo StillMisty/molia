@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/device_sync.dart';
@@ -9,11 +8,10 @@ import '../domain/models/sync_entry.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/sync_ui_state.dart';
-import '../theme/app_semantic_colors.dart';
 import '../utils/sync_format.dart';
-import '../widgets/card_list_surface.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
+import '../widgets/settings/status_row.dart';
 import 'sync_dialogs.dart';
 import 'sync_labels.dart';
 
@@ -116,9 +114,6 @@ class SyncLogRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final m3e = M3ETheme.of(context);
-    final scheme = m3e.colorScheme;
-    final semantic = AppSemanticColors.of(context);
     final message = syncOutcomeText(l10n, entry.outcome);
     final trigger = switch (entry.trigger) {
       SyncTrigger.startup => l10n.syncTriggerStartup,
@@ -145,58 +140,20 @@ class SyncLogRow extends StatelessWidget {
         l10n.syncLogFailed(syncIssueText(l10n, entry.error!)),
     ].join(' · ');
     // 失败用错误色，部分失败用警告色；其余状态是中性信息（形状已区分状态）。
-    final iconColor = switch (entry.outcome) {
-      SyncOutcome.failed => scheme.error,
-      SyncOutcome.partial => semantic.warning,
-      _ => scheme.onSurfaceVariant,
+    final tone = switch (entry.outcome) {
+      SyncOutcome.failed => SettingsInfoTone.error,
+      SyncOutcome.partial => SettingsInfoTone.warning,
+      _ => SettingsInfoTone.neutral,
     };
-
-    return CardListSurface(
-      position: SettingsRowPosition.of(context),
-      padding: kSettingsRowPadding,
+    return SettingsStatusRow(
+      icon: syncOutcomeIcon(entry.outcome),
+      tone: tone,
+      density: SettingsStatusDensity.compact,
+      title: '${syncTimeText(entry.at)} · $trigger · $message',
+      subtitle: detail,
       semanticLabel: '$message, $detail',
       onPressed: onTap,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(
-              syncOutcomeIcon(entry.outcome),
-              size: 18,
-              color: iconColor,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${syncTimeText(entry.at)} · $trigger · $message',
-                  style: m3e.typeScale.bodyMedium,
-                ),
-                if (detail.isNotEmpty)
-                  Text(
-                    detail,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: m3e.typeScale.bodySmall.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (onTap != null)
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: scheme.onSurfaceVariant,
-            ),
-        ],
-      ),
+      trailing: onTap == null ? null : const SettingsStatusChevron(),
     );
   }
 }

@@ -10,8 +10,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../services/haptics.dart';
-import '../../theme/m3e_context.dart';
+import '../app_inline_notice.dart';
 import '../app_search_bar.dart';
+import '../app_section_header.dart';
 import '../source_filter_chips.dart';
 
 /// AppLocalizations 查找：测试等场景可能直接挂载组件而不注册 delegate，
@@ -119,39 +120,25 @@ class SourceSwapNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final l10n = _l10n(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(
-            Icons.error_outline_rounded,
-            size: 18,
-            color: theme.colorScheme.error,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: context.typeScale.bodySmall.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          M3EIconButton(
-            key: retryKey,
-            variant: M3EIconButtonVariant.standard,
-            icon: const Icon(Icons.refresh_rounded),
-            semanticLabel: l10n.retry,
-            onPressed: onRetry == null
-                ? null
-                : () {
-                    HapticsService.lightImpact();
-                    onRetry!();
-                  },
-          ),
-        ],
+      child: AppInlineNotice(
+        tone: AppInlineNoticeTone.error,
+        icon: Icons.error_outline_rounded,
+        message: message,
+        action: M3EIconButton(
+          key: retryKey,
+          variant: M3EIconButtonVariant.standard,
+          icon: const Icon(Icons.refresh_rounded),
+          semanticLabel: l10n.retry,
+          onPressed: onRetry == null
+              ? null
+              : () {
+                  HapticsService.lightImpact();
+                  onRetry!();
+                },
+        ),
       ),
     );
   }
@@ -176,59 +163,12 @@ class SourceSwapSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final hint = this.hint;
-    final trailing = this.trailing;
-    return Padding(
+    return AppSectionHeader(
+      title: label,
+      role: AppSectionHeaderRole.settings,
+      caption: hint,
+      trailing: trailing,
       padding: const EdgeInsets.only(top: 12, bottom: 6),
-      child: Semantics(
-        header: true,
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.typeScale.titleSmall.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            if (hint != null) ...[
-              const SizedBox(width: 8),
-              Flexible(
-                // B 站提示比标题长：给提示 2/3 宽度，标题仍能完整显示
-                // 「哔哩哔哩」；窄屏只省略提示尾部，不挤掉来源名。
-                flex: 2,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 16,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        hint,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: context.typeScale.bodySmall.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            if (trailing != null) ...[const SizedBox(width: 8), trailing],
-          ],
-        ),
-      ),
     );
   }
 }

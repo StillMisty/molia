@@ -22,6 +22,8 @@ import '../theme/m3e_context.dart';
 import '../utils/device_id.dart';
 import '../utils/peer_address.dart';
 import '../utils/sync_format.dart';
+import '../widgets/app_dialogs.dart';
+import '../widgets/app_inline_notice.dart';
 import '../widgets/settings/settings_tiles.dart';
 import 'sync_labels.dart';
 import 'sync_notices.dart';
@@ -115,10 +117,11 @@ Future<void> showSyncPeerDialog(
   await M3EDialog.show<void>(
     context,
     dialog: M3EDialog(
+      titleMaxLines: 2,
       // 标题用展示名（用户命名优先）：与名册行保持同一称谓。
       title: title,
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -261,9 +264,10 @@ Future<void> showSyncPeerAddressesDialog(
   await M3EDialog.show<void>(
     context,
     dialog: M3EDialog(
+      titleMaxLines: 2,
       title: title,
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -308,39 +312,23 @@ Future<void> _confirmCleanupRemote(
   AppLocalizations l10n, {
   required String deviceId,
 }) async {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  await M3EDialog.show<void>(
+  final confirmed = await showAppConfirmDialog(
     context,
-    dialog: M3EDialog(
-      title: l10n.syncPeerCleanupRemote,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: Text(l10n.syncPeerCleanupRemoteConfirm),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () async {
-            navigator.pop();
-            final result = await provider.commands.cleanupRemote(deviceId);
-            if (!context.mounted) return;
-            final message = result.error != null
-                ? l10n.syncPeerCleanupRemoteFailed(
-                    syncIssueText(l10n, result.error!),
-                  )
-                : result.removed
-                ? l10n.syncPeerCleanupRemoteDone
-                : l10n.syncPeerCleanupRemoteNone;
-            showSyncNotice(context, message);
-          },
-          child: Text(l10n.delete),
-        ),
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-      ],
-    ),
+    title: l10n.syncPeerCleanupRemote,
+    message: l10n.syncPeerCleanupRemoteConfirm,
+    confirmLabel: l10n.delete,
+    cancelLabel: l10n.cancelButton,
+    destructive: true,
   );
+  if (!confirmed || !context.mounted) return;
+  final result = await provider.commands.cleanupRemote(deviceId);
+  if (!context.mounted) return;
+  final message = result.error != null
+      ? l10n.syncPeerCleanupRemoteFailed(syncIssueText(l10n, result.error!))
+      : result.removed
+      ? l10n.syncPeerCleanupRemoteDone
+      : l10n.syncPeerCleanupRemoteNone;
+  showSyncNotice(context, message);
 }
 
 /// 未认领的地址候选：折叠行点开后的列表（可逐个看详情 / 删除）。
@@ -354,9 +342,10 @@ Future<void> showSyncCandidatesDialog(
   await M3EDialog.show<void>(
     context,
     dialog: M3EDialog(
+      titleMaxLines: 2,
       title: l10n.syncPeerCandidatesTitle(candidates.length),
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -406,234 +395,170 @@ Future<void> showSyncManualPeerDialog(
   AppLocalizations l10n, {
   ManualPeer? editing,
 }) async {
-  await M3EDialog.show<void>(
-    context,
-    dialog: _ManualPeerDialog(provider: provider, l10n: l10n, editing: editing),
-  );
-}
-
-class _ManualPeerDialog extends StatefulWidget {
-  const _ManualPeerDialog({
-    required this.provider,
-    required this.l10n,
-    this.editing,
-  });
-
-  final SyncProvider provider;
-  final AppLocalizations l10n;
-  final ManualPeer? editing;
-
-  @override
-  State<_ManualPeerDialog> createState() => _ManualPeerDialogState();
-}
-
-class _ManualPeerDialogState extends State<_ManualPeerDialog> {
-  late final TextEditingController _host = TextEditingController(
-    text: widget.editing?.host ?? '',
-  );
-  late final TextEditingController _port = TextEditingController(
+  final hostController = TextEditingController(text: editing?.host ?? '');
+  final portController = TextEditingController(
     text:
-        '${(widget.editing?.probePort ?? 0) > 0 ? widget.editing!.probePort : ManualPeer.defaultProbePort}',
+        '${(editing?.probePort ?? 0) > 0 ? editing!.probePort : ManualPeer.defaultProbePort}',
   );
-  late final TextEditingController _name = TextEditingController(
-    text: widget.editing?.name ?? '',
-  );
-  String? _hostError;
-  String? _portError;
-  String? _contactError;
-  bool _duplicate = false;
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _host.dispose();
-    _port.dispose();
-    _name.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final l10n = widget.l10n;
-    final host = normalizePeerHost(_host.text);
-    final port = parseProbePort(_port.text);
-    if (host.isEmpty) {
-      setState(() => _hostError = l10n.syncPeerHostInvalid);
-      return;
-    }
-    if (!isValidPeerHost(host)) {
-      setState(() => _hostError = l10n.syncPeerHostFormatInvalid);
-      return;
-    }
-    if (port == null) {
-      setState(() => _portError = l10n.syncPeerPortInvalid);
-      return;
-    }
-
-    setState(() {
-      _hostError = null;
-      _portError = null;
-      _contactError = null;
-      _busy = true;
-    });
-    final editing = widget.editing;
-    // 只有 unreachable 分支需要「重复添加」提示；命令的成功结果已能区分
-    // added / updated，这里提前记下同址条目，保持「重复添加」的提示语义。
-    final duplicate =
-        editing == null &&
-        widget.provider.state.manualPeers.any((entry) => entry.host == host);
-    final outcome = await widget.provider.commands.saveManualPeer(
-      host: host,
-      probePort: port,
-      name: _name.text,
-      editing: editing,
-    );
-    if (!mounted) return;
-    // 接触成功 / 本轮没有真正跑（contactQueued = 同步关闭 / 没有传输）都
-    // 关闭弹层：地址已入簿，只有本轮明确没连上才留在弹层里让用户改地址。
-    final message = switch (outcome) {
-      SyncManualPeerOutcome.probeSent => l10n.syncNearbyManualProbeSent,
-      SyncManualPeerOutcome.contactQueued => l10n.syncPeerContactQueued,
-      SyncManualPeerOutcome.added => l10n.syncPeerAdded,
-      SyncManualPeerOutcome.updated when editing != null =>
-        l10n.syncPeerAddressUpdated,
-      SyncManualPeerOutcome.updated => l10n.syncPeerUpdated,
-      SyncManualPeerOutcome.unreachable => null,
-    };
-    if (message != null) {
-      showSyncNoticeAndClose(context, message);
-      return;
-    }
-    setState(() {
-      _busy = false;
-      _duplicate = duplicate;
-      _contactError = l10n.syncPeerUnreachable;
-    });
-  }
-
-  /// 删除该地址（仅编辑态）：从地址簿移除，二次确认（不影响其它设备）。
-  Future<void> _delete() async {
-    final l10n = widget.l10n;
-    final editing = widget.editing;
-    if (editing == null) return;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+  final nameController = TextEditingController(text: editing?.name ?? '');
+  String? hostError;
+  String? portError;
+  String? contactError;
+  var duplicate = false;
+  late BuildContext dialogContext;
+  try {
+    await showAppFormDialog<void>(
       context,
-      dialog: M3EDialog(
-        title: l10n.syncPeerAddressDelete,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: Text(l10n.syncPeerAddressDeleteConfirm),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancelButton),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.delete,
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    await widget.provider.commands.removeManualPeer(editing.host);
-    if (!mounted) return;
-    showSyncNoticeAndClose(context, l10n.syncPeerAddressRemoved);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = widget.l10n;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final semantic = AppSemanticColors.of(context);
-    final editing = widget.editing != null;
-    return M3EDialog(
-      title: editing ? l10n.syncPeerAddressEdit : l10n.syncManualConnect,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              M3ETextField(
-                controller: _host,
-                label: l10n.syncPeerHostLabel,
-                placeholder: l10n.syncPeerHostHint,
-                leading: const Icon(Icons.lan_rounded),
-                errorText: _hostError,
-                enabled: !_busy,
+      title: editing != null
+          ? l10n.syncPeerAddressEdit
+          : l10n.syncManualConnect,
+      confirmLabel: l10n.syncSave,
+      cancelLabel: l10n.cancelButton,
+      contentBuilder: (context, form) {
+        dialogContext = context;
+        final busy = form.isSubmitting;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            M3ETextField(
+              controller: hostController,
+              label: l10n.syncPeerHostLabel,
+              placeholder: l10n.syncPeerHostHint,
+              leading: const Icon(Icons.lan_rounded),
+              errorText: hostError,
+              enabled: !busy,
+              textInputAction: TextInputAction.next,
+              onChanged: (_) {
+                if (hostError != null) {
+                  hostError = null;
+                  form.setState(() {});
+                }
+              },
+            ),
+            const SizedBox(height: 12),
+            M3ETextField(
+              controller: portController,
+              label: l10n.syncPeerProbePortLabel,
+              placeholder: l10n.syncPeerProbePortHint(
+                ManualPeer.defaultProbePort,
               ),
+              leading: const Icon(Icons.settings_ethernet_rounded),
+              errorText: portError,
+              enabled: !busy,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              textInputAction: TextInputAction.next,
+              onChanged: (_) {
+                if (portError != null) {
+                  portError = null;
+                  form.setState(() {});
+                }
+              },
+            ),
+            const SizedBox(height: 12),
+            M3ETextField(
+              controller: nameController,
+              label: l10n.syncPeerNameLabel,
+              leading: const Icon(Icons.edit_rounded),
+              enabled: !busy,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => form.submit(),
+            ),
+            if (duplicate || contactError != null) ...[
               const SizedBox(height: 12),
-              M3ETextField(
-                controller: _port,
-                label: l10n.syncPeerProbePortLabel,
-                placeholder: l10n.syncPeerProbePortHint(
-                  ManualPeer.defaultProbePort,
-                ),
-                leading: const Icon(Icons.settings_ethernet_rounded),
-                errorText: _portError,
-                enabled: !_busy,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              AppInlineNotice(
+                tone: AppInlineNoticeTone.warning,
+                icon: Icons.warning_amber_rounded,
+                message: contactError ?? l10n.syncPeerAlreadyAdded,
               ),
-              const SizedBox(height: 12),
-              M3ETextField(
-                controller: _name,
-                label: l10n.syncPeerNameLabel,
-                leading: const Icon(Icons.edit_rounded),
-                enabled: !_busy,
-              ),
-              if (_duplicate) ...[
-                const SizedBox(height: 8),
-                Text(
-                  l10n.syncPeerAlreadyAdded,
-                  style: context.typeScale.bodySmall,
-                ),
-              ],
-              if (_contactError != null) ...[
-                const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      size: 18,
-                      color: semantic.warning,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _contactError!,
-                        style: context.typeScale.bodySmall.copyWith(
-                          color: semantic.warning,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
             ],
-          ),
-        ),
-      ),
-      actions: [
-        if (editing)
-          M3EButton.text(
-            onPressed: _busy ? null : () => unawaited(_delete()),
-            child: Text(l10n.syncPeerAddressDelete),
-          ),
-        M3EButton.text(
-          onPressed: _busy ? null : () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-        M3EButton.filled(
-          onPressed: _busy ? null : () => unawaited(_submit()),
-          child: Text(_busy ? l10n.syncPeerContacting : l10n.syncSave),
-        ),
-      ],
+            if (editing != null) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: settingsDestructiveAction(
+                  context,
+                  label: l10n.syncPeerAddressDelete,
+                  onPressed: () async {
+                    final confirmed = await showAppConfirmDialog(
+                      context,
+                      title: l10n.syncPeerAddressDelete,
+                      message: l10n.syncPeerAddressDeleteConfirm,
+                      confirmLabel: l10n.delete,
+                      cancelLabel: l10n.cancelButton,
+                      destructive: true,
+                    );
+                    if (!confirmed || !context.mounted) return;
+                    await provider.commands.removeManualPeer(editing.host);
+                    if (!context.mounted) return;
+                    showSyncNotice(context, l10n.syncPeerAddressRemoved);
+                    form.close();
+                  },
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+      onSubmit: (form) async {
+        final host = normalizePeerHost(hostController.text);
+        final port = parseProbePort(portController.text);
+        if (host.isEmpty) {
+          hostError = l10n.syncPeerHostInvalid;
+          form.setState(() {});
+          return;
+        }
+        if (!isValidPeerHost(host)) {
+          hostError = l10n.syncPeerHostFormatInvalid;
+          form.setState(() {});
+          return;
+        }
+        if (port == null) {
+          portError = l10n.syncPeerPortInvalid;
+          form.setState(() {});
+          return;
+        }
+        hostError = null;
+        portError = null;
+        contactError = null;
+        duplicate = false;
+        form.setState(() {});
+        // 只有 unreachable 分支需要「重复添加」提示；命令的成功结果已能区分
+        // added / updated，这里提前记下同址条目，保持「重复添加」的提示语义。
+        duplicate =
+            editing == null &&
+            provider.state.manualPeers.any((entry) => entry.host == host);
+        final outcome = await provider.commands.saveManualPeer(
+          host: host,
+          probePort: port,
+          name: nameController.text,
+          editing: editing,
+        );
+        if (!dialogContext.mounted) return;
+        // 接触成功 / 本轮没有真正跑（contactQueued = 同步关闭 / 没有传输）都
+        // 关闭弹层：地址已入簿，只有本轮明确没连上才留在弹层里让用户改地址。
+        final message = switch (outcome) {
+          SyncManualPeerOutcome.probeSent => l10n.syncNearbyManualProbeSent,
+          SyncManualPeerOutcome.contactQueued => l10n.syncPeerContactQueued,
+          SyncManualPeerOutcome.added => l10n.syncPeerAdded,
+          SyncManualPeerOutcome.updated when editing != null =>
+            l10n.syncPeerAddressUpdated,
+          SyncManualPeerOutcome.updated => l10n.syncPeerUpdated,
+          SyncManualPeerOutcome.unreachable => null,
+        };
+        if (message != null) {
+          showSyncNotice(dialogContext, message);
+          form.close();
+          return;
+        }
+        contactError = l10n.syncPeerUnreachable;
+        form.setState(() {});
+      },
     );
+  } finally {
+    hostController.dispose();
+    portController.dispose();
+    nameController.dispose();
   }
 }

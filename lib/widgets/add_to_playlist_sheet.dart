@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/library.dart';
 import '../l10n/app_localizations.dart';
-import '../theme/m3e_context.dart';
+import 'app_dialogs.dart';
+import 'app_sheet.dart';
 
 /// AppLocalizations 查找：与收藏页同一约定，测试未注册 delegate 时回退中文。
 AppLocalizations _l10n(BuildContext context) =>
@@ -41,9 +42,10 @@ Future<AddToPlaylistSelection?> showAddToPlaylistSheet(
   bool includeFavorites = true,
   bool includeHistory = true,
 }) {
-  return M3EBottomSheet.show<AddToPlaylistSelection>(
+  return showAppSheet<AddToPlaylistSelection>(
     context,
-    builder: (_) => _AddToPlaylistSheet(
+    title: _l10n(context).addToPlaylist,
+    child: _AddToPlaylistSheet(
       playlists: playlists,
       onCreate: onCreate,
       includeFavorites: includeFavorites,
@@ -117,42 +119,33 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
           onTap: () => _pop(const AddToPlaylistSelection.history()),
         ),
     ];
-    return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
-            child: Text(
-              l10n.addToPlaylist,
-              style: context.typeScale.titleMedium,
-            ),
-          ),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                ...builtinButtons,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ...builtinButtons,
+              M3EListItem(
+                leading: const Icon(Icons.add_rounded),
+                headline: l10n.playlistCreate,
+                onTap: _create,
+              ),
+              for (final playlist in _playlists)
                 M3EListItem(
-                  leading: const Icon(Icons.add_rounded),
-                  headline: l10n.playlistCreate,
-                  onTap: _create,
+                  leading: const Icon(Icons.queue_music_rounded),
+                  headline: playlist.name,
+                  trailingText: l10n.playlistTrackCount(playlist.trackCount),
+                  onTap: () =>
+                      _pop(AddToPlaylistSelection.playlist(playlist.id)),
                 ),
-                for (final playlist in _playlists)
-                  M3EListItem(
-                    leading: const Icon(Icons.queue_music_rounded),
-                    headline: playlist.name,
-                    trailingText: l10n.playlistTrackCount(playlist.trackCount),
-                    onTap: () =>
-                        _pop(AddToPlaylistSelection.playlist(playlist.id)),
-                  ),
-              ],
-            ),
+            ],
           ),
-          const SizedBox(height: 8),
-        ],
-      ),
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }
@@ -165,84 +158,46 @@ Future<String?> showPlaylistNameDialog(
   required String confirmLabel,
   required List<String> existingNames,
   String initialValue = '',
-}) {
-  return M3EDialog.show<String>(
-    context,
-    dialog: _PlaylistNameDialog(
+}) async {
+  final l10n = _l10n(context);
+  final controller = TextEditingController(text: initialValue);
+  String? error;
+  try {
+    return await showAppFormDialog<String>(
+      context,
       title: title,
       confirmLabel: confirmLabel,
-      existingNames: existingNames,
-      initialValue: initialValue,
-    ),
-  );
-}
-
-class _PlaylistNameDialog extends StatefulWidget {
-  const _PlaylistNameDialog({
-    required this.title,
-    required this.confirmLabel,
-    required this.existingNames,
-    required this.initialValue,
-  });
-
-  final String title;
-  final String confirmLabel;
-  final List<String> existingNames;
-  final String initialValue;
-
-  @override
-  State<_PlaylistNameDialog> createState() => _PlaylistNameDialogState();
-}
-
-class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initialValue,
-  );
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final l10n = _l10n(context);
-    final name = _controller.text.trim();
-    if (name.isEmpty) {
-      setState(() => _error = l10n.playlistNameRequired);
-      return;
-    }
-    if (name != widget.initialValue && widget.existingNames.contains(name)) {
-      setState(() => _error = l10n.playlistNameExists);
-      return;
-    }
-    Navigator.of(context).pop(name);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = _l10n(context);
-    return M3EDialog(
-      title: widget.title,
-      content: M3ETextField(
-        controller: _controller,
-        placeholder: l10n.playlistCreateHint,
+      cancelLabel: l10n.cancel,
+      contentBuilder: (context, form) => M3ETextField(
+        controller: controller,
+        label: l10n.playlistCreateHint,
         autofocus: true,
-        errorText: _error,
+        errorText: error,
         textInputAction: TextInputAction.done,
         onChanged: (_) {
-          if (_error != null) setState(() => _error = null);
+          if (error != null) {
+            error = null;
+            form.setState(() {});
+          }
         },
-        onSubmitted: (_) => _submit(),
+        onSubmitted: (_) => form.submit(),
       ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        M3EButton.filled(onPressed: _submit, child: Text(widget.confirmLabel)),
-      ],
+      onSubmit: (form) async {
+        final name = controller.text.trim();
+        if (name.isEmpty) {
+          error = l10n.playlistNameRequired;
+          form.setState(() {});
+          return;
+        }
+        if (name != initialValue && existingNames.contains(name)) {
+          error = l10n.playlistNameExists;
+          form.setState(() {});
+          return;
+        }
+        form.close(name);
+      },
     );
+  } finally {
+    controller.dispose();
   }
 }

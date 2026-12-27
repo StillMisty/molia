@@ -15,6 +15,7 @@ import '../providers/sync_provider.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/m3e_context.dart';
 import '../utils/device_id.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/settings/settings_tiles.dart';
 import 'sync_notices.dart';
 
@@ -224,9 +225,10 @@ class _NearbyPairingDialogState extends State<_NearbyPairingDialog> {
     final theme = Theme.of(context);
     final groupedCode = formatSyncPairingCode(_code);
     return M3EDialog(
+      titleMaxLines: 2,
       title: l10n.syncNearbyPairTitle(_peerName),
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -248,13 +250,16 @@ class _NearbyPairingDialogState extends State<_NearbyPairingDialog> {
                 ),
               ),
               const SizedBox(height: kSettingsSmallSpacing),
-              Text(
-                groupedCode,
-                textAlign: TextAlign.center,
-                semanticsLabel: groupedCode,
-                style: context.typeScale.displaySmall.copyWith(
-                  letterSpacing: 4,
-                  color: theme.colorScheme.primary,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  groupedCode,
+                  textAlign: TextAlign.center,
+                  semanticsLabel: groupedCode,
+                  style: context.typeScale.displaySmall.copyWith(
+                    letterSpacing: 4,
+                    color: theme.colorScheme.primary,
+                  ),
                 ),
               ),
               const SizedBox(height: kSettingsElementSpacing),
@@ -443,11 +448,12 @@ class _IncomingPairingDialogState extends State<_IncomingPairingDialog> {
     final groupedCode = formatSyncPairingCode(_request.code);
     final invitation = _request.intent == SyncPairingIntent.invite;
     return M3EDialog(
+      titleMaxLines: 2,
       title: invitation
           ? l10n.syncNearbyIncomingInviteTitle(_peerName)
           : l10n.syncNearbyIncomingJoinTitle(_peerName),
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -460,13 +466,16 @@ class _IncomingPairingDialogState extends State<_IncomingPairingDialog> {
               ),
             ),
             const SizedBox(height: kSettingsSmallSpacing),
-            Text(
-              groupedCode,
-              textAlign: TextAlign.center,
-              semanticsLabel: groupedCode,
-              style: context.typeScale.displaySmall.copyWith(
-                letterSpacing: 4,
-                color: theme.colorScheme.primary,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                groupedCode,
+                textAlign: TextAlign.center,
+                semanticsLabel: groupedCode,
+                style: context.typeScale.displaySmall.copyWith(
+                  letterSpacing: 4,
+                  color: theme.colorScheme.primary,
+                ),
               ),
             ),
             if (_totalMs > 0) ...[

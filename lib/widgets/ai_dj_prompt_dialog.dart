@@ -17,6 +17,7 @@ import '../providers/app_providers.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'ai_dj_shared.dart';
+import 'app_dialogs.dart';
 import 'settings/settings_tiles.dart';
 
 /// 打开「发送给 AI 的内容」弹窗。
@@ -72,11 +73,12 @@ class _AiDjPromptDialogState extends ConsumerState<_AiDjPromptDialog> {
     );
 
     return M3EDialog(
+      titleMaxLines: 2,
       key: const Key('aiDjPromptDialog'),
       title: l10n.aiDjTransparencyTitle,
       subhead: summary,
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -6,13 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models/source.dart';
 import '../l10n/app_localizations.dart';
-import '../providers/app_providers.dart';
 import '../providers/lyrics_provider.dart';
 import '../providers/lyrics_source_search_session.dart';
 import '../services/haptics.dart';
 import '../services/lyrics/lyrics_source_strategy.dart';
-import '../services/notification_service.dart';
 import '../theme/m3e_context.dart';
+import 'settings/settings_tiles.dart';
 import 'labels/lyrics_provider_label.dart';
 import 'detail_page/detail_page_chrome.dart';
 import 'source_swap/source_swap_chrome.dart';
@@ -87,16 +86,12 @@ class _LyricsSourceSearchViewState extends ConsumerState<LyricsSourceSearchView>
 
   late final LyricsSourceSearchSession _session;
 
-  late NotificationService _notificationService;
-
   @override
   bool get wantKeepAlive => true;
 
   @override
   void initState() {
     super.initState();
-    _notificationService = ref.read(notificationServiceProvider);
-
     // 来源取自注册表（缺省时）；B 站等只有手动换源的来源也在其中
     // （是否可用在搜索时判定）。顺序由 channelOrder 决定。
     final allStrategies = widget.sources;
@@ -157,7 +152,7 @@ class _LyricsSourceSearchViewState extends ConsumerState<LyricsSourceSearchView>
     final navigator = Navigator.of(context);
     final l10n = AppLocalizations.of(context)!;
 
-    _notificationService.showSnackBar(l10n.lyricsFetching);
+    showAppMessage(context, ref, l10n.lyricsFetching);
 
     final outcome = await _session.applySelected();
     if (!mounted) return;
@@ -166,11 +161,11 @@ class _LyricsSourceSearchViewState extends ConsumerState<LyricsSourceSearchView>
       case LyricsSelectionSuccess(:final selection):
         navigator.pop(selection);
       case LyricsSelectionNotFound():
-        _notificationService.showErrorSnackBar(l10n.lyricsNotFoundForTrack);
+        showAppMessage(context, ref, l10n.lyricsNotFoundForTrack, error: true);
       case LyricsSelectionFailed():
         // 不在界面展示原始异常（边界已归一为 LyricsSelectionFailed）；
         // 文案只说「没取到 + 换一个来源」。
-        _notificationService.showErrorSnackBar(l10n.lyricsFetchError);
+        showAppMessage(context, ref, l10n.lyricsFetchError, error: true);
       case LyricsSelectionNone():
       case LyricsSelectionBusy():
         // 底部按钮已禁用 / 已有一轮取词在途：不重复提示。

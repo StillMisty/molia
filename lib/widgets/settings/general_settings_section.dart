@@ -9,6 +9,7 @@ import '../../providers/nav_provider.dart';
 import '../../services/app_branding_service.dart';
 import '../../services/haptics.dart';
 import '../../services/language_service.dart';
+import '../app_dialogs.dart';
 import '../nav_destination_style.dart';
 import 'settings_section_availability.dart';
 import 'settings_tiles.dart';
@@ -124,47 +125,26 @@ class _GeneralSettingsSectionState extends State<GeneralSettingsSection> {
     final controller = TextEditingController(
       text: AppBrandingService.titleNotifier.value,
     );
-    // 弹层 dialog 挂 root navigator（M3EDialog.show 语义），关闭要显式定向。
-    final navigator = Navigator.of(context, rootNavigator: true);
-    var submitting = false;
-    var closed = false;
-    Future<void> submit() async {
-      if (submitting || closed) return;
-      submitting = true;
-      try {
-        await AppBrandingService.setTitle(controller.text);
-        closed = true;
-        navigator.pop();
-      } finally {
-        submitting = false;
-      }
-    }
-
-    await M3EDialog.show<void>(
+    final result = showAppFormDialog<void>(
       context,
-      dialog: M3EDialog(
-        title: l10n.settingsAppTitleDialogTitle,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: M3ETextField(
-            controller: controller,
-            placeholder: l10n.settingsAppTitleHint,
-            leading: const Icon(Icons.badge_rounded),
-            maxLength: AppBrandingService.maxLength,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => submit(),
-          ),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(),
-            child: Text(l10n.cancel),
-          ),
-          M3EButton.filled(onPressed: submit, child: Text(l10n.saveChanges)),
-        ],
+      title: l10n.settingsAppTitleDialogTitle,
+      confirmLabel: l10n.saveChanges,
+      cancelLabel: l10n.cancel,
+      contentBuilder: (context, form) => M3ETextField(
+        controller: controller,
+        label: l10n.settingsAppTitleHint,
+        leading: const Icon(Icons.badge_rounded),
+        maxLength: AppBrandingService.maxLength,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => form.submit(),
       ),
+      onSubmit: (form) async {
+        await AppBrandingService.setTitle(controller.text);
+        form.close();
+      },
     );
+    await result;
     controller.dispose();
   }
 }

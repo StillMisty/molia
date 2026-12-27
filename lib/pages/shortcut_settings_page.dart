@@ -12,9 +12,7 @@ import '../services/shortcut_settings.dart';
 import '../services/shortcuts.dart';
 import '../services/window/app_tray.dart';
 import '../services/window/window_chrome.dart';
-import '../theme/app_semantic_colors.dart';
-import '../theme/m3e_context.dart';
-import '../widgets/card_list_surface.dart';
+import '../widgets/app_inline_notice.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 import '../widgets/settings/shortcut_recorder_tile.dart';
@@ -207,13 +205,9 @@ class _ShortcutSettingsPageState extends ConsumerState<ShortcutSettingsPage> {
     switch (reason) {
       case ShortcutBindingRejection.unsupportedKey:
         // 平台只接受字母 / 数字 / F1–F12 / 空格（系统 API 限制）。
-        ref
-            .read(notificationServiceProvider)
-            .showSnackBar(l10n.shortcutsGlobalUnsupportedKey);
+        showAppMessage(context, ref, l10n.shortcutsGlobalUnsupportedKey);
       case ShortcutBindingRejection.missingModifier:
-        ref
-            .read(notificationServiceProvider)
-            .showSnackBar(l10n.shortcutsGlobalNeedsModifier);
+        showAppMessage(context, ref, l10n.shortcutsGlobalNeedsModifier);
       case ShortcutBindingRejection.unknownAction:
         return;
     }
@@ -242,22 +236,26 @@ class _ShortcutSettingsPageState extends ConsumerState<ShortcutSettingsPage> {
         ? settings.inAppBindings
         : settings.globalBindings;
     if (bindings.conflictWith(target, exclude: command) != other) {
-      ref
-          .read(notificationServiceProvider)
-          .showSnackBar(l10n.shortcutsConflict(_actionLabel(l10n, other)));
+      showAppMessage(
+        context,
+        ref,
+        l10n.shortcutsConflict(_actionLabel(l10n, other)),
+      );
       return;
     }
     final swapped = await settings.swapBindings(scope, command, other);
     if (!mounted) return;
-    ref
-        .read(notificationServiceProvider)
-        .showSnackBar(
-          swapped
-              ? l10n.shortcutsSwapDone(_actionLabel(l10n, other))
-              // 互换本不应失败（冲突方必属同组）；真失败时退回冲突提示，
-              // 至少让用户知道绑定没有变化。
-              : l10n.shortcutsConflict(_actionLabel(l10n, other)),
-        );
+    showAppMessage(
+      context,
+      ref,
+      swapped
+          ? l10n.shortcutsSwapDone(_actionLabel(l10n, other))
+          // 互换本不应失败（冲突方必属同组）；真失败时退回冲突提示，
+          // 至少让用户知道绑定没有变化。
+          : l10n.shortcutsConflict(_actionLabel(l10n, other)),
+      error: !swapped,
+      success: swapped,
+    );
   }
 }
 
@@ -301,21 +299,12 @@ class _ShortcutRegistrationFailureHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final warning = AppSemanticColors.of(context).warning;
     return Padding(
       padding: const EdgeInsets.only(top: kSettingsSmallSpacing),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.warning_amber_rounded, size: 18, color: warning),
-          const SizedBox(width: kSettingsSmallSpacing),
-          Expanded(
-            child: Text(
-              text,
-              style: context.typeScale.bodySmall.copyWith(color: warning),
-            ),
-          ),
-        ],
+      child: AppInlineNotice(
+        tone: AppInlineNoticeTone.warning,
+        icon: Icons.warning_amber_rounded,
+        message: text,
       ),
     );
   }
@@ -338,35 +327,13 @@ class _ResetScopeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final item = M3ETheme.of(context).listTheme.item;
-    return CardListSurface(
-      position: SettingsRowPosition.of(context),
-      padding: kSettingsRowPadding,
+    return SettingsTileRow(
+      icon: Icons.restart_alt_rounded,
+      title: l10n.shortcutsResetAll,
+      subtitle: '',
+      enabled: enabled,
       semanticLabel: l10n.shortcutsResetAll,
       onPressed: enabled ? onPressed : null,
-      child: Opacity(
-        opacity: enabled ? 1.0 : kSettingsDisabledOpacity,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: item.minHeight - kSettingsRowPadding.vertical,
-          ),
-          child: Row(
-            children: [
-              SettingsTileIcon(
-                icon: Icons.restart_alt_rounded,
-                isDestructive: false,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: SettingsTileLabel(
-                  title: l10n.shortcutsResetAll,
-                  subtitle: '',
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

@@ -8,11 +8,12 @@ import '../domain/models/any_listen.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/sources_provider.dart';
-import '../theme/app_semantic_colors.dart';
-import '../widgets/card_list_surface.dart';
+import '../widgets/app_inline_notice.dart';
+import '../widgets/app_state_view.dart';
 import '../widgets/icon_swap.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
+import '../widgets/settings/status_row.dart';
 
 /// AppLocalizations 查找：测试/独立挂载场景未注册 delegate 时回退简体中文
 /// （与音源管理页同一约定）。
@@ -21,7 +22,7 @@ AppLocalizations _l10n(BuildContext context) =>
 
 /// any-listen 接入配置页：服务器地址 / 令牌 / 启用开关 / 连接测试 / 保存。
 ///
-/// 与设置页共用同一套 M3E 语言（`SettingsSectionCard` + `CardListSurface` 行、
+/// 与设置页共用同一套 M3E 语言（`SettingsSectionCard` + 共享状态行、
 /// `M3ETypeScale` 排版）；分层：只依赖 [SourcesProvider] 与 domain 模型，
 /// 不直接 import `lib/sources/**`（R5）。保存/连接测试/配置刷新全部走 provider：
 /// - 传入 [provider] 时直接使用（集成测试 / 独立打开场景）；
@@ -209,7 +210,7 @@ class _AnyListenPageState extends ConsumerState<AnyListenPage> {
     return SettingsSubPage.body(
       title: l10n.anyListenEntry,
       body: _loading
-          ? const Center(child: M3ELoadingIndicator())
+          ? const AppLoadingView()
           : SettingsSubPageList(
               children: [
                 SettingsSectionCard(children: [_introRow(context, l10n)]),
@@ -298,89 +299,33 @@ class _AnyListenPageState extends ConsumerState<AnyListenPage> {
     );
   }
 
-  /// 说明行：品牌图标底 + 段落（骨架实现的边界说明；标题不重复顶栏文案）。
+  /// 说明行：共享状态行（图标槽 / 段落字号 / 编号不再是手写骨架）。
   Widget _introRow(BuildContext context, AppLocalizations l10n) {
-    final m3e = M3ETheme.of(context);
-    final scheme = m3e.colorScheme;
-    return CardListSurface(
-      position: SettingsRowPosition.of(context),
-      padding: kSettingsRowPadding,
-      onPressed: null,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SettingsTileIcon(icon: Icons.info_outline_rounded),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l10n.anyListenIntroBody,
-                  style: m3e.typeScale.bodyMedium.copyWith(
-                    color: scheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  l10n.anyListenIntroHint,
-                  style: m3e.typeScale.bodySmall.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return SettingsStatusRow(
+      icon: Icons.info_outline_rounded,
+      title: l10n.anyListenIntroBody,
+      subtitle: l10n.anyListenIntroHint,
+      titleMaxLines: null,
+      subtitleMaxLines: null,
     );
   }
 
-  /// 输入行：图标 + 行标题 + 输入框（设置行形状，与其它行同源）。
+  /// 输入行：共享状态行的图标 / 标题 / 表面，输入框落在标题下方 footer。
   Widget _fieldRow(
     BuildContext context, {
     required IconData icon,
     required String label,
     required Widget child,
   }) {
-    return CardListSurface(
-      position: SettingsRowPosition.of(context),
-      padding: kSettingsRowPadding,
-      onPressed: null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SettingsTileLead(icon: icon, title: label),
-          const SizedBox(height: kSettingsSmallSpacing),
-          child,
-        ],
-      ),
-    );
+    return SettingsStatusRow(icon: icon, title: label, footer: child);
   }
 
-  /// 连接测试结果：成功/失败成对语义色 + 一句话。
+  /// 连接测试结果：AppInlineNotice 成对语义色 + 一句话。
   Widget _testResultRow(BuildContext context, String message) {
-    final m3e = M3ETheme.of(context);
-    final semantic = AppSemanticColors.of(context);
-    final color = _testOk ? semantic.success : m3e.colorScheme.error;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          _testOk ? Icons.check_circle_rounded : Icons.error_outline_rounded,
-          size: 18,
-          color: color,
-        ),
-        const SizedBox(width: kSettingsSmallSpacing),
-        Expanded(
-          child: Text(
-            message,
-            style: m3e.typeScale.bodySmall.copyWith(color: color),
-          ),
-        ),
-      ],
+    return AppInlineNotice(
+      message: message,
+      tone: _testOk ? AppInlineNoticeTone.success : AppInlineNoticeTone.error,
+      icon: _testOk ? Icons.check_circle_rounded : Icons.error_outline_rounded,
     );
   }
 }

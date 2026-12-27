@@ -9,8 +9,8 @@ import '../../domain/models/failure.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/diagnostics_provider.dart';
-import '../../services/notification_service.dart';
 import '../settings/settings_tiles.dart';
+import '../settings/status_row.dart';
 import 'diagnostics_labels.dart';
 
 /// 待处理项 / 检查项的只读详情弹层。
@@ -104,16 +104,15 @@ Widget _header(
   AppLocalizations l10n,
   DiagnosticAttentionItem item,
 ) {
-  final m3e = M3ETheme.of(context);
   final check = item.check;
   final issue = item.issue;
   final IconData icon;
-  final Color color;
+  final SettingsInfoTone tone;
   final String title;
   final String subtitle;
   if (check != null) {
     icon = diagnosticStatusIcon(check.status);
-    color = diagnosticStatusColor(context, check.status);
+    tone = diagnosticStatusTone(check.status);
     title = check.isChannel
         ? check.channelDisplayName ?? check.channelKey!
         : diagnosticCheckLabel(l10n, check.id!);
@@ -123,7 +122,7 @@ Widget _header(
               '${diagnosticFailureReason(l10n, issue.kind)}';
   } else {
     icon = Icons.error_outline_rounded;
-    color = m3e.colorScheme.error;
+    tone = SettingsInfoTone.error;
     title =
         '${issue!.channelDisplayName} · '
         '${diagnosticFailureReason(l10n, issue.kind)}';
@@ -131,30 +130,11 @@ Widget _header(
         '${l10n.diagnosticsIssueOccurrences(issue.count)} · '
         '${l10n.diagnosticsIssueLastAt(diagnosticShortTime(issue.lastAt))}';
   }
-  return Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Padding(
-        padding: const EdgeInsets.only(top: 2),
-        child: Icon(icon, size: 24, color: color),
-      ),
-      const SizedBox(width: 12),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(title, style: m3e.typeScale.titleMedium),
-            Text(
-              subtitle,
-              style: m3e.typeScale.bodySmall.copyWith(
-                color: m3e.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ],
+  return SettingsStatusHeader(
+    icon: icon,
+    tone: tone,
+    title: title,
+    subtitle: subtitle,
   );
 }
 
@@ -404,14 +384,19 @@ Future<void> _restartEngine(
   DiagnosticsProvider provider,
   AppLocalizations l10n,
 ) async {
-  // 弹层内的按钮回调只有 dialog context：从最近的 ProviderScope 取容器。
-  final NotificationService? notifications = ProviderScope.containerOf(
+  // 弹层内的按钮回调只有 dialog context：在 await 前从最近的 ProviderScope
+  // 取好提示出口，未注入服务时回退局部 Snackbar。
+  final notifications = ProviderScope.containerOf(
     context,
     listen: false,
-  ).read(notificationServiceProvider);
+  ).read(maybeNotificationServiceProvider);
   final ok = await provider.restartSourceEngine();
-  notifications?.showSnackBar(
+  if (!context.mounted) return;
+  showAppMessageWith(
+    context,
+    notifications,
     ok ? l10n.diagnosticsEngineRestarted : l10n.diagnosticsEngineRestartFailed,
-    isError: !ok,
+    error: !ok,
+    success: ok,
   );
 }

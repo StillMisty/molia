@@ -105,10 +105,26 @@ void showAppMessage(
   bool error = false,
   bool success = false,
 }) {
-  final NotificationService? notifications = ref.read(
-    maybeNotificationServiceProvider,
+  showAppMessageWith(
+    context,
+    ref.read(maybeNotificationServiceProvider),
+    message,
+    error: error,
+    success: success,
   );
+}
+
+/// 已解析提示出口时使用（在 await 之前取好 [NotificationService]，避免
+/// 弹层 / 异步回调之后 context 失效）；未注入服务时同样回退局部 Snackbar。
+void showAppMessageWith(
+  BuildContext context,
+  NotificationService? notifications,
+  String message, {
+  bool error = false,
+  bool success = false,
+}) {
   if (notifications == null) {
+    if (!context.mounted) return;
     M3ESnackbar.show(context, message: message);
     return;
   }
@@ -303,6 +319,42 @@ class SettingsRowContent extends StatelessWidget {
   }
 }
 
+/// 解析设置语义色调的成对色：图标容器 / 前景与副标题文本色。
+///
+/// 复用 [SettingsInfoTone] 的 neutral / success / warning / error / muted 五档，
+/// 供 [SettingsTileRow] 与状态行 / 状态头共用同一套 `AppSemanticColors` /
+/// `scheme.error` 配对，不在各页手写状态色。
+({Color? container, Color? foreground, Color? text}) settingsToneColors(
+  BuildContext context,
+  SettingsInfoTone tone,
+) {
+  final scheme = M3ETheme.of(context).colorScheme;
+  final semantic = AppSemanticColors.of(context);
+  return switch (tone) {
+    SettingsInfoTone.neutral => (container: null, foreground: null, text: null),
+    SettingsInfoTone.success => (
+      container: semantic.successContainer,
+      foreground: semantic.onSuccessContainer,
+      text: semantic.success,
+    ),
+    SettingsInfoTone.warning => (
+      container: semantic.warningContainer,
+      foreground: semantic.onWarningContainer,
+      text: semantic.warning,
+    ),
+    SettingsInfoTone.error => (
+      container: scheme.errorContainer,
+      foreground: scheme.onErrorContainer,
+      text: scheme.error,
+    ),
+    SettingsInfoTone.muted => (
+      container: scheme.surfaceContainerHigh,
+      foreground: scheme.onSurfaceVariant,
+      text: scheme.onSurfaceVariant,
+    ),
+  };
+}
+
 /// 设置行公共骨架：图标 + 标题/副标题 + 行尾动作。
 ///
 /// Nav / Switch / Info / Value / ColorValue / Copy 只负责各自的 trailing，
@@ -323,6 +375,7 @@ class SettingsTileRow extends StatelessWidget {
     this.tone = SettingsInfoTone.neutral,
     this.subtitleColor,
     this.semanticLabel,
+    this.flexibleTrailing = false,
   });
 
   /// 行首 40dp 图标；null = 不占图标槽（如单选弹层里只保留行尾对勾的选项）。
@@ -343,40 +396,15 @@ class SettingsTileRow extends StatelessWidget {
   final Color? subtitleColor;
   final String? semanticLabel;
 
+  /// 行尾按可收缩 flex 子项布局（如录制态的组合文本），默认按固有宽度排。
+  final bool flexibleTrailing;
+
   @override
   Widget build(BuildContext context) {
     final label =
         semanticLabel ?? (subtitle.isEmpty ? title : '$title, $subtitle');
     final scheme = M3ETheme.of(context).colorScheme;
-    final semantic = AppSemanticColors.of(context);
-    final ({Color? container, Color? foreground, Color? text}) toneColors =
-        switch (tone) {
-          SettingsInfoTone.neutral => (
-            container: null,
-            foreground: null,
-            text: null,
-          ),
-          SettingsInfoTone.success => (
-            container: semantic.successContainer,
-            foreground: semantic.onSuccessContainer,
-            text: semantic.success,
-          ),
-          SettingsInfoTone.warning => (
-            container: semantic.warningContainer,
-            foreground: semantic.onWarningContainer,
-            text: semantic.warning,
-          ),
-          SettingsInfoTone.error => (
-            container: scheme.errorContainer,
-            foreground: scheme.onErrorContainer,
-            text: scheme.error,
-          ),
-          SettingsInfoTone.muted => (
-            container: scheme.surfaceContainerHigh,
-            foreground: scheme.onSurfaceVariant,
-            text: scheme.onSurfaceVariant,
-          ),
-        };
+    final toneColors = settingsToneColors(context, tone);
     return CardListSurface(
       position: SettingsRowPosition.of(context),
       padding: kSettingsRowPadding,
@@ -422,7 +450,7 @@ class SettingsTileRow extends StatelessWidget {
               ),
               if (trailing != null) ...[
                 const SizedBox(width: kSettingsSmallSpacing),
-                trailing!,
+                if (flexibleTrailing) Flexible(child: trailing!) else trailing!,
               ],
             ],
           ),
@@ -478,6 +506,8 @@ class SettingsTileIcon extends StatelessWidget {
     this.isDestructive = false,
     this.containerColor,
     this.foregroundColor,
+    this.size = 40,
+    this.iconSize,
   });
 
   final IconData icon;
@@ -485,14 +515,20 @@ class SettingsTileIcon extends StatelessWidget {
   final Color? containerColor;
   final Color? foregroundColor;
 
+  /// 图标槽边长（标准设置行 40dp，高密度日志行 32dp）。
+  final double size;
+
+  /// 图标字形尺寸；null 时由默认 Icon 尺寸决定（标准行）或与紧凑槽配套。
+  final double? iconSize;
+
   @override
   Widget build(BuildContext context) {
     // 同目录约定：设置行统一消费 M3ETheme 色板（与 material Theme 的
     // ColorScheme 是两套容器色，混用会出现同屏两种色阶）。
     final scheme = M3ETheme.of(context).colorScheme;
     return Container(
-      width: 40,
-      height: 40,
+      width: size,
+      height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color:
@@ -504,6 +540,7 @@ class SettingsTileIcon extends StatelessWidget {
       ),
       child: Icon(
         icon,
+        size: iconSize,
         color:
             foregroundColor ??
             (isDestructive ? scheme.onErrorContainer : scheme.onSurfaceVariant),

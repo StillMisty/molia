@@ -130,52 +130,49 @@ class _PlaylistDetailsSheetState extends State<PlaylistDetailsSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = _l10n(context);
-    return SafeArea(
-      child: SimpleModalBody(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        children: [
-          if (widget.playlist.isFavorites)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                widget.playlist.isFavorites
-                    ? l10n.favoritesPlaylistName
-                    : widget.playlist.name,
-                style: context.typeScale.titleMedium,
-              ),
-            )
-          else
-            M3ETextField(
-              key: const Key('playlistDetailsName'),
-              controller: _name,
-              label: l10n.playlistCreateHint,
-              errorText: _nameError,
-              onChanged: (_) {
-                if (_nameError != null) setState(() => _nameError = null);
-              },
+    return SimpleModalBody(
+      children: [
+        if (widget.playlist.isFavorites)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              widget.playlist.isFavorites
+                  ? l10n.favoritesPlaylistName
+                  : widget.playlist.name,
+              style: context.typeScale.titleMedium,
             ),
-          if (!widget.playlist.isFavorites) ...[
-            const SizedBox(height: 12),
-            M3ETextField(
-              key: const Key('playlistDetailsFolder'),
-              controller: _folder,
-              label: l10n.playlistFolder,
-              placeholder: l10n.playlistFolderHint,
-              maxLength: 40,
-              errorText: _folderError,
-              onChanged: (_) {
-                if (_folderError != null) setState(() => _folderError = null);
-              },
-            ),
-          ],
-          const SizedBox(height: 16),
-          M3EButton.filled(
-            key: const Key('playlistDetailsSave'),
-            onPressed: _busy ? null : () => unawaited(_save()),
-            child: Text(l10n.saveChanges),
+          )
+        else
+          M3ETextField(
+            key: const Key('playlistDetailsName'),
+            controller: _name,
+            label: l10n.playlistCreateHint,
+            errorText: _nameError,
+            onChanged: (_) {
+              if (_nameError != null) setState(() => _nameError = null);
+            },
+          ),
+        if (!widget.playlist.isFavorites) ...[
+          const SizedBox(height: 12),
+          M3ETextField(
+            key: const Key('playlistDetailsFolder'),
+            controller: _folder,
+            label: l10n.playlistFolder,
+            placeholder: l10n.playlistFolderHint,
+            maxLength: 40,
+            errorText: _folderError,
+            onChanged: (_) {
+              if (_folderError != null) setState(() => _folderError = null);
+            },
           ),
         ],
-      ),
+        const SizedBox(height: 16),
+        M3EButton.filled(
+          key: const Key('playlistDetailsSave'),
+          onPressed: _busy ? null : () => unawaited(_save()),
+          child: Text(l10n.saveChanges),
+        ),
+      ],
     );
   }
 }
@@ -206,30 +203,28 @@ class PlaylistExportSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = _l10n(context);
-    return SafeArea(
-      child: SimpleModalBody(
-        children: [
-          M3EListItem(
-            key: const Key('playlistExportM3u8'),
-            leading: const Icon(Icons.playlist_play_rounded),
-            headline: l10n.playlistExportM3u8,
-            supportingText: l10n.playlistExportM3u8Subtitle,
-            onTap: () => Navigator.of(context).pop(PlaylistExportFormat.m3u8),
-          ),
-          M3EListItem(
-            key: const Key('playlistExportMolia'),
-            leading: const Icon(Icons.inventory_2_rounded),
-            headline: l10n.playlistExportMolia,
-            supportingText: moliaAvailable
-                ? l10n.playlistExportMoliaSubtitle
-                : l10n.playlistExportMoliaUnavailable,
-            enabled: moliaAvailable,
-            onTap: moliaAvailable
-                ? () => Navigator.of(context).pop(PlaylistExportFormat.molia)
-                : null,
-          ),
-        ],
-      ),
+    return SimpleModalBody(
+      children: [
+        M3EListItem(
+          key: const Key('playlistExportM3u8'),
+          leading: const Icon(Icons.playlist_play_rounded),
+          headline: l10n.playlistExportM3u8,
+          supportingText: l10n.playlistExportM3u8Subtitle,
+          onTap: () => Navigator.of(context).pop(PlaylistExportFormat.m3u8),
+        ),
+        M3EListItem(
+          key: const Key('playlistExportMolia'),
+          leading: const Icon(Icons.inventory_2_rounded),
+          headline: l10n.playlistExportMolia,
+          supportingText: moliaAvailable
+              ? l10n.playlistExportMoliaSubtitle
+              : l10n.playlistExportMoliaUnavailable,
+          enabled: moliaAvailable,
+          onTap: moliaAvailable
+              ? () => Navigator.of(context).pop(PlaylistExportFormat.molia)
+              : null,
+        ),
+      ],
     );
   }
 }
@@ -256,69 +251,66 @@ class PlaylistImportReviewSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = _l10n(context);
-    return SafeArea(
-      child: SimpleModalBody(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        children: [
-          if (!plan.canImport)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: EmptyState(
-                icon: Icons.playlist_remove_rounded,
-                message: l10n.playlistImportEmpty,
-              ),
-            )
-          else
-            Text(
-              l10n.playlistImportResolved(plan.resolved.length),
-              style: context.typeScale.titleMedium,
+    return SimpleModalBody(
+      children: [
+        if (!plan.canImport)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: EmptyState(
+              icon: Icons.playlist_remove_rounded,
+              message: l10n.playlistImportEmpty,
             ),
-          if (plan.issues.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              l10n.playlistImportUnresolved(plan.unresolvedCount),
-              style: context.typeScale.bodyMedium.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+          )
+        else
+          Text(
+            l10n.playlistImportResolved(plan.resolved.length),
+            style: context.typeScale.titleMedium,
+          ),
+        if (plan.issues.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            l10n.playlistImportUnresolved(plan.unresolvedCount),
+            style: context.typeScale.bodyMedium.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final issue in plan.issues)
+            M3EListItem(
+              leading: const Icon(Icons.error_outline_rounded),
+              headline: issue.displayName,
+              supportingText: _issueReason(l10n, issue.reason),
+            ),
+          const SizedBox(height: 8),
+          Text(
+            l10n.playlistImportSkipNote(plan.unresolvedCount),
+            style: context.typeScale.bodySmall.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: M3EButton.text(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(l10n.cancel),
               ),
             ),
-            const SizedBox(height: 8),
-            for (final issue in plan.issues)
-              M3EListItem(
-                leading: const Icon(Icons.error_outline_rounded),
-                headline: issue.displayName,
-                supportingText: _issueReason(l10n, issue.reason),
-              ),
-            const SizedBox(height: 8),
-            Text(
-              l10n.playlistImportSkipNote(plan.unresolvedCount),
-              style: context.typeScale.bodySmall.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            const SizedBox(width: 8),
+            Expanded(
+              child: M3EButton.filled(
+                key: const Key('playlistImportConfirm'),
+                onPressed: plan.canImport
+                    ? () => Navigator.of(context).pop(true)
+                    : null,
+                child: Text(l10n.playlistImportConfirm(plan.resolved.length)),
               ),
             ),
           ],
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: M3EButton.text(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(l10n.cancel),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: M3EButton.filled(
-                  key: const Key('playlistImportConfirm'),
-                  onPressed: plan.canImport
-                      ? () => Navigator.of(context).pop(true)
-                      : null,
-                  child: Text(l10n.playlistImportConfirm(plan.resolved.length)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

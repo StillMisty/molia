@@ -16,10 +16,12 @@ import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/sources_provider.dart';
 import '../services/bili_account_service.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/app_inline_notice.dart';
 import '../widgets/clamped_menu.dart';
 import '../widgets/m3e_page_route.dart';
 import '../widgets/sources/sources_update_section.dart';
+import '../widgets/sources_import_dialog.dart';
 import '../widgets/settings/settings_reorderable_rows.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
@@ -597,54 +599,28 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     SourceScriptInfo script,
   ) async {
     final l10n = _l10n(context);
-    // 弹层 dialog 挂 root navigator（M3EDialog.show 语义）；本页位于设置弹层
-    // 的嵌套 Navigator 内，页面 context 上的 pop 会误退本页，关闭要显式定向。
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.sourcesDeleteScriptTitle,
-        content: Text(l10n.sourcesDeleteScriptConfirm(script.name)),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.delete,
-          ),
-        ],
-      ),
+      title: l10n.sourcesDeleteScriptTitle,
+      message: l10n.sourcesDeleteScriptConfirm(script.name),
+      confirmLabel: l10n.delete,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed == true) {
+    if (confirmed) {
       await provider.removeScript(script.id);
     }
   }
 
-  Future<bool> _showDisclaimer(BuildContext context) async {
+  Future<bool> _showDisclaimer(BuildContext context) {
     final l10n = _l10n(context);
-    // 同 _confirmDelete：弹层在 root navigator，关闭需显式定向。
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    return showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.sourcesDisclaimerTitle,
-        content: Text(l10n.sourcesDisclaimerBody),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          M3EButton.filled(
-            onPressed: () => navigator.pop(true),
-            child: Text(l10n.sourcesContinueImport),
-          ),
-        ],
-      ),
+      title: l10n.sourcesDisclaimerTitle,
+      message: l10n.sourcesDisclaimerBody,
+      confirmLabel: l10n.sourcesContinueImport,
+      cancelLabel: l10n.cancel,
     );
-    return confirmed == true;
   }
 
   Future<void> _importFromFile(
@@ -664,7 +640,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       final script = _decodeScript(bytes);
       if (script == null) return;
       await provider.importScript(script, activate: true);
-    } catch (e) {
+    } catch (_) {
       if (context.mounted) {
         showAppMessage(
           context,
@@ -681,40 +657,17 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     SourcesProvider provider,
   ) async {
     final l10n = _l10n(context);
-    final controller = TextEditingController();
-    // 同 _confirmDelete：弹层在 root navigator，关闭需显式定向。
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final script = await M3EDialog.show<String>(
+    final script = await showSourcesImportDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.sourcesPasteTitle,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: M3ETextField(
-            controller: controller,
-            maxLines: 12,
-            variant: M3ETextFieldVariant.outlined,
-            placeholder: l10n.sourcesPasteHint,
-          ),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(),
-            child: Text(l10n.cancel),
-          ),
-          M3EButton.filled(
-            onPressed: () => navigator.pop(controller.text),
-            child: Text(l10n.sourcesImportAction),
-          ),
-        ],
-      ),
+      title: l10n.sourcesPasteTitle,
+      confirmLabel: l10n.sourcesImportAction,
+      multiline: true,
     );
-    if (script == null || script.trim().isEmpty) return;
+    if (script == null || script.isEmpty) return;
     if (!context.mounted) return;
-    if (!await _showDisclaimer(context)) return;
     try {
       await provider.importScript(script, activate: true);
-    } catch (e) {
+    } catch (_) {
       if (context.mounted) {
         showAppMessage(
           context,
@@ -731,51 +684,17 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     SourcesProvider provider,
   ) async {
     final l10n = _l10n(context);
-    final controller = TextEditingController();
-    // 同 _confirmDelete：弹层在 root navigator，关闭需显式定向。
-    final navigator = Navigator.of(context, rootNavigator: true);
-    var submitted = false;
-    void submit() {
-      if (submitted) return;
-      submitted = true;
-      navigator.pop(controller.text.trim());
-    }
-
-    final input = await M3EDialog.show<String>(
+    final input = await showSourcesImportDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.sourcesImportFromUrl,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: M3ETextField(
-            controller: controller,
-            variant: M3ETextFieldVariant.outlined,
-            placeholder: 'https://example.com/source.js',
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => submit(),
-          ),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(),
-            child: Text(l10n.cancel),
-          ),
-          M3EButton.filled(
-            onPressed: submit,
-            child: Text(l10n.sourcesDownloadAndImport),
-          ),
-        ],
-      ),
+      title: l10n.sourcesImportFromUrl,
+      confirmLabel: l10n.sourcesDownloadAndImport,
     );
-    if (input == null || input.trim().isEmpty) return;
-    if (!mounted) return;
-    if (!await _showDisclaimer(this.context)) return;
+    if (input == null || input.isEmpty) return;
     if (!mounted) return;
     setState(() => _importingFromUrl = true);
     try {
       await provider.importFromUrl(input);
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         showAppMessage(
           this.context,

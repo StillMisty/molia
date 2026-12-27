@@ -11,6 +11,7 @@ import '../providers/sync_provider.dart';
 import '../providers/sync_ui_state.dart';
 import '../services/local_endpoints_service.dart';
 import '../theme/m3e_context.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/settings/settings_tiles.dart';
 import 'sync_labels.dart';
 import 'sync_notices.dart';
@@ -29,89 +30,70 @@ Future<void> showWebdavConfigDialog(
   final username = TextEditingController(text: config.username);
   final passwordController = TextEditingController(text: password);
   final remoteDir = TextEditingController(text: config.remoteDir);
-  final navigator = Navigator.of(context, rootNavigator: true);
-  var submitting = false;
-  var closed = false;
-  Future<void> submit() async {
-    if (submitting || closed) return;
-    submitting = true;
-    try {
-      // 配置与密码一次写入：分两步写会让已启用的 WebDAV 在中间跑到
-      // 一轮「新地址 + 旧密码」的失败轮。
-      await provider.commands.saveWebdavConfig(
-        WebDavConfig(
-          baseUrl: server.text.trim(),
-          username: username.text.trim(),
-          remoteDir: remoteDir.text.trim().isEmpty
-              ? 'molia-sync'
-              : remoteDir.text.trim(),
-        ),
-        passwordController.text,
-      );
-      closed = true;
-      navigator.pop();
-    } finally {
-      submitting = false;
-    }
-  }
-
-  await M3EDialog.show<void>(
-    context,
-    dialog: M3EDialog(
+  try {
+    await showAppFormDialog<void>(
+      context,
       title: l10n.syncWebdavConfigTitle,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              M3ETextField(
-                controller: server,
-                label: l10n.syncWebdavServer,
-                placeholder: 'https://dav.example.com/dav',
-                leading: const Icon(Icons.link_rounded),
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 12),
-              M3ETextField(
-                controller: username,
-                label: l10n.syncWebdavUsername,
-                leading: const Icon(Icons.person_rounded),
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 12),
-              M3ETextField(
-                controller: passwordController,
-                label: l10n.syncWebdavPassword,
-                obscureText: true,
-                leading: const Icon(Icons.key_rounded),
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 12),
-              M3ETextField(
-                controller: remoteDir,
-                label: l10n.syncWebdavRemoteDir,
-                leading: const Icon(Icons.folder_rounded),
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => submit(),
-              ),
-            ],
+      confirmLabel: l10n.syncSave,
+      cancelLabel: l10n.cancelButton,
+      contentBuilder: (context, form) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          M3ETextField(
+            controller: server,
+            label: l10n.syncWebdavServer,
+            placeholder: 'https://dav.example.com/dav',
+            leading: const Icon(Icons.link_rounded),
+            textInputAction: TextInputAction.next,
           ),
-        ),
+          const SizedBox(height: 12),
+          M3ETextField(
+            controller: username,
+            label: l10n.syncWebdavUsername,
+            leading: const Icon(Icons.person_rounded),
+            textInputAction: TextInputAction.next,
+          ),
+          const SizedBox(height: 12),
+          M3ETextField(
+            controller: passwordController,
+            label: l10n.syncWebdavPassword,
+            obscureText: true,
+            leading: const Icon(Icons.key_rounded),
+            textInputAction: TextInputAction.next,
+          ),
+          const SizedBox(height: 12),
+          M3ETextField(
+            controller: remoteDir,
+            label: l10n.syncWebdavRemoteDir,
+            leading: const Icon(Icons.folder_rounded),
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => form.submit(),
+          ),
+        ],
       ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-        M3EButton.filled(onPressed: submit, child: Text(l10n.syncSave)),
-      ],
-    ),
-  );
-  server.dispose();
-  username.dispose();
-  passwordController.dispose();
-  remoteDir.dispose();
+      onSubmit: (form) async {
+        // 配置与密码一次写入：分两步写会让已启用的 WebDAV 在中间跑到
+        // 一轮「新地址 + 旧密码」的失败轮。
+        await provider.commands.saveWebdavConfig(
+          WebDavConfig(
+            baseUrl: server.text.trim(),
+            username: username.text.trim(),
+            remoteDir: remoteDir.text.trim().isEmpty
+                ? 'molia-sync'
+                : remoteDir.text.trim(),
+          ),
+          passwordController.text,
+        );
+        form.close();
+      },
+    );
+  } finally {
+    server.dispose();
+    username.dispose();
+    passwordController.dispose();
+    remoteDir.dispose();
+  }
 }
 
 /// 失败原因对应的下一步动作（重试 / 去授权 / 去配置 / 改用 WebDAV / 添加手动地址）。
@@ -197,9 +179,10 @@ Future<void> showSyncIssueDialog(
   await M3EDialog.show<void>(
     context,
     dialog: M3EDialog(
+      titleMaxLines: 2,
       title: l10n.syncIssueDialogTitle,
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -354,9 +337,10 @@ Future<void> showSyncPassphraseDialog(
   await M3EDialog.show<void>(
     context,
     dialog: M3EDialog(
+      titleMaxLines: 2,
       title: l10n.syncPassphraseTitle,
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -406,33 +390,18 @@ Future<void> _confirmPassphraseReset(
   SyncProvider provider,
   AppLocalizations l10n,
 ) async {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  await M3EDialog.show<void>(
+  final confirmed = await showAppConfirmDialog(
     context,
-    dialog: M3EDialog(
-      title: l10n.syncPassphraseReset,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: Text(l10n.syncPassphraseResetConfirm),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-        settingsDestructiveAction(
-          context,
-          onPressed: () async {
-            navigator.pop();
-            await provider.commands.resetPassphrase();
-            if (!context.mounted) return;
-            await showSyncPassphraseDialog(context, provider, l10n);
-          },
-          label: l10n.syncPassphraseReset,
-        ),
-      ],
-    ),
+    title: l10n.syncPassphraseReset,
+    message: l10n.syncPassphraseResetConfirm,
+    confirmLabel: l10n.syncPassphraseReset,
+    cancelLabel: l10n.cancelButton,
+    destructive: true,
   );
+  if (!confirmed) return;
+  await provider.commands.resetPassphrase();
+  if (!context.mounted) return;
+  await showSyncPassphraseDialog(context, provider, l10n);
 }
 
 /// 设备改名弹层（名称是其它设备上识别本机的展示名）。
@@ -465,52 +434,48 @@ Future<void> _showTextDialog(
   required Future<String?> Function(String value) onSave,
 }) async {
   final controller = TextEditingController(text: initialValue);
-  final navigator = Navigator.of(context, rootNavigator: true);
-  var submitting = false;
-  var closed = false;
-  Future<void> submit() async {
-    if (submitting || closed) return;
-    submitting = true;
-    try {
-      final error = await onSave(controller.text);
-      if (!context.mounted) return;
-      if (error != null) {
-        showSyncNotice(context, error, isError: true);
-        return;
-      }
-      closed = true;
-      navigator.pop();
-    } finally {
-      submitting = false;
-    }
-  }
-
-  await M3EDialog.show<void>(
-    context,
-    dialog: M3EDialog(
+  String? errorText;
+  late BuildContext dialogContext;
+  try {
+    await showAppFormDialog<void>(
+      context,
       title: title,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: M3ETextField(
+      confirmLabel: saveLabel,
+      cancelLabel: AppLocalizations.of(context)!.cancelButton,
+      contentBuilder: (context, form) {
+        dialogContext = context;
+        return M3ETextField(
           controller: controller,
           label: title,
-          placeholder: hint,
+          supportingText: hint,
           leading: const Icon(Icons.edit_rounded),
           autofocus: true,
+          errorText: errorText,
           textInputAction: TextInputAction.done,
-          onSubmitted: (_) => submit(),
-        ),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(AppLocalizations.of(context)!.cancelButton),
-        ),
-        M3EButton.filled(onPressed: submit, child: Text(saveLabel)),
-      ],
-    ),
-  );
-  controller.dispose();
+          onChanged: (_) {
+            if (errorText != null) {
+              errorText = null;
+              form.setState(() {});
+            }
+          },
+          onSubmitted: (_) => form.submit(),
+        );
+      },
+      onSubmit: (form) async {
+        final error = await onSave(controller.text);
+        if (error == null) {
+          form.close();
+          return;
+        }
+        if (!dialogContext.mounted) return;
+        showSyncNotice(dialogContext, error, isError: true);
+        errorText = error;
+        form.setState(() {});
+      },
+    );
+  } finally {
+    controller.dispose();
+  }
 }
 
 /// 本机网络地址弹层：可路由地址逐条列出（地址 · 网卡 · 地址族 · 该族探测
@@ -532,9 +497,10 @@ Future<void> showSyncLocalAddressesDialog(
   await M3EDialog.show<void>(
     context,
     dialog: M3EDialog(
+      titleMaxLines: 2,
       title: l10n.syncNetworkAddresses,
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

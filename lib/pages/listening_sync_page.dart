@@ -14,9 +14,9 @@ import '../domain/models/scrobble.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../services/scrobble/scrobble_service.dart';
-import '../widgets/card_list_surface.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
+import '../widgets/settings/status_row.dart';
 
 class ListeningSyncPage extends ConsumerStatefulWidget {
   const ListeningSyncPage({super.key});
@@ -128,27 +128,11 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
     required IconData icon,
     required String text,
   }) {
-    final scheme = Theme.of(context).colorScheme;
-    return Builder(
-      builder: (context) => CardListSurface(
-        position: SettingsRowPosition.of(context),
-        padding: kSettingsRowPadding,
-        onPressed: null,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 20, color: scheme.onSurfaceVariant),
-            const SizedBox(width: kSettingsSmallSpacing + 4),
-            Expanded(
-              child: Text(
-                text,
-                style: M3ETheme.of(context).typeScale.bodyMedium
-                    .copyWith(color: scheme.onSurface),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return SettingsStatusRow(
+      icon: icon,
+      title: text,
+      titleMaxLines: null,
+      subtitleMaxLines: null,
     );
   }
 

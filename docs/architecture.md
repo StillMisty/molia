@@ -2164,8 +2164,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   设计稿，但字重仍只用 w400 / w500 / w700 档位）。
 - **已知例外**（`m3e_component_usage_test` 白名单）：3 处 `ReorderableListView`；
   2 处 `SelectableText`（M3E 无可选文本件）；热力图 `Tooltip`（需要 400ms wait，
-  `M3ETooltip` 无 wait API）；M3E 弹层 / 歌词滚动区 / 全局搜索遮罩 / 音量面板 /
-  壳层底栏的透明或容器 `Material`（补 ink 祖先 / 浮层表面，不是可点组件）；
+  `M3ETooltip` 无 wait API）；M3E 弹层（含 `app_sheet.dart` 共享宿主）/ 歌词滚动区 /
+  全局搜索遮罩 / 音量面板 / 壳层底栏的透明或容器 `Material`（补 ink 祖先 / 浮层表面，
+  不是可点组件）；
   全局搜索自建 route（pitfalls #57）。
 - 动效：**spatial（位置/尺寸/形状/缩放）走 motor 弹簧**——token 取
   `M3EMotion.*` / `MaterialSpringMotion.*`，落定统一 `snapToEnd`；
@@ -2228,7 +2229,19 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   `leading` / `trailing`），搜索辅助与 docked 结果面共用 `AppPanel`；键盘游标
   高亮用独立的 `highlighted` 状态，不复用多选 `selected`。队列空态 / 收藏 / 搜索
   空错加载统一走 `EmptyState` / `AppStateView` / `AppLoadingView`；歌词取词中
-  使用 `lyrics_loading_skeleton.dart` 的同版式骨架。
+  使用 `lyrics_loading_skeleton.dart` 的同版式骨架。只读状态行 / 紧凑日志行统一走
+  `lib/widgets/settings/status_row.dart`（`SettingsStatusRow`：标准 56/72dp、40dp
+  图标槽；compact 44/48dp、32dp 槽 + 20dp 图标；语义 tone 与禁用透明度同设置行），
+  诊断 / 同步日志 / 听歌记录 / 账号 / any-listen 不再自绘行骨架；`showAppMessageWith`
+  与 `showAppMessage` 统一提示出口。弹窗基础设施收在 `lib/widgets/app_dialogs.dart`
+  （`AppFormDialog` / `showAppFormDialog`、`showAppConfirmDialog`、`AppDialogActions`：
+  统一 `appDialogWidth`、root navigator 语义、提交防重入、正文下方错误位、取消 text +
+  确认 filled；危险确认走 error 文本）与 `lib/widgets/app_sheet.dart`
+  （`showAppSheet` / `AppSheet` / `AppSheetHeader`：统一 64dp 标题栏、局部布局档位、
+  焦点恢复、安全区去重、键盘 inset）；`showSettingsSelectDialog` / `showAppSelectDialog`
+  共用列表式单选弹层；音源脚本与链接导入改为同弹层分步确认（保留输入与二次免责确认）。
+  `SimpleModalBody` 标准内边距为 16/8/16/16，正文不再自行包 `SafeArea`；
+  `poster_style_sheet` 窄宽堆叠、`sleep_timer_sheet` 窄宽单列。
 - 设置页（ADR-0027 / ADR-0033 由 ADR-0044 修订）：首屏 9 个语义分区（外观 / 播放 /
   歌词 / 音源与在线服务 / 曲库与存储 / 数据与同步 / 通用 / 桌面〔仅桌面〕/ 关于），
   不设纯目录子页，也没有全局「高级设置」出口；同一域只在一张卡，卡内按「常用 →

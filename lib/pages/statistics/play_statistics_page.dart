@@ -33,7 +33,9 @@ import '../../services/poster/poster_render_style.dart';
 import '../../widgets/clamped_menu.dart';
 import '../../services/statistics/listening_statistics.dart';
 import '../../theme/app_spacing.dart';
+import '../../widgets/app_dialogs.dart';
 import '../../widgets/app_section_header.dart';
+import '../../widgets/app_sheet.dart';
 import '../../widgets/app_state_view.dart';
 import '../../widgets/poster_share_sheet.dart';
 import '../../widgets/settings/settings_subpage.dart';
@@ -383,10 +385,9 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
       final detail = await _provider.loadDay(day);
       if (!mounted) return;
       final events = detail.events;
-      await M3EBottomSheet.show<void>(
+      await showAppSheet<void>(
         context,
-        initialValue: M3EBottomSheetValue.expanded,
-        builder: (_) => StatisticsDayDetailSheet(
+        child: StatisticsDayDetailSheet(
           day: day,
           detail: detail,
           onPlay: (index) => unawaited(_playDayEvents(events, index)),
@@ -447,28 +448,15 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
 
   Future<void> _confirmClear() async {
     final l10n = AppLocalizations.of(context)!;
-    // 弹层 dialog 挂 root navigator（M3EDialog.show 语义）；本页位于设置弹层的
-    // 嵌套 Navigator 内，页面 context 上的 pop 会误退本页，关闭要显式定向。
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.statsClear,
-        content: Text(l10n.statsClearConfirm),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.statsClear,
-          ),
-        ],
-      ),
+      title: l10n.statsClear,
+      message: l10n.statsClearConfirm,
+      confirmLabel: l10n.statsClear,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final NotificationService? notifications = ref.read(
       notificationServiceProvider,
     );

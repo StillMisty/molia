@@ -13,7 +13,6 @@ import '../providers/app_providers.dart';
 import '../services/local/local_library_service.dart';
 import '../services/local/music_folder_scanner.dart';
 import '../services/local/music_folders.dart';
-import '../services/notification_service.dart';
 import '../widgets/clamped_menu.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/settings/settings_subpage.dart';
@@ -51,7 +50,7 @@ class MusicFoldersPage extends ConsumerWidget {
               subtitle: l10n.musicFoldersSubtitle,
               onTap: controller == null
                   ? null
-                  : () => _addFolder(ref, l10n, controller),
+                  : () => _addFolder(context, ref, l10n, controller),
             ),
             if (service != null && controller != null)
               for (final folder in folders)
@@ -89,13 +88,11 @@ class MusicFoldersPage extends ConsumerWidget {
   }
 
   Future<void> _addFolder(
+    BuildContext context,
     WidgetRef ref,
     AppLocalizations l10n,
     LocalLibraryService service,
   ) async {
-    final NotificationService? notifications = ref.read(
-      notificationServiceProvider,
-    );
     Uri? picked;
     try {
       picked = await FilePicker.pickDirectory(
@@ -110,25 +107,27 @@ class MusicFoldersPage extends ConsumerWidget {
       );
     } catch (_) {
       // 选择器本身失败 / provider 拒绝：给可执行提示，不暴露异常文本。
-      notifications?.showSnackBar(l10n.musicFoldersReadFailed);
+      if (!context.mounted) return;
+      showAppMessage(context, ref, l10n.musicFoldersReadFailed, error: true);
       return;
     }
-    if (picked == null) return;
+    if (picked == null || !context.mounted) return;
     final locator = picked.isScheme('file')
         ? picked.toFilePath()
         : picked.toString();
     final result = await service.addFolder(locator);
+    if (!context.mounted) return;
     switch (result) {
       case MusicFolderAddResult.added:
-        notifications?.showSnackBar(l10n.musicFoldersAdded);
+        showAppMessage(context, ref, l10n.musicFoldersAdded, success: true);
       case MusicFolderAddResult.duplicate:
-        notifications?.showSnackBar(l10n.musicFoldersDuplicate);
+        showAppMessage(context, ref, l10n.musicFoldersDuplicate);
       case MusicFolderAddResult.nested:
-        notifications?.showSnackBar(l10n.musicFoldersNested);
+        showAppMessage(context, ref, l10n.musicFoldersNested, error: true);
       case MusicFolderAddResult.invalid:
-        notifications?.showSnackBar(l10n.musicFoldersInvalid);
+        showAppMessage(context, ref, l10n.musicFoldersInvalid, error: true);
       case MusicFolderAddResult.unreadable:
-        notifications?.showSnackBar(l10n.musicFoldersReadFailed);
+        showAppMessage(context, ref, l10n.musicFoldersReadFailed, error: true);
     }
   }
 }

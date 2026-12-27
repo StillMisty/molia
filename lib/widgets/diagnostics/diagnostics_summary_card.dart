@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../providers/diagnostics_provider.dart';
-import '../../theme/app_semantic_colors.dart';
 import '../app_card.dart';
+import '../app_inline_notice.dart';
 import '../app_section_header.dart';
+import '../settings/status_row.dart';
+import '../settings/tiles/settings_tiles_support.dart';
 import 'diagnostics_labels.dart';
 
 /// 状态摘要：一句结论 + 最近检查 / 上次异常退出 + 唯一主按钮。
@@ -60,7 +62,7 @@ class DiagnosticsSummaryCard extends StatelessWidget {
   ) {
     final m3e = M3ETheme.of(context);
     final scheme = m3e.colorScheme;
-    final status = _statusStyle(context, summary.tone);
+    final status = _statusStyle(summary.tone);
     final title = switch (summary.tone) {
       DiagnosticsSummaryTone.notChecked => l10n.diagnosticsSummaryNotChecked,
       DiagnosticsSummaryTone.running => l10n.diagnosticsSummaryRunning,
@@ -91,34 +93,12 @@ class DiagnosticsSummaryCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(status.icon, size: 28, color: status.color),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Semantics(
-                    liveRegion: running,
-                    child: Text(title, style: m3e.typeScale.titleMedium),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    hint,
-                    style: m3e.typeScale.bodySmall.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        SettingsStatusHeader(
+          icon: status.icon,
+          tone: status.tone,
+          title: title,
+          subtitle: hint,
+          liveRegion: running,
         ),
         if (summary.lastCheckedAt != null) ...[
           const SizedBox(height: 10),
@@ -133,39 +113,18 @@ class DiagnosticsSummaryCard extends StatelessWidget {
         ],
         if (summary.previousAbnormalExit && summary.previousExitAt != null) ...[
           const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                Icons.warning_amber_rounded,
-                size: 18,
-                color: AppSemanticColors.of(context).warning,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      l10n.diagnosticsAbnormalExitTime(
-                        diagnosticShortTime(summary.previousExitAt!),
-                      ),
-                      style: m3e.typeScale.bodySmall.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    M3EChip(
-                      key: const Key('diagnosticsSummaryOpenLogs'),
-                      type: M3EChipType.assist,
-                      label: l10n.diagnosticsLogView,
-                      onPressed: onOpenLogs,
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          AppInlineNotice(
+            tone: AppInlineNoticeTone.warning,
+            icon: Icons.warning_amber_rounded,
+            message: l10n.diagnosticsAbnormalExitTime(
+              diagnosticShortTime(summary.previousExitAt!),
+            ),
+            action: M3EChip(
+              key: const Key('diagnosticsSummaryOpenLogs'),
+              type: M3EChipType.assist,
+              label: l10n.diagnosticsLogView,
+              onPressed: onOpenLogs,
+            ),
           ),
         ],
         const SizedBox(height: 14),
@@ -201,41 +160,39 @@ class DiagnosticsSummaryCard extends StatelessWidget {
     );
   }
 
-  _ToneStyle _statusStyle(BuildContext context, DiagnosticsSummaryTone tone) {
-    final scheme = M3ETheme.of(context).colorScheme;
-    final semantic = AppSemanticColors.of(context);
+  _ToneStyle _statusStyle(DiagnosticsSummaryTone tone) {
     return switch (tone) {
-      DiagnosticsSummaryTone.notChecked => _ToneStyle(
+      DiagnosticsSummaryTone.notChecked => const _ToneStyle(
         Icons.info_outline_rounded,
-        scheme.onSurfaceVariant,
+        SettingsInfoTone.muted,
       ),
-      DiagnosticsSummaryTone.running => _ToneStyle(
+      DiagnosticsSummaryTone.running => const _ToneStyle(
         Icons.sync_rounded,
-        scheme.primary,
+        SettingsInfoTone.neutral,
       ),
-      DiagnosticsSummaryTone.ok => _ToneStyle(
+      DiagnosticsSummaryTone.ok => const _ToneStyle(
         Icons.check_circle_outline_rounded,
-        semantic.success,
+        SettingsInfoTone.success,
       ),
-      DiagnosticsSummaryTone.warning => _ToneStyle(
+      DiagnosticsSummaryTone.warning => const _ToneStyle(
         Icons.warning_amber_rounded,
-        semantic.warning,
+        SettingsInfoTone.warning,
       ),
-      DiagnosticsSummaryTone.failed => _ToneStyle(
+      DiagnosticsSummaryTone.failed => const _ToneStyle(
         Icons.error_outline_rounded,
-        scheme.error,
+        SettingsInfoTone.error,
       ),
-      DiagnosticsSummaryTone.stopped => _ToneStyle(
+      DiagnosticsSummaryTone.stopped => const _ToneStyle(
         Icons.stop_circle_rounded,
-        scheme.onSurfaceVariant,
+        SettingsInfoTone.muted,
       ),
     };
   }
 }
 
 class _ToneStyle {
-  const _ToneStyle(this.icon, this.color);
+  const _ToneStyle(this.icon, this.tone);
 
   final IconData icon;
-  final Color color;
+  final SettingsInfoTone tone;
 }

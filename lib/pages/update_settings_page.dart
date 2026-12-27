@@ -10,6 +10,7 @@ import '../domain/models/app_release.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/update_provider.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 
@@ -512,44 +513,24 @@ class _UpdateSourceSection extends StatelessWidget {
     required Future<void> Function(String value) onSave,
   }) async {
     final controller = TextEditingController(text: initial);
-    final navigator = Navigator.of(context, rootNavigator: true);
-    var submitting = false;
-    var closed = false;
-    Future<void> submit() async {
-      if (submitting || closed) return;
-      submitting = true;
-      try {
-        await onSave(controller.text);
-        closed = true;
-        navigator.pop();
-      } finally {
-        submitting = false;
-      }
-    }
-
-    await M3EDialog.show<void>(
+    await showAppFormDialog<void>(
       context,
-      dialog: M3EDialog(
-        title: title,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: M3ETextField(
-            controller: controller,
-            placeholder: hint,
-            leading: const Icon(Icons.link_rounded),
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => submit(),
-          ),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(),
-            child: Text(l10n.cancel),
-          ),
-          M3EButton.filled(onPressed: submit, child: Text(l10n.saveChanges)),
-        ],
+      title: title,
+      confirmLabel: l10n.saveChanges,
+      cancelLabel: l10n.cancel,
+      contentBuilder: (context, form) => M3ETextField(
+        controller: controller,
+        label: title,
+        supportingText: hint,
+        leading: const Icon(Icons.link_rounded),
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => form.submit(),
       ),
+      onSubmit: (form) async {
+        await onSave(controller.text);
+        form.close();
+      },
     );
     controller.dispose();
   }

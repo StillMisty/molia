@@ -110,9 +110,6 @@ class _SleepTimerSheetState extends ConsumerState<_SleepTimerSheet> {
     final timer = ref.read(playbackControllerProvider).sleepTimer;
 
     return SimpleModalBody(
-      // 移动端弹层叠在应用底栏之上，视口会比内容高度短一点；底部留一档避免
-      // 最后一行按钮被裁掉下沿。
-      padding: const EdgeInsets.only(bottom: 24),
       children: [
         // 倒计时每秒通知：只重建内层内容，不连带重建外层滚动视图。
         ValueListenableBuilder<SleepTimerState>(
@@ -122,11 +119,11 @@ class _SleepTimerSheetState extends ConsumerState<_SleepTimerSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                padding: const EdgeInsets.only(top: 4),
                 child: _SleepTimerHeaderRow(state: state, minutes: _minutes),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                padding: const EdgeInsets.only(top: 4),
                 child: M3ESlider(
                   key: const Key('sleepTimerDurationSlider'),
                   value: _minutes.toDouble(),
@@ -143,7 +140,7 @@ class _SleepTimerSheetState extends ConsumerState<_SleepTimerSheet> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                padding: const EdgeInsets.only(top: 8),
                 child: ListenableBuilder(
                   listenable: Listenable.merge([
                     timer.exitApp,
@@ -166,7 +163,7 @@ class _SleepTimerSheetState extends ConsumerState<_SleepTimerSheet> {
               ),
               if (state.isActive)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  padding: const EdgeInsets.only(top: 12),
                   child: SizedBox(
                     width: double.infinity,
                     child: M3EButton.outlined(
@@ -250,36 +247,67 @@ class _SleepTimerOptionsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final halfWidth = (MediaQuery.sizeOf(context).width - 40) / 2;
-    final labelWidth = (halfWidth - 40).clamp(0.0, 220.0);
-    return Row(
-      children: [
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: _SleepTimerCheckbox(
-              checkboxKey: const Key('sleepTimerExitAppCheckbox'),
-              value: exitApp,
-              onChanged: onExitAppChanged,
-              label: l10n.sleepTimerExitApp,
-              maxLabelWidth: labelWidth,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked =
+            constraints.maxWidth < 320 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.3;
+        if (stacked) {
+          final maxLabelWidth = (constraints.maxWidth - 40).clamp(0.0, 320.0);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SleepTimerCheckbox(
+                checkboxKey: const Key('sleepTimerExitAppCheckbox'),
+                value: exitApp,
+                onChanged: onExitAppChanged,
+                label: l10n.sleepTimerExitApp,
+                maxLabelWidth: maxLabelWidth,
+              ),
+              const SizedBox(height: 4),
+              _SleepTimerCheckbox(
+                checkboxKey: const Key('sleepTimerWaitForTrackCheckbox'),
+                value: waitForTrackEnd,
+                onChanged: onWaitForTrackEndChanged,
+                label: l10n.sleepTimerWaitForTrack,
+                maxLabelWidth: maxLabelWidth,
+              ),
+            ],
+          );
+        }
+        final halfWidth = (constraints.maxWidth - 8) / 2;
+        final labelWidth = (halfWidth - 40).clamp(0.0, 220.0);
+        return Row(
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _SleepTimerCheckbox(
+                  checkboxKey: const Key('sleepTimerExitAppCheckbox'),
+                  value: exitApp,
+                  onChanged: onExitAppChanged,
+                  label: l10n.sleepTimerExitApp,
+                  maxLabelWidth: labelWidth,
+                ),
+              ),
             ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: _SleepTimerCheckbox(
-              checkboxKey: const Key('sleepTimerWaitForTrackCheckbox'),
-              value: waitForTrackEnd,
-              onChanged: onWaitForTrackEndChanged,
-              label: l10n.sleepTimerWaitForTrack,
-              maxLabelWidth: labelWidth,
+            const SizedBox(width: 8),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _SleepTimerCheckbox(
+                  checkboxKey: const Key('sleepTimerWaitForTrackCheckbox'),
+                  value: waitForTrackEnd,
+                  onChanged: onWaitForTrackEndChanged,
+                  label: l10n.sleepTimerWaitForTrack,
+                  maxLabelWidth: labelWidth,
+                ),
+              ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

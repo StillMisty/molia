@@ -2,6 +2,9 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import '../theme/app_spacing.dart';
+import 'app_dialogs.dart';
+import 'select_dialog.dart';
 
 /// AppLocalizations 查找：测试等场景可能直接挂载对话框而不注册 delegate，
 /// 此时回退到简体中文（与收藏页 / 其它弹层同一约定）。
@@ -23,96 +26,64 @@ class LinkImportInput {
 Future<LinkImportInput?> showLinkImportDialog(
   BuildContext context, {
   required List<({String key, String name})> channels,
-}) {
-  return M3EDialog.show<LinkImportInput>(
-    context,
-    dialog: _LinkImportDialog(channels: channels),
-  );
-}
-
-class _LinkImportDialog extends StatefulWidget {
-  const _LinkImportDialog({required this.channels});
-
-  /// 平台列表（key + 展示名，顺序与发现页一致）。
-  final List<({String key, String name})> channels;
-
-  @override
-  State<_LinkImportDialog> createState() => _LinkImportDialogState();
-}
-
-class _LinkImportDialogState extends State<_LinkImportDialog> {
-  late String _sourceKey = widget.channels.first.key;
-  final TextEditingController _controller = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final l10n = _l10n(context);
-    final rawId = _controller.text.trim();
-    if (rawId.isEmpty) {
-      setState(() => _error = l10n.discoverOpenPlaylistHint);
-      return;
-    }
-    Navigator.of(context).pop(LinkImportInput(_sourceKey, rawId));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = _l10n(context);
-    return M3EDialog(
+}) async {
+  final l10n = _l10n(context);
+  final controller = TextEditingController();
+  var sourceKey = channels.first.key;
+  String? error;
+  try {
+    return await showAppFormDialog<LinkImportInput>(
+      context,
       title: l10n.playlistImportFromLink,
-      content: Column(
+      confirmLabel: l10n.discoverOpen,
+      cancelLabel: l10n.cancel,
+      contentBuilder: (context, form) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          M3EDropdownMenu<String>(
-            items: [
-              for (final channel in widget.channels)
-                M3EDropdownItem<String>(
-                  label: channel.name,
-                  value: channel.key,
-                  selected: channel.key == _sourceKey,
-                ),
+          AppSelectField<String>(
+            key: const Key('linkImportChannel'),
+            label: l10n.playlistImportChannel,
+            value: sourceKey,
+            options: [
+              for (final channel in channels) (channel.key, channel.name),
             ],
-            singleSelect: true,
-            showChipAnimation: false,
-            fieldStyle: M3EDropdownFieldStyle(
-              hintText: l10n.playlistImportChannel,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            ),
-            onSelectionChanged: (items) {
-              if (items.isEmpty) return;
-              setState(() => _sourceKey = items.first.value);
+            optionKeyPrefix: 'linkImportChannelOption',
+            onChanged: (value) {
+              sourceKey = value;
+              form.setState(() {});
             },
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           M3ETextField(
-            controller: _controller,
-            placeholder: l10n.discoverOpenPlaylistHint,
-            autofocus: true,
-            // 弹窗表单与音源配置等其它弹窗一致用 outlined（这不是搜索框）。
+            key: const Key('linkImportRawId'),
+            controller: controller,
+            label: l10n.discoverOpenPlaylistHint,
             variant: M3ETextFieldVariant.outlined,
-            errorText: _error,
+            autofocus: true,
+            errorText: error,
             textInputAction: TextInputAction.done,
             onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
+              if (error != null) {
+                error = null;
+                form.setState(() {});
+              }
             },
-            onSubmitted: (_) => _submit(),
+            onSubmitted: (_) => form.submit(),
           ),
         ],
       ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        M3EButton.filled(onPressed: _submit, child: Text(l10n.discoverOpen)),
-      ],
+      onSubmit: (form) async {
+        final rawId = controller.text.trim();
+        if (rawId.isEmpty) {
+          error = l10n.discoverOpenPlaylistHint;
+          form.setState(() {});
+          return;
+        }
+        form.close(LinkImportInput(sourceKey, rawId));
+      },
     );
+  } finally {
+    controller.dispose();
   }
 }

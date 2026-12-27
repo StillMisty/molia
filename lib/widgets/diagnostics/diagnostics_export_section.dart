@@ -11,6 +11,7 @@ import '../../providers/diagnostics_provider.dart';
 import '../../services/diagnostics/diagnostics_bundle.dart';
 import '../../services/notification_service.dart';
 import '../../services/save_as.dart';
+import '../app_state_view.dart';
 import '../labels/save_as_label.dart';
 import '../settings/settings_tiles.dart';
 import 'diagnostics_labels.dart';
@@ -146,10 +147,7 @@ Future<void> showDiagnosticsExportSheet(
                     future: preview,
                     builder: (context, snapshot) {
                       if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 24),
-                          child: Center(child: M3EProgressIndicator.circular()),
-                        );
+                        return const AppLoadingView(compact: true);
                       }
                       if (snapshot.hasError || !snapshot.hasData) {
                         return Text(l10n.diagnosticsReportUnavailable);
@@ -229,7 +227,7 @@ NotificationService? _notificationsOf(BuildContext context) =>
     ProviderScope.containerOf(
       context,
       listen: false,
-    ).read(notificationServiceProvider);
+    ).read(maybeNotificationServiceProvider);
 
 Future<void> _copy(
   BuildContext context,
@@ -244,9 +242,13 @@ Future<void> _copy(
     screenHeight: size.height,
     devicePixelRatio: dpr,
   );
-  notifications?.showSnackBar(
+  if (!context.mounted) return;
+  showAppMessageWith(
+    context,
+    notifications,
     ok ? l10n.diagnosticsReportCopied : l10n.diagnosticsReportCopyFailed,
-    isError: !ok,
+    error: !ok,
+    success: ok,
   );
 }
 
@@ -264,15 +266,19 @@ Future<void> _save(
     screenHeight: size.height,
     devicePixelRatio: dpr,
   );
+  if (!context.mounted) return;
   switch (result) {
     case SaveAsSaved(:final displayPath, :final kind):
-      notifications?.showSuccessSnackBar(
+      showAppMessageWith(
+        context,
+        notifications,
         savedLocationMessage(l10n, kind, displayPath),
+        success: true,
       );
     case SaveAsCancelled():
       return;
     case SaveAsFailed():
-      notifications?.showErrorSnackBar(l10n.saveFailed);
+      showAppMessageWith(context, notifications, l10n.saveFailed, error: true);
   }
 }
 
@@ -289,23 +295,42 @@ Future<void> _share(
     screenHeight: size.height,
     devicePixelRatio: dpr,
   );
+  if (!context.mounted) return;
   switch (result.outcome) {
     case DiagnosticsShareOutcome.shared:
-      notifications?.showSuccessSnackBar(l10n.diagnosticsReportShared);
+      showAppMessageWith(
+        context,
+        notifications,
+        l10n.diagnosticsReportShared,
+        success: true,
+      );
     case DiagnosticsShareOutcome.savedFallback:
       switch (result.saved) {
         case SaveAsSaved(:final displayPath):
-          notifications?.showSuccessSnackBar(
+          showAppMessageWith(
+            context,
+            notifications,
             l10n.diagnosticsReportShareFallback(displayPath),
+            success: true,
           );
         case SaveAsCancelled():
           return;
         case SaveAsFailed():
         case null:
-          notifications?.showErrorSnackBar(l10n.diagnosticsReportShareFailed);
+          showAppMessageWith(
+            context,
+            notifications,
+            l10n.diagnosticsReportShareFailed,
+            error: true,
+          );
       }
     case DiagnosticsShareOutcome.failed:
-      notifications?.showErrorSnackBar(l10n.diagnosticsReportShareFailed);
+      showAppMessageWith(
+        context,
+        notifications,
+        l10n.diagnosticsReportShareFailed,
+        error: true,
+      );
   }
 }
 
@@ -325,12 +350,27 @@ Future<void> _reportIssue(
     screenHeight: size.height,
     devicePixelRatio: dpr,
   );
+  if (!context.mounted) return;
   switch (outcome) {
     case DiagnosticsReportIssueOutcome.copiedAndOpened:
-      notifications?.showSuccessSnackBar(l10n.diagnosticsReportIssueOpened);
+      showAppMessageWith(
+        context,
+        notifications,
+        l10n.diagnosticsReportIssueOpened,
+        success: true,
+      );
     case DiagnosticsReportIssueOutcome.copiedButOpenFailed:
-      notifications?.showSnackBar(l10n.diagnosticsReportIssueOpenFailed);
+      showAppMessageWith(
+        context,
+        notifications,
+        l10n.diagnosticsReportIssueOpenFailed,
+      );
     case DiagnosticsReportIssueOutcome.copyFailed:
-      notifications?.showErrorSnackBar(l10n.diagnosticsReportCopyFailed);
+      showAppMessageWith(
+        context,
+        notifications,
+        l10n.diagnosticsReportCopyFailed,
+        error: true,
+      );
   }
 }
