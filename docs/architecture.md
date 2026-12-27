@@ -2132,7 +2132,11 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
 - **二级页详情 chrome**：详细 tab 子页（评论 / 本地数据 / 换源 / 专辑 / 歌手）统一走
   `lib/widgets/detail_page/detail_page_chrome.dart`：detail 页边距 12/16/24/24、40 紧凑曲目头、
   96 hero 头、次 tab 栏、统一空/错/加载态；侧滑二级页默认 720，本地数据不再单独 520；
-  根详细 tab 仍在播放页内容区，常规 24 / 紧凑或短横屏 16 边距。简单弹层正文统一走
+  根详细 tab 仍在播放页内容区，常规 24 / 紧凑或短横屏 16 边距。发现详情 / 专辑 /
+  歌手独立页的 AppBar 标题走 `detail_page_title.dart::DetailPageTitle` +
+  `PagedTrackCollectionBody.appBarTitleVisible`：头部 Hero 可见时留空（保留
+  `Semantics` 页面名），滚过真实头部高度后显示标题，避免同屏重复；评论 / 换源 /
+  本地数据沿用宿主外层固定标题与 40 曲目条。简单弹层正文统一走
   `lib/widgets/simple_modal_body.dart`，曲目类弹层（音质 / 来源）顶部带 40 曲目头、
   内容 16 内边距；列表型动作行统一 `M3EListItem`，封面选择保留预览 + 按钮形态。
 - **详情页封面头与播放全部**：专辑 / 歌手 / 发现详情的 96dp 封面头与「播放全部」
@@ -2188,8 +2192,11 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   0..1；多选栏与页头同高交叉淡入淡出（effects 时长 + 曲线，离场层
   `IgnorePointer`）。
 - 滚动边缘渐隐：唯一实现是 `lib/widgets/scroll_edge_fade.dart`
-  （`FadeEdge.top` / `bottom`，surface 覆盖层，**不是** `ShaderMask`——后者会给
-  整块内容建 saveLayer）。使用点：播放页顶部圆点带、歌词页顶部 chrome、歌词页
+  （`FadeEdge.top` / `bottom` / `left` / `right`，surface 覆盖层，**不是**
+  `ShaderMask`——后者会给整块内容建 saveLayer）。横向滚动用
+  `HorizontalScrollEdgeFade` 包装器（按 `extentBefore` / `extentAfter` 只在可继续
+  滚动侧显示，局部 `ValueNotifier` 驱动覆盖层，不重建内容；歌单标签横向行已接入，
+  右渐隐常驻条件显示）。使用点：播放页顶部圆点带、歌词页顶部 chrome、歌词页
   底部（画在 `M3EFabMenu` 之前，只压歌词不压可点胶囊）、钉住表头下缘
   （`paged_track_collection.dart`，12dp 同时就是表头与首行的间距；layering 理由
   见 `docs/pitfalls.md` #106 / #107）。调用点不要再手写 `LinearGradient`。
@@ -2224,7 +2231,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   分区标题走 `AppSectionHeader`，错误合并为单条 `AppInlineNotice`，状态区 / 进度带
   拆在 `widgets/ai_dj_*`；弹窗宽度走 `settingsDialogWidth`，清空配置 / 记忆走危险
   语义。音源页错误只展示映射后的用户文案（不展示 `$e` 与内部 source key）。提示
-  统一经 `showAppMessage`（优先 `NotificationService`，独立挂载 / 测试回退）。
+  统一经 `lib/widgets/app_message.dart` 的 `showAppMessage` / `showAppMessageFor` /
+  `showAppMessageWith`（优先 `NotificationService`，无 ProviderScope 或测试环境回退
+  `M3ESnackbar`；全仓不再直接调用 `M3ESnackbar.show`）。
   发现 / 收藏 / 歌单 / 全局搜索共用 `ChannelSearchBar`（无 chip 变体支持
   `leading` / `trailing`），搜索辅助与 docked 结果面共用 `AppPanel`；键盘游标
   高亮用独立的 `highlighted` 状态，不复用多选 `selected`。队列空态 / 收藏 / 搜索

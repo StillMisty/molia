@@ -6,7 +6,6 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,11 +14,11 @@ import '../../../theme/app_spacing.dart';
 import '../../responsive.dart';
 import '../../card_list_surface.dart';
 import '../../m3e_page_route.dart';
-import '../../../providers/app_providers.dart';
 import '../../../services/haptics.dart';
-import '../../../services/notification_service.dart';
 import '../../../theme/app_semantic_colors.dart';
 import '../../../theme/motion_policy.dart';
+
+export '../../app_message.dart' show showAppMessage, showAppMessageWith;
 
 /// 设置信息行的语义色调：状态不只靠默认的中性 `secondaryContainer` 图标底。
 ///
@@ -94,47 +93,6 @@ double settingsDialogWidth(BuildContext context) {
     MediaQuery.sizeOf(context).width * 0.9,
     context.layoutType(ResponsivePageType.modal).modalWidth,
   );
-}
-
-/// 统一提示出口：优先走注入的 [NotificationService]；独立挂载 / 测试未注入
-/// 时回退到局部 `M3ESnackbar`，避免页面各自散落调用与静默丢失。
-void showAppMessage(
-  BuildContext context,
-  WidgetRef ref,
-  String message, {
-  bool error = false,
-  bool success = false,
-}) {
-  showAppMessageWith(
-    context,
-    ref.read(maybeNotificationServiceProvider),
-    message,
-    error: error,
-    success: success,
-  );
-}
-
-/// 已解析提示出口时使用（在 await 之前取好 [NotificationService]，避免
-/// 弹层 / 异步回调之后 context 失效）；未注入服务时同样回退局部 Snackbar。
-void showAppMessageWith(
-  BuildContext context,
-  NotificationService? notifications,
-  String message, {
-  bool error = false,
-  bool success = false,
-}) {
-  if (notifications == null) {
-    if (!context.mounted) return;
-    M3ESnackbar.show(context, message: message);
-    return;
-  }
-  if (error) {
-    notifications.showErrorSnackBar(message);
-  } else if (success) {
-    notifications.showSuccessSnackBar(message);
-  } else {
-    notifications.showSnackBar(message);
-  }
 }
 
 /// 分段行位置：由 [SettingsSectionCard] 按子项下标下发（M3E 列表卡片形状：

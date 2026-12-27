@@ -15,6 +15,7 @@ import '../l10n/app_localizations.dart';
 import '../services/playlist/playlist_import_service.dart';
 import '../theme/m3e_context.dart';
 import 'responsive.dart';
+import 'app_message.dart';
 import 'empty_state.dart';
 import 'simple_modal_body.dart';
 
@@ -124,7 +125,7 @@ class _PlaylistDetailsSheetState extends State<PlaylistDetailsSheet> {
       return;
     }
     setState(() => _busy = false);
-    M3ESnackbar.show(context, message: l10n.playlistSaveDetailsFailed);
+    showAppMessageFor(context, l10n.playlistSaveDetailsFailed, error: true);
   }
 
   @override

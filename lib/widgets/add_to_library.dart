@@ -1,4 +1,3 @@
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/library.dart';
@@ -6,6 +5,7 @@ import '../l10n/app_localizations.dart';
 import '../providers/library_outcome.dart';
 import '../providers/library_provider.dart';
 import 'add_to_playlist_sheet.dart';
+import 'app_message.dart';
 
 AppLocalizations _l10n(BuildContext context) =>
     AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('zh'));
@@ -67,14 +67,13 @@ Future<bool> addTracksToLibraryTarget(
   if (!context.mounted) return false;
   // 写失败不能报「已加入 / 已存在」：目标选择过但没写进去。
   if (outcome.isFailure) {
-    M3ESnackbar.show(context, message: l10n.operationFailed);
+    showAppMessageFor(context, l10n.operationFailed, error: true);
     return false;
   }
-  M3ESnackbar.show(
+  showAppMessageFor(
     context,
-    message: added > 0
-        ? l10n.playlistAddedTo(name)
-        : l10n.playlistAlreadyContains,
+    added > 0 ? l10n.playlistAddedTo(name) : l10n.playlistAlreadyContains,
+    success: added > 0,
   );
   return true;
 }

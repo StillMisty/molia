@@ -26,6 +26,7 @@ import '../../services/download/download_records.dart';
 import '../../widgets/responsive.dart';
 import '../../utils/sync_format.dart';
 import '../../widgets/adaptive_layout.dart';
+import '../../widgets/app_message.dart';
 import '../../widgets/app_state_view.dart';
 import '../../widgets/collection_mode_switch.dart';
 import '../../widgets/collection_track_list.dart';
@@ -626,7 +627,7 @@ Widget buildFavoritesCollectionTab(
       to: to,
       reportMutation: (outcome) {
         if (outcome.isFailure && context.mounted) {
-          M3ESnackbar.show(context, message: l10n.operationFailed);
+          showAppMessageFor(context, l10n.operationFailed, error: true);
         }
       },
     ),

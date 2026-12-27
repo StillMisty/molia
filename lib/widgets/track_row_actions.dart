@@ -8,7 +8,6 @@ library;
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/track.dart';
@@ -16,6 +15,7 @@ import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../services/download/download_requests.dart';
 import 'labels/download_failure_label.dart';
+import 'app_message.dart';
 import 'download_data_saver_guard.dart';
 import 'row_actions.dart';
 import 'track_actions.dart';
@@ -166,11 +166,11 @@ Future<void> _enqueueTrack(BuildContext context, Track track) async {
   try {
     await playback.enqueueDomainTracks([track]);
     if (context.mounted) {
-      M3ESnackbar.show(context, message: l10n.addedToQueue);
+      showAppMessageFor(context, l10n.addedToQueue, success: true);
     }
   } catch (_) {
     if (context.mounted) {
-      M3ESnackbar.show(context, message: l10n.operationFailed);
+      showAppMessageFor(context, l10n.operationFailed, error: true);
     }
   }
 }
@@ -195,7 +195,7 @@ Future<void> _downloadTrack(BuildContext context, Track track) async {
     onStarted: (task, {required joined}) {
       // 加入已有任务时由 DownloadActive 分支提示，不重复说「已开始」。
       if (joined || !context.mounted) return;
-      M3ESnackbar.show(context, message: l10n.downloadStarted);
+      showAppMessageFor(context, l10n.downloadStarted, success: true);
     },
   );
   if (!context.mounted) return;
@@ -204,15 +204,19 @@ Future<void> _downloadTrack(BuildContext context, Track track) async {
     case DownloadCancelled():
       break;
     case DownloadActive():
-      M3ESnackbar.show(context, message: l10n.downloadStatusDownloading);
+      showAppMessageFor(context, l10n.downloadStatusDownloading);
     case DownloadAlreadyDownloaded():
-      M3ESnackbar.show(context, message: l10n.downloadAlreadyExists);
+      showAppMessageFor(context, l10n.downloadAlreadyExists);
     case DownloadUnsupported(:final reason):
-      M3ESnackbar.show(context, message: downloadFailureLabel(l10n, reason));
+      showAppMessageFor(
+        context,
+        downloadFailureLabel(l10n, reason),
+        error: true,
+      );
     case DownloadFailed(:final error):
       final message = downloadFailureMessage(l10n, error);
       if (message != null) {
-        M3ESnackbar.show(context, message: message);
+        showAppMessageFor(context, message, error: true);
       }
   }
 }

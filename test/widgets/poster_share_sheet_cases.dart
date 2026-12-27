@@ -158,6 +158,29 @@ void main() {
     expect(notifications.last, contains('posters/'));
   });
 
+  testWidgets('分享正文 360 / 640 / 紧凑 222 不溢出，安全区由弹层宿主统一消费', (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final size in const [Size(360, 640), Size(640, 360), Size(222, 350)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(_host(_sheet(copyText: 'A\nB')));
+      await _waitFor(
+        tester,
+        () => find.byKey(const Key('posterShareAction')).evaluate().isNotEmpty,
+      );
+      expect(tester.takeException(), isNull, reason: '$size 不溢出');
+      expect(
+        find.descendant(
+          of: find.byType(PosterShareSheet),
+          matching: find.byType(SafeArea),
+        ),
+        findsNothing,
+        reason: 'SimpleModalBody / AppSheet 已消费安全区，正文不再重复包 SafeArea',
+      );
+    }
+  });
+
   testWidgets('复制文本：写入剪贴板并提示', (tester) async {
     final notifications = RecordingNotificationService();
     final messenger =

@@ -37,6 +37,7 @@ import '../../services/haptics.dart';
 import '../../services/notification_service.dart';
 import '../../services/playlist/playlist_import_service.dart';
 import '../../services/save_as.dart';
+import '../../widgets/app_message.dart';
 import '../../widgets/labels/download_failure_label.dart';
 import '../../widgets/labels/save_as_label.dart';
 import '../../widgets/collection_handoff.dart';
@@ -253,9 +254,9 @@ Future<void> runFavoritesBatchDownload({
     onStarted: onSucceeded,
     onEnqueued: (enqueued) {
       if (!context.mounted || !isActive()) return;
-      M3ESnackbar.show(
+      showAppMessageFor(
         context,
-        message: enqueued == 0
+        enqueued == 0
             ? l10n.downloadsNothingToAdd
             : l10n.downloadsQueued(enqueued),
       );
@@ -269,11 +270,11 @@ Future<void> runFavoritesBatchDownload({
       :final failed,
     ):
       if (enqueued == 0) return;
-      M3ESnackbar.show(context, message: l10n.downloadsBatchDone(done, failed));
+      showAppMessageFor(context, l10n.downloadsBatchDone(done, failed));
     case CollectionBatchDownloadFailed(:final error):
       final message = downloadFailureMessage(l10n, error);
       if (message != null) {
-        M3ESnackbar.show(context, message: message);
+        showAppMessageFor(context, message, error: true);
       }
     case CollectionBatchDownloadCancelled():
       break;
@@ -317,12 +318,13 @@ Future<void> exportFavoritesPlaylist({
       :final kind,
       :final missingFiles,
     ):
-      M3ESnackbar.show(
+      showAppMessageFor(
         context,
-        message: playlistExportMessage(l10n, kind, displayPath, missingFiles),
+        playlistExportMessage(l10n, kind, displayPath, missingFiles),
+        success: true,
       );
     case CollectionExportFailed():
-      M3ESnackbar.show(context, message: l10n.playlistExportFailed);
+      showAppMessageFor(context, l10n.playlistExportFailed, error: true);
     case CollectionExportCancelled():
       break;
   }
@@ -490,7 +492,7 @@ CollectionRowActionWiring _favoritesActionWiring({
       : () async {
           final outcome = await write();
           if (outcome.isFailure && context.mounted && isActive()) {
-            M3ESnackbar.show(context, message: l10n.operationFailed);
+            showAppMessageFor(context, l10n.operationFailed, error: true);
           }
         };
   return CollectionRowActionWiring(

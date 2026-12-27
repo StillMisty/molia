@@ -5,6 +5,7 @@
 /// 页面只保留头部、行与播放动作；分页口径与列表态只有这一份实现。
 library;
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -146,6 +147,7 @@ class PagedTrackCollectionBody<R> extends StatefulWidget {
     this.tableColumns = false,
     this.pinnedTableHeader = false,
     this.loadingBuilder,
+    this.appBarTitleVisible,
   });
 
   final PagedListState<R> state;
@@ -188,6 +190,13 @@ class PagedTrackCollectionBody<R> extends StatefulWidget {
   /// 专辑 / 歌手不传，加载态保持原样。
   final WidgetBuilder? loadingBuilder;
 
+  /// 详情页 AppBar 标题显隐状态：正文按真实头部高度更新，头部仍可见时写
+  /// `false`（AppBar 留空），滚动过头部后写 `true`。空态 / 失败态或加载态
+  /// 没有封面头时写 `true`；发现详情的骨架自带封面头，保持 `false`。
+  ///
+  /// 宿主页面只创建并监听这一份 notifier，不再各自监听滚动或写阈值。
+  final ValueNotifier<bool>? appBarTitleVisible;
+
   @override
   State<PagedTrackCollectionBody<R>> createState() =>
       _PagedTrackCollectionBodyState<R>();
@@ -198,19 +207,79 @@ class _PagedTrackCollectionBodyState<R>
   /// 曲目区滚动控制器（常显滚动条，支持手拖定位）。
   final ScrollController _scrollController = ScrollController();
 
+  /// 头部（封面 Hero）实际高度：滚动偏移达到它即头部滚出视口。
+  final GlobalKey _headerKey = GlobalKey();
+  double _headerExtent = 0;
+  bool _titleSyncScheduled = false;
+
   @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
   }
 
+  void _applyTitleVisibility(bool visible) {
+    final notifier = widget.appBarTitleVisible;
+    if (notifier == null || notifier.value == visible) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final current = widget.appBarTitleVisible;
+        if (current != null && current.value != visible) {
+          current.value = visible;
+        }
+      });
+    } else {
+      notifier.value = visible;
+    }
+  }
+
+  void _syncTitleVisibility(ScrollMetrics metrics) {
+    if (widget.appBarTitleVisible == null) return;
+    if (!metrics.hasContentDimensions || !metrics.hasPixels) return;
+    final box = _headerKey.currentContext?.findRenderObject();
+    if (box is RenderBox && box.hasSize) _headerExtent = box.size.height;
+    _applyTitleVisibility(metrics.pixels >= _headerExtent - 0.5);
+  }
+
+  void _scheduleTitleSync() {
+    if (widget.appBarTitleVisible == null || _titleSyncScheduled) return;
+    _titleSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _titleSyncScheduled = false;
+      if (!mounted || !_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      if (position.hasContentDimensions && position.hasPixels) {
+        _syncTitleVisibility(position);
+      }
+    });
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification.depth == 0) {
+      _syncTitleVisibility(notification.metrics);
+    }
+    return false;
+  }
+
+  bool _onScrollMetrics(ScrollMetricsNotification notification) {
+    if (notification.depth == 0) {
+      _syncTitleVisibility(notification.metrics);
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
     if (state.isLoading) {
+      // 发现详情骨架自带封面头；专辑 / 歌手居中转圈没有 Hero，直接显示标题。
+      _applyTitleVisibility(widget.loadingBuilder == null);
       return widget.loadingBuilder?.call(context) ?? const DetailPageLoading();
     }
     if (state.failed) {
+      _applyTitleVisibility(true);
       return DetailPageFailure(
         message: widget.failureText,
         retryLabel: widget.retryText,
@@ -218,8 +287,10 @@ class _PagedTrackCollectionBodyState<R>
       );
     }
     if (state.isEmpty) {
+      _applyTitleVisibility(true);
       return DetailPageEmpty(icon: widget.emptyIcon, message: widget.emptyText);
     }
+    _scheduleTitleSync();
 
     final items = state.items;
     final cardList = M3ETheme.of(context).listTheme.cardList;
@@ -233,57 +304,68 @@ class _PagedTrackCollectionBodyState<R>
         isLoadingMore: state.isLoadingMore,
         loadMoreFailed: state.loadMoreFailed,
         onLoadMore: widget.onLoadMore,
-        child: CustomScrollView(
-          controller: _scrollController,
-          slivers: [
-            SliverToBoxAdapter(child: widget.headerBuilder(context, state)),
-            // 表头钉在滚动视口顶部（封面头部滚走后列标题仍在），与行内
-            // 列同宽同左缘；表面色遮挡滚过其下的行。
-            if (tableColumns && widget.pinnedTableHeader)
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _PinnedTableHeaderDelegate(
-                  extent:
-                      TrackTableHeader.extentOf(context) +
-                      _pinnedHeaderFadeExtent,
-                  background: Theme.of(context).colorScheme.surface,
-                  horizontalPadding: horizontalPadding,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onScrollNotification,
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: _onScrollMetrics,
+            child: CustomScrollView(
+              controller: _scrollController,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: KeyedSubtree(
+                    key: _headerKey,
+                    child: widget.headerBuilder(context, state),
+                  ),
                 ),
-              ),
-            SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-              sliver: SliverFixedExtentList.builder(
-                // 行高 + 行距：固定 extent，长列表滚动条拖动一次定位。
-                itemExtent:
-                    TrackRow.extentOf(context, tableColumns: tableColumns) +
-                    cardList.gap,
-                itemCount: items.length,
-                itemBuilder: (context, index) {
-                  final isLast = index == items.length - 1;
-                  return Column(
-                    children: [
-                      widget.rowBuilder(
-                        context,
-                        index,
-                        items.length,
-                        tableColumns,
-                      ),
-                      if (!isLast) SizedBox(height: cardList.gap),
-                    ],
-                  );
-                },
-              ),
+                // 表头钉在滚动视口顶部（封面头部滚走后列标题仍在），与行内
+                // 列同宽同左缘；表面色遮挡滚过其下的行。
+                if (tableColumns && widget.pinnedTableHeader)
+                  SliverPersistentHeader(
+                    pinned: true,
+                    delegate: _PinnedTableHeaderDelegate(
+                      extent:
+                          TrackTableHeader.extentOf(context) +
+                          _pinnedHeaderFadeExtent,
+                      background: Theme.of(context).colorScheme.surface,
+                      horizontalPadding: horizontalPadding,
+                    ),
+                  ),
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                  sliver: SliverFixedExtentList.builder(
+                    // 行高 + 行距：固定 extent，长列表滚动条拖动一次定位。
+                    itemExtent:
+                        TrackRow.extentOf(context, tableColumns: tableColumns) +
+                        cardList.gap,
+                    itemCount: items.length,
+                    itemBuilder: (context, index) {
+                      final isLast = index == items.length - 1;
+                      return Column(
+                        children: [
+                          widget.rowBuilder(
+                            context,
+                            index,
+                            items.length,
+                            tableColumns,
+                          ),
+                          if (!isLast) SizedBox(height: cardList.gap),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                if (state.isLoadingMore || state.loadMoreFailed)
+                  SliverToBoxAdapter(
+                    child: PagedListFooter(
+                      isLoadingMore: state.isLoadingMore,
+                      loadMoreFailed: state.loadMoreFailed,
+                      onRetry: widget.onLoadMore,
+                    ),
+                  ),
+                const SliverToBoxAdapter(child: SizedBox(height: 16)),
+              ],
             ),
-            if (state.isLoadingMore || state.loadMoreFailed)
-              SliverToBoxAdapter(
-                child: PagedListFooter(
-                  isLoadingMore: state.isLoadingMore,
-                  loadMoreFailed: state.loadMoreFailed,
-                  onRetry: widget.onLoadMore,
-                ),
-              ),
-            const SliverToBoxAdapter(child: SizedBox(height: 16)),
-          ],
+          ),
         ),
       ),
     );

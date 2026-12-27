@@ -22,6 +22,7 @@ import '../../services/local/local_metadata_service.dart';
 import '../../services/local_cache_index_store.dart';
 import '../../services/notification_service.dart';
 import '../../theme/m3e_context.dart';
+import '../../widgets/app_message.dart';
 import '../../widgets/settings/settings_tiles.dart';
 
 /// 本地删除的反馈：缓存行沿用原提示（写入中 / 无缓存），失败统一提示。
@@ -48,7 +49,7 @@ void reportFavoritesLocalDelete({
     }
   }
   if (outcome.hasFailure) {
-    M3ESnackbar.show(context, message: l10n.operationFailed);
+    showAppMessageFor(context, l10n.operationFailed, error: true);
   }
 }
 
@@ -344,9 +345,9 @@ Future<void> checkFavoritesLocalCache({
   } catch (e) {
     debugPrint('[Favorites] 核对本地缓存失败: $e');
     if (!context.mounted || !isActive()) return;
-    M3ESnackbar.show(context, message: l10n.operationFailed);
+    showAppMessageFor(context, l10n.operationFailed, error: true);
     return;
   }
   if (!context.mounted || !isActive()) return;
-  M3ESnackbar.show(context, message: l10n.localCacheCheckDone);
+  showAppMessageFor(context, l10n.localCacheCheckDone, success: true);
 }

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/models/library.dart';
 import '../l10n/app_localizations.dart';
 import 'app_dialogs.dart';
+import 'app_message.dart';
 import 'app_sheet.dart';
 
 /// AppLocalizations 查找：与收藏页同一约定，测试未注册 delegate 时回退中文。
@@ -89,7 +90,7 @@ class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
     } catch (_) {
       // 新建失败：留在弹层里提示，不返回一个不存在的列表 id。
       if (!mounted) return;
-      M3ESnackbar.show(context, message: _l10n(context).operationFailed);
+      showAppMessageFor(context, _l10n(context).operationFailed, error: true);
       return;
     }
     if (!mounted) return;

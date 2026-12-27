@@ -9,8 +9,10 @@ import '../l10n/app_localizations.dart';
 import '../providers/discover_provider.dart';
 import '../providers/paged_list_controller.dart';
 import '../widgets/adaptive_layout.dart';
+import '../widgets/app_message.dart';
 import '../widgets/desktop_layout.dart';
 import '../widgets/detail_page/detail_cover_header.dart';
+import '../widgets/detail_page/detail_page_title.dart';
 import '../widgets/discover_actions.dart';
 import '../widgets/discover_tracks_skeleton.dart';
 import '../widgets/paged_track_collection.dart';
@@ -76,6 +78,9 @@ class _DiscoverTracksPageState extends ConsumerState<DiscoverTracksPage> {
   /// 播放 / 加入列表的唯一编排（洗牌、上下文名、触感都在模块内）。
   final TrackHandoff _handoff = const TrackHandoff();
 
+  /// AppBar 标题显隐：头部 Hero 可见时留空，滚过 Hero 后由正文写 true。
+  final DetailPageTitleVisibility _titleVisible = DetailPageTitleVisibility();
+
   @override
   void initState() {
     super.initState();
@@ -89,6 +94,7 @@ class _DiscoverTracksPageState extends ConsumerState<DiscoverTracksPage> {
 
   @override
   void dispose() {
+    _titleVisible.dispose();
     _collection.dispose();
     super.dispose();
   }
@@ -152,7 +158,7 @@ class _DiscoverTracksPageState extends ConsumerState<DiscoverTracksPage> {
     if (detail == null) return;
     final l10n = _l10n(context);
     if (tracks.isEmpty) {
-      M3ESnackbar.show(context, message: l10n.playlistImportEmpty);
+      showAppMessageFor(context, l10n.playlistImportEmpty);
       return;
     }
     try {
@@ -166,15 +172,17 @@ class _DiscoverTracksPageState extends ConsumerState<DiscoverTracksPage> {
             fallbackName: widget.title,
           );
       if (!mounted) return;
-      M3ESnackbar.show(
+      final added = result.added > 0;
+      showAppMessageFor(
         context,
-        message: result.added > 0
+        added
             ? l10n.libraryImportSuccess(result.added)
             : l10n.playlistAlreadyContains,
+        success: added,
       );
     } catch (_) {
       if (!mounted) return;
-      M3ESnackbar.show(context, message: l10n.discoverLoadFailed);
+      showAppMessageFor(context, l10n.discoverLoadFailed, error: true);
     }
   }
 
@@ -185,7 +193,11 @@ class _DiscoverTracksPageState extends ConsumerState<DiscoverTracksPage> {
       // 分页状态是不可变值：整页（含 AppBar 导入动作）按最新快照重建。
       builder: (context, state, _) => Scaffold(
         appBar: M3EAppBar.top(
-          title: Text(widget.title, overflow: TextOverflow.ellipsis),
+          title: DetailPageTitle(
+            key: const Key('discoverAppBarTitle'),
+            title: widget.title,
+            visibility: _titleVisible,
+          ),
           automaticallyImplyLeading: true,
           actions: [
             if (widget.importable &&
@@ -218,6 +230,7 @@ class _DiscoverTracksPageState extends ConsumerState<DiscoverTracksPage> {
       pageType: ResponsivePageType.detail,
       child: PagedTrackCollectionBody<DiscoverTrack>(
         state: state,
+        appBarTitleVisible: _titleVisible,
         tableColumns: tableColumns,
         // 表头钉在滚动视口顶部（封面头部滚走后列标题仍在）。
         pinnedTableHeader: true,

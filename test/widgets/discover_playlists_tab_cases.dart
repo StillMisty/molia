@@ -13,6 +13,7 @@ import 'package:molia/widgets/app_inline_notice.dart';
 import 'package:molia/widgets/channel_search_bar.dart';
 import 'package:molia/widgets/discover_layout.dart';
 import 'package:molia/widgets/discover_playlists_tab.dart';
+import 'package:molia/widgets/scroll_edge_fade.dart';
 import 'package:molia/widgets/shell_page_visibility.dart';
 import 'package:molia/widgets/skeleton.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -180,6 +181,39 @@ void main() {
     expect(find.text(l10n.discoverTags), findsOneWidget);
     expect(find.text('华语'), findsOneWidget);
     expect(find.byIcon(M3EIcons.close), findsNothing);
+  });
+
+  testWidgets('横向标签行接入左右渐隐：可向右滚时显示右侧，滚动后左侧也出现', (tester) async {
+    source.tagsOverride = DiscoverTags(
+      hotTags: [
+        for (var i = 0; i < 10; i++) DiscoverTag(id: 't$i', name: '标签$i'),
+      ],
+    );
+    tester.view.physicalSize = const Size(222, 350);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const Key('discoverTagRowFade'));
+    expect(row, findsOneWidget);
+    Finder fade(FadeEdge edge) => find.descendant(
+      of: row,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is ScrollEdgeFade && widget.edge == edge,
+      ),
+    );
+    expect(fade(FadeEdge.right), findsOneWidget);
+    expect(fade(FadeEdge.left), findsNothing);
+
+    await tester.drag(
+      find.descendant(of: row, matching: find.byType(SingleChildScrollView)),
+      const Offset(-180, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(fade(FadeEdge.left), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('标签弹层不渲染空分类', (tester) async {

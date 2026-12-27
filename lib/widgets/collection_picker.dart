@@ -10,6 +10,7 @@ import '../services/library/playlist_folder_prefs.dart';
 import '../theme/m3e_context.dart';
 import 'add_to_playlist_sheet.dart' show showPlaylistNameDialog;
 import 'app_dialogs.dart';
+import 'app_message.dart';
 import 'app_sheet.dart';
 import 'clamped_menu.dart';
 import 'playlist_folder_dialog.dart';
@@ -348,7 +349,7 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
     // 重命名后的新名字按展开处理；合并时目标分组也展开。
     unawaited(_collapse.rename(header.folder, name, merged: merging));
     if (mounted) {
-      M3ESnackbar.show(context, message: l10n.playlistFolderRenamed);
+      showAppMessageFor(context, l10n.playlistFolderRenamed, success: true);
     }
   }
 
@@ -384,7 +385,7 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
     });
     unawaited(_collapse.delete(header.folder));
     if (mounted) {
-      M3ESnackbar.show(context, message: l10n.playlistFolderDeleted);
+      showAppMessageFor(context, l10n.playlistFolderDeleted, success: true);
     }
   }
 
@@ -408,7 +409,7 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
 
   void _showFailure() {
     if (!mounted) return;
-    M3ESnackbar.show(context, message: _l10n(context).operationFailed);
+    showAppMessageFor(context, _l10n(context).operationFailed, error: true);
   }
 
   Future<void> _createPlaylist() async {

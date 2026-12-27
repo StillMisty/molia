@@ -23,6 +23,7 @@ import '../providers/artist_view_model.dart';
 import '../widgets/adaptive_layout.dart';
 import '../widgets/responsive.dart';
 import '../widgets/detail_page/detail_cover_header.dart';
+import '../widgets/detail_page/detail_page_title.dart';
 import '../widgets/favorite_action.dart';
 import '../widgets/favorite_track_tile.dart';
 import '../widgets/paged_track_collection.dart';
@@ -90,6 +91,9 @@ class _ArtistPageState extends State<ArtistPage> {
   /// 播放 / 加入列表的唯一编排（洗牌、上下文名、addedAt 都在模块内）。
   final TrackHandoff _handoff = const TrackHandoff();
 
+  /// AppBar 标题显隐：头部 Hero 可见时留空，滚过 Hero 后由正文写 true。
+  final DetailPageTitleVisibility _titleVisible = DetailPageTitleVisibility();
+
   @override
   void initState() {
     super.initState();
@@ -103,6 +107,7 @@ class _ArtistPageState extends State<ArtistPage> {
 
   @override
   void dispose() {
+    _titleVisible.dispose();
     _viewModel.dispose();
     super.dispose();
   }
@@ -148,7 +153,11 @@ class _ArtistPageState extends State<ArtistPage> {
     if (widget.embedded) return body;
     return Scaffold(
       appBar: M3EAppBar.top(
-        title: Text(l10n.trackInfoArtist),
+        title: DetailPageTitle(
+          key: const Key('artistAppBarTitle'),
+          title: l10n.trackInfoArtist,
+          visibility: _titleVisible,
+        ),
         automaticallyImplyLeading: true,
       ),
       body: body,
@@ -166,6 +175,7 @@ class _ArtistPageState extends State<ArtistPage> {
         error is SourceFailure && error.kind == FailureKind.notFound;
     return PagedTrackCollectionBody<Track>(
       state: viewState.page,
+      appBarTitleVisible: _titleVisible,
       headerBuilder: (context, state) {
         final artist = viewState.artist;
         // 列表态必有实体（与曲目同一响应写入）；空值只为类型收窄。

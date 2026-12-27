@@ -20,6 +20,7 @@ import '../services/poster/poster_share_file.dart';
 import '../services/save_as.dart';
 import '../theme/m3e_context.dart';
 import 'responsive.dart';
+import 'app_message.dart';
 import 'labels/save_as_label.dart';
 import 'empty_state.dart';
 import 'simple_modal_body.dart';
@@ -143,21 +144,11 @@ class _PosterShareSheetState extends ConsumerState<PosterShareSheet> {
       widget.notifications ?? ref.read(maybeNotificationServiceProvider);
 
   void _message(String text) {
-    final service = _notifications;
-    if (service != null) {
-      service.showSnackBar(text);
-    } else {
-      M3ESnackbar.show(context, message: text);
-    }
+    showAppMessageWith(context, _notifications, text);
   }
 
   void _error(String text) {
-    final service = _notifications;
-    if (service != null) {
-      service.showErrorSnackBar(text);
-    } else {
-      M3ESnackbar.show(context, message: text);
-    }
+    showAppMessageWith(context, _notifications, text, error: true);
   }
 
   Future<void> _shareImage() async {
@@ -228,59 +219,56 @@ class _PosterShareSheetState extends ConsumerState<PosterShareSheet> {
     final l10n = AppLocalizations.of(context)!;
     final bytes = _bytes;
     final copyText = widget.copyText;
-    return SafeArea(
-      child: SimpleModalBody(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        children: [
-          if (bytes != null)
-            _preview(bytes)
-          else if (_generating)
-            _generatingPreview(l10n)
-          else if (_failed)
-            _failedPreview(l10n)
-          else if (_empty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: EmptyState(
-                icon: Icons.image_not_supported_rounded,
-                message: widget.emptyMessage,
+    return SimpleModalBody(
+      children: [
+        if (bytes != null)
+          _preview(bytes)
+        else if (_generating)
+          _generatingPreview(l10n)
+        else if (_failed)
+          _failedPreview(l10n)
+        else if (_empty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: EmptyState(
+              icon: Icons.image_not_supported_rounded,
+              message: widget.emptyMessage,
+            ),
+          ),
+        if (bytes != null) ...[
+          const SizedBox(height: 16),
+          M3EButton.filled(
+            key: const Key('posterShareAction'),
+            onPressed: _busy ? null : () => unawaited(_shareImage()),
+            icon: const Icon(Icons.ios_share_rounded),
+            label: Text(l10n.shareAction),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: M3EButton.outlined(
+                  key: const Key('posterSaveImageAction'),
+                  onPressed: _busy ? null : () => unawaited(_saveImage()),
+                  icon: const Icon(Icons.download_rounded),
+                  label: Text(l10n.shareSaveImage),
+                ),
               ),
-            ),
-          if (bytes != null) ...[
-            const SizedBox(height: 16),
-            M3EButton.filled(
-              key: const Key('posterShareAction'),
-              onPressed: _busy ? null : () => unawaited(_shareImage()),
-              icon: const Icon(Icons.ios_share_rounded),
-              label: Text(l10n.shareAction),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
+              if (copyText != null) ...[
+                const SizedBox(width: 8),
                 Expanded(
                   child: M3EButton.outlined(
-                    key: const Key('posterSaveImageAction'),
-                    onPressed: _busy ? null : () => unawaited(_saveImage()),
-                    icon: const Icon(Icons.download_rounded),
-                    label: Text(l10n.shareSaveImage),
+                    key: const Key('posterCopyTextAction'),
+                    onPressed: _busy ? null : () => unawaited(_copyText()),
+                    icon: const Icon(Icons.copy_rounded),
+                    label: Text(l10n.shareCopyText),
                   ),
                 ),
-                if (copyText != null) ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: M3EButton.outlined(
-                      key: const Key('posterCopyTextAction'),
-                      onPressed: _busy ? null : () => unawaited(_copyText()),
-                      icon: const Icon(Icons.copy_rounded),
-                      label: Text(l10n.shareCopyText),
-                    ),
-                  ),
-                ],
               ],
-            ),
-          ],
+            ],
+          ),
         ],
-      ),
+      ],
     );
   }
 

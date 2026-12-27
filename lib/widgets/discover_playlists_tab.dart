@@ -24,6 +24,7 @@ import 'library_cover.dart';
 import 'm3e_page_route.dart';
 import 'paged_list_auto_load.dart';
 import 'row_extent.dart';
+import 'scroll_edge_fade.dart';
 import 'shell_page_visibility.dart';
 import 'skeleton.dart';
 
@@ -491,38 +492,43 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
     final selectedName = _selectedTagName;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: gutter),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: M3EChipGroup(
-          groupLabel: l10n.discoverHotTags,
-          child: Row(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: M3EChip(
-                  key: const Key('discoverTagFilter'),
-                  type: M3EChipType.filter,
-                  label: selectedName ?? l10n.discoverTags,
-                  leading: selectedName == null
-                      ? const Icon(Icons.category_rounded, size: 18)
-                      : null,
-                  selected: _selectedTag.isNotEmpty,
-                  onPressed: _showAllTags,
-                  onDeleted: _selectedTag.isEmpty ? null : () => _selectTag(''),
-                ),
-              ),
-              for (final tag in _hotTags)
-                if (tag.id != _selectedTag)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: M3EChip(
-                      type: M3EChipType.filter,
-                      label: tag.name,
-                      selected: false,
-                      onPressed: () => _selectTag(tag.id),
-                    ),
+      child: HorizontalScrollEdgeFade(
+        key: const Key('discoverTagRowFade'),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: M3EChipGroup(
+            groupLabel: l10n.discoverHotTags,
+            child: Row(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: M3EChip(
+                    key: const Key('discoverTagFilter'),
+                    type: M3EChipType.filter,
+                    label: selectedName ?? l10n.discoverTags,
+                    leading: selectedName == null
+                        ? const Icon(Icons.category_rounded, size: 18)
+                        : null,
+                    selected: _selectedTag.isNotEmpty,
+                    onPressed: _showAllTags,
+                    onDeleted: _selectedTag.isEmpty
+                        ? null
+                        : () => _selectTag(''),
                   ),
-            ],
+                ),
+                for (final tag in _hotTags)
+                  if (tag.id != _selectedTag)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: M3EChip(
+                        type: M3EChipType.filter,
+                        label: tag.name,
+                        selected: false,
+                        onPressed: () => _selectTag(tag.id),
+                      ),
+                    ),
+              ],
+            ),
           ),
         ),
       ),

@@ -61,7 +61,8 @@ class _TrackQualitySheet extends ConsumerWidget {
     return SimpleModalBody(
       header: DetailPageTrackHeader(
         track: track,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        // SimpleModalBody 已给标准左右 16 / 顶部 8：头部只补与列表的间距。
+        padding: const EdgeInsets.only(bottom: 8),
       ),
       children: [
         for (final option in options)

@@ -30,6 +30,7 @@ import '../../services/haptics.dart';
 import '../../services/save_as.dart';
 import '../../theme/motion_policy.dart';
 import '../../widgets/responsive.dart';
+import '../../widgets/app_message.dart';
 import '../../widgets/app_state_view.dart';
 import '../../widgets/collection_handoff.dart';
 import '../../widgets/cross_fade_swap.dart';
@@ -207,7 +208,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
   void _showLocateMessage(String message) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      M3ESnackbar.show(context, message: message);
+      showAppMessageFor(context, message);
     });
   }
 
@@ -334,7 +335,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
   /// 写失败提示（原始异常只进日志，界面只说「操作失败」）。
   void _reportMutation(LibraryMutationOutcome outcome) {
     if (!outcome.isFailure || !mounted) return;
-    M3ESnackbar.show(context, message: _l10n(context).operationFailed);
+    showAppMessageFor(context, _l10n(context).operationFailed, error: true);
   }
 
   /// 选中行里「现在就能下载」的曲目（本地 / 已下载 / 进行中都不算）。
