@@ -2099,6 +2099,20 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
 - 组件：UI 全面使用 `M3E*`；基础件（Scaffold/Text/Icon/Theme 等）来自 `material_ui`
   （M3E 必需依赖，不要试图移除）；禁止 import `package:flutter/material.dart`，
   组件 import 用 `package:material_3_expressive/material_3_expressive.dart`。
+- **共享基础件**（新页面优先复用；旧页面按迁移推进，现有组件继续可用）：
+  `lib/theme/app_spacing.dart`（纯 4/8/12/16/24/32 间距 token 与 `EdgeInsets`
+  构造助手，不依赖 widgets）；`lib/widgets/app_page_padding.dart`（`appPagePadding` /
+  `appPageHorizontalPadding` 响应式页边距解析）；`lib/widgets/app_card.dart`
+  （`AppCard` 表面角色 primary/grouped/quiet/accent/hero + 内边距档位
+  compact/standard/hero，可用 `paddingOverride` 表达 0 或不对称内边距；
+  `AppPanel` 浮层容器，`AppTapSurface` 透明交互壳；纯黑模式自动补
+  `outlineVariant` 细边框，圆角与高程取卡片主题）；`lib/widgets/app_section_header.dart`
+  （section/settings/overline 三种标题角色，`Semantics(header: true)`）；
+  `lib/widgets/app_state_view.dart`（`AppStateView` 空/失败态与 `AppLoadingView`
+  加载态，矮视口退化、减弱动效降级）；`lib/widgets/app_inline_notice.dart`
+  （info/success/warning/error/muted 行内提示，容器与前景成对）；`lib/widgets/app_metric_tile.dart`
+  （数字指标卡，复用 `statisticsMetricTileMinHeight` 与 `emphasizedTypeScale`）。
+  新基础件不往 `test/architecture/architecture_guards_test.dart` 白名单加条目。
 - 滚动条统一走 `lib/widgets/app_scrollbar.dart::AppScrollbar`（包装
   `M3EScrollbar.interactive`：覆盖式 8dp 轨道、拇指常显，拖拽 / 点轨道按
   0..1 分数换算滚动偏移）；不要再直接使用 `material_ui` 的 `Scrollbar`。
