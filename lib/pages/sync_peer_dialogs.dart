@@ -107,125 +107,129 @@ Future<void> showSyncPeerDialog(
   required String title,
   SyncPeerState? peer,
 }) async {
-  final navigator = Navigator.of(context, rootNavigator: true);
   final deviceId = peer?.deviceId ?? '';
   final nowMs = provider.state.nowMs;
   final lost = peer != null && peer.isLostAt(nowMs);
   final entries = _manualEntriesFor(provider, host: host, deviceId: deviceId);
   // 自动发现的设备没有地址簿条目，也必须能移除；未认领地址只移除地址本身。
   final removable = deviceId.isNotEmpty || entries.isNotEmpty;
-  await M3EDialog.show<void>(
+  await showAppDialog<void>(
     context,
-    dialog: M3EDialog(
-      titleMaxLines: 2,
-      // 标题用展示名（用户命名优先）：与名册行保持同一称谓。
-      title: title,
-      content: SizedBox(
-        width: appDialogWidth(context),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (peer != null && peer.deviceId.isNotEmpty)
-              Text(l10n.syncPeerDeviceId(shortDeviceId(peer.deviceId))),
-            if (peer != null && peer.lastSuccessAt > 0)
-              Text(l10n.syncPeerLastSuccess(syncTimeText(peer.lastSuccessAt))),
-            if (peer != null && peer.lastSeenAt > 0)
-              Text(l10n.syncPeerLastAttempt(syncTimeText(peer.lastSeenAt))),
-            if (peer?.lastError != null)
-              Text(
-                l10n.syncPeerLastError(syncIssueText(l10n, peer!.lastError!)),
-                style: context.typeScale.bodySmall.copyWith(
-                  color: AppSemanticColors.of(context).warning,
+    builder: (dialogContext) {
+      final navigator = Navigator.of(dialogContext, rootNavigator: true);
+      return M3EDialog(
+        titleMaxLines: 2,
+        // 标题用展示名（用户命名优先）：与名册行保持同一称谓。
+        title: title,
+        content: SizedBox(
+          width: appDialogWidth(dialogContext),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (peer != null && peer.deviceId.isNotEmpty)
+                Text(l10n.syncPeerDeviceId(shortDeviceId(peer.deviceId))),
+              if (peer != null && peer.lastSuccessAt > 0)
+                Text(
+                  l10n.syncPeerLastSuccess(syncTimeText(peer.lastSuccessAt)),
                 ),
-              ),
-            if (lost)
-              Text(
-                l10n.syncPeerLostHint,
-                style: context.typeScale.bodySmall.copyWith(
-                  color: AppSemanticColors.of(context).warning,
+              if (peer != null && peer.lastSeenAt > 0)
+                Text(l10n.syncPeerLastAttempt(syncTimeText(peer.lastSeenAt))),
+              if (peer?.lastError != null)
+                Text(
+                  l10n.syncPeerLastError(syncIssueText(l10n, peer!.lastError!)),
+                  style: context.typeScale.bodySmall.copyWith(
+                    color: AppSemanticColors.of(context).warning,
+                  ),
                 ),
-              ),
-            if (entries.isNotEmpty) ...[
-              const SizedBox(height: kSettingsSmallSpacing),
-              SettingsNavTile(
-                key: const Key('settingsSyncPeerAddressesItem'),
-                icon: Icons.lan_rounded,
-                title: l10n.syncNetworkAddresses,
-                subtitle: l10n.syncPeerAddressCount(entries.length),
-                onTap: () {
-                  navigator.pop();
-                  unawaited(
-                    showSyncPeerAddressesDialog(
+              if (lost)
+                Text(
+                  l10n.syncPeerLostHint,
+                  style: context.typeScale.bodySmall.copyWith(
+                    color: AppSemanticColors.of(context).warning,
+                  ),
+                ),
+              if (entries.isNotEmpty) ...[
+                const SizedBox(height: kSettingsSmallSpacing),
+                SettingsNavTile(
+                  key: const Key('settingsSyncPeerAddressesItem'),
+                  icon: Icons.lan_rounded,
+                  title: l10n.syncNetworkAddresses,
+                  subtitle: l10n.syncPeerAddressCount(entries.length),
+                  onTap: () {
+                    navigator.pop();
+                    unawaited(
+                      showSyncPeerAddressesDialog(
+                        context,
+                        provider: provider,
+                        l10n: l10n,
+                        title: title,
+                        entries: entries,
+                      ),
+                    );
+                  },
+                ),
+              ],
+              if (removable) ...[
+                const SizedBox(height: 12),
+                Text(
+                  deviceId.isEmpty
+                      ? l10n.syncPeerAddressDeleteConfirm
+                      : l10n.syncPeerDeleteConfirm,
+                  style: context.typeScale.bodySmall,
+                ),
+              ],
+              if (deviceId.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SettingsNavTile(
+                  key: Key('settingsSyncPeerCleanup-$deviceId'),
+                  icon: Icons.delete_sweep_rounded,
+                  title: l10n.syncPeerCleanupRemote,
+                  subtitle: l10n.syncPeerCleanupRemoteHint,
+                  onTap: () async {
+                    navigator.pop();
+                    await _confirmCleanupRemote(
                       context,
-                      provider: provider,
-                      l10n: l10n,
-                      title: title,
-                      entries: entries,
-                    ),
-                  );
-                },
-              ),
+                      provider,
+                      l10n,
+                      deviceId: deviceId,
+                    );
+                  },
+                ),
+              ],
             ],
-            if (removable) ...[
-              const SizedBox(height: 12),
-              Text(
-                deviceId.isEmpty
-                    ? l10n.syncPeerAddressDeleteConfirm
-                    : l10n.syncPeerDeleteConfirm,
-                style: context.typeScale.bodySmall,
-              ),
-            ],
-            if (deviceId.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              SettingsNavTile(
-                key: Key('settingsSyncPeerCleanup-$deviceId'),
-                icon: Icons.delete_sweep_rounded,
-                title: l10n.syncPeerCleanupRemote,
-                subtitle: l10n.syncPeerCleanupRemoteHint,
-                onTap: () async {
-                  navigator.pop();
-                  await _confirmCleanupRemote(
-                    context,
-                    provider,
-                    l10n,
-                    deviceId: deviceId,
-                  );
-                },
-              ),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        if (removable)
-          M3EButton.text(
-            onPressed: () async {
-              navigator.pop();
-              if (deviceId.isNotEmpty) {
-                // 已知身份：名册 + 该设备的全部地址簿条目一并移除。
-                await provider.commands.removePeer(deviceId);
-              } else {
-                // 尚未认领的地址：只移除这条地址，不碰名册。
-                for (final entry in entries) {
-                  await provider.commands.removeManualPeer(entry.host);
-                }
-              }
-              if (!context.mounted) return;
-              showSyncNotice(context, l10n.syncPeerRemoved);
-            },
-            child: Text(
-              deviceId.isEmpty
-                  ? l10n.syncPeerAddressDelete
-                  : l10n.syncPeerDelete,
-            ),
           ),
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
         ),
-      ],
-    ),
+        actions: [
+          if (removable)
+            M3EButton.text(
+              onPressed: () async {
+                navigator.pop();
+                if (deviceId.isNotEmpty) {
+                  // 已知身份：名册 + 该设备的全部地址簿条目一并移除。
+                  await provider.commands.removePeer(deviceId);
+                } else {
+                  // 尚未认领的地址：只移除这条地址，不碰名册。
+                  for (final entry in entries) {
+                    await provider.commands.removeManualPeer(entry.host);
+                  }
+                }
+                if (!context.mounted) return;
+                showSyncNotice(context, l10n.syncPeerRemoved);
+              },
+              child: Text(
+                deviceId.isEmpty
+                    ? l10n.syncPeerAddressDelete
+                    : l10n.syncPeerDelete,
+              ),
+            ),
+          M3EButton.text(
+            onPressed: () => navigator.pop(),
+            child: Text(l10n.cancelButton),
+          ),
+        ],
+      );
+    },
   );
 }
 
@@ -260,48 +264,50 @@ Future<void> showSyncPeerAddressesDialog(
   required String title,
   required List<ManualPeer> entries,
 }) async {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  await M3EDialog.show<void>(
+  await showAppDialog<void>(
     context,
-    dialog: M3EDialog(
-      titleMaxLines: 2,
-      title: title,
-      content: SizedBox(
-        width: appDialogWidth(context),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final entry in entries)
-                SettingsNavTile(
-                  key: Key('settingsSyncPeerAddress-${entry.host}'),
-                  icon: Icons.lan_rounded,
-                  title: entry.host,
-                  subtitle: syncManualPeerSubtitle(l10n, entry),
-                  onTap: () {
-                    navigator.pop();
-                    unawaited(
-                      showSyncManualPeerDialog(
-                        context,
-                        provider,
-                        l10n,
-                        editing: entry,
-                      ),
-                    );
-                  },
-                ),
-            ],
+    builder: (dialogContext) {
+      final navigator = Navigator.of(dialogContext, rootNavigator: true);
+      return M3EDialog(
+        titleMaxLines: 2,
+        title: title,
+        content: SizedBox(
+          width: appDialogWidth(dialogContext),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final entry in entries)
+                  SettingsNavTile(
+                    key: Key('settingsSyncPeerAddress-${entry.host}'),
+                    icon: Icons.lan_rounded,
+                    title: entry.host,
+                    subtitle: syncManualPeerSubtitle(l10n, entry),
+                    onTap: () {
+                      navigator.pop();
+                      unawaited(
+                        showSyncManualPeerDialog(
+                          context,
+                          provider,
+                          l10n,
+                          editing: entry,
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
           ),
         ),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-      ],
-    ),
+        actions: [
+          M3EButton.text(
+            onPressed: () => navigator.pop(),
+            child: Text(l10n.cancelButton),
+          ),
+        ],
+      );
+    },
   );
 }
 
@@ -338,49 +344,51 @@ Future<void> showSyncCandidatesDialog(
   required AppLocalizations l10n,
   required List<ManualPeer> candidates,
 }) async {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  await M3EDialog.show<void>(
+  await showAppDialog<void>(
     context,
-    dialog: M3EDialog(
-      titleMaxLines: 2,
-      title: l10n.syncPeerCandidatesTitle(candidates.length),
-      content: SizedBox(
-        width: appDialogWidth(context),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final entry in candidates)
-                SettingsNavTile(
-                  key: Key('settingsSyncPeer-${entry.host}'),
-                  icon: Icons.link_rounded,
-                  title: entry.name.isEmpty ? entry.host : entry.name,
-                  subtitle: '${entry.host} · ${l10n.syncPeerNotContacted}',
-                  onTap: () {
-                    navigator.pop();
-                    unawaited(
-                      showSyncPeerDialog(
-                        context,
-                        provider: provider,
-                        l10n: l10n,
-                        host: entry.host,
-                        title: entry.name.isEmpty ? entry.host : entry.name,
-                      ),
-                    );
-                  },
-                ),
-            ],
+    builder: (dialogContext) {
+      final navigator = Navigator.of(dialogContext, rootNavigator: true);
+      return M3EDialog(
+        titleMaxLines: 2,
+        title: l10n.syncPeerCandidatesTitle(candidates.length),
+        content: SizedBox(
+          width: appDialogWidth(dialogContext),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final entry in candidates)
+                  SettingsNavTile(
+                    key: Key('settingsSyncPeer-${entry.host}'),
+                    icon: Icons.link_rounded,
+                    title: entry.name.isEmpty ? entry.host : entry.name,
+                    subtitle: '${entry.host} · ${l10n.syncPeerNotContacted}',
+                    onTap: () {
+                      navigator.pop();
+                      unawaited(
+                        showSyncPeerDialog(
+                          context,
+                          provider: provider,
+                          l10n: l10n,
+                          host: entry.host,
+                          title: entry.name.isEmpty ? entry.host : entry.name,
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
           ),
         ),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-      ],
-    ),
+        actions: [
+          M3EButton.text(
+            onPressed: () => navigator.pop(),
+            child: Text(l10n.cancelButton),
+          ),
+        ],
+      );
+    },
   );
 }
 

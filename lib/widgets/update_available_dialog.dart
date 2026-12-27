@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/update_check_notice.dart';
 import '../l10n/app_localizations.dart';
+import 'app_dialogs.dart';
 
 /// 用户对更新提示的选择。
 enum UpdatePromptAction {
@@ -27,31 +28,37 @@ Future<UpdatePromptAction> showUpdateAvailableDialog(
   UpdateCheckNotice notice,
 ) async {
   final l10n = AppLocalizations.of(context)!;
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final action = await M3EDialog.show<UpdatePromptAction>(
+  final action = await showAppDialog<UpdatePromptAction>(
     context,
-    dialog: M3EDialog(
-      title: l10n.updateAvailableTitle,
-      content: _UpdateAvailableContent(notice: notice, l10n: l10n),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(UpdatePromptAction.later),
-          child: Text(l10n.updateAvailableLater),
+    builder: (dialogContext) {
+      final navigator = Navigator.of(dialogContext, rootNavigator: true);
+      return M3EDialog(
+        titleMaxLines: 2,
+        title: l10n.updateAvailableTitle,
+        content: SizedBox(
+          width: appDialogWidth(dialogContext),
+          child: _UpdateAvailableContent(notice: notice, l10n: l10n),
         ),
-        if (notice.hasSourceUpdates)
+        actions: [
           M3EButton.text(
-            key: const Key('updatePromptSourcesButton'),
-            onPressed: () => navigator.pop(UpdatePromptAction.sources),
-            child: Text(l10n.updateAvailableSourcesAction),
+            onPressed: () => navigator.pop(UpdatePromptAction.later),
+            child: Text(l10n.updateAvailableLater),
           ),
-        if (notice.hasAppUpdate)
-          M3EButton.filled(
-            key: const Key('updatePromptAppButton'),
-            onPressed: () => navigator.pop(UpdatePromptAction.app),
-            child: Text(l10n.updateAvailableAppAction),
-          ),
-      ],
-    ),
+          if (notice.hasSourceUpdates)
+            M3EButton.text(
+              key: const Key('updatePromptSourcesButton'),
+              onPressed: () => navigator.pop(UpdatePromptAction.sources),
+              child: Text(l10n.updateAvailableSourcesAction),
+            ),
+          if (notice.hasAppUpdate)
+            M3EButton.filled(
+              key: const Key('updatePromptAppButton'),
+              onPressed: () => navigator.pop(UpdatePromptAction.app),
+              child: Text(l10n.updateAvailableAppAction),
+            ),
+        ],
+      );
+    },
   );
   return action ?? UpdatePromptAction.later;
 }

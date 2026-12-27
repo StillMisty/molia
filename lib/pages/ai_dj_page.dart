@@ -31,6 +31,7 @@ import '../widgets/ai_dj_prompt_dialog.dart';
 import '../widgets/ai_dj_shared.dart';
 import '../widgets/ai_dj_status_section.dart';
 import '../widgets/ai_dj_track_tile.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/app_section_header.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
@@ -611,30 +612,33 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   /// 关闭功能：停止续推，弹确认决定是否清空当前队列。
   Future<void> _disable() async {
     final l10n = AppLocalizations.of(context)!;
-    // 弹层 dialog 挂 root navigator（M3EDialog.show 语义）；本页可能位于设置
-    // 弹层的嵌套 Navigator 内，页面 context 上的 pop 会误退本页，关闭要显式定向。
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final keepQueue = await M3EDialog.show<bool>(
+    // 弹层 dialog 挂 root navigator；本页可能位于设置弹层的嵌套 Navigator
+    // 内，页面 context 上的 pop 会误退本页，关闭要显式定向。
+    final keepQueue = await showAppDialog<bool>(
       context,
-      dialog: M3EDialog(
-        title: l10n.aiDjStopDialogTitle,
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(),
-            child: Text(l10n.cancel),
-          ),
-          M3EButton.text(
-            key: const Key('aiDjStopKeepQueueButton'),
-            onPressed: () => navigator.pop(true),
-            child: Text(l10n.aiDjStopKeepQueue),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(false),
-            label: l10n.aiDjStopClearQueue,
-          ),
-        ],
-      ),
+      builder: (dialogContext) {
+        final navigator = Navigator.of(dialogContext, rootNavigator: true);
+        return M3EDialog(
+          titleMaxLines: 2,
+          title: l10n.aiDjStopDialogTitle,
+          actions: [
+            M3EButton.text(
+              onPressed: () => navigator.pop(),
+              child: Text(l10n.cancel),
+            ),
+            M3EButton.text(
+              key: const Key('aiDjStopKeepQueueButton'),
+              onPressed: () => navigator.pop(true),
+              child: Text(l10n.aiDjStopKeepQueue),
+            ),
+            settingsDestructiveAction(
+              dialogContext,
+              onPressed: () => navigator.pop(false),
+              label: l10n.aiDjStopClearQueue,
+            ),
+          ],
+        );
+      },
     );
     if (keepQueue == null || !mounted) return;
     await _controller.stop(keepQueue: keepQueue);
@@ -715,26 +719,15 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
 
   Future<void> _clearConfig() async {
     final l10n = AppLocalizations.of(context)!;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.aiDjClearConfig,
-        content: Text(l10n.aiDjClearConfigConfirm),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.aiDjClearConfig,
-          ),
-        ],
-      ),
+      title: l10n.aiDjClearConfig,
+      message: l10n.aiDjClearConfigConfirm,
+      confirmLabel: l10n.aiDjClearConfig,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await _controller.clearConfig();
     if (!mounted) return;
     _loadConfigIntoControllers(null);

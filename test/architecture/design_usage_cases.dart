@@ -11,9 +11,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// - U2 直接 `M3ESnackbar.show(...)`：只允许无宿主时的 fallback
 ///   （`app_message.dart`）与根提示实现（`notification_service.dart`），
 ///   其他位置一律走 `showAppMessage` / `showAppMessageFor` / `showAppMessageWith`；
-/// - U3 直接构造 `M3ECard(...)`：只允许共享表面组件与尚未迁移的特殊卡片页；
-/// - U4 直接 `M3EDialog.show(...)`：登记当前调用文件，后续逐步迁到
-///   `showAppConfirmDialog` / `AppFormDialog`。
+/// - U3 直接构造 `M3ECard(...)`：只允许共享表面组件；
+/// - U4 直接 `M3EDialog.show(...)`：只允许共享弹窗宿主（页面统一走
+///   `showAppConfirmDialog` / `showAppFormDialog` / `showAppSelectDialog` / `showAppDialog`）。
 ///
 /// 所有白名单只减不增；条目不再命中（文件被删、代码已迁移、或只剩注释 /
 /// 字符串提及）视为陈旧条目，测试同样失败，提醒删除，避免白名单掩盖新违规。
@@ -29,61 +29,17 @@ const Set<String> _snackbarAllowlist = {
   'lib/services/notification_service.dart',
 };
 
-/// 共享表面组件与尚未迁移的特殊卡片页（只减不增）。
+/// 共享表面组件（唯一允许直接构造 M3ECard 的地方）。
 const Set<String> _cardAllowlist = {
-  // 共享表面组件。
   'lib/widgets/app_card.dart',
   'lib/widgets/card_list_surface.dart',
   'lib/widgets/page_modal.dart',
-  // 尚未迁移的特殊卡片页（封面点击目标 / 横滑 / 选择器 / 排行榜 / 合集等）。
-  'lib/pages/favorites/favorites_header.dart',
-  'lib/widgets/ai_dj_carousel.dart',
-  'lib/widgets/channel_picker.dart',
-  'lib/widgets/channel_search_bar.dart',
-  'lib/widgets/collection_picker.dart',
-  'lib/widgets/cover_tap_target.dart',
-  'lib/widgets/discover_leaderboards_tab.dart',
-  'lib/widgets/discover_playlists_tab.dart',
-  'lib/widgets/lyrics_selection_page.dart',
-  'lib/widgets/lyrics_source_search_view.dart',
-  'lib/widgets/poster_share_sheet.dart',
 };
 
-/// 当前直接调用 `M3EDialog.show` 的文件（只减不增；逐步迁到共享弹窗）。
+/// 共享弹窗宿主：确认 / 表单 / 选择 / 响应式弹层路由的底层出口。
 const Set<String> _dialogAllowlist = {
-  // 共享弹窗宿主（确认弹窗 / 表单弹窗 / 通用选择弹窗 / 响应式弹层路由）。
   'lib/widgets/app_dialogs.dart',
   'lib/widgets/responsive.dart',
-  'lib/widgets/select_dialog.dart',
-  // 尚未迁移的特殊弹窗与页面内联弹窗。
-  'lib/pages/ai_dj_history_page.dart',
-  'lib/pages/ai_dj_page.dart',
-  'lib/pages/ai_dj_preferences_page.dart',
-  'lib/pages/backup_restore_page.dart',
-  'lib/pages/bili_account_page.dart',
-  'lib/pages/downloads_manage_page.dart',
-  'lib/pages/favorites/favorites_actions.dart',
-  'lib/pages/favorites/favorites_local_actions.dart',
-  'lib/pages/listening_sync_page.dart',
-  'lib/pages/lyrics_display/lyric_color_row.dart',
-  'lib/pages/music_folders_page.dart',
-  'lib/pages/shortcut_settings_page.dart',
-  'lib/pages/sync_dialogs.dart',
-  'lib/pages/sync_nearby_pairing_dialogs.dart',
-  'lib/pages/sync_peer_dialogs.dart',
-  'lib/pages/track_local_data_page.dart',
-  'lib/widgets/ai_dj_feedback_dialog.dart',
-  'lib/widgets/ai_dj_prompt_dialog.dart',
-  'lib/widgets/ai_dj_scope_sheet.dart',
-  'lib/widgets/ai_dj_shared.dart',
-  'lib/widgets/app_color_picker.dart',
-  'lib/widgets/cover_viewer.dart',
-  'lib/widgets/diagnostics/diagnostics_attention_detail.dart',
-  'lib/widgets/diagnostics/diagnostics_export_section.dart',
-  'lib/widgets/download_data_saver_guard.dart',
-  'lib/widgets/playlist_folder_dialog.dart',
-  'lib/widgets/source_swap_view.dart',
-  'lib/widgets/update_available_dialog.dart',
 };
 
 /// 静态方法调用：`Type.method(` / `Type.method<T>(`，允许折行与空白。
@@ -129,8 +85,9 @@ final List<_UsageRule> _usageRules = [
     pattern: _cardConstructionPattern,
     allowlist: _cardAllowlist,
     guidance:
-        '裸 M3ECard 只允许白名单里的共享表面组件 / 未迁移特殊卡片页'
-        '（白名单只减不增），新代码请用 AppCard 或既有表面组件：',
+        '裸 M3ECard 只允许共享表面组件（app_card / card_list_surface / '
+        'page_modal），业务代码请用 AppCard / AppPanel / AppTapSurface / '
+        'CardListSurface：',
   ),
   _UsageRule(
     code: 'U4',
@@ -138,8 +95,8 @@ final List<_UsageRule> _usageRules = [
     pattern: _dialogShowPattern,
     allowlist: _dialogAllowlist,
     guidance:
-        '弹窗逐步迁到 showAppConfirmDialog / showAppFormDialog'
-        '（lib/widgets/app_dialogs.dart），新增直连会破坏统一口径：',
+        '弹窗统一走 showAppConfirmDialog / showAppFormDialog / '
+        'showAppSelectDialog / showAppDialog（lib/widgets/app_dialogs.dart）：',
   ),
 ];
 

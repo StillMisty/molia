@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
@@ -12,6 +11,7 @@ import '../services/shortcut_settings.dart';
 import '../services/shortcuts.dart';
 import '../services/window/app_tray.dart';
 import '../services/window/window_chrome.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/app_inline_notice.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
@@ -126,26 +126,15 @@ class _ShortcutSettingsPageState extends ConsumerState<ShortcutSettingsPage> {
     ShortcutScope scope,
   ) async {
     final l10n = AppLocalizations.of(context)!;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.shortcutsResetAll,
-        content: Text(l10n.shortcutsResetAllConfirm),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.shortcutsResetAll,
-          ),
-        ],
-      ),
+      title: l10n.shortcutsResetAll,
+      message: l10n.shortcutsResetAllConfirm,
+      confirmLabel: l10n.shortcutsResetAll,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed == true) await settings.resetScope(scope);
+    if (confirmed) await settings.resetScope(scope);
   }
 
   /// 分组说明：软件内 / 全局各自的生效口径；全局在 Linux 上额外提示
@@ -265,30 +254,15 @@ class _ShortcutSettingsPageState extends ConsumerState<ShortcutSettingsPage> {
 Future<bool> showShortcutSwapDialog(
   BuildContext context, {
   required String actionLabel,
-}) async {
+}) {
   final l10n = AppLocalizations.of(context)!;
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final confirmed = await M3EDialog.show<bool>(
+  return showAppConfirmDialog(
     context,
-    dialog: M3EDialog(
-      title: l10n.shortcutsSwapDialogTitle,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: Text(l10n.shortcutsSwapDialogMessage(actionLabel)),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(false),
-          child: Text(l10n.cancel),
-        ),
-        M3EButton.filled(
-          onPressed: () => navigator.pop(true),
-          child: Text(l10n.shortcutsSwapConfirm),
-        ),
-      ],
-    ),
+    title: l10n.shortcutsSwapDialogTitle,
+    message: l10n.shortcutsSwapDialogMessage(actionLabel),
+    confirmLabel: l10n.shortcutsSwapConfirm,
+    cancelLabel: l10n.cancel,
   );
-  return confirmed ?? false;
 }
 
 /// 全局热键注册失败提示：警告图标 + warning 语义色，不只是中性说明文本。

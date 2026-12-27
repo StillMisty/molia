@@ -12,6 +12,7 @@ import '../providers/discover_provider.dart';
 import '../providers/paged_list_controller.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
+import 'app_card.dart';
 import 'app_dialogs.dart';
 import 'app_inline_notice.dart';
 import 'app_sheet.dart';
@@ -790,10 +791,9 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
       padding: const EdgeInsets.only(bottom: discoverGridGap),
       child: SizedBox(
         height: _playlistCardHeight(context),
-        child: M3ECard(
-          variant: M3ECardVariant.filled,
+        child: AppCard(
           onPressed: () => _openPlaylist(playlist),
-          padding: const EdgeInsets.all(8),
+          paddingOverride: const EdgeInsets.all(8),
           child: Row(
             children: [
               CoverHero(
@@ -850,10 +850,9 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
     final titleLine = scaledLineHeightOf(context, type.titleSmall);
     final subtitleLine = scaledLineHeightOf(context, type.bodySmall);
     final subtitle = _playlistSubtitle(l10n, playlist);
-    return M3ECard(
-      variant: M3ECardVariant.filled,
+    return AppCard(
       onPressed: () => _openPlaylist(playlist),
-      padding: const EdgeInsets.all(8),
+      paddingOverride: const EdgeInsets.all(8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

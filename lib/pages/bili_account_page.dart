@@ -10,6 +10,7 @@ import '../providers/app_providers.dart';
 import '../services/bili_account_service.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/app_inline_notice.dart';
 import '../widgets/app_state_view.dart';
 import '../widgets/card_list_surface.dart';
@@ -352,29 +353,15 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
   }
 
   Future<void> _confirmLogout(AppLocalizations l10n) async {
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.biliAccountLogoutAction,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: Text(l10n.biliAccountLogoutConfirm),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancelButton),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.biliAccountLogoutAction,
-          ),
-        ],
-      ),
+      title: l10n.biliAccountLogoutAction,
+      message: l10n.biliAccountLogoutConfirm,
+      confirmLabel: l10n.biliAccountLogoutAction,
+      cancelLabel: l10n.cancelButton,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _loggingOut = true);
     try {
       await _service.logout();

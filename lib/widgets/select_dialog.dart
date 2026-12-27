@@ -30,61 +30,59 @@ Future<void> showAppSelectDialog<T>(
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
   final l10n = _l10n(context);
-  return M3EDialog.show<void>(
+  return showAppDialog<void>(
     context,
-    dialog: Builder(
-      builder: (dialogContext) => M3EDialog(
-        titleMaxLines: 2,
-        title: title,
-        content: SizedBox(
-          width: appDialogWidth(dialogContext),
-          child: SingleChildScrollView(
-            child: SettingsSectionCard(
-              children: [
-                for (final (index, option) in options.indexed)
-                  MergeSemantics(
-                    child: Semantics(
+    builder: (dialogContext) => M3EDialog(
+      titleMaxLines: 2,
+      title: title,
+      content: SizedBox(
+        width: appDialogWidth(dialogContext),
+        child: SingleChildScrollView(
+          child: SettingsSectionCard(
+            children: [
+              for (final (index, option) in options.indexed)
+                MergeSemantics(
+                  child: Semantics(
+                    selected: option.$1 == value,
+                    child: SettingsTileRow(
+                      key: ValueKey('$optionKeyPrefix-$index'),
+                      // 选项自带图标才显示行首图标；未配图标的选项只用选中
+                      // 行底色 + 行尾对勾，不再叠 radio + check 两套标识。
+                      icon: icons?[option.$1],
+                      title: option.$2,
+                      subtitle: '',
                       selected: option.$1 == value,
-                      child: SettingsTileRow(
-                        key: ValueKey('$optionKeyPrefix-$index'),
-                        // 选项自带图标才显示行首图标；未配图标的选项只用选中
-                        // 行底色 + 行尾对勾，不再叠 radio + check 两套标识。
-                        icon: icons?[option.$1],
-                        title: option.$2,
-                        subtitle: '',
-                        selected: option.$1 == value,
-                        enabled: optionEnabled?.call(option.$1) ?? true,
-                        trailing: option.$1 == value
-                            ? Icon(
-                                Icons.check_rounded,
-                                size: kSettingsTileActionSize,
-                                color: M3ETheme.of(dialogContext)
-                                    .colorScheme
-                                    .primary,
-                              )
-                            : null,
-                        onPressed: () {
-                          if (!(optionEnabled?.call(option.$1) ?? true)) {
-                            return;
-                          }
-                          HapticsService.lightImpact();
-                          onSelected(option.$1);
-                          navigator.pop();
-                        },
-                      ),
+                      enabled: optionEnabled?.call(option.$1) ?? true,
+                      trailing: option.$1 == value
+                          ? Icon(
+                              Icons.check_rounded,
+                              size: kSettingsTileActionSize,
+                              color: M3ETheme.of(dialogContext)
+                                  .colorScheme
+                                  .primary,
+                            )
+                          : null,
+                      onPressed: () {
+                        if (!(optionEnabled?.call(option.$1) ?? true)) {
+                          return;
+                        }
+                        HapticsService.lightImpact();
+                        onSelected(option.$1);
+                        navigator.pop();
+                      },
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
-        actions: [
-          M3EButton.text(
-            onPressed: navigator.pop,
-            child: Text(closeLabel ?? l10n.close),
-          ),
-        ],
       ),
+      actions: [
+        M3EButton.text(
+          onPressed: navigator.pop,
+          child: Text(closeLabel ?? l10n.close),
+        ),
+      ],
     ),
   );
 }

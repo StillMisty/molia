@@ -9,6 +9,7 @@ import '../services/haptics.dart';
 import '../services/library/playlist_folder_prefs.dart';
 import '../theme/m3e_context.dart';
 import 'add_to_playlist_sheet.dart' show showPlaylistNameDialog;
+import 'app_card.dart';
 import 'app_dialogs.dart';
 import 'app_message.dart';
 import 'app_sheet.dart';
@@ -532,12 +533,7 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
                     child: Row(
                       children: [
                         Expanded(
-                          child: M3ECard(
-                            variant: M3ECardVariant.filled,
-                            color: Colors.transparent,
-                            elevation: 0,
-                            borderRadius: M3EShapes.radiusMedium,
-                            padding: EdgeInsets.zero,
+                          child: AppTapSurface(
                             onPressed: () => _toggleFolder(entry.folder),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -609,12 +605,7 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
                   // 智能列表只有一行组标题：默认收起，不显示数量，保持克制。
                   return KeyedSubtree(
                     key: ValueKey<String>(entry.key),
-                    child: M3ECard(
-                      variant: M3ECardVariant.filled,
-                      color: Colors.transparent,
-                      elevation: 0,
-                      borderRadius: M3EShapes.radiusMedium,
-                      padding: EdgeInsets.zero,
+                    child: AppTapSurface(
                       onPressed: _toggleSmartGroup,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(24, 10, 24, 6),

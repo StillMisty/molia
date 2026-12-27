@@ -13,6 +13,7 @@ import '../providers/app_providers.dart';
 import '../services/local/local_library_service.dart';
 import '../services/local/music_folder_scanner.dart';
 import '../services/local/music_folders.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/clamped_menu.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/settings/settings_subpage.dart';
@@ -200,27 +201,16 @@ class _FolderRow extends ConsumerWidget {
 
   Future<void> _confirmRemove(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context)!;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.musicFoldersRemoveConfirmTitle,
-        content: Text(l10n.musicFoldersRemoveConfirmBody(_folderTitle(l10n))),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            key: const Key('musicFolderRemoveConfirm'),
-            onPressed: () => navigator.pop(true),
-            label: l10n.musicFoldersRemove,
-          ),
-        ],
-      ),
+      title: l10n.musicFoldersRemoveConfirmTitle,
+      message: l10n.musicFoldersRemoveConfirmBody(_folderTitle(l10n)),
+      confirmLabel: l10n.musicFoldersRemove,
+      cancelLabel: l10n.cancel,
+      destructive: true,
+      confirmKey: const Key('musicFolderRemoveConfirm'),
     );
-    if (confirmed != true || !context.mounted) return;
+    if (!confirmed || !context.mounted) return;
     try {
       await controller.removeFolder(folder.id);
     } catch (_) {

@@ -8,7 +8,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/download.dart'
@@ -37,6 +36,7 @@ import '../../services/haptics.dart';
 import '../../services/notification_service.dart';
 import '../../services/playlist/playlist_import_service.dart';
 import '../../services/save_as.dart';
+import '../../widgets/app_dialogs.dart';
 import '../../widgets/app_message.dart';
 import '../../widgets/labels/download_failure_label.dart';
 import '../../widgets/labels/save_as_label.dart';
@@ -46,7 +46,6 @@ import '../../widgets/cover_picker_sheet.dart';
 import '../../widgets/download_data_saver_guard.dart';
 import '../../widgets/playlist_sheets.dart';
 import '../../widgets/row_actions.dart';
-import '../../widgets/settings/settings_tiles.dart';
 import '../../widgets/track_row.dart';
 import '../../widgets/track_row_actions.dart';
 import '../source_swap_page.dart';
@@ -85,25 +84,15 @@ Future<void> confirmClearFavoritesHistory({
   required Future<LibraryMutationOutcome> Function() clearHistory,
   required FavoritesMutationReporter reportMutation,
 }) async {
-  final confirmed = await M3EDialog.show<bool>(
+  final confirmed = await showAppConfirmDialog(
     context,
-    dialog: M3EDialog(
-      title: l10n.historyClear,
-      content: Text(l10n.historyClearConfirm),
-      actions: [
-        M3EButton.text(
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(l10n.cancel),
-        ),
-        settingsDestructiveAction(
-          context,
-          onPressed: () => Navigator.pop(context, true),
-          label: l10n.historyClear,
-        ),
-      ],
-    ),
+    title: l10n.historyClear,
+    message: l10n.historyClearConfirm,
+    confirmLabel: l10n.historyClear,
+    cancelLabel: l10n.cancel,
+    destructive: true,
   );
-  if (confirmed == true) {
+  if (confirmed) {
     reportMutation(await clearHistory());
   }
 }

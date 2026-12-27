@@ -10,6 +10,7 @@ import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/source_swap_provider.dart';
 import '../services/haptics.dart';
+import 'app_dialogs.dart';
 import 'app_message.dart';
 import 'labels/lyrics_provider_label.dart';
 import 'detail_page/detail_page_chrome.dart';
@@ -317,27 +318,15 @@ class _SourceSwapViewState extends ConsumerState<SourceSwapView>
       if (result.status ==
           SourceSwapApplyStatus.duplicateConfirmationRequired) {
         if (!mounted) return;
-        final confirmed = await M3EDialog.show<bool>(
+        final confirmed = await showAppConfirmDialog(
           context,
-          dialog: M3EDialog(
-            title: l10n.sourceSwapDuplicateTitle,
-            content: Text(l10n.sourceSwapDuplicateMessage),
-            actions: [
-              M3EButton.text(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(l10n.cancel),
-              ),
-              M3EButton.filled(
-                onPressed: () {
-                  HapticsService.lightImpact();
-                  Navigator.pop(context, true);
-                },
-                child: Text(l10n.sourceSwapConfirm),
-              ),
-            ],
-          ),
+          title: l10n.sourceSwapDuplicateTitle,
+          message: l10n.sourceSwapDuplicateMessage,
+          confirmLabel: l10n.sourceSwapConfirm,
+          cancelLabel: l10n.cancel,
         );
-        if (confirmed != true) return;
+        if (!confirmed) return;
+        HapticsService.lightImpact();
         result = await _provider.apply(removeDuplicate: true);
       }
     } catch (_) {

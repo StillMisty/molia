@@ -11,6 +11,7 @@ import '../providers/lyrics_source_search_session.dart';
 import '../services/haptics.dart';
 import '../services/lyrics/lyrics_source_strategy.dart';
 import '../theme/m3e_context.dart';
+import 'app_card.dart';
 import 'settings/settings_tiles.dart';
 import 'labels/lyrics_provider_label.dart';
 import 'detail_page/detail_page_chrome.dart';
@@ -378,11 +379,9 @@ class _LyricsSourceSearchViewState extends ConsumerState<LyricsSourceSearchView>
     );
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: M3ECard(
+      child: AppPanel(
         key: const Key('lyricsSourcePreview'),
-        variant: M3ECardVariant.filled,
-        elevation: 0,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        borderRadius: M3EShapes.radiusMedium,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,

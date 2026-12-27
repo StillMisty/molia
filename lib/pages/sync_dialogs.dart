@@ -172,57 +172,59 @@ Future<void> showSyncIssueDialog(
   required AppLocalizations l10n,
   Future<void> Function()? onConfigurePassphrase,
 }) async {
-  final navigator = Navigator.of(context, rootNavigator: true);
   final actions = syncIssueActions(issue);
   final primary = actions.last;
   final secondary = actions.sublist(0, actions.length - 1);
-  await M3EDialog.show<void>(
+  await showAppDialog<void>(
     context,
-    dialog: M3EDialog(
-      titleMaxLines: 2,
-      title: l10n.syncIssueDialogTitle,
-      content: SizedBox(
-        width: appDialogWidth(context),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              issue == null
-                  ? l10n.syncIssueUnknown
-                  : syncIssueText(l10n, issue),
-            ),
-            if (secondary.isNotEmpty) const SizedBox(height: 8),
-            for (final action in secondary)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _actionButton(
-                  context,
-                  provider: provider,
-                  l10n: l10n,
-                  action: action,
-                  primary: false,
-                  onConfigurePassphrase: onConfigurePassphrase,
-                ),
+    builder: (dialogContext) {
+      final navigator = Navigator.of(dialogContext, rootNavigator: true);
+      return M3EDialog(
+        titleMaxLines: 2,
+        title: l10n.syncIssueDialogTitle,
+        content: SizedBox(
+          width: appDialogWidth(dialogContext),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                issue == null
+                    ? l10n.syncIssueUnknown
+                    : syncIssueText(l10n, issue),
               ),
-          ],
+              if (secondary.isNotEmpty) const SizedBox(height: 8),
+              for (final action in secondary)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _actionButton(
+                    context,
+                    provider: provider,
+                    l10n: l10n,
+                    action: action,
+                    primary: false,
+                    onConfigurePassphrase: onConfigurePassphrase,
+                  ),
+                ),
+            ],
+          ),
         ),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-        _actionButton(
-          context,
-          provider: provider,
-          l10n: l10n,
-          action: primary,
-          primary: true,
-          onConfigurePassphrase: onConfigurePassphrase,
-        ),
-      ],
-    ),
+        actions: [
+          M3EButton.text(
+            onPressed: () => navigator.pop(),
+            child: Text(l10n.cancelButton),
+          ),
+          _actionButton(
+            context,
+            provider: provider,
+            l10n: l10n,
+            action: primary,
+            primary: true,
+            onConfigurePassphrase: onConfigurePassphrase,
+          ),
+        ],
+      );
+    },
   );
 }
 
@@ -332,55 +334,57 @@ Future<void> showSyncPassphraseDialog(
   SyncProvider provider,
   AppLocalizations l10n,
 ) async {
-  final navigator = Navigator.of(context, rootNavigator: true);
   final passphrase = provider.state.passphrase ?? '';
-  await M3EDialog.show<void>(
+  await showAppDialog<void>(
     context,
-    dialog: M3EDialog(
-      titleMaxLines: 2,
-      title: l10n.syncPassphraseTitle,
-      content: SizedBox(
-        width: appDialogWidth(context),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SelectableText(
-              passphrase,
-              style: context.emphasizedTypeScale.titleMedium,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              l10n.syncPassphraseTrustHint,
-              style: context.typeScale.bodySmall,
-            ),
-          ],
+    builder: (dialogContext) {
+      final navigator = Navigator.of(dialogContext, rootNavigator: true);
+      return M3EDialog(
+        titleMaxLines: 2,
+        title: l10n.syncPassphraseTitle,
+        content: SizedBox(
+          width: appDialogWidth(dialogContext),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(
+                passphrase,
+                style: context.emphasizedTypeScale.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                l10n.syncPassphraseTrustHint,
+                style: context.typeScale.bodySmall,
+              ),
+            ],
+          ),
         ),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () {
-            Clipboard.setData(ClipboardData(text: passphrase));
-            showSyncNotice(
-              context,
-              l10n.copiedToClipboard(l10n.syncPassphraseTitle),
-            );
-          },
-          child: Text(l10n.syncPassphraseCopy),
-        ),
-        M3EButton.text(
-          onPressed: () {
-            navigator.pop();
-            unawaited(_confirmPassphraseReset(context, provider, l10n));
-          },
-          child: Text(l10n.syncPassphraseReset),
-        ),
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-      ],
-    ),
+        actions: [
+          M3EButton.text(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: passphrase));
+              showSyncNotice(
+                context,
+                l10n.copiedToClipboard(l10n.syncPassphraseTitle),
+              );
+            },
+            child: Text(l10n.syncPassphraseCopy),
+          ),
+          M3EButton.text(
+            onPressed: () {
+              navigator.pop();
+              unawaited(_confirmPassphraseReset(context, provider, l10n));
+            },
+            child: Text(l10n.syncPassphraseReset),
+          ),
+          M3EButton.text(
+            onPressed: () => navigator.pop(),
+            child: Text(l10n.cancelButton),
+          ),
+        ],
+      );
+    },
   );
 }
 
@@ -493,53 +497,55 @@ Future<void> showSyncLocalAddressesDialog(
   final endpoints = await provider.commands.endpoints.list();
   if (!context.mounted) return;
   final ports = provider.state.lanDiscoveryPorts;
-  final navigator = Navigator.of(context, rootNavigator: true);
-  await M3EDialog.show<void>(
+  await showAppDialog<void>(
     context,
-    dialog: M3EDialog(
-      titleMaxLines: 2,
-      title: l10n.syncNetworkAddresses,
-      content: SizedBox(
-        width: appDialogWidth(context),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (endpoints.isEmpty)
-                SettingsInfoTile(
-                  key: const Key('settingsSyncLocalAddressesEmpty'),
-                  icon: Icons.wifi_off_rounded,
-                  title: l10n.syncLocalAddressesEmptyTitle,
-                  subtitle: l10n.syncLocalAddressesEmpty,
-                )
-              else ...[
-                Text(
-                  l10n.syncLocalAddressesHint,
-                  style: context.typeScale.bodySmall,
-                ),
-                const SizedBox(height: kSettingsSmallSpacing),
-                for (final endpoint in endpoints)
-                  SettingsCopyTile(
-                    key: Key('settingsSyncLocalAddress-${endpoint.address}'),
-                    icon: Icons.lan_rounded,
-                    title: endpoint.address,
-                    subtitle: syncLocalAddressSubtitle(l10n, endpoint, ports),
-                    copyText: endpoint.address,
-                    copiedMessage: l10n.syncLocalAddressCopied,
+    builder: (dialogContext) {
+      final navigator = Navigator.of(dialogContext, rootNavigator: true);
+      return M3EDialog(
+        titleMaxLines: 2,
+        title: l10n.syncNetworkAddresses,
+        content: SizedBox(
+          width: appDialogWidth(dialogContext),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (endpoints.isEmpty)
+                  SettingsInfoTile(
+                    key: const Key('settingsSyncLocalAddressesEmpty'),
+                    icon: Icons.wifi_off_rounded,
+                    title: l10n.syncLocalAddressesEmptyTitle,
+                    subtitle: l10n.syncLocalAddressesEmpty,
+                  )
+                else ...[
+                  Text(
+                    l10n.syncLocalAddressesHint,
+                    style: context.typeScale.bodySmall,
                   ),
+                  const SizedBox(height: kSettingsSmallSpacing),
+                  for (final endpoint in endpoints)
+                    SettingsCopyTile(
+                      key: Key('settingsSyncLocalAddress-${endpoint.address}'),
+                      icon: Icons.lan_rounded,
+                      title: endpoint.address,
+                      subtitle: syncLocalAddressSubtitle(l10n, endpoint, ports),
+                      copyText: endpoint.address,
+                      copiedMessage: l10n.syncLocalAddressCopied,
+                    ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-      ],
-    ),
+        actions: [
+          M3EButton.text(
+            onPressed: () => navigator.pop(),
+            child: Text(l10n.cancelButton),
+          ),
+        ],
+      );
+    },
   );
 }
 

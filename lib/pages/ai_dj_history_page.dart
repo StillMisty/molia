@@ -18,6 +18,7 @@ import '../providers/app_providers.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import '../widgets/ai_dj_shared.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/app_state_view.dart';
 import '../widgets/card_list_surface.dart';
 import '../widgets/settings/settings_subpage.dart';
@@ -76,27 +77,16 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
   Future<void> _deleteBatch(AiDjHistoryEntry entry) async {
     HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.aiDjHistoryDelete,
-        content: Text(l10n.aiDjHistoryDeleteBody),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            key: Key('aiDjHistoryDeleteConfirm_${entry.id}'),
-            onPressed: () => navigator.pop(true),
-            label: l10n.delete,
-          ),
-        ],
-      ),
+      title: l10n.aiDjHistoryDelete,
+      message: l10n.aiDjHistoryDeleteBody,
+      confirmLabel: l10n.delete,
+      cancelLabel: l10n.cancel,
+      destructive: true,
+      confirmKey: Key('aiDjHistoryDeleteConfirm_${entry.id}'),
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await _controller.deleteHistoryBatch(entry.id);
     if (!mounted) return;
     setState(() {
@@ -110,27 +100,16 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
   Future<void> _clearHistory() async {
     HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.aiDjHistoryClearTitle,
-        content: Text(l10n.aiDjHistoryClearBody),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            key: const Key('aiDjHistoryClearConfirm'),
-            onPressed: () => navigator.pop(true),
-            label: l10n.aiDjHistoryClear,
-          ),
-        ],
-      ),
+      title: l10n.aiDjHistoryClearTitle,
+      message: l10n.aiDjHistoryClearBody,
+      confirmLabel: l10n.aiDjHistoryClear,
+      cancelLabel: l10n.cancel,
+      destructive: true,
+      confirmKey: const Key('aiDjHistoryClearConfirm'),
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await _controller.clearHistory();
     if (!mounted) return;
     setState(() {

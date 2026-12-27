@@ -88,6 +88,25 @@ class AppDialogActions {
   }
 }
 
+/// 共享弹窗宿主：需要自定义 `M3EDialog` 结构（多动作 / 状态内容 / 专用
+/// 交互）时仍从这里打开，集中承担 `M3EDialog.show` 与 `Builder` 上下文，
+/// 避免页面直接调用低层实现。
+Future<T?> showAppDialog<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+  bool autofocusFirst = true,
+  Future<bool> Function()? onDismissRequest,
+}) {
+  return M3EDialog.show<T>(
+    context,
+    barrierDismissible: barrierDismissible,
+    autofocusFirst: autofocusFirst,
+    onDismissRequest: onDismissRequest,
+    dialog: Builder(builder: builder),
+  );
+}
+
 /// 确认弹窗（取消 / 确认）：返回用户是否确认，取消或关闭返回 false。
 ///
 /// 危险操作传 `destructive: true`，确认按钮走 `settingsDestructiveAction`

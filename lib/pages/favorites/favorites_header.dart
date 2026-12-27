@@ -14,6 +14,7 @@ import '../../domain/models/smart_lists.dart';
 import '../../services/haptics.dart';
 import '../../theme/m3e_context.dart';
 import '../../theme/motion_policy.dart';
+import '../../widgets/app_card.dart';
 import '../../widgets/responsive.dart';
 import '../../widgets/channel_search_bar.dart';
 import '../../widgets/collection_spine.dart';
@@ -86,15 +87,9 @@ Widget buildFavoritesTitleRow(BuildContext context, FavoritesHeaderData data) {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                // 透明底 M3ECard 只借它的交互层：hover / press 状态、焦点环与
-                // Enter/Space 激活（裸 InkWell 没有键盘语义）。
-                child: M3ECard(
+                // 透明交互壳：hover / press 状态、焦点环与 Enter/Space 激活。
+                child: AppTapSurface(
                   key: const Key('favoritesTitleSwitcher'),
-                  variant: M3ECardVariant.filled,
-                  color: Colors.transparent,
-                  elevation: 0,
-                  borderRadius: M3EShapes.radiusMedium,
-                  padding: EdgeInsets.zero,
                   onPressed: () {
                     HapticsService.lightImpact();
                     data.onOpenPicker();

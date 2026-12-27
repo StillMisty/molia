@@ -2253,7 +2253,8 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   `poster_style_sheet` 窄宽堆叠、`sleep_timer_sheet` 窄宽单列。弹层 / 提示 / 卡片 /
   弹窗的直连出口由 `test/architecture/design_usage_cases.dart` 守卫（U1 裸
   `M3EBottomSheet.show`、U2 直调 `M3ESnackbar.show`、U3 裸 `M3ECard`、U4 直调
-  `M3EDialog.show`）：白名单只减不增，陈旧条目会让守卫失败。
+  `M3EDialog.show`）：白名单只保留共享宿主 / 表面组件，业务代码新增直连或陈旧条目
+  都会让守卫失败。
 - 设置页（ADR-0027 / ADR-0033 由 ADR-0044 修订）：首屏 9 个语义分区（外观 / 播放 /
   歌词 / 音源与在线服务 / 曲库与存储 / 数据与同步 / 通用 / 桌面〔仅桌面〕/ 关于），
   不设纯目录子页，也没有全局「高级设置」出口；同一域只在一张卡，卡内按「常用 →

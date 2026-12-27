@@ -41,14 +41,15 @@ Future<void> showSyncNearbyPairingDialog(
   required SyncNearbyDevice device,
 }) {
   final key = GlobalKey<_NearbyPairingDialogState>();
-  return M3EDialog.show<void>(
+  return showAppDialog<void>(
     context,
     // 关闭只走「取消」：点空白误关会让后台配对请求继续占着唯一的发起方槽位。
     barrierDismissible: false,
     // 返回键 / Esc 同样不能静默关窗：等待期间必须由用户显式取消，流程收口
     // （成功 / 失败已提示）后才允许关闭。
     onDismissRequest: () async => key.currentState?.dismissible ?? false,
-    dialog: _NearbyPairingDialog(key: key, provider: provider, device: device),
+    builder: (_) =>
+        _NearbyPairingDialog(key: key, provider: provider, device: device),
   );
 }
 
@@ -310,12 +311,12 @@ Future<void> showSyncIncomingPairingDialog(
     await provider.commands.pairing.respond(request.requestId, accept: false);
     return;
   }
-  await M3EDialog.show<void>(
+  await showAppDialog<void>(
     hostContext,
     // 这是一次授权决定：点空白 / 返回键都不应静默忽略，必须明确拒绝或接受。
     barrierDismissible: false,
     onDismissRequest: () async => false,
-    dialog: _IncomingPairingDialog(
+    builder: (_) => _IncomingPairingDialog(
       provider: provider,
       request: request,
       l10n: l10n,

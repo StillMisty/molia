@@ -9,6 +9,7 @@ import '../../domain/models/failure.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/diagnostics_provider.dart';
+import '../app_dialogs.dart';
 import '../settings/settings_tiles.dart';
 import '../settings/status_row.dart';
 import 'diagnostics_labels.dart';
@@ -31,71 +32,74 @@ Future<void> showDiagnosticsAttentionDetail(
   required VoidCallback onOpenLogs,
 }) {
   final l10n = AppLocalizations.of(context)!;
-  final navigator = Navigator.of(context, rootNavigator: true);
   final check = item.check;
   final issue = item.issue;
-  return M3EDialog.show<void>(
+  return showAppDialog<void>(
     context,
-    dialog: M3EDialog(
-      title: check != null
-          ? l10n.diagnosticsCheckDetailTitle
-          : l10n.diagnosticsIssueDetailTitle,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _header(context, l10n, item),
-              if (check != null) ...[
-                const SizedBox(height: 12),
-                _checkEvidenceCard(l10n, check),
-                const SizedBox(height: 12),
-                _stepsCard(l10n, check),
+    builder: (dialogContext) {
+      final navigator = Navigator.of(dialogContext, rootNavigator: true);
+      return M3EDialog(
+        titleMaxLines: 2,
+        title: check != null
+            ? l10n.diagnosticsCheckDetailTitle
+            : l10n.diagnosticsIssueDetailTitle,
+        content: SizedBox(
+          width: appDialogWidth(dialogContext),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(dialogContext, l10n, item),
+                if (check != null) ...[
+                  const SizedBox(height: 12),
+                  _checkEvidenceCard(l10n, check),
+                  const SizedBox(height: 12),
+                  _stepsCard(l10n, check),
+                ],
+                if (issue != null) ...[
+                  const SizedBox(height: 12),
+                  _issueEvidenceCard(l10n, issue),
+                ],
+                if (_adviceKind(item) case final kind?) ...[
+                  const SizedBox(height: 12),
+                  SettingsSectionCard(
+                    children: [
+                      SettingsInfoTile(
+                        icon: Icons.lightbulb_rounded,
+                        title: l10n.diagnosticsIssueAdvice,
+                        subtitle: diagnosticIssueSuggestion(l10n, kind),
+                      ),
+                    ],
+                  ),
+                ],
+                if (action != null) ...[
+                  const SizedBox(height: 12),
+                  SettingsSectionCard(
+                    children: [
+                      _actionRow(
+                        dialogContext,
+                        l10n,
+                        navigator: navigator,
+                        provider: provider,
+                        action: action,
+                        onOpenSources: onOpenSources,
+                        onOpenAccount: onOpenAccount,
+                        onOpenSync: onOpenSync,
+                        onOpenNotifications: onOpenNotifications,
+                        onOpenLogs: onOpenLogs,
+                      ),
+                    ],
+                  ),
+                ],
               ],
-              if (issue != null) ...[
-                const SizedBox(height: 12),
-                _issueEvidenceCard(l10n, issue),
-              ],
-              if (_adviceKind(item) case final kind?) ...[
-                const SizedBox(height: 12),
-                SettingsSectionCard(
-                  children: [
-                    SettingsInfoTile(
-                      icon: Icons.lightbulb_rounded,
-                      title: l10n.diagnosticsIssueAdvice,
-                      subtitle: diagnosticIssueSuggestion(l10n, kind),
-                    ),
-                  ],
-                ),
-              ],
-              if (action != null) ...[
-                const SizedBox(height: 12),
-                SettingsSectionCard(
-                  children: [
-                    _actionRow(
-                      context,
-                      l10n,
-                      navigator: navigator,
-                      provider: provider,
-                      action: action,
-                      onOpenSources: onOpenSources,
-                      onOpenAccount: onOpenAccount,
-                      onOpenSync: onOpenSync,
-                      onOpenNotifications: onOpenNotifications,
-                      onOpenLogs: onOpenLogs,
-                    ),
-                  ],
-                ),
-              ],
-            ],
+            ),
           ),
         ),
-      ),
-      actions: [
-        M3EButton.text(onPressed: navigator.pop, child: Text(l10n.close)),
-      ],
-    ),
+        actions: [
+          M3EButton.text(onPressed: navigator.pop, child: Text(l10n.close)),
+        ],
+      );
+    },
   );
 }
 

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/source.dart';
 import '../l10n/app_localizations.dart';
+import 'app_card.dart';
 import 'app_search_bar.dart';
 import 'channel_picker.dart';
 
@@ -134,17 +135,12 @@ class ChannelSearchBar extends StatelessWidget {
         return M3EFocusRing(
           focused: M3EFocusRing.shouldShow(focusNode, context),
           radius: const BorderRadius.all(Radius.circular(M3EShapes.full)),
-          child: M3ECard(
-            variant: M3ECardVariant.filled,
+          child: AppCard(
             color: barTheme.backgroundColor(m3e.colorScheme),
-            elevation: 0,
             borderRadius: const BorderRadius.all(
               Radius.circular(M3EShapes.full),
             ),
-            padding: EdgeInsets.zero,
-            focusable: false,
-            showFocusRing: false,
-            showFocusFill: false,
+            paddingOverride: EdgeInsets.zero,
             child: SizedBox(
               height: layout.constraints.minHeight,
               child: LayoutBuilder(

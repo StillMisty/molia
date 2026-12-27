@@ -19,6 +19,7 @@ import '../services/haptics.dart';
 import '../widgets/ai_dj_feedback_dialog.dart';
 import '../widgets/ai_dj_scope_sheet.dart';
 import '../widgets/ai_dj_shared.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/app_section_header.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
@@ -88,27 +89,16 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
   Future<void> _reset() async {
     HapticsService.lightImpact();
     final l10n = AppLocalizations.of(context)!;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.aiDjPrefsResetTitle,
-        content: Text(l10n.aiDjPrefsResetBody),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            key: const Key('aiDjPrefsResetConfirm'),
-            onPressed: () => navigator.pop(true),
-            label: l10n.aiDjPrefsReset,
-          ),
-        ],
-      ),
+      title: l10n.aiDjPrefsResetTitle,
+      message: l10n.aiDjPrefsResetBody,
+      confirmLabel: l10n.aiDjPrefsReset,
+      cancelLabel: l10n.cancel,
+      destructive: true,
+      confirmKey: const Key('aiDjPrefsResetConfirm'),
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     _extraSaveTimer?.cancel();
     await _controller.resetPreferences();
     if (!mounted) return;

@@ -24,9 +24,10 @@ Future<void> showAiDjFeedbackDialog(
   BuildContext context, {
   required Future<void> Function() onClearMemory,
 }) {
-  return M3EDialog.show<void>(
+  return showAppDialog<void>(
     context,
-    dialog: _AiDjFeedbackDialog(onClearMemory: onClearMemory),
+    builder: (dialogContext) =>
+        _AiDjFeedbackDialog(onClearMemory: onClearMemory),
   );
 }
 

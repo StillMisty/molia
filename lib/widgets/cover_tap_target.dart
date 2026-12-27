@@ -1,9 +1,10 @@
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'app_card.dart';
 
 /// 可点击查看封面的统一交互面。
 ///
-/// 透明 [M3ECard] 只借它的交互层：hover / press 状态层、焦点环与
+/// [AppTapSurface] 只借交互层：hover / press 状态层、焦点环与
 /// Enter/Space 激活；封面本身的裁切（ClipRRect / ClipOval）仍由调用方决定。
 /// 有封面时才由页面包上本组件；空封面 / 错误回退保持原图、不可点。
 ///
@@ -38,19 +39,13 @@ class CoverTapTarget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final card = M3ECard(
-      variant: M3ECardVariant.filled,
-      color: Colors.transparent,
-      elevation: 0,
+    return AppTapSurface(
       borderRadius: borderRadius,
-      padding: EdgeInsets.zero,
       onPressed: onPressed,
       semanticLabel: semanticLabel,
+      size: size,
       trackHover: trackHover,
       child: child,
     );
-    final dimension = size;
-    if (dimension == null) return card;
-    return SizedBox.square(dimension: dimension, child: card);
   }
 }

@@ -14,6 +14,7 @@ import '../domain/models/scrobble.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../services/scrobble/scrobble_service.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 import '../widgets/settings/status_row.dart';
@@ -299,41 +300,26 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
     if (service.consentFor(target)) return true;
     final l10n = AppLocalizations.of(context)!;
     final name = _targetName(target);
-    final agreed = await M3EDialog.show<bool>(
+    final agreed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.listeningSyncConsentTitle(name),
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l10n.listeningSyncSent),
-              const SizedBox(height: kSettingsSmallSpacing),
-              Text(l10n.listeningSyncNotSent),
-              const SizedBox(height: kSettingsSmallSpacing),
-              Text(l10n.listeningSyncNetwork),
-              const SizedBox(height: kSettingsElementSpacing),
-              Text(l10n.listeningSyncConsentBody),
-            ],
-          ),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () =>
-                Navigator.of(context, rootNavigator: true).pop(false),
-            child: Text(l10n.listeningSyncCancel),
-          ),
-          M3EButton.filled(
-            onPressed: () =>
-                Navigator.of(context, rootNavigator: true).pop(true),
-            child: Text(l10n.listeningSyncConsentAgree),
-          ),
+      title: l10n.listeningSyncConsentTitle(name),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l10n.listeningSyncSent),
+          const SizedBox(height: kSettingsSmallSpacing),
+          Text(l10n.listeningSyncNotSent),
+          const SizedBox(height: kSettingsSmallSpacing),
+          Text(l10n.listeningSyncNetwork),
+          const SizedBox(height: kSettingsElementSpacing),
+          Text(l10n.listeningSyncConsentBody),
         ],
       ),
+      confirmLabel: l10n.listeningSyncConsentAgree,
+      cancelLabel: l10n.listeningSyncCancel,
     );
-    if (agreed != true) return false;
+    if (!agreed) return false;
     await service.grantConsent(target);
     return true;
   }
@@ -341,59 +327,33 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
   Future<String?> _askToken() {
     final l10n = AppLocalizations.of(context)!;
     final controller = TextEditingController();
-    final navigator = Navigator.of(context, rootNavigator: true);
-    return M3EDialog.show<String>(
+    return showAppFormDialog<String>(
       context,
-      dialog: M3EDialog(
-        title: l10n.listeningSyncTokenTitle,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: M3ETextField(
-            controller: controller,
-            label: l10n.listeningSyncTokenLabel,
-            placeholder: l10n.listeningSyncTokenHint,
-            obscureText: true,
-          ),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(),
-            child: Text(l10n.listeningSyncCancel),
-          ),
-          M3EButton.filled(
-            onPressed: () => navigator.pop(controller.text.trim()),
-            child: Text(l10n.listeningSyncConnect),
-          ),
-        ],
+      title: l10n.listeningSyncTokenTitle,
+      confirmLabel: l10n.listeningSyncConnect,
+      cancelLabel: l10n.listeningSyncCancel,
+      contentBuilder: (context, form) => M3ETextField(
+        controller: controller,
+        label: l10n.listeningSyncTokenLabel,
+        placeholder: l10n.listeningSyncTokenHint,
+        obscureText: true,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => form.submit(),
       ),
+      onSubmit: (form) async => form.close(controller.text.trim()),
     ).whenComplete(controller.dispose);
   }
 
-  Future<bool> _confirmLastFm() async {
+  Future<bool> _confirmLastFm() {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await M3EDialog.show<bool>(
+    return showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: _targetName(ScrobbleTarget.lastFm),
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: Text(l10n.listeningSyncLastFmWaiting),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () =>
-                Navigator.of(context, rootNavigator: true).pop(false),
-            child: Text(l10n.listeningSyncCancel),
-          ),
-          M3EButton.filled(
-            onPressed: () =>
-                Navigator.of(context, rootNavigator: true).pop(true),
-            child: Text(l10n.listeningSyncLastFmConfirm),
-          ),
-        ],
-      ),
+      title: _targetName(ScrobbleTarget.lastFm),
+      message: l10n.listeningSyncLastFmWaiting,
+      confirmLabel: l10n.listeningSyncLastFmConfirm,
+      cancelLabel: l10n.listeningSyncCancel,
     );
-    return confirmed == true;
   }
 
   Future<void> _disconnect(
@@ -403,29 +363,14 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
     ScrobbleTarget target,
   ) async {
     final name = _targetName(target);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.listeningSyncDisconnectTitle(name),
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: Text(l10n.listeningSyncDisconnectBody),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () =>
-                Navigator.of(context, rootNavigator: true).pop(false),
-            child: Text(l10n.listeningSyncCancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () =>
-                Navigator.of(context, rootNavigator: true).pop(true),
-            label: l10n.listeningSyncDisconnect,
-          ),
-        ],
-      ),
+      title: l10n.listeningSyncDisconnectTitle(name),
+      message: l10n.listeningSyncDisconnectBody,
+      confirmLabel: l10n.listeningSyncDisconnect,
+      cancelLabel: l10n.listeningSyncCancel,
+      destructive: true,
     );
-    if (confirmed == true) await service.disconnect(target);
+    if (confirmed) await service.disconnect(target);
   }
 }
