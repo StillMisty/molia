@@ -69,6 +69,12 @@ const List<String> _utilsForbiddenPackagePrefixes = [
   'package:material_3_expressive/',
 ];
 
+/// Flutter 3.47 起内置 Material / Cupertino 库已弃用，UI 统一走独立包。
+const Set<String> _deprecatedUiLibraries = {
+  'package:flutter/material.dart',
+  'package:flutter/cupertino.dart',
+};
+
 void main() {
   final files = _libFiles();
 
@@ -166,6 +172,31 @@ void main() {
     );
   });
 
+  test('不再 import 已弃用的内置 Material / Cupertino 库', () {
+    final offenders = <String>[];
+    for (final path in _dartFiles(const [
+      'lib',
+      'test',
+      'integration_test',
+      'tool',
+    ])) {
+      for (final ref in _importsOf(path)) {
+        if (_deprecatedUiLibraries.contains(ref)) {
+          offenders.add('$path -> $ref');
+        }
+      }
+    }
+
+    expect(
+      offenders,
+      isEmpty,
+      reason:
+          'package:flutter/material.dart 与 package:flutter/cupertino.dart 已弃用；'
+          '基础件用 package:material_ui/material_ui.dart，Cupertino 组件用 '
+          'package:cupertino_ui/cupertino_ui.dart：\n${offenders.join('\n')}',
+    );
+  });
+
   test('lib/utils/** 保持纯工具（白名单为空，只减不增）', () {
     final offenders = <String>[];
     for (final path in files.where((path) => path.startsWith('lib/utils/'))) {
@@ -206,16 +237,22 @@ bool _violatesUtilsPurity(String path, String ref) {
       _utilsForbiddenPackagePrefixes.any(ref.startsWith);
 }
 
-List<String> _libFiles() {
-  final dir = Directory('lib');
-  if (!dir.existsSync()) return const [];
-  return dir
-      .listSync(recursive: true)
-      .whereType<File>()
-      .map((file) => _normalize(file.path))
-      .where((path) => path.endsWith('.dart'))
-      .toList()
-    ..sort();
+List<String> _libFiles() => _dartFiles(const ['lib']);
+
+List<String> _dartFiles(Iterable<String> roots) {
+  final files = <String>[];
+  for (final root in roots) {
+    final dir = Directory(root);
+    if (!dir.existsSync()) continue;
+    files.addAll(
+      dir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .map((file) => _normalize(file.path))
+          .where((path) => path.endsWith('.dart')),
+    );
+  }
+  return files..sort();
 }
 
 final RegExp _importPattern = RegExp(

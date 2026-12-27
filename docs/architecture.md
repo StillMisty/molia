@@ -70,7 +70,9 @@
 6. 模块布局与体积由 `test/architecture/module_layout_test.dart` 强制（ADR-0034）：
    模型只在 `lib/domain/models/`、服务在 `lib/services/`，`lib/utils/**` 不反向
    依赖 UI / 状态 / 数据层，`lib/**` 单文件 ≤800 行，`pages/widgets` 禁止
-   import `lib/data/**`（白名单已清空，新增违规必须修复）；现存超限文件仍在
+   import `lib/data/**`（白名单已清空，新增违规必须修复）；已弃用的
+   `package:flutter/material.dart` / `package:flutter/cupertino.dart` 不得在
+   `lib/**` / `test/**` / `integration_test/**` / `tool/**` 复活；现存超限文件仍在
    体积白名单登记，只减不增；
 7. 原生互操作边界由 `test/architecture/native_interop_test.dart` 强制（ADR-0038）：
    生成绑定与薄适配器只在 `lib/platform/**`；`domain` / `providers` / `pages` /
@@ -2111,8 +2113,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   也不叠播放音柱。队列的「正在播放」小节保留既有高亮，当前曲目同样在
   标题左侧显示音柱。
 - 组件：UI 全面使用 `M3E*`；基础件（Scaffold/Text/Icon/Theme 等）来自 `material_ui`
-  （M3E 必需依赖，不要试图移除）；禁止 import `package:flutter/material.dart`，
-  组件 import 用 `package:material_3_expressive/material_3_expressive.dart`。
+  （M3E 必需依赖，不要试图移除）；禁止 import `package:flutter/material.dart` /
+  `package:flutter/cupertino.dart`（`module_layout_test.dart` 扫描强制），组件 import
+  用 `package:material_3_expressive/material_3_expressive.dart`。
 - **共享基础件**（新页面优先复用；旧页面按迁移推进，现有组件继续可用）：
   `lib/theme/app_spacing.dart`（纯 4/8/12/16/24/32 间距 token 与 `EdgeInsets`
   构造助手，不依赖 widgets）；`lib/widgets/app_page_padding.dart`（`appPagePadding` /
