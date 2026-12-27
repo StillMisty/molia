@@ -145,6 +145,11 @@ class ThemeProvider extends _$ThemeProvider {
   /// （即使当前未跟随封面，也保留以便桌面歌词 / 海报按需解析）。
   Color? _artworkSeed;
 
+  /// 封面取色方案缓存（seed / 亮度不变时复用同一实例）。
+  Color? _artworkSchemeCacheSeed;
+  Brightness? _artworkSchemeCacheBrightness;
+  ColorScheme? _artworkSchemeCache;
+
   late final SettingsAccess _settings;
   late final DeviceSettings _deviceSettings;
   Future<void> _preferencesReady = Future.value();
@@ -193,7 +198,24 @@ class ThemeProvider extends _$ThemeProvider {
   ColorScheme? get _artworkColorScheme {
     final seed = _artworkSeed;
     if (seed == null) return null;
-    return buildColorScheme(seed, _colorScheme.brightness);
+    final brightness = _colorScheme.brightness;
+    final cached = _artworkSchemeCache;
+    if (cached != null &&
+        _artworkSchemeCacheBrightness == brightness &&
+        _artworkSchemeCacheSeed?.toARGB32() == seed.toARGB32()) {
+      return cached;
+    }
+    final scheme = buildColorScheme(seed, brightness);
+    _artworkSchemeCacheSeed = seed;
+    _artworkSchemeCacheBrightness = brightness;
+    _artworkSchemeCache = scheme;
+    return scheme;
+  }
+
+  void _invalidateArtworkSchemeCache() {
+    _artworkSchemeCacheSeed = null;
+    _artworkSchemeCacheBrightness = null;
+    _artworkSchemeCache = null;
   }
 
   void _emit() {
@@ -304,6 +326,7 @@ class ThemeProvider extends _$ThemeProvider {
   void applyArtworkSeed(Color seed) {
     if (_artworkSeed?.toARGB32() == seed.toARGB32()) return;
     _artworkSeed = seed;
+    _invalidateArtworkSchemeCache();
     _applyColorScheme(
       _schemeForBrightness(_colorScheme.brightness),
       forceNotify: true,
@@ -314,6 +337,7 @@ class ThemeProvider extends _$ThemeProvider {
   void clearArtworkSeed() {
     if (_artworkSeed == null) return;
     _artworkSeed = null;
+    _invalidateArtworkSchemeCache();
     _applyColorScheme(
       _schemeForBrightness(_colorScheme.brightness),
       forceNotify: true,

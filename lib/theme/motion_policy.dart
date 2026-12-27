@@ -8,11 +8,11 @@ import 'package:material_ui/material_ui.dart';
 /// （透明度 / 颜色等）没有 spatial 弹簧可依赖，统一在这里判一次，避免
 /// 每个组件各写一遍 `MediaQuery.maybeOf` 后出现漏判（开着减弱动效仍有
 /// 半秒淡入）。
-bool reduceMotionOf(BuildContext context) {
-  final mediaQuery = MediaQuery.maybeOf(context);
-  if (mediaQuery == null) return false;
-  return mediaQuery.disableAnimations || mediaQuery.reduceMotion;
-}
+///
+/// 只订阅这两个分面：窗口尺寸 / 键盘 inset 等变化不应让调用组件重建。
+bool reduceMotionOf(BuildContext context) =>
+    (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+    (MediaQuery.maybeReduceMotionOf(context) ?? false);
 
 /// effects 动画的实际时长：减弱动效时归零（`Duration.zero` 即硬切）。
 ///

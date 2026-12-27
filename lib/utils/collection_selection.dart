@@ -68,13 +68,17 @@ class CollectionSelection implements SnapshotSource<CollectionSelectionState> {
   /// 某一行是否选中（行渲染热路径，直接读内部集合）。
   bool isSelected(String key) => _selected.contains(key);
 
+  /// 无选中行且无锚点：可见行同步可整体跳过，不必物化全量 key。
+  bool get isIdle => _selected.isEmpty && _anchor == null;
+
   /// 全选三态：可见行全选 true / 可见行都没选 false / 部分选中 null。
   ///
   /// 只统计 [visibleKeys] 内的选择：选择集里残留的不可见行不参与表头
   /// 三态（[retainKeys] 正常会在视图落定时清掉它们，这里再做一层防御）。
   bool? allSelectedFor(Iterable<String> visibleKeys) {
+    if (_selected.isEmpty) return false;
     final keys = visibleKeys.toSet();
-    if (keys.isEmpty || _selected.isEmpty) return false;
+    if (keys.isEmpty) return false;
     final selectedVisible = _selected.where(keys.contains).length;
     if (selectedVisible >= keys.length) return true;
     return selectedVisible == 0 ? false : null;
@@ -164,22 +168,30 @@ class CollectionSelection implements SnapshotSource<CollectionSelectionState> {
   List<T> selectedFrom<T>(
     List<T> rows, {
     required String Function(T row) keyOf,
-  }) => [
-    for (final row in rows)
-      if (_selected.contains(keyOf(row))) row,
-  ];
+  }) {
+    if (_selected.isEmpty) return <T>[];
+    return [
+      for (final row in rows)
+        if (_selected.contains(keyOf(row))) row,
+    ];
+  }
 
   /// 视图落定时同步可见行集合：丢弃已不存在行的选择，锚点失效。
   ///
   /// 静默执行（不通知）：只在宿主的 build 期同步视图时调用，宿主本帧已按
   /// 新值构建；这里通知会在 build 中触发监听者的 setState。
   void retainKeys(Iterable<String> visibleKeys) {
+    final anchor = _anchor;
+    if (_selected.isEmpty) {
+      if (anchor == null) return;
+      if (!visibleKeys.contains(anchor)) _anchor = null;
+      return;
+    }
     final keys = visibleKeys.toSet();
     final kept = {
       for (final key in _selected)
         if (keys.contains(key)) key,
     };
-    final anchor = _anchor;
     final anchorGone = anchor != null && !keys.contains(anchor);
     if (kept.length == _selected.length && !anchorGone) return;
     _selected

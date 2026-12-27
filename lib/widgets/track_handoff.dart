@@ -86,8 +86,9 @@ final class TrackHandoff {
     String? fallbackContextName,
   }) async {
     if (tracks.isEmpty) return;
-    // 先快照：洗牌前要等一次模式写入，期间分页列表可能已被替换。
-    final queue = List<Track>.of(tracks);
+    // 洗牌前要等一次模式写入，期间分页列表可能已被替换；非洗牌路径在
+    // 任何 await 之前同步交给 provider，provider 自己会取快照，无需再复制。
+    final queue = shuffle ? List<Track>.of(tracks) : tracks;
     // 非 widget 编排层：调用处仍是页面 context，从最近的 ProviderScope 读依赖。
     final playback = ProviderScope.containerOf(
       context,

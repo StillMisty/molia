@@ -102,6 +102,21 @@ abstract interface class SyncJournalAppender {
   Future<List<int>> appendAll(Iterable<SyncJournalChange> changes);
 }
 
+/// 已预编码载荷的日志变更：大载荷（如整份播放会话）在主 isolate 之外完成
+/// `jsonEncode` 后由此写入，避免日志追加在 UI isolate 上卡顿。
+typedef SyncJournalEncodedChange = ({
+  SyncCategory category,
+  SyncRecord record,
+  String? dataJson,
+});
+
+/// 可选能力：调用方已把 `record.data` 编码为 JSON 文本。
+abstract interface class SyncJournalEncodedAppender {
+  Future<List<int>> appendAllEncoded(
+    Iterable<SyncJournalEncodedChange> changes,
+  );
+}
+
 /// 增量日志窗口的观测值（硬上限判定与诊断用）。
 class SyncJournalStats {
   const SyncJournalStats({
@@ -127,7 +142,11 @@ class SyncJournalStats {
   final int oldestAt;
 }
 
-class SyncJournalRepository implements SyncJournalStore, SyncJournalAppender {
+class SyncJournalRepository
+    implements
+        SyncJournalStore,
+        SyncJournalAppender,
+        SyncJournalEncodedAppender {
   SyncJournalRepository({
     required this._databaseProvider,
     this.limits = const SyncJournalLimits(),
@@ -150,9 +169,34 @@ class SyncJournalRepository implements SyncJournalStore, SyncJournalAppender {
   Future<List<int>> append(
     DatabaseConnectionUser executor,
     Iterable<SyncJournalChange> changes,
-  ) async {
+  ) {
     final list = changes.toList();
-    if (list.isEmpty) return const [];
+    if (list.isEmpty) return Future.value(const []);
+    return _appendEncoded(executor, [
+      for (final change in list)
+        (
+          category: change.category,
+          record: change.record,
+          dataJson: change.record.data == null
+              ? null
+              : jsonEncode(change.record.data),
+        ),
+    ]);
+  }
+
+  @override
+  Future<List<int>> appendAllEncoded(
+    Iterable<SyncJournalEncodedChange> changes,
+  ) {
+    final list = changes.toList();
+    if (list.isEmpty) return Future.value(const []);
+    return _db.transaction(() => _appendEncoded(_db, list));
+  }
+
+  Future<List<int>> _appendEncoded(
+    DatabaseConnectionUser executor,
+    List<SyncJournalEncodedChange> list,
+  ) async {
     final db = _db;
     final head = await _headSeq(executor);
     final at = _clock();
@@ -171,7 +215,7 @@ class SyncJournalRepository implements SyncJournalStore, SyncJournalAppender {
             versionCounter: Value(record.version.counter),
             deviceId: Value(record.version.deviceId),
             deleted: Value(record.deleted),
-            data: Value(record.data == null ? null : jsonEncode(record.data)),
+            data: Value(change.dataJson),
             at: at,
           ),
         );

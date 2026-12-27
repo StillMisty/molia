@@ -13,41 +13,41 @@ import 'package:drift/drift.dart';
 import 'package:logging/logging.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite3;
 
-import '../domain/ports/playback_session_sync.dart';
 import 'molia_database.dart';
+import 'playback_session_codec.dart';
 
 /// 会话单行表固定主键。
 const int playbackSessionRowId = 1;
 
-/// 启动预取的会话快照（短命 isolate 读取，主 isolate 不做同步 SQLite I/O）。
-Future<List<Object?>>? _startupRawPrefetch;
+/// 启动预取的会话快照（短命 isolate 读取 + 解码，主 isolate 不做同步 SQLite
+/// I/O 或整份 JSON 解析）。
+Future<DecodedPlaybackSessionSnapshot>? _startupDecodedPrefetch;
 
 /// 在启动最早期调用：后台预取播放会话（Android 生产）与首帧前的偏好 / 栈
 /// 装配并行，不阻塞 UI isolate；未建库或无需快读时很快返回。
 void startPlaybackSessionStartupPrefetch() {
-  _startupRawPrefetch ??= _loadStartupRawSnapshot();
+  _startupDecodedPrefetch ??= _loadStartupDecodedSnapshot();
 }
 
-Future<List<Object?>> _loadStartupRawSnapshot() async {
+Future<DecodedPlaybackSessionSnapshot> _loadStartupDecodedSnapshot() async {
   if (!Platform.isAndroid) {
-    return const <Object?>[false, null, 0, null, null, 0];
+    return (handled: false, raw: null, queueHash: null, error: null);
   }
   try {
     final file = await MoliaDatabase.databaseFile();
     if (!await file.exists()) {
-      return const <Object?>[true, null, 0, null, null, 0];
+      return (handled: true, raw: null, queueHash: null, error: null);
     }
     final path = file.path;
-    return await Isolate.run(() => _readStartupRawFile(path));
+    return await Isolate.run(() => _readStartupDecodedFile(path));
   } catch (_) {
-    return const <Object?>[false, null, 0, null, null, 0];
+    return (handled: false, raw: null, queueHash: null, error: null);
   }
 }
 
-/// 在短命 isolate 中直接打开主库文件读取会话两表；不触发 Drift 连接 /
-/// schema 迁移。返回 `[handled, payloadJson, updatedAt, cursorIndex,
-/// positionMs, savedAt]`。
-List<Object?> _readStartupRawFile(String path) {
+/// 在短命 isolate 中直接打开主库文件读取会话两表并完成整份 JSON 解码 /
+/// cursor 合并 / 队列哈希；不触发 Drift 连接 / schema 迁移。
+DecodedPlaybackSessionSnapshot _readStartupDecodedFile(String path) {
   sqlite3.Database? connection;
   try {
     connection = sqlite3.sqlite3.open(path, mode: sqlite3.OpenMode.readWrite);
@@ -58,36 +58,33 @@ List<Object?> _readStartupRawFile(String path) {
       [playbackSessionRowId],
     );
     if (payloadRows.isEmpty) {
-      return const <Object?>[true, null, 0, null, null, 0];
+      return (handled: true, raw: null, queueHash: null, error: null);
     }
     final payloadRow = payloadRows.first;
     final json = payloadRow['json'];
     final updatedAt = (payloadRow['updatedAt'] as num?)?.toInt() ?? 0;
     if (json is! String || json.isEmpty) {
-      return <Object?>[true, null, updatedAt, null, null, 0];
+      return (handled: true, raw: null, queueHash: null, error: null);
     }
     final cursorRows = connection.select(
       'SELECT cursorIndex, positionMs, savedAt FROM playback_session_cursors '
       'WHERE id = ? LIMIT 1',
       [playbackSessionRowId],
     );
-    if (cursorRows.isEmpty) {
-      return <Object?>[true, json, updatedAt, null, null, 0];
-    }
-    final cursor = cursorRows.first;
-    return <Object?>[
+    final cursor = cursorRows.isEmpty ? null : cursorRows.first;
+    return decodePlaybackSessionSnapshot([
       true,
       json,
       updatedAt,
-      (cursor['cursorIndex'] as num?)?.toInt() ?? 0,
-      (cursor['positionMs'] as num?)?.toInt() ?? 0,
-      (cursor['savedAt'] as num?)?.toInt() ?? 0,
-    ];
+      cursor == null ? null : (cursor['cursorIndex'] as num?)?.toInt(),
+      cursor == null ? null : (cursor['positionMs'] as num?)?.toInt(),
+      cursor == null ? 0 : (cursor['savedAt'] as num?)?.toInt() ?? 0,
+    ]);
   } on sqlite3.SqliteException {
     // 旧 schema（没有会话表）等：回退 Drift 正常打开 / 迁移路径。
-    return const <Object?>[false, null, 0, null, null, 0];
+    return (handled: false, raw: null, queueHash: null, error: null);
   } catch (_) {
-    return const <Object?>[false, null, 0, null, null, 0];
+    return (handled: false, raw: null, queueHash: null, error: null);
   } finally {
     connection?.close();
   }
@@ -100,35 +97,10 @@ List<Object?> _readStartupRawFile(String path) {
   List<Object?> snapshot, {
   void Function(String message)? onCorruptPayload,
 }) {
-  if (snapshot.isEmpty || snapshot[0] != true) {
-    return (handled: false, raw: null);
-  }
-  final jsonText = snapshot[1];
-  if (jsonText is! String || jsonText.isEmpty) {
-    return (handled: true, raw: null);
-  }
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(jsonText);
-  } catch (e) {
-    onCorruptPayload?.call('播放会话 payload 损坏，按无会话处理：$e');
-    return (handled: true, raw: null);
-  }
-  if (decoded is! Map) return (handled: true, raw: null);
-  final map = decoded.cast<String, dynamic>();
-  final cursorIndex = snapshot[3] as num?;
-  if (cursorIndex != null) {
-    final updatedAt = (snapshot[2] as num?)?.toInt() ?? 0;
-    final contentSavedAt =
-        (map[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? updatedAt;
-    final savedAt = (snapshot[5] as num?)?.toInt() ?? 0;
-    if (savedAt >= contentSavedAt) {
-      map['index'] = cursorIndex.toInt();
-      map['positionMs'] = (snapshot[4] as num?)?.toInt() ?? 0;
-      map[kPlaybackSessionSavedAtKey] = savedAt;
-    }
-  }
-  return (handled: true, raw: map);
+  final decoded = decodePlaybackSessionSnapshot(snapshot);
+  final error = decoded.error;
+  if (error != null) onCorruptPayload?.call(error);
+  return (handled: decoded.handled, raw: decoded.raw);
 }
 
 /// 播放会话原始读写（`PlaybackSessionStore` 的唯一持久化后端）。
@@ -152,56 +124,71 @@ class PlaybackSessionRepository {
   /// 首帧前的启动快读：直接查询会话两表（后台预取，不在主 isolate 做同步
   /// SQLite I/O，也不经过 Drift 后台连接 / 迁移握手）。返回 [handled] = false
   /// 表示旧 schema、锁冲突等无法快读，调用方回退正常 Drift 连接。
-  ({bool handled, Map<String, dynamic>? raw}) _unhandledStartup() =>
-      (handled: false, raw: null);
+  DecodedPlaybackSessionSnapshot _unhandledStartup() =>
+      (handled: false, raw: null, queueHash: null, error: null);
 
-  Future<({bool handled, Map<String, dynamic>? raw})> loadStartupRaw() async {
+  Future<DecodedPlaybackSessionSnapshot> loadStartupDecoded() async {
     if (!_fastStartupReadAllowed || !Platform.isAndroid) {
       return _unhandledStartup();
     }
-    final snapshot = await (_startupRawPrefetch ??= _loadStartupRawSnapshot());
-    return mergeStartupSessionSnapshot(
-      snapshot,
-      onCorruptPayload: (message) => _logger.warning(message),
-    );
+    final snapshot = await (_startupDecodedPrefetch ??=
+        _loadStartupDecodedSnapshot());
+    final error = snapshot.error;
+    if (error != null) _logger.warning(error);
+    return snapshot;
+  }
+
+  Future<({bool handled, Map<String, dynamic>? raw})> loadStartupRaw() async {
+    final decoded = await loadStartupDecoded();
+    return (handled: decoded.handled, raw: decoded.raw);
+  }
+
+  /// 读取 payload + cursor 合并后的原始 JSON 与队列哈希；没有 payload 返回
+  /// null。整份 `jsonDecode` / cursor 合并 / 哈希都在后台 isolate 完成。
+  Future<({Map<String, dynamic>? raw, String? queueHash})> loadDecoded({
+    bool startup = false,
+  }) async {
+    if (startup) {
+      final fast = await loadStartupDecoded();
+      if (fast.handled) return (raw: fast.raw, queueHash: fast.queueHash);
+    }
+    final snapshot = await _readSessionSnapshot();
+    if (snapshot == null) return (raw: null, queueHash: null);
+    final decoded = await decodePlaybackSessionSnapshotInIsolate(snapshot);
+    final error = decoded.error;
+    if (error != null) _logger.warning(error);
+    return (raw: decoded.raw, queueHash: decoded.queueHash);
+  }
+
+  /// payload / cursor 必须读同一快照：写者可能正好在两次 select 之间提交
+  /// 「新 payload + 新 cursor」，分开读会把旧游标套到新队列上。
+  Future<List<Object?>?> _readSessionSnapshot() {
+    return _db.transaction(() async {
+      final payloadRow = await (_db.select(
+        _db.playbackSessionPayloads,
+      )..where((row) => row.id.equals(playbackSessionRowId))).getSingleOrNull();
+      if (payloadRow == null || payloadRow.json.isEmpty) return null;
+      final cursor = await (_db.select(
+        _db.playbackSessionCursors,
+      )..where((row) => row.id.equals(playbackSessionRowId))).getSingleOrNull();
+      return <Object?>[
+        true,
+        payloadRow.json,
+        payloadRow.updatedAt,
+        cursor?.cursorIndex,
+        cursor?.positionMs,
+        cursor?.savedAt ?? 0,
+      ];
+    });
   }
 
   /// 读取 payload + cursor 合并后的原始 JSON；没有 payload 返回 null。
   ///
   /// 游标 `savedAt` 不早于 payload 内容时间才覆盖下标 / 进度 / savedAt：
   /// 远端或数据注入整份改写 payload 后，旧游标不属于这份队列，必须忽略。
-  Future<Map<String, dynamic>?> loadRaw() {
-    // payload / cursor 必须读同一快照：写者可能正好在两次 select 之间提交
-    // 「新 payload + 新 cursor」，分开读会把旧游标套到新队列上。
-    return _db.transaction(() async {
-      final payloadRow = await (_db.select(
-        _db.playbackSessionPayloads,
-      )..where((row) => row.id.equals(playbackSessionRowId))).getSingleOrNull();
-      if (payloadRow == null || payloadRow.json.isEmpty) return null;
-
-      final Object? decoded;
-      try {
-        decoded = jsonDecode(payloadRow.json);
-      } catch (e) {
-        _logger.warning('播放会话 payload 损坏，按无会话处理：$e');
-        return null;
-      }
-      if (decoded is! Map) return null;
-      final map = decoded.cast<String, dynamic>();
-
-      final cursor = await (_db.select(
-        _db.playbackSessionCursors,
-      )..where((row) => row.id.equals(playbackSessionRowId))).getSingleOrNull();
-      if (cursor == null) return map;
-      final contentSavedAt =
-          (map[kPlaybackSessionSavedAtKey] as num?)?.toInt() ??
-          payloadRow.updatedAt;
-      if (cursor.savedAt < contentSavedAt) return map;
-      map['index'] = cursor.cursorIndex;
-      map['positionMs'] = cursor.positionMs;
-      map[kPlaybackSessionSavedAtKey] = cursor.savedAt;
-      return map;
-    });
+  Future<Map<String, dynamic>?> loadRaw() async {
+    final decoded = await loadDecoded();
+    return decoded.raw;
   }
 
   /// 写整份 payload（单行 upsert）；队列 / 模式 / 上下文变化时才调用。
@@ -209,12 +196,17 @@ class PlaybackSessionRepository {
     Map<String, dynamic> payload, {
     required int savedAt,
   }) async {
+    await savePayloadJson(jsonEncode(payload), savedAt: savedAt);
+  }
+
+  /// 写入已编码的 payload JSON（编码在调用方后台 isolate 完成）。
+  Future<void> savePayloadJson(String json, {required int savedAt}) async {
     await _db
         .into(_db.playbackSessionPayloads)
         .insert(
           PlaybackSessionPayloadsCompanion.insert(
             id: const Value(playbackSessionRowId),
-            json: jsonEncode(payload),
+            json: json,
             updatedAt: savedAt,
           ),
           mode: InsertMode.insertOrReplace,
@@ -251,6 +243,23 @@ class PlaybackSessionRepository {
       await savePayload(payload, savedAt: savedAt);
       await saveCursor(index: index, positionMs: positionMs, savedAt: savedAt);
     });
+  }
+
+  /// payload JSON 已（或在后台）编码时的事务写入：等待编码完成后再落
+  /// payload + cursor；编码失败（null）返回 false 且不写任何行。
+  Future<bool> saveAllEncoded({
+    required Future<String?> payloadJson,
+    required int savedAt,
+    required int index,
+    required int positionMs,
+  }) async {
+    final json = await payloadJson;
+    if (json == null) return false;
+    await _db.transaction(() async {
+      await savePayloadJson(json, savedAt: savedAt);
+      await saveCursor(index: index, positionMs: positionMs, savedAt: savedAt);
+    });
+    return true;
   }
 
   /// 只更新已有游标的进度；没有游标时为空操作（不凭空造一条无下标记录）。

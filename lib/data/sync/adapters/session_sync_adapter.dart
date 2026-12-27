@@ -1,10 +1,6 @@
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart';
-
 import '../../../domain/models/device_sync.dart';
-import '../../../domain/models/download.dart' show kLocalSourceKey;
 import '../../../domain/ports/playback_session_sync.dart';
+import '../../playback_session_codec.dart';
 import '../sync_adapter.dart';
 import '../sync_book.dart';
 import '../sync_journal.dart';
@@ -27,13 +23,16 @@ const int _sessionCursorVersion = 1;
 /// - **游标增量**：队列内容未变时只追加「下标 / 进度 / 模式 / 上下文」，
 ///   不重复写含每首 raw payload 的整份 JSON（大队列下 MB 级）；
 ///   本地整份记录仍由首次同步、队列变化与全量快照负责。
+/// - **未启用同步时不落到日志**：写入回调在传输或会话类别关闭时直接返回，
+///   只把整份底稿标记作废，下次启用后的下一轮走整份收集。
 class SessionSyncAdapter implements SyncAdapter {
   SessionSyncAdapter({
     required this._port,
     required this._state,
     this._journal,
     this._onChanged,
-  });
+    bool Function()? enabled,
+  }) : _enabled = enabled ?? (() => true);
 
   /// 会话读写端口（生产 = `PlaybackSessionCoordinator`，保证远端写入与本地
   /// 保存共用同一个 store 写队列；测试也可直接注入 store）。
@@ -43,6 +42,10 @@ class SessionSyncAdapter implements SyncAdapter {
   /// 增量日志（可选）：`savedAt` 变化（会话内容变化）时追加；首次登记
   /// 不算变更（初始视图由全量快照覆盖）。
   final SyncJournalAppender? _journal;
+
+  /// 同步传输与会话类别是否启用（生产由同步状态提供）；关闭时本地保存
+  /// 不做整份读取 / 哈希 / 编码。
+  final bool Function() _enabled;
   final Future<void> Function()? _onChanged;
 
   /// 写入点即时追加的合并窗口（见 [noteLocalSave]）。
@@ -68,7 +71,9 @@ class SessionSyncAdapter implements SyncAdapter {
   }) async {
     final loaded = await _port.loadRaw();
     // 本地下载曲目不同步：文件是设备本机的持久副本，其它设备无法播放。
-    final raw = loaded == null ? null : _withoutLocalTracks(loaded);
+    final raw = loaded == null
+        ? null
+        : withoutLocalPlaybackSessionTracks(loaded);
     if (loaded != null && raw == null) {
       // 会话里全是本地曲目：没有可同步内容，也不回传删除。
       _lastFullQueueHash = null;
@@ -91,7 +96,7 @@ class SessionSyncAdapter implements SyncAdapter {
     if (savedAt <= 0) return const {};
     final hash = '$savedAt';
     final changed = stamp == null || stamp.hash != hash;
-    final queueHash = _queueHashOf(raw);
+    final queueHash = await playbackSessionQueueHashInIsolate(raw);
     // 什么时候必须外发整份队列（而不是游标增量）：
     // - fresh：anti-entropy / 全量快照 / 备份 / 新对端引导，只有游标没有
     //   tracks 等于什么都没给；
@@ -115,16 +120,15 @@ class SessionSyncAdapter implements SyncAdapter {
       // 登记必须在追加成功后才写：追加失败时保留旧登记，下一轮重新检测。
       final journal = _journal;
       if (!fresh && journal != null && stamp != null) {
-        await journal.appendAll([
-          (
-            category: SyncCategory.session,
-            record: SyncRecord(
-              key: SyncRecordKeys.sessionKey,
-              version: effective.version,
-              data: data,
-            ),
+        await _appendJournalRecord(
+          journal,
+          SyncRecord(
+            key: SyncRecordKeys.sessionKey,
+            version: effective.version,
+            data: data,
           ),
-        ]);
+          full: full,
+        );
       }
       // 追加成功（或首次登记无需追加）后才记住整份底稿；失败时保持旧值，
       // 下一轮仍会退回整份而不是发一个对端无法适用的游标。
@@ -152,13 +156,28 @@ class SessionSyncAdapter implements SyncAdapter {
   /// 类别），每次保存都追加会把日志硬上限撑爆；窗口外的变更由下一轮统一登记
   /// （哈希检测），两者互为兜底。同队列的保存只追加游标增量，不重写整份队列。
   Future<void> noteLocalSave() async {
+    if (!_enabled()) {
+      // 关闭期间不读整份会话；下次启用后的收集必须重新发整份底稿。
+      _lastFullQueueHash = null;
+      return;
+    }
     final now = _state.nowMs();
     if (_lastImmediateAppendAt > 0 &&
         now - _lastImmediateAppendAt < immediateWindowMs) {
       return;
     }
+    final port = _port;
+    final snapshot = port is PlaybackSessionSaveSnapshotSource
+        ? (port as PlaybackSessionSaveSnapshotSource).lastSaveSnapshot
+        : null;
+    if (snapshot != null) {
+      await _noteLocalSnapshot(snapshot, now: now);
+      return;
+    }
     final loaded = await _port.loadRaw();
-    final raw = loaded == null ? null : _withoutLocalTracks(loaded);
+    final raw = loaded == null
+        ? null
+        : withoutLocalPlaybackSessionTracks(loaded);
     if (loaded != null && raw == null) {
       _lastFullQueueHash = null;
       return;
@@ -169,12 +188,76 @@ class SessionSyncAdapter implements SyncAdapter {
       if (stamp == null) _state.setSessionStamp(const SyncStamp());
       return;
     }
+    await _noteLoadedRaw(raw, now: now);
+  }
+
+  /// 复用会话存储刚保存的轻量摘要：同队列 cursor 保存不再读取 / 解码整份
+  /// payload，也不再重算队列哈希；只有首次或队列变化才读取整份。
+  Future<void> _noteLocalSnapshot(
+    PlaybackSessionSaveSnapshot snapshot, {
+    required int now,
+  }) async {
+    if (!snapshot.hasSyncableTracks) {
+      _lastFullQueueHash = null;
+      return;
+    }
+    if (snapshot.savedAt <= 0) return;
+    final hash = '${snapshot.savedAt}';
+    var stamp = _state.sessionStamp;
+    if (stamp != null && stamp.hash == hash) return;
+    final full = _lastFullQueueHash != snapshot.queueHash;
+    Map<String, dynamic> data;
+    if (full) {
+      final loaded = await _port.loadRaw();
+      final raw = loaded == null
+          ? null
+          : withoutLocalPlaybackSessionTracks(loaded);
+      if (raw == null) {
+        _lastFullQueueHash = null;
+        return;
+      }
+      final loadedSavedAt =
+          (raw[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0;
+      if (loadedSavedAt != snapshot.savedAt) {
+        await _noteLoadedRaw(raw, now: now);
+        return;
+      }
+      stamp = _state.sessionStamp;
+      if (stamp != null && stamp.hash == hash) return;
+      data = raw;
+    } else {
+      data = _cursorDataFromSnapshot(snapshot);
+    }
+    final version = _state.stampIssuer.next();
+    final journal = _journal;
+    if (journal != null && stamp != null) {
+      // 先追加、后登记：追加失败时不写登记也不推进合并窗口，下次保存重试。
+      await _appendJournalRecord(
+        journal,
+        SyncRecord(
+          key: SyncRecordKeys.sessionKey,
+          version: version,
+          data: data,
+        ),
+        full: full,
+      );
+    }
+    if (full) _lastFullQueueHash = snapshot.queueHash;
+    _state.setSessionStamp(SyncStamp(hash: hash, version: version));
+    _lastImmediateAppendAt = now;
+  }
+
+  Future<void> _noteLoadedRaw(
+    Map<String, dynamic> raw, {
+    required int now,
+  }) async {
+    final stamp = _state.sessionStamp;
     final savedAt = (raw[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0;
     // 旧会话 / 缺 savedAt：无法排序也不该外发，等真实保存再来。
     if (savedAt <= 0) return;
     final hash = '$savedAt';
     if (stamp != null && stamp.hash == hash) return;
-    final queueHash = _queueHashOf(raw);
+    final queueHash = await playbackSessionQueueHashInIsolate(raw);
     // 没有整份底稿时第一次保存必须发整份；窗口只影响「是否立刻追加」，
     // 不影响整份 / 游标的判定。
     final full = _lastFullQueueHash != queueHash;
@@ -183,20 +266,37 @@ class SessionSyncAdapter implements SyncAdapter {
     final journal = _journal;
     if (journal != null && stamp != null) {
       // 先追加、后登记：追加失败时不写登记也不推进合并窗口，下次保存重试。
-      await journal.appendAll([
-        (
-          category: SyncCategory.session,
-          record: SyncRecord(
-            key: SyncRecordKeys.sessionKey,
-            version: version,
-            data: data,
-          ),
+      await _appendJournalRecord(
+        journal,
+        SyncRecord(
+          key: SyncRecordKeys.sessionKey,
+          version: version,
+          data: data,
         ),
-      ]);
+        full: full,
+      );
     }
     if (full) _lastFullQueueHash = queueHash;
     _state.setSessionStamp(SyncStamp(hash: hash, version: version));
     _lastImmediateAppendAt = now;
+  }
+
+  Future<void> _appendJournalRecord(
+    SyncJournalAppender journal,
+    SyncRecord record, {
+    required bool full,
+  }) async {
+    if (full && journal is SyncJournalEncodedAppender) {
+      // 整份会话 MB 级：编码放到后台 isolate，日志事务只写字符串。
+      final encoded = record.data == null
+          ? null
+          : await encodePlaybackSessionDataJsonInIsolate(record.data);
+      await (journal as SyncJournalEncodedAppender).appendAllEncoded([
+        (category: SyncCategory.session, record: record, dataJson: encoded),
+      ]);
+      return;
+    }
+    await journal.appendAll([(category: SyncCategory.session, record: record)]);
   }
 
   @override
@@ -253,10 +353,11 @@ class SessionSyncAdapter implements SyncAdapter {
       if (current == null) {
         return const SyncApplyOutcome(applied: 0, skipped: 1);
       }
-      final filtered = _withoutLocalTracks(current);
+      final filtered = withoutLocalPlaybackSessionTracks(current);
       // 本地只剩本地曲目就没有可合并的队列；队列内容与发送方不一致说明
       // 中间漏了整份记录：跳过，等 anti-entropy / 快照补。
-      if (filtered == null || _queueHashOf(filtered) != queueHash) {
+      if (filtered == null ||
+          await playbackSessionQueueHashInIsolate(filtered) != queueHash) {
         return const SyncApplyOutcome(applied: 0, skipped: 1);
       }
       await _port.applyRemote(_mergeCursor(current, data));
@@ -272,8 +373,10 @@ class SessionSyncAdapter implements SyncAdapter {
       }
       final payload = data.map((k, v) => MapEntry(k.toString(), v));
       await _port.applyRemote(payload);
-      final filtered = _withoutLocalTracks(payload);
-      _lastFullQueueHash = _queueHash(filtered?['tracks']);
+      final filtered = withoutLocalPlaybackSessionTracks(payload);
+      _lastFullQueueHash = await playbackSessionQueueHashOfTracksInIsolate(
+        filtered?['tracks'],
+      );
       _state.setSessionStamp(
         SyncStamp(hash: '$savedAt', version: record.version),
       );
@@ -281,60 +384,6 @@ class SessionSyncAdapter implements SyncAdapter {
     final changed = _onChanged;
     if (changed != null) await changed();
     return const SyncApplyOutcome(applied: 1);
-  }
-
-  /// 队列哈希：过滤掉本地下载曲目后，按身份 + 展示字段做 canonical 编码。
-  ///
-  /// 为什么不直接 `jsonEncode(track)`：JSON map 的键序取决于来源（本地
-  /// store / 远端记录 / 旧版本），同一队列在发送端与接收端可能得到不同字节。
-  /// 这里只取 `sourceKey` / `id` / `title` / `artists`：前两者是曲目身份，
-  /// 后两者用于发现同 id 的元数据变化；不取 `payload` / `qualities`——直链
-  /// 和逐曲元数据会在取链时刷新，纳入哈希会让每次刷新都退化成整份队列重发。
-  /// 字段用长度前缀编码，避免标题里的分隔符造成拼接歧义。
-  static String _queueHashOf(Map<String, dynamic> raw) {
-    final filtered = _withoutLocalTracks(raw);
-    return _queueHash(filtered?['tracks']);
-  }
-
-  static String _queueHash(Object? tracks) {
-    final canonical = StringBuffer();
-    if (tracks is! List) {
-      canonical.write('no-tracks');
-    } else {
-      canonical
-        ..write('tracks:')
-        ..write(tracks.length)
-        ..write(';');
-      for (final track in tracks) {
-        final map = track is Map ? track : const <Object?, Object?>{};
-        _writeHashField(canonical, map['sourceKey']);
-        _writeHashField(canonical, map['id']);
-        _writeHashField(canonical, map['title']);
-        final artists = map['artists'];
-        final names = <String>[
-          if (artists is List)
-            for (final artist in artists)
-              if (artist is Map && artist['name'] is String)
-                artist['name'] as String,
-        ];
-        canonical
-          ..write(names.length)
-          ..write(';');
-        for (final name in names) {
-          _writeHashField(canonical, name);
-        }
-      }
-    }
-    return sha256.convert(utf8.encode(canonical.toString())).toString();
-  }
-
-  static void _writeHashField(StringBuffer out, Object? value) {
-    final text = value is String ? value : '';
-    out
-      ..write(text.length)
-      ..write(':')
-      ..write(text)
-      ..write(';');
   }
 
   /// 游标增量载荷：不含 tracks，只带对端合并所需的队列指纹与游标字段。
@@ -351,6 +400,19 @@ class SessionSyncAdapter implements SyncAdapter {
     'positionMs': (raw['positionMs'] as num?)?.toInt() ?? 0,
     'mode': raw['mode'],
     'context': raw['context'],
+  };
+
+  static Map<String, Object?> _cursorDataFromSnapshot(
+    PlaybackSessionSaveSnapshot snapshot,
+  ) => {
+    'kind': _sessionCursorKind,
+    'v': _sessionCursorVersion,
+    'queueHash': snapshot.queueHash,
+    kPlaybackSessionSavedAtKey: snapshot.savedAt,
+    'index': snapshot.index,
+    'positionMs': snapshot.positionMs,
+    'mode': snapshot.mode,
+    'context': snapshot.context,
   };
 
   /// 把游标增量合并进本地原始会话：tracks（含本地曲目）保持不动。
@@ -380,7 +442,7 @@ class SessionSyncAdapter implements SyncAdapter {
   static int _localIndexForFiltered(List<Object?> tracks, int filteredIndex) {
     final positions = <int>[
       for (var i = 0; i < tracks.length; i++)
-        if (!_isLocalTrack(tracks[i])) i,
+        if (!isLocalPlaybackSessionTrack(tracks[i])) i,
     ];
     if (positions.isEmpty) return 0;
     final index = filteredIndex < 0
@@ -389,34 +451,5 @@ class SessionSyncAdapter implements SyncAdapter {
               ? positions.length - 1
               : filteredIndex);
     return positions[index];
-  }
-
-  static bool _isLocalTrack(Object? track) =>
-      track is Map && track['sourceKey'] == kLocalSourceKey;
-
-  /// 过滤会话里的本地下载曲目（`sourceKey = local`），并按删除数校正下标。
-  ///
-  /// 无本地曲目时返回原 map；过滤后没有剩余曲目时返回 null（无可同步会话）。
-  static Map<String, dynamic>? _withoutLocalTracks(Map<String, dynamic> raw) {
-    final tracks = raw['tracks'];
-    if (tracks is! List) return raw;
-    final index = (raw['index'] as num?)?.toInt() ?? 0;
-    final kept = <Object?>[];
-    var removedBeforeIndex = 0;
-    for (var i = 0; i < tracks.length; i++) {
-      final track = tracks[i];
-      if (_isLocalTrack(track)) {
-        if (i < index) removedBeforeIndex++;
-        continue;
-      }
-      kept.add(track);
-    }
-    if (kept.length == tracks.length) return raw;
-    if (kept.isEmpty) return null;
-    return {
-      ...raw,
-      'tracks': kept,
-      'index': (index - removedBeforeIndex).clamp(0, kept.length - 1),
-    };
   }
 }

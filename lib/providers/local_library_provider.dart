@@ -134,7 +134,7 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
     if (_mostPlayedMetric == metric) return;
     _mostPlayedMetric = metric;
     state = state.copyWith(mostPlayedMetric: metric);
-    _rowsDirty = true;
+    _smartDirtyDeps |= _SmartListDeps.metric;
     unawaited(refresh());
   }
 
@@ -155,6 +155,16 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
   /// 下次 refresh 必须整库重读（批量 / 换源 / 同步 / 导入 / 下载变化）。
   bool _browseNeedsFullReload = true;
 
+  /// 智能列表按依赖失效：历史变化只重建 recentlyPlayed / neverPlayed，
+  /// 不为了这一次写入把 neverPlayed 的全库行对象重新分配一遍。
+  int _smartDirtyDeps = _SmartListDeps.all;
+
+  /// 首次发布前没有可复用的列表，必须全量构建。
+  bool _smartRowsPublished = false;
+
+  /// 诊断 / 测试用：各智能列表真正重建的次数（复用旧列表不计）。
+  final Map<String, int> _smartBuildCounts = {};
+
   List<PlayStatTrackEntry> _stats = const [];
   List<PlayStatTrackEntry> _statsByTime = const [];
   Set<String>? _playedKeys;
@@ -166,23 +176,35 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
 
   bool _browseDirty = true;
   bool _statsDirty = true;
-  bool _rowsDirty = true;
 
   List<StreamSubscription<Object?>> _subscriptions = const [];
+
+  /// 测试用：某智能列表自本次 provider 生命周期内真正重建的次数。
+  @visibleForTesting
+  int debugSmartListBuildCount(String id) => _smartBuildCounts[id] ?? 0;
 
   /// 按失效范围标记输入并防抖重建；旧快照在完成前保持可见。
   ///
   /// [browse] 是整库浏览索引输入（收藏 + 全部列表 + 下载，需要重读
   /// `playlist_tracks`）；单曲收藏切换走缓存增量，不经过本方法。[stats] 是
-  /// 统计榜与已听曲目集合。单条播放历史只影响智能列表行，两者都可以不传。
-  void schedule({bool browse = true, bool stats = true}) {
+  /// 统计榜与已听曲目集合。单条播放历史只影响智能列表行，两者都可以不传，
+  /// 但必须通过 [smartDeps] 标明智能列表依赖的输入类别。
+  void schedule({bool browse = true, bool stats = true, int smartDeps = 0}) {
     if (_disposed || repository == null || statistics == null) return;
     if (browse) {
       _browseDirty = true;
       _browseNeedsFullReload = true;
+      smartDeps |= _SmartListDeps.browse;
     }
-    if (stats) _statsDirty = true;
-    _rowsDirty = true;
+    if (stats) {
+      _statsDirty = true;
+      smartDeps |= _SmartListDeps.stats;
+    }
+    // 默认不传标志的调用按「所有智能列表输入都可能变了」处理，不静默丢刷新。
+    if (!browse && !stats && smartDeps == 0) {
+      smartDeps = _SmartListDeps.all;
+    }
+    _smartDirtyDeps |= smartDeps;
     _armTimer();
   }
 
@@ -195,8 +217,13 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
     switch (change) {
       case LibraryHistoryChange():
         // 每一次曲目切换都会写一条历史。浏览索引与统计都不受影响，重读整库
-        // 只会把 raw 解码和两次统计榜塞进起播链路，收益为零。
-        schedule(browse: false, stats: false);
+        // 只会把 raw 解码和两次统计榜塞进起播链路，收益为零；智能列表也只
+        // 重建依赖历史的 recentlyPlayed / neverPlayed。
+        schedule(
+          browse: false,
+          stats: false,
+          smartDeps: _SmartListDeps.history,
+        );
       case LibraryImportChange():
         schedule();
       case LibraryFavoritesChange(:final toggle):
@@ -243,11 +270,12 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
     );
     // 只重建索引，不置整库重读标记。
     _browseDirty = true;
-    _rowsDirty = true;
+    _smartDirtyDeps |= _SmartListDeps.browse;
     _armTimer();
   }
 
-  void _onDownloadsChanged() => schedule(browse: true, stats: false);
+  void _onDownloadsChanged() =>
+      schedule(browse: true, stats: false, smartDeps: _SmartListDeps.downloads);
 
   /// 资料库 provider 的通知远多于真实数据变化：只有历史引用或列表 id 集合
   /// 变了才需要重新聚合（懒加载完成后的首次数据也靠这条兜底）。收藏计数
@@ -261,7 +289,11 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
     if (!playlistsChanged && !historyChanged) return;
     _seenHistory = history;
     _seenPlaylists = playlists;
-    schedule(browse: playlistsChanged, stats: false);
+    schedule(
+      browse: playlistsChanged,
+      stats: false,
+      smartDeps: historyChanged ? _SmartListDeps.history : 0,
+    );
   }
 
   static bool _playlistIdsChanged(
@@ -285,17 +317,17 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
     var needBrowse = false;
     var needBrowseFull = false;
     var needStats = false;
-    var needRows = false;
+    var needSmartDeps = 0;
     try {
       needBrowse = _browseDirty;
       needBrowseFull = _browseNeedsFullReload;
       needStats = _statsDirty;
-      needRows = _rowsDirty;
+      needSmartDeps = _smartDirtyDeps;
       // 先清标记再读：读取期间到达的变化会重新置位，下一轮不会漏。
       _browseDirty = false;
       _browseNeedsFullReload = false;
       _statsDirty = false;
-      _rowsDirty = false;
+      _smartDirtyDeps = 0;
       if (needBrowse) {
         if (needBrowseFull || _browseSource == null) {
           await _reloadBrowse();
@@ -304,14 +336,16 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
         }
       }
       if (needStats) await _reloadStats();
-      if (needRows || needBrowse || needStats) _publish();
+      if (needSmartDeps != 0 || needBrowse || needStats) {
+        _publish(smartDeps: needSmartDeps);
+      }
     } catch (e) {
       // 读取失败保留失效标记：下一次事件 / 定时器再试，不留「永久缺一块」
       // 的快照（旧快照仍继续展示）。
       _browseDirty = _browseDirty || needBrowse;
       _browseNeedsFullReload = _browseNeedsFullReload || needBrowseFull;
       _statsDirty = _statsDirty || needStats;
-      _rowsDirty = _rowsDirty || needRows;
+      _smartDirtyDeps = _smartDirtyDeps | needSmartDeps;
       debugPrint('[Molia] 曲库聚合读取失败: $e');
     } finally {
       _running = false;
@@ -393,7 +427,7 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
     }
   }
 
-  void _publish() {
+  void _publish({required int smartDeps}) {
     final index = _browseIndex;
     if (_disposed || index == null || downloads == null || library == null) {
       return;
@@ -411,14 +445,40 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
           browse: index,
           playedKeys: _playedKeys,
         );
-        // 智能列表可达数百行：行列表用零拷贝只读视图，映射本身很小则复制。
-        _smartRows = Map.unmodifiable({
-          for (final id in SmartListIds.all)
-            id: UnmodifiableListView(_rowsFor(id, sources, downloadList)),
-        });
-        _snapshot = LibraryBrowseSnapshot(index: index);
+        final previousRows = _smartRows;
+        final dirtyDeps = _smartRowsPublished ? smartDeps : _SmartListDeps.all;
+        final nextRows = <String, List<CollectionRow>>{};
+        var anyListChanged = false;
+        for (final id in SmartListIds.all) {
+          final old = previousRows[id];
+          if (old != null && (dirtyDeps & _smartDepsFor(id)) == 0) {
+            nextRows[id] = old;
+            continue;
+          }
+          final computed = _rowsFor(id, sources, downloadList);
+          if (old != null && _sameSmartRows(old, computed)) {
+            nextRows[id] = old;
+          } else {
+            nextRows[id] = UnmodifiableListView(computed);
+            anyListChanged = true;
+          }
+        }
+        final Map<String, List<CollectionRow>> nextMap =
+            !anyListChanged && previousRows.length == SmartListIds.all.length
+            ? previousRows
+            : Map<String, List<CollectionRow>>.unmodifiable(nextRows);
+        final previousSnapshot = _snapshot;
+        final nextSnapshot = identical(previousSnapshot?.index, index)
+            ? previousSnapshot!
+            : LibraryBrowseSnapshot(index: index);
+        final snapshotChanged = !identical(nextSnapshot, previousSnapshot);
+        final rowsChanged = !identical(nextMap, _smartRows);
+        _smartRows = nextMap;
+        _smartRowsPublished = true;
+        _snapshot = nextSnapshot;
         _seenHistory = library!.history;
         _seenPlaylists = library!.playlists;
+        if (!snapshotChanged && !rowsChanged) return;
         state = LocalLibraryState(
           snapshot: _snapshot,
           smartRows: _smartRows,
@@ -440,6 +500,7 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
     SmartListSources sources,
     List<DownloadedTrack> downloads,
   ) {
+    _smartBuildCounts[id] = (_smartBuildCounts[id] ?? 0) + 1;
     if (id == SmartListIds.missingFiles) {
       final missing = [
         for (final record in downloads)
@@ -461,4 +522,77 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
         ),
     ];
   }
+
+  /// 内容比较：被标脏的列表重建后若结果没变，继续沿用旧行列表引用。
+  ///
+  /// raw 不逐行比较（惰性壳可能触发解码），按引用比较即可：同一来源对象
+  /// 重建出的行共享同一个 raw Map / 惰性壳；真正换了 raw 的新来源会是新引用，
+  /// 宁可换新列表也不保留旧 payload。
+  static bool _sameSmartRows(
+    List<CollectionRow> previous,
+    List<CollectionRow> next,
+  ) {
+    if (identical(previous, next)) return true;
+    if (previous.length != next.length) return false;
+    for (var i = 0; i < previous.length; i++) {
+      if (!_sameSmartRow(previous[i], next[i])) return false;
+    }
+    return true;
+  }
+
+  static bool _sameSmartRow(CollectionRow a, CollectionRow b) {
+    if (identical(a, b)) return true;
+    if (a.runtimeType != b.runtimeType) return false;
+    if (a.key != b.key ||
+        a.title != b.title ||
+        a.artist != b.artist ||
+        a.album != b.album ||
+        a.durationMs != b.durationMs ||
+        a.artworkUrl != b.artworkUrl ||
+        a.favoriteKey != b.favoriteKey) {
+      return false;
+    }
+    if (a is TrackCollectionRow && b is TrackCollectionRow) {
+      final left = a.track;
+      final right = b.track;
+      return left.playlistId == right.playlistId &&
+          left.sourceKey == right.sourceKey &&
+          left.songId == right.songId &&
+          left.addedAt == right.addedAt &&
+          left.sortOrder == right.sortOrder &&
+          identical(left.raw, right.raw);
+    }
+    if (a is LocalSongCollectionRow && b is LocalSongCollectionRow) {
+      return a.isCached == b.isCached &&
+          a.isImported == b.isImported &&
+          identical(a.song.record, b.song.record) &&
+          identical(a.song.cached, b.song.cached);
+    }
+    return true;
+  }
 }
+
+/// 智能列表依赖的输入类别：只重建被影响的列表，其余复用旧引用。
+abstract final class _SmartListDeps {
+  static const int downloads = 1 << 0;
+  static const int history = 1 << 1;
+  static const int stats = 1 << 2;
+  static const int browse = 1 << 3;
+  static const int metric = 1 << 4;
+
+  static const int all = downloads | history | stats | browse | metric;
+}
+
+int _smartDepsFor(String id) => switch (id) {
+  SmartListIds.recentlyAdded ||
+  SmartListIds.localOnly ||
+  SmartListIds.downloaded ||
+  SmartListIds.missingFiles => _SmartListDeps.downloads,
+  SmartListIds.recentlyPlayed =>
+    _SmartListDeps.downloads | _SmartListDeps.history,
+  SmartListIds.mostPlayed =>
+    _SmartListDeps.browse | _SmartListDeps.stats | _SmartListDeps.metric,
+  SmartListIds.neverPlayed =>
+    _SmartListDeps.browse | _SmartListDeps.stats | _SmartListDeps.history,
+  _ => _SmartListDeps.all,
+};

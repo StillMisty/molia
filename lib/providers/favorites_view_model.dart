@@ -171,7 +171,25 @@ class FavoritesViewModel implements SnapshotSource<FavoritesViewState> {
 
   final Set<String> _expandedSmartVersions = {};
   Map<String, int> _smartVersionCounts = const {};
-  String _smartVersionSignature = '';
+
+  /// 上次智能列表投影身份键（合集身份 + 查询 + 排序）：变化即重置展开态。
+  ({
+    int selectedId,
+    CollectionKind kind,
+    int? playlistId,
+    String? smartListId,
+    String query,
+    CollectionTrackSort sort,
+  })?
+  _smartDisplayRowsKey;
+
+  /// 展开态版本：只有展开 / 折叠 / 签名重置才递增，用于 displayRows 缓存失效。
+  int _smartExpansionVersion = 0;
+
+  /// 上次智能列表 displayRows 投影的输入与结果（同一帧 / 重建复用）。
+  SmartListDisplayRows? _smartDisplayRows;
+  List<CollectionRow>? _smartDisplayRowsSource;
+  int? _smartDisplayRowsExpansionVersion;
 
   @override
   Listenable get changes => _changes;
@@ -322,16 +340,34 @@ class FavoritesViewModel implements SnapshotSource<FavoritesViewState> {
     required CollectionView view,
     required String query,
   }) {
-    final signature =
-        '${view.identity.smartListId}|$query|${_session.sort.name}';
-    if (_smartVersionSignature != signature) {
-      _smartVersionSignature = signature;
+    final key = (
+      selectedId: view.identity.selectedId,
+      kind: view.identity.kind,
+      playlistId: view.identity.playlistId,
+      smartListId: view.identity.smartListId,
+      query: query,
+      sort: _session.sort,
+    );
+    if (_smartDisplayRowsKey != key) {
+      _smartDisplayRowsKey = key;
       _expandedSmartVersions.clear();
+      _smartExpansionVersion++;
+    }
+    final cached = _smartDisplayRows;
+    if (cached != null &&
+        _smartDisplayRowsKey == key &&
+        identical(_smartDisplayRowsSource, view.visibleRows) &&
+        _smartDisplayRowsExpansionVersion == _smartExpansionVersion) {
+      _smartVersionCounts = cached.versionCounts;
+      return cached.rows;
     }
     final result = buildSmartListDisplayRows(
       view.visibleRows,
       _expandedSmartVersions,
     );
+    _smartDisplayRows = result;
+    _smartDisplayRowsSource = view.visibleRows;
+    _smartDisplayRowsExpansionVersion = _smartExpansionVersion;
     _smartVersionCounts = result.versionCounts;
     return result.rows;
   }
@@ -344,6 +380,7 @@ class FavoritesViewModel implements SnapshotSource<FavoritesViewState> {
     if (!_expandedSmartVersions.remove(row.key)) {
       _expandedSmartVersions.add(row.key);
     }
+    _smartExpansionVersion++;
     _changes.notify();
   }
 

@@ -21,6 +21,7 @@ import '../../domain/models/device_sync.dart';
 import '../../domain/ports/statistics_sync_store.dart';
 import '../molia_database.dart';
 import '../stats_payload_codec.dart';
+import 'statistics_export_codec.dart';
 import 'sync_journal.dart';
 import 'sync_stamp.dart';
 
@@ -175,7 +176,7 @@ class SqliteStatisticsSyncStore
   ///
   /// 写入点按 id 增量维护，避免每首歌收尾都全表重读；载荷按曲另存
   /// （[_exportPayloads]），缓存行里不留大字段。
-  Map<int, _CachedEvent>? _exportRows;
+  Map<int, StatisticsExportRow>? _exportRows;
   List<StatisticsSyncEvent>? _exportList;
   Map<int, String>? _exportPayloads;
 
@@ -294,6 +295,9 @@ class SqliteStatisticsSyncStore
   }
 
   /// 单条事件收尾后的导出缓存增量维护（事务提交后调用）。
+  ///
+  /// 单行 raw 通常几 KB：isolate 启动成本高于 gzip 解码，保留同步解码；
+  /// 只有整库全量导出才把解码 / 整理移到后台 isolate（见 [_loadExportRows]）。
   @override
   Future<void> noteEventExported(int eventId) async {
     _syncRevision++;
@@ -327,15 +331,23 @@ class SqliteStatisticsSyncStore
   Future<List<StatisticsSyncEvent>> syncExportEvents() async {
     final cached = _exportList;
     if (cached != null) return cached;
+    // 增量写入已维护行 / 载荷缓存（`_exportRows` / `_exportPayloads`）：
+    // 只有列表投影失效时直接重建，不重读整库、不重复 gunzip。
+    final cachedRows = _exportRows;
+    if (cachedRows != null) {
+      final payloads = _exportPayloads ?? const <int, String>{};
+      final list = List<StatisticsSyncEvent>.unmodifiable([
+        for (final entry in cachedRows.values)
+          if (!entry.event.isLocal)
+            entry.event.withRaw(payloads[entry.trackId] ?? ''),
+      ]);
+      _exportList = list;
+      return list;
+    }
     final generation = _exportGeneration;
     final loaded = await _loadExportRows();
-    // 按曲补齐载荷：同一份字符串按引用共享（只复制记录对象）；本地下载
-    // 曲目的事件在导出侧过滤（文件是设备本机副本，对端无法复现）。
-    final list = List<StatisticsSyncEvent>.unmodifiable([
-      for (final entry in loaded.rows.values)
-        if (!entry.event.isLocal)
-          entry.event.withRaw(loaded.payloads[entry.trackId] ?? ''),
-    ]);
+    // 导出列表已在后台 isolate 整理完成（过滤本地曲目 + 按曲共享载荷）。
+    final list = List<StatisticsSyncEvent>.unmodifiable(loaded.exported);
     // 加载期间发生过释放：结果照常返回给本次调用方，但不回填缓存。
     if (generation == _exportGeneration) {
       _exportRows = loaded.rows;
@@ -347,32 +359,18 @@ class SqliteStatisticsSyncStore
 
   /// 全量加载导出缓存；只在首次导出 / 缓存失效后执行。
   ///
-  /// 行与载荷一起返回而不是直接写字段：调用方可能在本方法 await 期间
-  /// 触发 [releaseExportCaches]，由调用方按代数决定是否回填。
-  Future<({Map<int, _CachedEvent> rows, Map<int, String> payloads})>
-  _loadExportRows() async {
+  /// 解码（逐行 gunzip + UTF-8 + 事件整理）在后台 isolate 完成：主线程只
+  /// 读库并传入查询行，闭包不捕获 store / db / logger。快照一起返回而不是
+  /// 直接写字段：调用方可能在本方法 await 期间触发 [releaseExportCaches]，
+  /// 由调用方按代数决定是否回填。
+  Future<StatisticsExportSnapshot> _loadExportRows() async {
     final db = _db;
     final rows = await db
         .customSelect('$playEventTrackSelect WHERE e.endedAt IS NOT NULL')
         .get();
-    final payloads = <int, String>{};
-    final result = <int, _CachedEvent>{};
-    for (final row in rows) {
-      final data = row.data;
-      final id = (data['id'] as num?)?.toInt() ?? -1;
-      final trackId = (data['trackId'] as num?)?.toInt() ?? -1;
-      final payload = decodeStatsPayload(data['raw']);
-      if (payload.isNotEmpty) payloads[trackId] = payload;
-      result[id] = _CachedEvent(
-        trackId: trackId,
-        event: _eventFromRow(
-          data,
-          syncKey: data['syncKey'] as String? ?? '',
-          raw: '',
-        ),
-      );
-    }
-    return (rows: result, payloads: payloads);
+    return buildStatisticsExportSnapshotInIsolate([
+      for (final row in rows) row.data,
+    ]);
   }
 
   /// 导出缓存按 id 增量更新（缓存未加载时空操作：下次导出全量读一次）。
@@ -399,9 +397,9 @@ class SqliteStatisticsSyncStore
       // 本曲当前载荷（内容行是唯一来源）：刷新按曲表，导出时共享这一份。
       _exportPayloads?[trackId] = payload;
     }
-    _exportRows![id] = _CachedEvent(
+    _exportRows![id] = StatisticsExportRow(
       trackId: trackId,
-      event: _eventFromRow(data, syncKey: syncKey, raw: ''),
+      event: statisticsEventFromRow(data, syncKey: syncKey, raw: ''),
     );
     _exportList = null;
   }
@@ -536,7 +534,7 @@ class SqliteStatisticsSyncStore
     if (row == null || row.data['endedAt'] == null) return null;
     final syncKey = row.data['syncKey'] as String? ?? '';
     if (syncKey.isEmpty) return null;
-    final event = _eventFromRow(row.data, syncKey: syncKey);
+    final event = statisticsEventFromRow(row.data, syncKey: syncKey);
     return (
       category: SyncCategory.statistics,
       record: SyncRecord(
@@ -558,45 +556,10 @@ class SqliteStatisticsSyncStore
     await journal.append(executor, [change]);
   }
 
-  /// 查询行 → 类型化事件（载荷默认解码为 JSON 文本；导出缓存传空串占位）。
-  static StatisticsSyncEvent _eventFromRow(
-    Map<String, Object?> row, {
-    required String syncKey,
-    String? raw,
-  }) => StatisticsSyncEvent(
-    syncKey: syncKey,
-    version: SyncVersion(
-      physical: (row['versionPhysical'] as num?)?.toInt() ?? 0,
-      counter: (row['versionCounter'] as num?)?.toInt() ?? 0,
-      deviceId: row['originDeviceId'] as String? ?? '',
-    ),
-    sourceKey: row['sourceKey'] as String? ?? '',
-    songId: row['songId'] as String? ?? '',
-    title: row['title'] as String? ?? '',
-    artist: row['artist'] as String? ?? '',
-    album: row['album'] as String? ?? '',
-    coverUrl: row['coverUrl'] as String?,
-    durationMs: (row['durationMs'] as num?)?.toInt(),
-    raw: raw ?? decodeStatsPayload(row['raw']),
-    startedAt: (row['startedAt'] as num?)?.toInt() ?? 0,
-    endedAt: (row['endedAt'] as num?)?.toInt(),
-    listenedMs: (row['listenedMs'] as num?)?.toInt() ?? 0,
-    maxPositionMs: (row['maxPositionMs'] as num?)?.toInt() ?? 0,
-    endReason: row['endReason'] as String?,
-  );
-
   /// 同版本内容比较（全量快照修复被直接改写的行；内容一致则跳过）。
   static bool _eventMatches(PlayEventRow row, StatisticsSyncEvent event) =>
       row.endedAt == event.endedAt &&
       row.listenedMs == event.listenedMs &&
       row.maxPositionMs == event.maxPositionMs &&
       row.endReason == event.endReason;
-}
-
-/// 导出缓存的一项：记录 + 本机曲目行 id（仅用于按曲补齐载荷，不进线上记录）。
-class _CachedEvent {
-  const _CachedEvent({required this.trackId, required this.event});
-
-  final int trackId;
-  final StatisticsSyncEvent event;
 }

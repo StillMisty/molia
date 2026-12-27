@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/molia_database.dart';
@@ -74,6 +76,30 @@ void main() {
     expect(seqs, [for (var i = 0; i < 100; i++) i + 1]);
     expect([for (final entry in await journal.window()) entry.seq], seqs);
     expect(await journal.headSeq(), 100);
+  });
+
+  test('appendAllEncoded：直接写入预编码 JSON，往返窗口一致', () async {
+    final record = SyncRecord(
+      key: 'session',
+      version: const SyncVersion(physical: 9000, deviceId: 'devA'),
+      data: const {
+        'savedAt': 9000,
+        'tracks': [
+          {'sourceKey': 'fake', 'id': 'a', 'title': 'A', 'origin': 'lx'},
+        ],
+      },
+    );
+    await journal.appendAllEncoded([
+      (
+        category: SyncCategory.session,
+        record: record,
+        dataJson: jsonEncode(record.data),
+      ),
+    ]);
+    final entry = (await journal.window()).single;
+    expect(entry.category, SyncCategory.session);
+    expect(entry.record.key, 'session');
+    expect(entry.record.data, record.data);
   });
 
   test('reset：清空日志与窗口状态，不碰用户数据表', () async {

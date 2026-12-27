@@ -62,4 +62,20 @@ void main() {
       });
     }
   }
+
+  test('fromScheme 按亮度复用同一份派生结果，明暗分离', () {
+    final light = AppSemanticColors.fromScheme(
+      buildColorScheme(const Color(0xFF2196F3), Brightness.light),
+    );
+    final sameLight = AppSemanticColors.fromScheme(
+      buildColorScheme(const Color(0xFF7C4DFF), Brightness.light),
+    );
+    final dark = AppSemanticColors.fromScheme(
+      buildColorScheme(const Color(0xFF2196F3), Brightness.dark),
+    );
+
+    expect(identical(light, sameLight), isTrue);
+    expect(identical(light, dark), isFalse);
+    expect(light.success, isNot(dark.success));
+  });
 }

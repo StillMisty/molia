@@ -407,10 +407,10 @@ class CollectionPresenter {
         ))
           TrackCollectionRow(track),
       ],
-      CollectionKind.smartList => [
-        for (final row in smartRows[smartKey] ?? const <CollectionRow>[])
-          if (_rowMatchesQuery(row, query)) row,
-      ],
+      CollectionKind.smartList => _filterSmartRows(
+        smartRows[smartKey] ?? const <CollectionRow>[],
+        query,
+      ),
       CollectionKind.libraryBrowse => const <CollectionRow>[],
     };
     final hasItems = switch (identity.kind) {
@@ -536,12 +536,20 @@ class CollectionPresenter {
     );
   }
 
-  static bool _rowMatchesQuery(CollectionRow row, String query) {
+  /// 智能列表行过滤：查询归一化只做一次，逐行只归一化展示字段。
+  static List<CollectionRow> _filterSmartRows(
+    List<CollectionRow> rows,
+    String query,
+  ) {
     final q = normalizeBrowseText(query);
-    if (q.isEmpty) return true;
-    return normalizeBrowseText(row.title).contains(q) ||
-        normalizeBrowseText(row.artist).contains(q) ||
-        normalizeBrowseText(row.album).contains(q);
+    return [
+      for (final row in rows)
+        if (q.isEmpty ||
+            normalizeBrowseText(row.title).contains(q) ||
+            normalizeBrowseText(row.artist).contains(q) ||
+            normalizeBrowseText(row.album).contains(q))
+          row,
+    ];
   }
 
   static String? _playlistName(List<PlaylistInfo> playlists, int id) {

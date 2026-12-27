@@ -5,11 +5,13 @@ import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/molia_database.dart';
+import '../data/playback_session_codec.dart';
 import '../data/playback_session_repository.dart';
+import '../domain/models/download.dart' show kLocalSourceKey;
 import '../domain/models/playback.dart';
+import '../domain/models/play_mode.dart';
 import '../domain/models/track.dart';
 import '../domain/ports/playback_session_sync.dart';
-import '../domain/models/play_mode.dart';
 
 /// 上次播放会话：队列 + 下标 + 进度 + 模式 + 上下文。
 ///
@@ -57,7 +59,7 @@ class PlaybackSession {
     'context': context == null
         ? null
         : {'name': context!.name, 'type': context!.type, 'uri': context!.uri},
-    'tracks': [for (final track in tracks) _trackToJson(track)],
+    'tracks': [for (final track in tracks) playbackSessionTrackToJson(track)],
   };
 
   static PlaybackSession? fromJson(Map<String, dynamic> json) {
@@ -66,7 +68,8 @@ class PlaybackSession {
       if (tracksJson is! List || tracksJson.isEmpty) return null;
       final tracks = <Track>[
         for (final track in tracksJson)
-          if (track is Map) _trackFromJson(track.cast<String, dynamic>()),
+          if (track is Map)
+            playbackSessionTrackFromJson(track.cast<String, dynamic>()),
       ];
       if (tracks.isEmpty) return null;
       final index = (json['index'] as num?)?.toInt() ?? 0;
@@ -171,6 +174,12 @@ class PlaybackSessionStore {
   /// ——否则一次迟到的成功写入会把已被覆盖的队列误记为「库里是它」。
   int _queueCacheEpoch = 0;
 
+  /// 最近一次整份 payload 的队列哈希（过滤本地曲目后的 canonical 哈希）。
+  String? _lastQueueHash;
+
+  /// 最近一次本地保存的轻量摘要（cursor 保存也会更新）。
+  PlaybackSessionSaveSnapshot? _lastSaveSnapshot;
+
   /// 旧 prefs 清理只做一次；失败清掉 future，下次启动 / 读取会重试。
   Future<void>? _legacyCleanup;
 
@@ -199,51 +208,141 @@ class PlaybackSessionStore {
       _writtenTracks = tracks;
       _writtenMode = mode;
       _writtenContext = context;
-      return _enqueueWrite(
-        (repository) => repository.saveCursor(
+      final snapshot = _buildSaveSnapshot(
+        savedAt: savedAt,
+        index: session.index,
+        positionMs: positionMs,
+        mode: mode,
+        context: context,
+        tracks: tracks,
+        queueHash: _lastQueueHash,
+        queueChanged: false,
+      );
+      return _enqueueWrite((repository) async {
+        await repository.saveCursor(
           index: session.index,
           positionMs: positionMs,
           savedAt: savedAt,
-        ),
-        notify: true,
-      );
+        );
+        if (snapshot != null) _lastSaveSnapshot = snapshot;
+        return true;
+      }, notify: true);
     }
 
-    final full = _encodeFull(session, savedAt: savedAt);
-    if (full == null) return Future<void>.value();
+    final encodedFuture = _encodeFullAsync(session, savedAt: savedAt);
     // payload 写入在途时先作废缓存：写失败或排在后面的保存请求都不能拿
     // 「已写」跳过整份 payload，否则库里会停在旧队列。
     final cacheEpoch = _invalidateQueueCache();
 
     return _enqueueWrite((repository) async {
-      await repository.saveAll(
-        payload: full,
+      final wrote = await repository.saveAllEncoded(
+        payloadJson: encodedFuture.then((value) => value?.json),
         savedAt: savedAt,
         index: session.index,
         positionMs: positionMs,
       );
+      if (!wrote) return false;
+      final encoded = await encodedFuture;
+      if (encoded == null) return false;
       // 期间若有更新的整份写入 / 作废请求，这份队列已不是库里的内容。
       if (cacheEpoch == _queueCacheEpoch) {
         _writtenTracks = tracks;
         _writtenMode = mode;
         _writtenContext = context;
       }
+      _lastQueueHash = encoded.queueHash;
+      final snapshot = _buildSaveSnapshot(
+        savedAt: savedAt,
+        index: session.index,
+        positionMs: positionMs,
+        mode: mode,
+        context: context,
+        tracks: tracks,
+        queueHash: encoded.queueHash,
+        queueChanged: true,
+      );
+      if (snapshot != null) _lastSaveSnapshot = snapshot;
+      return true;
     }, notify: true);
   }
 
-  /// 整份会话 JSON（含 [savedAtKey]）；序列化失败返回 null。
-  Map<String, dynamic>? _encodeFull(
+  /// 整份会话 JSON（含 [savedAtKey]）与队列哈希在后台 isolate 生成；失败
+  /// 返回 null（只记日志、不写库）。
+  Future<({String json, String queueHash})?> _encodeFullAsync(
     PlaybackSession session, {
     required int savedAt,
-  }) {
+  }) async {
     try {
-      final json = session.toJson();
-      json[savedAtKey] = savedAt;
-      return json;
+      final context = session.context;
+      return await encodePlaybackSessionPayloadInIsolate(
+        savedAt: savedAt,
+        index: session.index,
+        positionMs: session.position.inMilliseconds,
+        mode: session.mode.name,
+        context: context == null
+            ? null
+            : <String, Object?>{
+                'name': context.name,
+                'type': context.type,
+                'uri': context.uri,
+              },
+        tracks: session.tracks,
+      );
     } catch (e) {
       _logger.warning('保存播放会话失败: $e');
       return null;
     }
+  }
+
+  Future<String?> _encodeRawAsync(Map<String, dynamic> raw) async {
+    try {
+      return await encodePlaybackSessionRawJsonInIsolate(raw);
+    } catch (e) {
+      _logger.warning('保存播放会话失败: $e');
+      return null;
+    }
+  }
+
+  PlaybackSessionSaveSnapshot? _buildSaveSnapshot({
+    required int savedAt,
+    required int index,
+    required int positionMs,
+    required PlayMode mode,
+    required PlaybackContext? context,
+    required List<Track> tracks,
+    required String? queueHash,
+    required bool queueChanged,
+  }) {
+    if (queueHash == null) return null;
+    var syncableCount = 0;
+    var removedBeforeIndex = 0;
+    for (var i = 0; i < tracks.length; i++) {
+      if (tracks[i].id.sourceKey == kLocalSourceKey) {
+        if (i < index) removedBeforeIndex++;
+      } else {
+        syncableCount++;
+      }
+    }
+    final hasSyncableTracks = syncableCount > 0;
+    final filteredIndex = hasSyncableTracks
+        ? (index - removedBeforeIndex).clamp(0, syncableCount - 1)
+        : 0;
+    return PlaybackSessionSaveSnapshot(
+      savedAt: savedAt,
+      index: filteredIndex,
+      positionMs: positionMs,
+      mode: mode.name,
+      context: context == null
+          ? null
+          : <String, Object?>{
+              'name': context.name,
+              'type': context.type,
+              'uri': context.uri,
+            },
+      queueHash: queueHash,
+      hasSyncableTracks: hasSyncableTracks,
+      queueChanged: queueChanged,
+    );
   }
 
   /// 作废队列缓存：下一次 [save] 保守重写整份 payload。
@@ -251,19 +350,28 @@ class PlaybackSessionStore {
     _writtenTracks = null;
     _writtenMode = null;
     _writtenContext = null;
+    _lastQueueHash = null;
+    _lastSaveSnapshot = null;
     return ++_queueCacheEpoch;
   }
+
+  /// 最近一次本地保存的轻量摘要（同步适配器据此走 cursor 增量而不重读
+  /// 整份 payload）。
+  PlaybackSessionSaveSnapshot? get lastSaveSnapshot => _lastSaveSnapshot;
 
   /// 只刷新播放进度（保留 API；协调者不再周期调用，动作落盘走 [save]）。
   ///
   /// 不写 payload、不触发 [onSaved]；不存在的 cursor 行不会被凭空创建。
   Future<void> savePosition(int positionMs) {
-    return _enqueueWrite((repository) => repository.updatePosition(positionMs));
+    return _enqueueWrite((repository) async {
+      await repository.updatePosition(positionMs);
+      return true;
+    });
   }
 
   /// 串行化写请求（按调用顺序执行；[pendingWrite] 因此可直接 await）。
   Future<void> _enqueueWrite(
-    Future<void> Function(PlaybackSessionRepository repository) write, {
+    Future<bool> Function(PlaybackSessionRepository repository) write, {
     bool notify = false,
   }) {
     _wroteAnything = true;
@@ -276,12 +384,12 @@ class PlaybackSessionStore {
   }
 
   Future<void> _runWrite(
-    Future<void> Function(PlaybackSessionRepository repository) write, {
+    Future<bool> Function(PlaybackSessionRepository repository) write, {
     bool notify = false,
   }) async {
     try {
-      await write(_repository);
-      if (notify) onSaved?.call();
+      final wrote = await write(_repository);
+      if (notify && wrote) onSaved?.call();
     } catch (e) {
       _logger.warning('写入播放会话失败: $e');
       // 事务失败时 SQLite 已回滚；缓存仍由 epoch 保护，下次保存重试整份。
@@ -295,7 +403,8 @@ class PlaybackSessionStore {
     final watch = Stopwatch()..start();
     final cacheEpoch = _queueCacheEpoch;
     try {
-      final json = await loadRaw(startup: startup);
+      final decoded = await _loadDecoded(startup: startup);
+      final json = decoded.raw;
       if (json == null) return null;
       final session = PlaybackSession.fromJson(json);
       if (session == null) return null;
@@ -306,6 +415,7 @@ class PlaybackSessionStore {
         _writtenTracks = session.tracks;
         _writtenMode = session.mode;
         _writtenContext = session.context;
+        _lastQueueHash = decoded.queueHash;
       }
       return session;
     } catch (e) {
@@ -322,19 +432,21 @@ class PlaybackSessionStore {
 
   bool _wroteAnything = false;
 
-  /// 原始 JSON（含 [savedAtKey]；cursor 以 savedAt 合并）：无记录或损坏返回 null。
-  Future<Map<String, dynamic>?> loadRaw({bool startup = false}) async {
+  Future<({Map<String, dynamic>? raw, String? queueHash})> _loadDecoded({
+    bool startup = false,
+  }) async {
     await cleanupLegacyPreferences();
-    if (startup && !_wroteAnything) {
-      final fast = await _repository.loadStartupRaw();
-      if (fast.handled) return fast.raw;
-    }
     try {
-      return await _repository.loadRaw();
+      return await _repository.loadDecoded(startup: startup && !_wroteAnything);
     } catch (e) {
       _logger.warning('加载播放会话失败: $e');
-      return null;
+      return (raw: null, queueHash: null);
     }
+  }
+
+  /// 原始 JSON（含 [savedAtKey]；cursor 以 savedAt 合并）：无记录或损坏返回 null。
+  Future<Map<String, dynamic>?> loadRaw({bool startup = false}) async {
+    return (await _loadDecoded(startup: startup)).raw;
   }
 
   /// 原样写入 JSON（跨设备同步应用远端会话用；内容须自包含 savedAt）。
@@ -346,14 +458,15 @@ class PlaybackSessionStore {
     final index = (raw['index'] as num?)?.toInt();
     final savedAt = (raw[savedAtKey] as num?)?.toInt() ?? 0;
     _invalidateQueueCache();
-    return _enqueueWrite(
-      (repository) => repository.saveAll(
-        payload: raw,
+    final encodedFuture = _encodeRawAsync(raw);
+    return _enqueueWrite((repository) {
+      return repository.saveAllEncoded(
+        payloadJson: encodedFuture,
         savedAt: savedAt,
         index: index ?? 0,
         positionMs: positionMs ?? 0,
-      ),
-    );
+      );
+    });
   }
 
   Future<void> clear() {
@@ -361,6 +474,7 @@ class PlaybackSessionStore {
     return _enqueueWrite((repository) async {
       await repository.clear();
       await cleanupLegacyPreferences();
+      return true;
     });
   }
 
@@ -392,79 +506,4 @@ class PlaybackSessionStore {
       }
     }();
   }
-}
-
-Map<String, dynamic> _trackToJson(Track track) => {
-  'sourceKey': track.id.sourceKey,
-  'id': track.id.id,
-  'title': track.title,
-  'artists': [
-    for (final artist in track.artists)
-      {'name': artist.name, if (artist.id != null) 'id': artist.id},
-  ],
-  'album': track.album,
-  'durationMs': track.duration?.inMilliseconds,
-  'artwork': track.artwork?.uri.toString(),
-  'origin': track.origin.name,
-  'platformPageUrl': track.platformPageUrl,
-  'platformAlbumId': track.platformAlbumId,
-  'qualities': [
-    for (final quality in track.qualities)
-      {
-        'type': quality.type,
-        'size': quality.size,
-        'hash': quality.hash,
-        if (quality.container != null) 'container': quality.container,
-      },
-  ],
-  'payload': track.payload,
-};
-
-Track _trackFromJson(Map<String, dynamic> json) {
-  final artistsJson = json['artists'];
-  final qualitiesJson = json['qualities'];
-  final artworkUrl = json['artwork'] as String?;
-  final durationMs = json['durationMs'];
-  final payload = json['payload'];
-  return Track(
-    id: TrackId(
-      json['sourceKey'] as String? ?? '',
-      json['id'] as String? ?? '',
-    ),
-    title: json['title'] as String? ?? '',
-    artists: [
-      if (artistsJson is List)
-        for (final artist in artistsJson)
-          if (artist is Map)
-            Artist(
-              name: artist['name'] as String? ?? '',
-              id: artist['id'] as String?,
-            ),
-    ],
-    album: json['album'] as String?,
-    duration: durationMs is num
-        ? Duration(milliseconds: durationMs.toInt())
-        : null,
-    artwork: artworkUrl != null && artworkUrl.isNotEmpty
-        ? Artwork(uri: Uri.parse(artworkUrl))
-        : null,
-    origin: TrackOrigin.values.firstWhere(
-      (origin) => origin.name == json['origin'],
-      orElse: () => TrackOrigin.lx,
-    ),
-    platformPageUrl: json['platformPageUrl'] as String?,
-    platformAlbumId: json['platformAlbumId'] as String?,
-    qualities: [
-      if (qualitiesJson is List)
-        for (final quality in qualitiesJson)
-          if (quality is Map)
-            AudioQuality(
-              type: quality['type'] as String? ?? '',
-              size: quality['size'] as String?,
-              hash: quality['hash'] as String?,
-              container: quality['container'] as String?,
-            ),
-    ],
-    payload: payload is Map ? payload.cast<String, Object?>() : const {},
-  );
 }

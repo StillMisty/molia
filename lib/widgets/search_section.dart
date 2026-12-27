@@ -5,6 +5,7 @@ import '../pages/artist_page.dart';
 import '../providers/app_providers.dart';
 import '../providers/search_assist_controller.dart';
 import 'search_results_view.dart';
+import 'shell_page_visibility.dart';
 
 /// 搜索结果区（资料库页宿主）：只接线导航与 provider，呈现全部在
 /// [SearchResultsView]。
@@ -29,7 +30,12 @@ class SearchSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final search = ref.watch(searchProvider);
+    // 宿主页被壳层隐藏时不订阅搜索快照：重新可见时 ShellPageVisibility
+    // 的 inherit 变化会触发重建并恢复 watch，搜索状态本身不受影响。
+    final visible = ShellPageVisibility.maybeVisibleOf(context) ?? true;
+    final search = visible
+        ? ref.watch(searchProvider)
+        : ref.read(searchProvider);
     final session = ref.read(searchControllerProvider).session;
     return SearchResultsView(
       variant: SearchResultsVariant.page,

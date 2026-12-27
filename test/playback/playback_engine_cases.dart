@@ -277,6 +277,27 @@ class _FakeService extends LocalPlaybackService {
     notifyChanges();
   }
 
+  /// 元数据更新：与真实服务同口径，按 id 替换全部命中项并自增版本号。
+  @override
+  Future<void> updateQueueTrackMetadata(
+    String trackId,
+    SourceTrack track,
+  ) async {
+    calls.add('updateQueueTrackMetadata');
+    metadataUpdates[trackId] = track;
+    var hit = false;
+    for (var i = 0; i < _queue.length; i++) {
+      if (_queue[i].id != trackId) continue;
+      _queue[i] = track;
+      hit = true;
+    }
+    if (!hit) return;
+    _queueRevision++;
+    notifyChanges();
+  }
+
+  final Map<String, SourceTrack> metadataUpdates = {};
+
   /// 补图：与真实服务同口径，封面真变了才替换并自增版本号。
   @override
   void updateTrackArtwork(String trackId, String? coverUrl) {
@@ -771,4 +792,159 @@ void main() {
     expect(service.volumes, [0.4]);
     expect(snapshotNotifies, 0, reason: '音量不属于播放快照');
   });
+
+  test('playTracks 复用领域 Track 实例：队列 / 当前 / 下一首 / upNext 不重建', () async {
+    final domainA = trackFromSourceTrack(_source('a'));
+    final domainB = trackFromSourceTrack(_source('b'));
+    final domainC = trackFromSourceTrack(_source('c'));
+
+    await engine.playTracks(
+      PlaybackRequest(tracks: [domainA, domainB, domainC], startIndex: 1),
+    );
+
+    final snapshot = engine.snapshot.value;
+    expect(identical(snapshot.queue[0], domainA), isTrue);
+    expect(identical(snapshot.queue[1], domainB), isTrue);
+    expect(identical(snapshot.queue[2], domainC), isTrue);
+    expect(identical(snapshot.current, domainB), isTrue);
+    expect(identical(snapshot.next, domainC), isTrue);
+    expect(identical(snapshot.previous, domainA), isTrue);
+    expect(identical(snapshot.upNext.single, domainC), isTrue);
+    expect(snapshot.upNextIndices, [2]);
+    expect(snapshot.queue[1].title, 'Title');
+    expect(identical(snapshot.queue[1].payload, domainB.payload), isTrue);
+    expect(engine.trackCacheLength, 3);
+
+    await engine.playQueueIndex(2);
+    final switched = engine.snapshot.value;
+    expect(identical(switched.current, domainC), isTrue);
+    expect(identical(switched.queue, snapshot.queue), isTrue);
+    expect(switched.upNext, isEmpty);
+    expect(engine.trackCacheLength, 3);
+  });
+
+  test('enqueueTracks 配对缓存并保留旧队列 Track 实例', () async {
+    final sourceA = _source('a');
+    service.seed([sourceA], index: 0);
+    final before = engine.snapshot.value;
+    final domainB = trackFromSourceTrack(_source('b'));
+
+    await engine.enqueueTracks([domainB]);
+
+    final after = engine.snapshot.value;
+    expect(identical(after.queue[0], before.queue[0]), isTrue);
+    expect(identical(after.queue[1], domainB), isTrue);
+    expect(identical(after.current, before.current), isTrue);
+    expect(engine.trackCacheLength, 2);
+  });
+
+  test('队列编辑 / 换源 / 补图 / 元数据更新不返回过期 Track', () async {
+    final domainA = trackFromSourceTrack(_source('a'));
+    final domainB = trackFromSourceTrack(_source('b'));
+    await engine.playTracks(
+      PlaybackRequest(tracks: [domainA, domainB], startIndex: 0),
+    );
+
+    final replacement = trackFromSourceTrack(_source('b', title: '新版本'));
+    await engine.replaceQueueTrack('fake:b', replacement);
+    var snapshot = engine.snapshot.value;
+    expect(identical(snapshot.queue[1], replacement), isTrue);
+    expect(identical(snapshot.queue[0], domainA), isTrue);
+    expect(identical(snapshot.current, domainA), isTrue);
+    expect(engine.trackCacheLength, 2);
+
+    final metadata = trackFromSourceTrack(_source('b', title: '元数据'));
+    await engine.updateQueueTrackMetadata('fake:b', metadata);
+    snapshot = engine.snapshot.value;
+    expect(identical(snapshot.queue[1], metadata), isTrue);
+    expect(snapshot.queue[1].title, '元数据');
+    expect(service.metadataUpdates['fake:b']?.title, '元数据');
+    expect(engine.trackCacheLength, 2);
+
+    // 未命中：不得把新 Track 留在身份缓存里。
+    await engine.replaceQueueTrack('fake:missing', _domainTrackFor('missing'));
+    await engine.updateQueueTrackMetadata(
+      'fake:missing',
+      _domainTrackFor('missing'),
+    );
+    expect(engine.trackCacheLength, 2);
+
+    await engine.updateTrackArtwork(
+      'fake:a',
+      Uri.parse('https://img.example/a-new.jpg'),
+    );
+    snapshot = engine.snapshot.value;
+    expect(identical(snapshot.queue[0], domainA), isFalse);
+    expect(
+      snapshot.queue[0].artwork?.uri.toString(),
+      'https://img.example/a-new.jpg',
+    );
+    expect(identical(snapshot.current, snapshot.queue[0]), isTrue);
+    expect(identical(snapshot.queue[1], metadata), isTrue);
+    expect(engine.trackCacheLength, 2);
+  });
+
+  test('大列表点播 / 切歌复用 Track 实例，投影按需更新且快照值相等', () async {
+    const count = 1000;
+    final domainTracks = [
+      for (var i = 0; i < count; i++) trackFromSourceTrack(_source('$i')),
+    ];
+
+    await engine.playTracks(
+      PlaybackRequest(tracks: domainTracks, startIndex: 500),
+    );
+    final initial = engine.snapshot.value;
+    expect(identical(initial.queue[500], domainTracks[500]), isTrue);
+    expect(identical(initial.queue[999], domainTracks[999]), isTrue);
+    expect(identical(initial.current, domainTracks[500]), isTrue);
+    expect(identical(initial.next, domainTracks[501]), isTrue);
+    expect(initial.upNext.length, 499);
+    expect(initial.upNextIndices.first, 501);
+    expect(initial.upNextIndices.last, 999);
+    expect(identical(initial.upNext.first, domainTracks[501]), isTrue);
+    expect(engine.trackCacheLength, count);
+
+    service.projectionBuilds = 0;
+    await engine.playQueueIndex(700);
+    expect(service.projectionBuilds, 1);
+    final switched = engine.snapshot.value;
+    expect(identical(switched.queue, initial.queue), isTrue);
+    expect(identical(switched.current, domainTracks[700]), isTrue);
+    expect(switched.upNext.length, 299);
+    expect(identical(switched.upNext.first, domainTracks[701]), isTrue);
+    expect(identical(switched.upNext.last, domainTracks[999]), isTrue);
+    expect(switched.upNextIndices, [for (var i = 701; i < count; i++) i]);
+    expect(() => switched.upNext.add(domainTracks[0]), throwsUnsupportedError);
+
+    service.change(position: const Duration(seconds: 1));
+    expect(service.projectionBuilds, 1);
+    expect(identical(engine.snapshot.value.upNext, switched.upNext), isTrue);
+
+    final materialized = PlaybackSnapshot(
+      current: switched.current,
+      queue: List.of(switched.queue),
+      currentIndex: switched.currentIndex,
+      next: switched.next,
+      previous: switched.previous,
+      previousOfPrevious: switched.previousOfPrevious,
+      upNext: List.of(switched.upNext),
+      upNextIndices: List.of(switched.upNextIndices),
+      isPlaying: switched.isPlaying,
+      isLoading: switched.isLoading,
+      duration: switched.duration,
+      mode: switched.mode,
+      context: switched.context,
+      quality: switched.quality,
+      error: switched.error,
+    );
+    expect(materialized, switched);
+    expect(materialized.hashCode, switched.hashCode);
+  });
 }
+
+Track _domainTrackFor(String id) => Track(
+  id: TrackId('fake', id),
+  title: 'Title',
+  origin: TrackOrigin.lx,
+  payload: {'id': id},
+);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/domain/models/download.dart';
@@ -29,6 +30,32 @@ class _FakeTrackLocalData {
   Future<Set<TrackId>> cachedAudioTrackIds(List<Track> tracks) {
     requests.add(tracks);
     return lookup(tracks);
+  }
+}
+
+/// 计数列表：验证签名缓存不会在重复读取时重复遍历索引键。
+class _CountingList<T> extends ListBase<T> {
+  _CountingList(Iterable<T> items) : _items = List<T>.of(items);
+
+  final List<T> _items;
+  int iterations = 0;
+
+  @override
+  int get length => _items.length;
+
+  @override
+  set length(int value) => _items.length = value;
+
+  @override
+  T operator [](int index) => _items[index];
+
+  @override
+  void operator []=(int index, T value) => _items[index] = value;
+
+  @override
+  Iterator<T> get iterator {
+    iterations++;
+    return _items.iterator;
   }
 }
 
@@ -463,6 +490,101 @@ void main() {
     expect(collection.state.count, 1);
     expect(collection.state.loading, isFalse);
     expect(collection.state.rowsRevision, collection.rowsRevision);
+  });
+
+  group('输入签名缓存与失效', () {
+    test('同一输入实例只遍历索引键一次，sync / rows / count 不重复哈希', () async {
+      final index = _CountingList([indexOf('1'), indexOf('2')]);
+      final downloads = _FakeDownloads(records: [downloadOf('1')]);
+      final input = LocalSongsInput(
+        indexEntries: index,
+        indexInitialized: true,
+        downloads: downloads.records,
+        supported: true,
+        initialized: true,
+        recordsRevision: 0,
+        cacheRevision: 0,
+      );
+
+      final signature = input.signature;
+      expect(index.iterations, 1);
+      expect(input.signature, signature);
+      expect(index.iterations, 1, reason: '重复读取签名命中缓存');
+
+      final collection = LocalSongsCollection(
+        loadCachedAudioTrackIds: (tracks) async => {
+          for (final track in tracks) track.id,
+        },
+      );
+      addTearDown(collection.dispose);
+      await collection.sync(input);
+      final iterationsAfterSync = index.iterations;
+
+      expect(identical(collection.rows, collection.rows), isTrue);
+      expect(collection.count, collection.rows.length);
+      expect(collection.state.rows, same(collection.rows));
+      expect(collection.state.count, collection.rows.length);
+      expect(
+        index.iterations,
+        iterationsAfterSync,
+        reason: 'rows / count / state 读取复用同一输入签名',
+      );
+    });
+
+    test('键与 revision 变化都会改变签名', () {
+      final base = inputFor(
+        _FakeDownloads(records: [downloadOf('1')]),
+        index: [indexOf('1')],
+      );
+      expect(
+        inputFor(
+          _FakeDownloads(records: [downloadOf('1')]),
+          index: [indexOf('1')],
+        ).signature,
+        base.signature,
+        reason: '内容相同的新输入签名一致',
+      );
+      expect(
+        inputFor(
+          _FakeDownloads(records: [downloadOf('1')]),
+          index: [indexOf('2')],
+        ).signature,
+        isNot(base.signature),
+        reason: '索引键变化要失效',
+      );
+      expect(
+        inputFor(
+          _FakeDownloads(records: [downloadOf('2')]),
+          index: [indexOf('1')],
+        ).signature,
+        isNot(base.signature),
+        reason: '下载记录键变化要失效',
+      );
+      expect(
+        inputFor(
+          _FakeDownloads(records: [downloadOf('1')]),
+          index: [indexOf('1')],
+          recordsRevision: 1,
+        ).signature,
+        isNot(base.signature),
+      );
+      expect(
+        inputFor(
+          _FakeDownloads(records: [downloadOf('1')]),
+          index: [indexOf('1')],
+          indexRevision: 1,
+        ).signature,
+        isNot(base.signature),
+      );
+      expect(
+        inputFor(
+          _FakeDownloads(records: [downloadOf('1')]),
+          index: [indexOf('1')],
+          cacheRevision: 1,
+        ).signature,
+        isNot(base.signature),
+      );
+    });
   });
 
   group('行列表缓存', () {

@@ -897,6 +897,266 @@ void main() {
     expect(port.calls, ['loadRaw'], reason: '缺 savedAt 的远端会话不写入');
   });
 
+  test('同步未启用：本机保存不读取会话、不写日志；启用后才走正常路径', () async {
+    final port = _RecordingSessionPort()
+      ..raw = {
+        kPlaybackSessionSavedAtKey: 5000,
+        'index': 0,
+        'positionMs': 1,
+        'mode': 'listLoop',
+        'tracks': [
+          {'sourceKey': 'fake', 'id': 'a', 'title': 'Title a', 'origin': 'lx'},
+        ],
+      };
+    final isolatedJournal = _RecordingJournal();
+    var enabled = false;
+    final isolated = SessionSyncAdapter(
+      port: port,
+      state: state,
+      journal: isolatedJournal,
+      enabled: () => enabled,
+    );
+
+    await isolated.noteLocalSave();
+    expect(port.calls, isEmpty, reason: '关闭时不做整份读取 / 哈希 / 编码');
+    expect(isolatedJournal.changes, isEmpty);
+    expect(state.sessionStamp, isNull);
+
+    enabled = true;
+    await isolated.noteLocalSave();
+    expect(port.calls, ['loadRaw']);
+    expect(state.sessionStamp, isNotNull);
+  });
+
+  test('关闭期间本地保存不读整份；重新启用后 collect 重新发整份', () async {
+    final tracks = [
+      Track(
+        id: const TrackId('fake', 'a'),
+        title: 'Title a',
+        artists: const [Artist(name: 'Artist a')],
+        origin: TrackOrigin.lx,
+        payload: const {'id': 'a'},
+      ),
+      Track(
+        id: const TrackId('fake', 'b'),
+        title: 'Title b',
+        artists: const [Artist(name: 'Artist b')],
+        origin: TrackOrigin.lx,
+        payload: const {'id': 'b'},
+      ),
+    ];
+    await store.save(
+      PlaybackSession(
+        tracks: tracks,
+        index: 0,
+        position: const Duration(seconds: 1),
+      ),
+    );
+    final port = _SnapshotTrackingPort(coordinator);
+    var enabled = true;
+    final isolated = SessionSyncAdapter(
+      port: port,
+      state: state,
+      journal: journal,
+      enabled: () => enabled,
+    );
+    await isolated.collect();
+    port.loadRawCalls = 0;
+
+    enabled = false;
+    now = 9000;
+    await store.save(
+      PlaybackSession(
+        tracks: tracks,
+        index: 1,
+        position: const Duration(seconds: 2),
+      ),
+    );
+    await isolated.noteLocalSave();
+    expect(port.loadRawCalls, 0);
+    expect(journal.changes, isEmpty);
+
+    enabled = true;
+    final collected = await isolated.collect();
+    expect(port.loadRawCalls, 1);
+    final data = collected[SyncCategory.session]!.single.data!;
+    expect(data['kind'], isNull, reason: '重新启用后必须整份下发，不能只发游标');
+    expect(data['tracks'], hasLength(2));
+  });
+
+  test('同队列 cursor 保存复用摘要：不重读整份，队列变化才重读并写整份', () async {
+    final tracks = [
+      Track(
+        id: const TrackId('fake', 'a'),
+        title: 'Title a',
+        artists: const [Artist(name: 'Artist a')],
+        origin: TrackOrigin.lx,
+        payload: const {'id': 'a'},
+      ),
+      Track(
+        id: const TrackId('fake', 'b'),
+        title: 'Title b',
+        artists: const [Artist(name: 'Artist b')],
+        origin: TrackOrigin.lx,
+        payload: const {'id': 'b'},
+      ),
+    ];
+    await store.save(
+      PlaybackSession(
+        tracks: tracks,
+        index: 0,
+        position: const Duration(seconds: 1),
+      ),
+    );
+    final port = _SnapshotTrackingPort(coordinator);
+    final local = SessionSyncAdapter(
+      port: port,
+      state: state,
+      journal: journal,
+    );
+    await local.collect();
+    port.loadRawCalls = 0;
+
+    now = 9000;
+    await store.save(
+      PlaybackSession(
+        tracks: tracks,
+        index: 1,
+        position: const Duration(seconds: 2),
+      ),
+    );
+    await local.noteLocalSave();
+    expect(port.loadRawCalls, 0, reason: '同队列 cursor 保存不重读整份 payload');
+    expect(journal.changes, hasLength(1));
+    final cursor = journal.changes.single.record.data!;
+    expect(cursor['kind'], 'sessionCursor');
+    expect(cursor['index'], 1);
+    expect(cursor['savedAt'], 9000);
+
+    now = 9000 + SessionSyncAdapter.immediateWindowMs;
+    await store.save(
+      PlaybackSession(
+        tracks: [tracks.first],
+        index: 0,
+        position: const Duration(seconds: 3),
+      ),
+    );
+    await local.noteLocalSave();
+    expect(port.loadRawCalls, 1, reason: '队列变化才重新读取整份');
+    expect(journal.changes, hasLength(2));
+    final full = journal.changes.last.record.data!;
+    expect(full['kind'], isNull);
+    expect(full['tracks'], hasLength(1));
+  });
+
+  test('同队列摘要带本地曲目过滤后的下标', () async {
+    final onlineA = Track(
+      id: const TrackId('fake', 'a'),
+      title: 'Title a',
+      origin: TrackOrigin.lx,
+      payload: const {'id': 'a'},
+    );
+    final localTrack = Track(
+      id: const TrackId('local', 'wy:9'),
+      title: '本地下载',
+      origin: TrackOrigin.localFile,
+      payload: const {'path': '/data/a.mp3', 'songId': 'wy:9'},
+    );
+    final onlineB = Track(
+      id: const TrackId('fake', 'b'),
+      title: 'Title b',
+      origin: TrackOrigin.lx,
+      payload: const {'id': 'b'},
+    );
+    final tracks = [onlineA, localTrack, onlineB];
+    await store.save(
+      PlaybackSession(
+        tracks: tracks,
+        index: 2,
+        position: const Duration(seconds: 1),
+      ),
+    );
+    final port = _SnapshotTrackingPort(coordinator);
+    final local = SessionSyncAdapter(
+      port: port,
+      state: state,
+      journal: journal,
+    );
+    await local.collect();
+    port.loadRawCalls = 0;
+
+    now = 9000;
+    await store.save(
+      PlaybackSession(
+        tracks: tracks,
+        index: 2,
+        position: const Duration(seconds: 2),
+      ),
+    );
+    await local.noteLocalSave();
+    expect(port.loadRawCalls, 0);
+    expect(
+      journal.changes.single.record.data?['index'],
+      1,
+      reason: '下标按过滤本地曲目后计算',
+    );
+  });
+
+  test('整份会话写日志走预编码路径；游标增量仍走普通追加', () async {
+    final tracks = [
+      Track(
+        id: const TrackId('fake', 'a'),
+        title: 'Title a',
+        origin: TrackOrigin.lx,
+        payload: const {'id': 'a'},
+      ),
+    ];
+    await store.save(PlaybackSession(tracks: tracks, index: 0));
+    final port = _SnapshotTrackingPort(coordinator);
+    final encodedJournal = _RecordingEncodedJournal();
+    final local = SessionSyncAdapter(
+      port: port,
+      state: state,
+      journal: encodedJournal,
+    );
+    await local.collect();
+
+    now = 9000;
+    await store.save(
+      PlaybackSession(
+        tracks: tracks,
+        index: 0,
+        position: const Duration(seconds: 2),
+      ),
+    );
+    await local.noteLocalSave();
+    expect(encodedJournal.changes, hasLength(1));
+    expect(encodedJournal.encodedChanges, isEmpty);
+
+    now = 9000 + SessionSyncAdapter.immediateWindowMs;
+    await store.save(
+      PlaybackSession(
+        tracks: [
+          tracks.first,
+          Track(
+            id: const TrackId('fake', 'b'),
+            title: 'Title b',
+            origin: TrackOrigin.lx,
+            payload: const {'id': 'b'},
+          ),
+        ],
+        index: 0,
+      ),
+    );
+    await local.noteLocalSave();
+    expect(encodedJournal.changes, hasLength(1), reason: '整份不再主线程编码');
+    expect(encodedJournal.encodedChanges, hasLength(1));
+    final decoded = jsonDecode(
+      encodedJournal.encodedChanges.single.dataJson!,
+    ) as Map<String, dynamic>;
+    expect(decoded['tracks'], hasLength(2));
+  });
+
   test('远端应用/删除只经注入的会话端口，不直连具体存储', () async {
     final port = _RecordingSessionPort();
     var changes = 0;
@@ -975,6 +1235,55 @@ class _RecordingSessionPort implements PlaybackSessionSyncPort {
   Future<void> clearRemote() async {
     calls.add('clearRemote');
     raw = null;
+  }
+}
+
+/// 转发到真实协调者并统计整份读取次数的端口：验证轻量游标路径。
+class _SnapshotTrackingPort
+    implements PlaybackSessionSyncPort, PlaybackSessionSaveSnapshotSource {
+  _SnapshotTrackingPort(this._inner);
+
+  final PlaybackSessionCoordinator _inner;
+  int loadRawCalls = 0;
+
+  @override
+  Future<Map<String, dynamic>?> loadRaw() {
+    loadRawCalls++;
+    return _inner.loadRaw();
+  }
+
+  @override
+  Future<void> applyRemote(Map<String, dynamic> raw) => _inner.applyRemote(raw);
+
+  @override
+  Future<void> clearRemote() => _inner.clearRemote();
+
+  @override
+  PlaybackSessionSaveSnapshot? get lastSaveSnapshot => _inner.lastSaveSnapshot;
+}
+
+/// 同时记录普通追加与预编码追加的日志替身。
+class _RecordingEncodedJournal
+    implements SyncJournalAppender, SyncJournalEncodedAppender {
+  final List<SyncJournalChange> changes = [];
+  final List<SyncJournalEncodedChange> encodedChanges = [];
+
+  @override
+  Future<List<int>> appendAll(Iterable<SyncJournalChange> changes) async {
+    final list = changes.toList();
+    final start = this.changes.length;
+    this.changes.addAll(list);
+    return [for (var i = 0; i < list.length; i++) start + i + 1];
+  }
+
+  @override
+  Future<List<int>> appendAllEncoded(
+    Iterable<SyncJournalEncodedChange> changes,
+  ) async {
+    final list = changes.toList();
+    final start = encodedChanges.length;
+    encodedChanges.addAll(list);
+    return [for (var i = 0; i < list.length; i++) start + i + 1];
   }
 }
 

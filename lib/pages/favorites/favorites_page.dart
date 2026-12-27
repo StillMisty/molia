@@ -356,23 +356,36 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
   Widget build(BuildContext context) {
     // 可见性门控：本页在壳层中常驻挂载，隐藏时放弃 provider 订阅，
     // 否则每次播放历史写入（每首歌一次）都会让整页 build 并重跑过滤 / 排序。
-    final library = ShellPageVisibility.maybeVisibleOf(context) ?? true
+    final visible = ShellPageVisibility.maybeVisibleOf(context) ?? true;
+    final library = visible
         ? ref.watch(libraryProvider)
         : ref.read(libraryProvider);
     return ListenableBuilder(
       listenable: _vm.changes,
-      builder: (context, _) => _buildPage(context, library),
+      builder: (context, _) => _buildPage(context, library, visible),
     );
   }
 
-  Widget _buildPage(BuildContext context, LibraryState library) {
+  Widget _buildPage(BuildContext context, LibraryState library, bool visible) {
     final l10n = _l10n(context);
     final playlists = library.playlists;
     final favoritesId = LibraryCollections.favoritesPlaylistId(playlists);
 
-    final smartRows = ref.watch(
-      localLibraryProvider.select((provider) => provider.smartRows),
+    // 智能列表行只在当前合集真的需要时订阅：普通收藏 / 历史 / 自建列表
+    // 不会因播放历史写入导致的 smartRows 更新跟着整页重建。
+    final selectedId = LibraryCollections.resolveSelection(
+      selected: _vm.state.selectedId,
+      playlists: playlists,
+      favoritesId: favoritesId,
     );
+    final needsSmartRows = LibraryCollections.isSmartSentinel(selectedId);
+    final smartRows = needsSmartRows
+        ? (visible
+              ? ref.watch(
+                  localLibraryProvider.select((provider) => provider.smartRows),
+                )
+              : ref.read(localLibraryProvider).smartRows)
+        : const <String, List<CollectionRow>>{};
     // 会话是 build 里唯一的「状态机」：身份解析、ensure 加载、恢复校准、
     // 加载组合、选择失效与滚动键激活都在 sync 内完成，页面只消费结果。
     final sessionView = _vm.sync(
@@ -631,15 +644,17 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
               callbacks: headerCallbacks,
             ),
           ),
-          selection: buildFavoritesSelectionBar(
-            context,
-            buildFavoritesSelectionHeaderData(
-              l10n: l10n,
-              viewModel: _vm,
-              view: view,
-              callbacks: selectionCallbacks,
-            ),
-          ),
+          selection: _selecting
+              ? buildFavoritesSelectionBar(
+                  context,
+                  buildFavoritesSelectionHeaderData(
+                    l10n: l10n,
+                    viewModel: _vm,
+                    view: view,
+                    callbacks: selectionCallbacks,
+                  ),
+                )
+              : null,
         ),
         Expanded(
           // 状态标识只看「哪一态」：同一态内的刷新不换 key、不重播过渡。

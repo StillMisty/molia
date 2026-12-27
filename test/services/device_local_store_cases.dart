@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:molia/app/bootstrap/runtime_providers.dart';
 import 'package:molia/domain/models/app_release.dart';
 import 'package:molia/providers/collection_mode.dart';
@@ -194,5 +195,42 @@ void main() {
 
     await reloaded.setAppFontFamily(null);
     expect(prefs.containsKey('app_font_family'), isFalse);
+  });
+
+  test('主题：封面取色方案在 seed / 亮度不变时复用，变化后失效', () async {
+    final scope = ProviderTestScope();
+    final theme = scope.theme;
+    await theme.preferencesReady;
+    expect(scope.container.read(themeProvider).artworkColorScheme, isNull);
+
+    theme.applyArtworkSeed(const Color(0xFF336699));
+    final seeded = scope.container.read(themeProvider).artworkColorScheme;
+    expect(seeded, isNotNull);
+    expect(seeded!.brightness, Brightness.light);
+
+    // 无关状态（全局字体）触发新快照，但复用同一份封面方案。
+    await theme.setAppFontFamily('Inter');
+    expect(
+      identical(scope.container.read(themeProvider).artworkColorScheme, seeded),
+      isTrue,
+    );
+
+    theme.applyArtworkSeed(const Color(0xFF996633));
+    final reseeded = scope.container.read(themeProvider).artworkColorScheme;
+    expect(identical(reseeded, seeded), isFalse);
+    expect(reseeded!.brightness, Brightness.light);
+
+    await theme.setThemeMode(ThemeMode.dark);
+    final dark = scope.container.read(themeProvider).artworkColorScheme;
+    expect(identical(dark, reseeded), isFalse);
+    expect(dark!.brightness, Brightness.dark);
+
+    theme.clearArtworkSeed();
+    expect(scope.container.read(themeProvider).artworkColorScheme, isNull);
+
+    theme.applyArtworkSeed(const Color(0xFF996633));
+    final reapplied = scope.container.read(themeProvider).artworkColorScheme;
+    expect(reapplied, isNotNull);
+    expect(reapplied!.brightness, Brightness.dark);
   });
 }

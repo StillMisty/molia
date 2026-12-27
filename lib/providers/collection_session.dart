@@ -554,7 +554,9 @@ class CollectionSession implements SnapshotSource<CollectionSessionState> {
     // CollectionView（历史写入不影响收藏视图），identical 即「可见行集合
     // 与顺序都没变」；选择 key 都来自可见行，不会因跳过而留下失效项。
     if (!identical(view, _lastView)) {
-      _selection.retainKeys([for (final row in view.visibleRows) row.key]);
+      if (!_selection.isIdle) {
+        _selection.retainKeys(view.visibleRows.map((row) => row.key));
+      }
       _lastView = view;
     }
 
@@ -783,7 +785,7 @@ class CollectionSession implements SnapshotSource<CollectionSessionState> {
 
   /// 全部可见行是否都已选中（表头三态用）。
   bool? allSelected(CollectionView view) =>
-      _selection.allSelectedFor([for (final row in view.visibleRows) row.key]);
+      _selection.allSelectedFor(view.visibleRows.map((row) => row.key));
 
   /// 一行应有哪些行动作（页面只负责把种类接成具体流程）。
   List<CollectionRowActionSpec> rowActionsFor(

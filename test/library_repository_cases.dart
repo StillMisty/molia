@@ -12,6 +12,7 @@ import 'package:molia/data/lxmc_decoder_io.dart'
 import 'package:molia/data/molia_database.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/domain/models/library.dart';
+import 'package:molia/domain/models/library_browse.dart';
 
 import 'support/sync_test_support.dart';
 
@@ -304,6 +305,55 @@ void main() {
         reason: 'limit 不改变排序，只截断尾部',
       );
       expect(await repository.listPlaylistTracks(id, limit: 99), hasLength(5));
+    });
+
+    test('列表读路径 raw 惰性解码：读取 / 序列化 / 相等性 / 只读壳兼容', () async {
+      final id = await repository.createPlaylist('惰性 raw');
+      await repository.addTrackToPlaylist(
+        id,
+        PlaylistTrack(
+          playlistId: id,
+          sourceKey: 'wy',
+          songId: '1',
+          title: 'T',
+          raw: const {
+            'songmid': 'abc',
+            'nested': {'k': 1},
+          },
+          addedAt: 1,
+        ),
+      );
+
+      final rows = await repository.listPlaylistTracks(id);
+      final raw = rows.single.raw;
+      expect(
+        isLazyBrowseRawDecoded(raw),
+        isFalse,
+        reason: 'listPlaylistTracks 不能为整表逐行 jsonDecode',
+      );
+      expect(
+        jsonEncode(raw),
+        jsonEncode({
+          'songmid': 'abc',
+          'nested': {'k': 1},
+        }),
+        reason: '惰性 Map 要能直接序列化',
+      );
+      expect(isLazyBrowseRawDecoded(raw), isTrue, reason: '读取后才真正解码');
+      expect(raw, {
+        'songmid': 'abc',
+        'nested': {'k': 1},
+      });
+      expect(raw['songmid'], 'abc');
+      expect(raw.keys, containsAll(['songmid', 'nested']));
+      expect(() => raw['x'] = 1, throwsUnsupportedError);
+      expect(() => raw.remove('songmid'), throwsUnsupportedError);
+
+      // findPlaylistTrackByKey 是同一行映射入口，保持同样口径。
+      final found = await repository.findPlaylistTrackByKey('wy', '1');
+      expect(found, isNotNull);
+      expect(isLazyBrowseRawDecoded(found!.raw), isFalse);
+      expect(found.raw['songmid'], 'abc');
     });
 
     test('移除曲目', () async {

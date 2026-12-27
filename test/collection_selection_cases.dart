@@ -184,6 +184,15 @@ void main() {
     expect(selection.state.selectedCount, 1);
   });
 
+  test('空闲态不物化可见 key：retainKeys / allSelectedFor 不扫描', () {
+    var touches = 0;
+    final visible = _CountingIterable(const ['a', 'b'], () => touches++);
+
+    selection.retainKeys(visible);
+    expect(selection.allSelectedFor(visible), isFalse);
+    expect(touches, 0);
+  });
+
   test('clear 清空选择与锚点；clearAnchor 只失效锚点', () {
     selection.select('e');
     selection.applyModifiers(
@@ -215,4 +224,17 @@ void main() {
     );
     expect(selection.state.selectedKeys, {'c'});
   });
+}
+
+class _CountingIterable extends Iterable<String> {
+  _CountingIterable(this._values, this._onIterate);
+
+  final List<String> _values;
+  final void Function() _onIterate;
+
+  @override
+  Iterator<String> get iterator {
+    _onIterate();
+    return _values.iterator;
+  }
 }

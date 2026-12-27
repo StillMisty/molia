@@ -1153,6 +1153,8 @@ class LibraryRepository implements LibraryStore, LibrarySyncStore {
     isFavorites: row['name'] == favoritesPlaylistRowName,
   );
 
+  /// 列表 / 收藏读路径与浏览索引同一口径：raw 保留 DB 原串的惰性壳，
+  /// 只有真正播放 / 复制 / 序列化时才解码整行 JSON。
   PlaylistTrack _trackFromRow(PlaylistTrackRow row) => PlaylistTrack(
     playlistId: row.playlistId,
     sourceKey: row.sourceKey,
@@ -1162,7 +1164,7 @@ class LibraryRepository implements LibraryStore, LibrarySyncStore {
     album: row.album,
     coverUrl: row.coverUrl,
     durationMs: row.durationMs,
-    raw: _decodeRaw(row.raw),
+    raw: lazyBrowseRaw(row.raw),
     addedAt: row.addedAt,
     sortOrder: row.sortOrder,
   );

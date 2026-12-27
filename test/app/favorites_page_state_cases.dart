@@ -5,7 +5,9 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/domain/models/library.dart';
 import 'package:molia/l10n/app_localizations.dart';
+import 'package:molia/pages/favorites/favorites_body.dart';
 import 'package:molia/pages/favorites/favorites_page.dart';
+import 'package:molia/providers/collection_presenter.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/services/notification_service.dart';
@@ -201,5 +203,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(l10n.trackInfoTrackId), findsOneWidget);
     expect(find.text(l10n.sharePlatformPage), findsOneWidget);
+  });
+
+  test('智能列表展开行点击映射回 visibleRows 真实下标与行本体', () {
+    CollectionRow row(String songId, {String title = '歌'}) =>
+        TrackCollectionRow(
+          PlaylistTrack(
+            playlistId: 1,
+            sourceKey: 'perf',
+            songId: songId,
+            title: title,
+            addedAt: 0,
+          ),
+        );
+
+    // visibleRows 含被折叠的重复版本：代表行 B 在可见行下标 2，而不是 1。
+    final visible = [row('1'), row('2'), row('3', title: 'B')];
+    final display = [visible[0], visible[2]];
+
+    final second = favoritesRowTapTarget(
+      displayRows: display,
+      visibleRows: visible,
+      index: 1,
+    );
+    expect(second?.row.key, 'perf:3');
+    expect(second?.row, same(visible[2]));
+    expect(
+      second?.visibleIndex,
+      2,
+      reason: '不能把显示下标直接当 visibleRows 下标（旧实现会取到 perf:2）',
+    );
+
+    // 展开的版本行同样能回到自己的可见行下标。
+    final expandedDisplay = [visible[0], visible[1], visible[2]];
+    final version = favoritesRowTapTarget(
+      displayRows: expandedDisplay,
+      visibleRows: visible,
+      index: 1,
+    );
+    expect(version?.row.key, 'perf:2');
+    expect(version?.visibleIndex, 1);
+
+    expect(
+      favoritesRowTapTarget(
+        displayRows: display,
+        visibleRows: visible,
+        index: 2,
+      ),
+      isNull,
+      reason: '越界显示下标安全返回',
+    );
+    final detached = TrackCollectionRow(
+      PlaylistTrack(
+        playlistId: 1,
+        sourceKey: 'perf',
+        songId: 'missing',
+        title: '不在可见行',
+        addedAt: 0,
+      ),
+    );
+    expect(
+      favoritesRowTapTarget(
+        displayRows: [detached],
+        visibleRows: visible,
+        index: 0,
+      ),
+      isNull,
+    );
   });
 }

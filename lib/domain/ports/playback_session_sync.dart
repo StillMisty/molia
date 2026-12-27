@@ -29,3 +29,36 @@ abstract interface class PlaybackSessionSyncPort {
   /// 应用远端删除：清空本地会话（不触发本地「待外发」标记）。
   Future<void> clearRemote();
 }
+
+/// 刚保存的会话轻量摘要：让同步适配器在同队列 cursor 保存时不必重读整份
+/// payload / 重算队列哈希。
+///
+/// [queueHash] 与 [index] 均按「过滤本地下载曲目后」的口径给出；[index] 是
+/// 过滤后的游标下标。[queueChanged] 标记这次保存是否重写了整份 payload。
+class PlaybackSessionSaveSnapshot {
+  const PlaybackSessionSaveSnapshot({
+    required this.savedAt,
+    required this.index,
+    required this.positionMs,
+    required this.mode,
+    required this.queueHash,
+    required this.hasSyncableTracks,
+    required this.queueChanged,
+    this.context,
+  });
+
+  final int savedAt;
+  final int index;
+  final int positionMs;
+  final String mode;
+  final Map<String, Object?>? context;
+  final String queueHash;
+  final bool hasSyncableTracks;
+  final bool queueChanged;
+}
+
+/// 可选能力：会话端口同时是本地保存摘要源时，适配器可复用保存元数据走轻量
+/// 游标路径；不实现它的测试替身仍按旧路径读原始 JSON。
+abstract interface class PlaybackSessionSaveSnapshotSource {
+  PlaybackSessionSaveSnapshot? get lastSaveSnapshot;
+}

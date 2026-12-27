@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:flutter/foundation.dart';
 
 import '../../domain/models/failure.dart';
@@ -62,8 +64,9 @@ class PlaybackEngine implements PlaybackFacade {
   final QueueProjectionCache<SourceTrack> _projectionCache =
       QueueProjectionCache<SourceTrack>();
 
-  /// 与投影同键的领域 `upNext` 映射；复用同一 List 实例让快照 `==` 的
-  /// 深比较走 `identical` 短路。
+  /// 与投影同键的领域 `upNext` 视图；复用同一 List 实例让快照 `==` 的
+  /// 深比较走 `identical` 短路。视图按下标读取已缓存的队列列表，切歌时
+  /// 只新建 O(1) 的视图而不是重新映射整份剩余队列。
   List<Track> _cachedUpNext = const [];
 
   Object? _cachedErrorRaw;
@@ -90,9 +93,7 @@ class PlaybackEngine implements PlaybackFacade {
   Future<void> playTracks(PlaybackRequest request) async {
     if (request.tracks.isEmpty) return;
     _trackCache.clear();
-    final sourceTracks = [
-      for (final track in request.tracks) sourceTrackFromTrack(track),
-    ];
+    final sourceTracks = _sourceTracksWithCache(request.tracks);
     final index = request.startIndex.clamp(0, sourceTracks.length - 1);
     await _service.playTracks(
       sourceTracks,
@@ -106,9 +107,7 @@ class PlaybackEngine implements PlaybackFacade {
   @override
   Future<void> enqueueTracks(List<Track> tracks) async {
     if (tracks.isEmpty) return;
-    final sourceTracks = [
-      for (final track in tracks) sourceTrackFromTrack(track),
-    ];
+    final sourceTracks = _sourceTracksWithCache(tracks);
     await _service.enqueueTracks(sourceTracks);
     _publish();
   }
@@ -250,16 +249,21 @@ class PlaybackEngine implements PlaybackFacade {
   /// 播放时同步发出新快照）。
   @override
   Future<void> replaceQueueTrack(String trackUri, Track newTrack) async {
-    await _service.replaceQueueTrack(trackUri, sourceTrackFromTrack(newTrack));
+    final source = sourceTrackFromTrack(newTrack);
+    final revision = _service.queueRevision;
+    _trackCache[source] = newTrack;
+    await _service.replaceQueueTrack(trackUri, source);
+    if (_service.queueRevision == revision) _trackCache.remove(source);
     _publish();
   }
 
   @override
   Future<void> updateQueueTrackMetadata(String trackUri, Track track) async {
-    await _service.updateQueueTrackMetadata(
-      trackUri,
-      sourceTrackFromTrack(track),
-    );
+    final source = sourceTrackFromTrack(track);
+    final revision = _service.queueRevision;
+    _trackCache[source] = track;
+    await _service.updateQueueTrackMetadata(trackUri, source);
+    if (_service.queueRevision == revision) _trackCache.remove(source);
     _publish();
   }
 
@@ -320,10 +324,12 @@ class PlaybackEngine implements PlaybackFacade {
       key: projectionKey,
       compute: () => _service.queueProjection,
     );
+    final queue = _queueTracks(state.queueTracks);
     if (projectionChanged) {
-      _cachedUpNext = List<Track>.unmodifiable([
-        for (final source in projection.upNext) _toTrack(source),
-      ]);
+      final indices = projection.upNextIndices;
+      _cachedUpNext = indices.isEmpty
+          ? const []
+          : _UpNextTrackView(queue, indices);
     }
     final current = currentSource == null ? null : _toTrack(currentSource);
 
@@ -335,7 +341,7 @@ class PlaybackEngine implements PlaybackFacade {
 
     return PlaybackSnapshot(
       current: current,
-      queue: _queueTracks(state.queueTracks),
+      queue: queue,
       currentIndex: index,
       next: _toTrackOrNull(projection.next),
       previous: _toTrackOrNull(projection.previous),
@@ -382,6 +388,18 @@ class PlaybackEngine implements PlaybackFacade {
   Track _toTrack(SourceTrack source) =>
       _trackCache.putIfAbsent(source, () => trackFromSourceTrack(source));
 
+  /// 领域曲目转音源曲目，同时把配对写回身份缓存：服务后续按同一对象身份
+  /// 通知队列时，`_toTrack` 直接拿回原 Track，不再反向重建一遍。
+  List<SourceTrack> _sourceTracksWithCache(List<Track> tracks) {
+    final sources = <SourceTrack>[];
+    for (final track in tracks) {
+      final source = sourceTrackFromTrack(track);
+      _trackCache[source] = track;
+      sources.add(source);
+    }
+    return sources;
+  }
+
   PlaybackContext? _readContext(String? name) {
     if (name == null) return null;
     return PlaybackContext(name: name, type: 'lx', uri: 'lx:$name');
@@ -398,4 +416,28 @@ class PlaybackEngine implements PlaybackFacade {
     _cachedError = SourceFailure.from(raw);
     return _cachedError;
   }
+}
+
+/// `upNext` 的只读下标视图：底层队列是 `_queueTracks` 缓存的不可变快照，
+/// 下标列表来自同一投影且不可变；视图本身不复制整份曲目列表。
+class _UpNextTrackView extends ListBase<Track> {
+  _UpNextTrackView(this._queue, this._indices);
+
+  final List<Track> _queue;
+  final List<int> _indices;
+
+  @override
+  int get length => _indices.length;
+
+  @override
+  Track operator [](int index) => _queue[_indices[index]];
+
+  @override
+  void operator []=(int index, Track value) => _immutable();
+
+  @override
+  set length(int value) => _immutable();
+
+  Never _immutable() =>
+      throw UnsupportedError('Cannot modify unmodifiable list');
 }

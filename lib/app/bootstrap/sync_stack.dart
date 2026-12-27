@@ -139,6 +139,9 @@ Future<SyncStack> buildSyncStack({
     state: syncState,
     journal: library.syncJournal,
     onChanged: playback.playbackProvider.reloadRestoredSessionFromStore,
+    // 未开任何传输或关闭会话类别时，会话落盘回调不做整份读取 / 哈希 / 编码。
+    enabled: () =>
+        syncState.enabled && syncState.isCategoryEnabled(SyncCategory.session),
   );
   final coverSyncAdapter = CoverSyncAdapter(
     store: covers,

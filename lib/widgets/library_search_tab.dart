@@ -19,6 +19,7 @@ import 'discover_layout.dart';
 import 'empty_state.dart';
 import 'search_assist_panel.dart';
 import 'search_section.dart';
+import 'shell_page_visibility.dart';
 
 AppLocalizations _l10n(BuildContext context) =>
     AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('zh'));
@@ -109,11 +110,15 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    // 壳层不可见时放弃搜索订阅（见 ShellPageVisibility）；可见时只选
+    // isSearchActive，结果 / 预览高亮变化交给 SearchSection 自己重建。
+    final visible = ShellPageVisibility.maybeVisibleOf(context) ?? true;
     // Consumer 只订阅搜索会话；AI 开关与 gutter 用 select 单独订阅，避免整页跟随重建。
     return Consumer(
       builder: (context, ref, child) {
-        final search = ref.watch(searchProvider);
-        final isSearchActive = search.isSearchActive;
+        final isSearchActive = visible
+            ? ref.watch(searchProvider.select((state) => state.isSearchActive))
+            : ref.read(searchProvider).isSearchActive;
 
         // AI 推歌开启时，下方空占位让位给推荐流（推荐流自身有引导卡 / 骨架 /
         // 错误卡）；关闭时保留「输入关键词搜索歌曲」占位。

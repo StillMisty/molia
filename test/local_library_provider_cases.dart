@@ -414,6 +414,167 @@ void main() {
     expect(actual.raw, expected.raw);
   });
 
+  test('历史变化只重建 recentlyPlayed / neverPlayed，其余智能列表引用复用', () async {
+    final favoritesId = await repository.createPlaylist('__favorites__');
+    await repository.addTracksToPlaylist(favoritesId, [
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        addedAt: 1,
+      ),
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib2',
+        title: '库内二',
+        addedAt: 2,
+      ),
+    ]);
+    downloads.replaceAll([
+      DownloadedTrack(
+        originSourceKey: 'wy',
+        originSongId: 'dl1',
+        title: '下载一',
+        filePath: '/music/dl1.mp3',
+        downloadedAt: 10,
+      ),
+    ]);
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        playedAt: 1000,
+      ),
+    );
+    await library.refreshHistory(force: true);
+    await provider.refresh();
+
+    final beforeRows = {...provider.smartRows};
+    final beforeCounts = {
+      for (final id in SmartListIds.all)
+        id: provider.debugSmartListBuildCount(id),
+    };
+    expect(beforeRows[SmartListIds.neverPlayed]!.map((row) => row.key), [
+      'wy:lib2',
+      'local:wy:dl1',
+    ]);
+    expect(beforeRows[SmartListIds.recentlyPlayed]!.map((row) => row.key), [
+      'wy:lib1',
+    ]);
+
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: 'wy',
+        songId: 'lib2',
+        title: '库内二',
+        playedAt: 2000,
+      ),
+    );
+    await settle();
+
+    expect(provider.smartRows[SmartListIds.recentlyPlayed]!.map((r) => r.key), [
+      'wy:lib2',
+      'wy:lib1',
+    ]);
+    expect(provider.smartRows[SmartListIds.neverPlayed]!.map((r) => r.key), [
+      'local:wy:dl1',
+    ]);
+    expect(
+      identical(provider.smartRows, beforeRows),
+      isFalse,
+      reason: '受影响的列表内容变了，smartRows 映射要换新引用',
+    );
+    expect(
+      identical(
+        provider.smartRows[SmartListIds.recentlyPlayed],
+        beforeRows[SmartListIds.recentlyPlayed],
+      ),
+      isFalse,
+    );
+    expect(
+      identical(
+        provider.smartRows[SmartListIds.neverPlayed],
+        beforeRows[SmartListIds.neverPlayed],
+      ),
+      isFalse,
+    );
+
+    const unaffected = [
+      SmartListIds.recentlyAdded,
+      SmartListIds.mostPlayed,
+      SmartListIds.localOnly,
+      SmartListIds.downloaded,
+      SmartListIds.missingFiles,
+    ];
+    for (final id in unaffected) {
+      expect(
+        identical(provider.smartRows[id], beforeRows[id]),
+        isTrue,
+        reason: '$id 不依赖历史：应复用旧列表引用',
+      );
+      expect(
+        provider.debugSmartListBuildCount(id),
+        beforeCounts[id],
+        reason: '$id 不应被重新构建',
+      );
+    }
+    for (final id in [SmartListIds.recentlyPlayed, SmartListIds.neverPlayed]) {
+      expect(provider.debugSmartListBuildCount(id), beforeCounts[id]! + 1);
+    }
+  });
+
+  test('历史变化但列表内容不变：列表与 smartRows 映射都保持旧引用', () async {
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        playedAt: 1000,
+      ),
+    );
+    downloads.replaceAll([
+      DownloadedTrack(
+        originSourceKey: kLocalSourceKey,
+        originSongId: 'file:missing',
+        title: '缺文件',
+        filePath: '/music/missing.mp3',
+        imported: true,
+        localKey: 'file:missing',
+        missingAt: 5,
+        downloadedAt: 2,
+      ),
+    ]);
+    await library.refreshHistory(force: true);
+    await provider.refresh();
+
+    final beforeRows = provider.smartRows;
+    final beforeState = provider.state;
+    final beforeRecent = provider.smartRows[SmartListIds.recentlyPlayed];
+
+    // 缺文件记录的播放历史会被最近播放排除；也不在任何曲库曲目里，
+    // 所以所有智能列表的内容都不变。
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: kLocalSourceKey,
+        songId: 'file:missing',
+        title: '缺文件',
+        playedAt: 3000,
+      ),
+    );
+    await settle();
+
+    expect(identical(provider.smartRows, beforeRows), isTrue);
+    expect(provider.state, same(beforeState));
+    expect(
+      identical(provider.smartRows[SmartListIds.recentlyPlayed], beforeRecent),
+      isTrue,
+      reason: '内容相同要保留列表引用',
+    );
+  });
+
   test('切换最常播放指标只重建行，不触发数据库读取', () async {
     await provider.refresh();
     repository.browseCalls = 0;

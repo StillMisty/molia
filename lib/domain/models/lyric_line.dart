@@ -45,6 +45,7 @@ bool hasLyricTimestamps(String rawLyrics) =>
 /// 无时间标签 / 文本为空的行忽略，单行解析失败不影响其余行。
 List<LyricLine> parseLyrics(String rawLyrics) {
   final result = <LyricLine>[];
+  var sorted = true;
   for (final line in rawLyrics.split('\n')) {
     final match = lrcTimeTagRegex.firstMatch(line);
     if (match == null) continue;
@@ -63,22 +64,24 @@ List<LyricLine> parseLyrics(String rawLyrics) {
       // 一行可能带多个时间标签（同一句重复时间轴）：全部剥离后取文本。
       final text = _decodeEntities(line.replaceAll(lrcTimeTagRegex, '').trim());
       if (text.isEmpty) continue;
-      result.add(
-        LyricLine(
-          Duration(
-            minutes: minutes,
-            seconds: seconds,
-            milliseconds: milliseconds,
-          ),
-          text,
-        ),
+      final timestamp = Duration(
+        minutes: minutes,
+        seconds: seconds,
+        milliseconds: milliseconds,
       );
+      if (result.isNotEmpty && result.last.timestamp > timestamp) {
+        sorted = false;
+      }
+      result.add(LyricLine(timestamp, text));
     } catch (_) {
       // 单行解析失败：跳过该行。
     }
   }
-  // 保险：按时间戳排序（二分查找当前行依赖有序）。
-  result.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+  // 保险：按时间戳排序（二分查找当前行依赖有序）。逐行解析已按常见
+  // 升序歌词排好序时跳过排序，只对比相邻行。
+  if (!sorted) {
+    result.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+  }
   return result;
 }
 
@@ -214,9 +217,12 @@ int lyricLineIndexAt(List<LyricLine> lines, Duration position) {
   return -1;
 }
 
-String _decodeEntities(String text) => text
-    .replaceAll('&apos;', "'")
-    .replaceAll('&quot;', '"')
-    .replaceAll('&amp;', '&')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>');
+String _decodeEntities(String text) {
+  if (!text.contains('&')) return text;
+  return text
+      .replaceAll('&apos;', "'")
+      .replaceAll('&quot;', '"')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>');
+}

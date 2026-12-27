@@ -1,7 +1,11 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/molia_database.dart';
 import 'package:molia/data/play_statistics_repository.dart';
+import 'package:molia/data/sync/statistics_export_codec.dart';
 import 'package:molia/data/sync/statistics_sync_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/domain/models/play_statistics.dart';
@@ -261,5 +265,137 @@ void main() {
 
     final exported = await store.syncExportEvents();
     expect(exported.single.syncKey, 'remote-1');
+  });
+
+  test('空库导出为空列表', () async {
+    expect(await store.syncExportEvents(), isEmpty);
+    expect(await store.syncExportEvents(), isEmpty, reason: '缓存空列表也稳定');
+  });
+
+  test('带 raw / gzip 载荷往返：导出事件按曲共享解码后的 JSON 文本', () async {
+    const payload = {
+      'id': 'song-gzip',
+      'title': '中文 & 符号',
+      'nested': [1, 2, 3],
+      'long': 'payload-1234567890',
+    };
+    await play(songId: 'gzip-1', title: '压缩载荷', raw: payload);
+
+    final event = (await store.syncExportEvents()).single;
+    expect(jsonDecode(event.raw), payload);
+    expect(event.raw, jsonEncode(payload));
+
+    // 导出缓存增量更新后重新导出，载荷仍一致。
+    final id2 = await repository.startEvent(
+      sourceKey: 'wy',
+      songId: 'gzip-2',
+      title: '第二条',
+      raw: const {'id': 'second'},
+      startedAt: 2000,
+    );
+    await repository.finishEvent(
+      id2,
+      reason: PlayEventEndReason.completed,
+      listenedMs: 1000,
+      maxPositionMs: 1000,
+      endedAt: 3000,
+    );
+    final all = await store.syncExportEvents();
+    expect(all, hasLength(2));
+    expect(all.map((event) => event.songId), ['gzip-1', 'gzip-2']);
+    expect(jsonDecode(all[0].raw), payload);
+    expect(jsonDecode(all[1].raw), const {'id': 'second'});
+  });
+
+  test('大队列导出：后台 isolate 结果与 inline 纯函数一致', () async {
+    for (var i = 0; i < 120; i++) {
+      await insertPlayEvent(
+        db,
+        songId: 'bulk-$i',
+        title: '批量 $i',
+        raw: {
+          'id': 'bulk-$i',
+          'index': i,
+          'text': 'payload-$i-${'x' * (i % 17)}',
+        },
+        startedAt: 1000 + i,
+        endedAt: 2000 + i,
+        syncKey: 'bulk-sync-$i',
+      );
+    }
+    // 本地下载曲目不导出，但仍在解码行里（与线上过滤口径一致）。
+    await insertPlayEvent(
+      db,
+      sourceKey: 'local',
+      songId: 'local-1',
+      title: '本地',
+      raw: const {'id': 'local'},
+      startedAt: 5000,
+      endedAt: 6000,
+      syncKey: 'local-sync-1',
+    );
+
+    final queryRows = await db
+        .customSelect('$playEventTrackSelect WHERE e.endedAt IS NOT NULL')
+        .get();
+    final inline = buildStatisticsExportSnapshot([
+      for (final row in queryRows) row.data,
+    ]);
+    final exported = await store.syncExportEvents();
+
+    expect(exported, hasLength(120));
+    expect(
+      exported.map((event) => event.toData()).toList(),
+      inline.exported.map((event) => event.toData()).toList(),
+      reason: 'isolate 解码结果必须与 inline 纯函数逐项一致',
+    );
+    expect(
+      exported.map((event) => event.syncKey),
+      isNot(contains('local-sync-1')),
+    );
+    expect(jsonDecode(exported.first.raw), containsPair('id', 'bulk-0'));
+    expect(jsonDecode(exported.last.raw), containsPair('id', 'bulk-119'));
+  });
+
+  test('异常 / 空载荷导出为无载荷，不阻断其它行', () async {
+    final ids = <String, int>{};
+    for (final (index, songId) in [
+      'valid',
+      'corrupt',
+      'legacy',
+      'empty',
+    ].indexed) {
+      ids[songId] = await insertPlayEvent(
+        db,
+        songId: songId,
+        title: songId,
+        raw: {'id': songId},
+        startedAt: 1000 + index,
+        endedAt: 2000 + index,
+        syncKey: '$songId-sync',
+      );
+    }
+    // 四条都已落库且未收尾过滤条件一致。
+    expect(ids.values, hasLength(4));
+
+    Future<void> setRaw(String songId, Uint8List? raw) async {
+      await db.customUpdate(
+        'UPDATE play_tracks SET raw = ? WHERE songId = ?',
+        variables: [Variable<Uint8List>(raw), Variable.withString(songId)],
+      );
+    }
+
+    await setRaw('corrupt', Uint8List.fromList([0x1f, 0x8b, 0x00, 0x00]));
+    await setRaw('legacy', Uint8List.fromList(utf8.encode('{"legacy":true}')));
+    await setRaw('empty', null);
+
+    final bySong = {
+      for (final event in await store.syncExportEvents()) event.songId: event,
+    };
+    expect(bySong.keys, containsAll(['valid', 'corrupt', 'legacy', 'empty']));
+    expect(jsonDecode(bySong['valid']!.raw), const {'id': 'valid'});
+    expect(bySong['corrupt']!.raw, '');
+    expect(bySong['legacy']!.raw, '{"legacy":true}');
+    expect(bySong['empty']!.raw, '');
   });
 }

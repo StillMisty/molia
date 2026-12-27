@@ -202,18 +202,19 @@ class Track {
 
   @override
   bool operator ==(Object other) =>
-      other is Track &&
-      other.id == id &&
-      other.title == title &&
-      deepEquals(other.artists, artists) &&
-      other.album == album &&
-      other.duration == duration &&
-      other.artwork == artwork &&
-      other.origin == origin &&
-      deepEquals(other.qualities, qualities) &&
-      deepEquals(other.payload, payload) &&
-      other.platformPageUrl == platformPageUrl &&
-      other.platformAlbumId == platformAlbumId;
+      identical(this, other) ||
+      (other is Track &&
+          other.id == id &&
+          other.title == title &&
+          deepEquals(other.artists, artists) &&
+          other.album == album &&
+          other.duration == duration &&
+          other.artwork == artwork &&
+          other.origin == origin &&
+          deepEquals(other.qualities, qualities) &&
+          deepEquals(other.payload, payload) &&
+          other.platformPageUrl == platformPageUrl &&
+          other.platformAlbumId == platformAlbumId);
 
   @override
   int get hashCode => Object.hash(

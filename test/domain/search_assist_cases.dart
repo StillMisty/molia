@@ -3,6 +3,14 @@ import 'package:molia/domain/search/search_assist.dart';
 
 /// 搜索辅助纯逻辑：热搜芯片 / 建议排序 / 纠错预算与确定性。
 void main() {
+  group('文本规范化', () {
+    test('裁剪首尾空白、折叠连续空白、大小写归一', () {
+      expect(normalizeSearchAssistText('  Hello \t\n  World  '), 'hello world');
+      expect(normalizeSearchAssistText('周杰伦   晴天'), '周杰伦 晴天');
+      expect(normalizeSearchAssistText('   '), '');
+    });
+  });
+
   group('空关键词芯片', () {
     test('热搜去重后最多 6 条', () {
       final chips = buildSearchAssistChips(

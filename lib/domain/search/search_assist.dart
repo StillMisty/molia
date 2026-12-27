@@ -38,9 +38,12 @@ class SearchAssistChips {
 /// 建议列表上限：面板永远不超过 6 行。
 const int kSearchAssistMaxItems = 6;
 
+/// 连续空白折叠（搜索建议高频调用，避免每次新建 RegExp）。
+final RegExp _whitespaceRun = RegExp(r'\s+');
+
 /// 小写 + 去首尾空白 + 合并连续空白（中文不受影响）。
 String normalizeSearchAssistText(String value) =>
-    value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    value.trim().toLowerCase().replaceAll(_whitespaceRun, ' ');
 
 int _tierOf(String candidate, String query) {
   if (candidate == query) return 0;

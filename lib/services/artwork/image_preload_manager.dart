@@ -14,21 +14,40 @@ typedef _PreloadKey = ({String url, int? memCacheWidth});
 
 /// 图片预加载管理器：优先级队列、并发控制与 LRU 去重。
 class ImagePreloadManager {
-  ImagePreloadManager._(this._artworkCache);
+  ImagePreloadManager._(
+    this._artworkCache, {
+    this._imageProviderFor,
+    AppPresence? presence,
+  }) : _presence = presence ?? AppPresence.instance;
 
   /// 组合根注入封面缓存时构造独立服务；未注入（旧测试）复用无缓存实例。
   factory ImagePreloadManager({ArtworkCache? artworkCache}) =>
       artworkCache == null ? _shared : ImagePreloadManager._(artworkCache);
 
+  /// 测试注入独立图片提供器 / 存在态，避免真实网络与全局单例状态。
+  @visibleForTesting
+  factory ImagePreloadManager.test({
+    ArtworkCache? artworkCache,
+    Future<ImageProvider> Function(String url)? imageProviderFor,
+    AppPresence? presence,
+  }) => ImagePreloadManager._(
+    artworkCache,
+    imageProviderFor: imageProviderFor,
+    presence: presence,
+  );
+
   static final ImagePreloadManager _shared = ImagePreloadManager._(null);
 
   final ArtworkCache? _artworkCache;
+
+  /// 测试用图片提供器；null 时按生产路径走封面缓存 / NetworkImage。
+  final Future<ImageProvider> Function(String url)? _imageProviderFor;
 
   final Logger _logger = Logger('molia.image_preload_manager');
 
   /// 窗口存在态：托盘 / 最小化期间不预取——预取只为「看得见的封面」服务，
   /// 后台期解码的图只会白占内存，恢复后由调用方补一次。
-  final AppPresence _presence = AppPresence.instance;
+  final AppPresence _presence;
 
   /// 已缓存的图片键（LRU 缓存）。
   ///
@@ -50,6 +69,10 @@ class ImagePreloadManager {
 
   int _currentConcurrent = 0;
 
+  /// 预取代次：每次 [preloadPlaybackImages] 开始新一曲即递增；尚未开始的
+  /// 旧代次任务直接丢弃，快速连续切歌不再按旧曲目顺序白解码。
+  int _generation = 0;
+
   /// 入队预加载单张图片（内部使用）；[priority] 数值越大越优先。
   ///
   /// [memCacheWidth] 非空时按缩略图解码：队列 / 下一首预览只需要小图，预取
@@ -57,6 +80,7 @@ class ImagePreloadManager {
   void _enqueue(
     String? url,
     BuildContext context, {
+    required int generation,
     int priority = 0,
     int? memCacheWidth,
   }) {
@@ -65,8 +89,21 @@ class ImagePreloadManager {
     if (_cachedUrls.containsKey(key)) return;
     if (_loadingUrls.contains(key)) return;
 
-    _queue.add(_PreloadTask(key: key, priority: priority, context: context));
-    _queue.sort((a, b) => b.priority.compareTo(a.priority));
+    _queue.add(
+      _PreloadTask(
+        key: key,
+        priority: priority,
+        context: context,
+        generation: generation,
+      ),
+    );
+    _queue.sort((a, b) {
+      // 新代次永远排在旧代次之前（正常路径旧代次已清空，作为防御）；
+      // 同代次内当前曲目高优先，next / prev 只补空闲槽位。
+      final byGeneration = b.generation.compareTo(a.generation);
+      if (byGeneration != 0) return byGeneration;
+      return b.priority.compareTo(a.priority);
+    });
 
     _processQueue();
   }
@@ -86,6 +123,10 @@ class ImagePreloadManager {
       _queue.clear();
       return;
     }
+    final generation = ++_generation;
+    // 新曲目预取开始：旧代次尚未开始的任务已过期，直接丢弃；在途任务保留
+    // 到完成（不能取消已发起的解码），完成后按原去重 / LRU 语义落缓存。
+    _queue.removeWhere((task) => task.generation < generation);
     // 先收集任务再统一入队：避免在 async gap 之后使用 context。
     final tasks = <({String url, int priority, int? memCacheWidth})>[];
 
@@ -126,7 +167,7 @@ class ImagePreloadManager {
     if (queueAlbumArts != null) {
       // 列表 / 队列缩略图是 44dp；预取原图会与 Thumb 的 ResizeImage 使用
       // 不同的 ImageCache 键，既不被列表复用，又占几 MB/张。
-      final dpr = MediaQuery.maybeOf(context)?.devicePixelRatio ?? 1.0;
+      final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
       final queueThumbWidth = (_queueThumbSize * dpr).round();
       for (var i = 0; i < queueAlbumArts.length && i < 5; i++) {
         final url = queueAlbumArts[i];
@@ -144,6 +185,7 @@ class ImagePreloadManager {
       _enqueue(
         task.url,
         context,
+        generation: generation,
         priority: task.priority,
         memCacheWidth: task.memCacheWidth,
       );
@@ -159,7 +201,8 @@ class ImagePreloadManager {
     while (_currentConcurrent < _maxConcurrent && _queue.isNotEmpty) {
       final task = _queue.removeAt(0);
 
-      if (_cachedUrls.containsKey(task.key) ||
+      if (task.generation < _generation ||
+          _cachedUrls.containsKey(task.key) ||
           _loadingUrls.contains(task.key)) {
         continue;
       }
@@ -185,8 +228,11 @@ class ImagePreloadManager {
   Future<void> _loadImage(_PreloadTask task) async {
     if (!task.context.mounted) return;
 
+    final providerLoader = _imageProviderFor;
     final cache = _artworkCache;
-    final imageProvider = cache == null
+    final imageProvider = providerLoader != null
+        ? await providerLoader(task.key.url)
+        : cache == null
         ? NetworkImage(
             task.key.url,
             headers: ArtworkCache.headersFor(task.key.url),
@@ -225,11 +271,13 @@ class _PreloadTask {
   final _PreloadKey key;
   final int priority;
   final BuildContext context;
+  final int generation;
 
   _PreloadTask({
     required this.key,
     required this.priority,
     required this.context,
+    required this.generation,
   });
 }
 

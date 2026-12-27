@@ -200,16 +200,23 @@ class TrackLocalDataService {
     if (tracks.isEmpty) return const <TrackId>{};
     final index = await _cacheService.audioStore.index();
     if (index.isEmpty) return const <TrackId>{};
+    // 文件名是 `ac_<曲目身份摘要>_<质量>`，身份前缀长度固定（摘要是定长
+    // SHA-256）；按前缀一次性归组，避免每首歌都对整个文件表做 startsWith。
+    final prefixLength = AudioCacheStore.keyPrefix(
+      sourceKey: '',
+      songId: '',
+    ).length;
+    final cachedPrefixes = <String>{
+      for (final name in index.keys)
+        if (name.length >= prefixLength) name.substring(0, prefixLength),
+    };
     final result = <TrackId>{};
     for (final track in tracks) {
       // 下载优先：有音频下载的曲目归下载档，不出现在缓存行。
       if (_downloadRecords?.recordForTrack(track)?.hasAudio ?? false) continue;
-      final usage = AudioCacheStore.usageForTrackInFiles(
-        index,
-        sourceKey: track.id.sourceKey,
-        songId: track.id.id,
-      );
-      if (usage.count > 0) result.add(track.id);
+      if (cachedPrefixes.contains(AudioCacheStore.keyPrefixForTrack(track))) {
+        result.add(track.id);
+      }
     }
     return result;
   }

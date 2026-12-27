@@ -30,6 +30,20 @@ Map<String, dynamic> decodeBrowseRaw(Object? raw) {
   return const {};
 }
 
+/// 把持久化 raw 原串包成只读惰性 Map；空串 / 非 String 直接空 map。
+///
+/// 仓库列表读路径与浏览索引共用：逐行 `jsonDecode` 会在大列表首次 / 切换 /
+/// 同步重载时卡住 UI isolate，真正的解码留到首次读 key / keys / 遍历。
+Map<String, dynamic> lazyBrowseRaw(Object? raw) {
+  if (raw is! String || raw.isEmpty) return const {};
+  return _LazyRawMap(raw);
+}
+
+/// 测试用：惰性 raw 壳是否已经真正解码（普通 Map 恒为 false）。
+@visibleForTesting
+bool isLazyBrowseRawDecoded(Map<String, dynamic> raw) =>
+    raw is _LazyRawMap && raw.decoded;
+
 /// 只读惰性 raw 视图：首次读 key / keys / 遍历时才 jsonDecode。
 ///
 /// 浏览索引会给每个智能列表行构造 `PlaylistTrack`，但大部分行不会立刻
@@ -42,6 +56,12 @@ class _LazyRawMap extends MapBase<String, dynamic> {
   Map<String, dynamic>? _decoded;
 
   bool get decoded => _decoded != null;
+
+  /// 按存储形态判断是否非空（不触发解码，`'{}'` 与空 Map 同义）。
+  bool get hasNonEmptyJson {
+    final trimmed = _json.trim();
+    return trimmed.isNotEmpty && trimmed != '{}';
+  }
 
   Map<String, dynamic> get _map => _decoded ??= decodeBrowseRaw(_json);
 
@@ -139,7 +159,11 @@ class BrowseTrack implements FavoriteOrderedRow {
   /// raw」，否则后面的下载 / 列表候选无法补上真正的取链参数。
   bool get hasRaw {
     final json = rawJson;
-    if (json == null) return _raw.isNotEmpty;
+    if (json == null) {
+      final raw = _raw;
+      if (raw is _LazyRawMap) return raw.hasNonEmptyJson;
+      return raw.isNotEmpty;
+    }
     final trimmed = json.trim();
     return trimmed.isNotEmpty && trimmed != '{}';
   }

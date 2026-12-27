@@ -177,11 +177,17 @@ QueueProjection<T> projectQueue<T>(
     return id == null ? candidate == current : id(candidate) == id(current);
   }
 
+  final shuffleOrder = order.shuffleIndices;
+  final shufflePosition =
+      mode == PlayMode.shuffle && queue.length > 1 && shuffleOrder != null
+      ? shuffleOrder.indexOf(currentIndex)
+      : null;
   final next = _nextIndex(
     queue.length,
     currentIndex,
     mode,
-    order.shuffleIndices,
+    shuffleOrder,
+    shufflePosition,
   );
   final previous = _previousIndex(
     queue.length,
@@ -200,7 +206,8 @@ QueueProjection<T> projectQueue<T>(
     queue.length,
     currentIndex,
     mode,
-    order.shuffleIndices,
+    shuffleOrder,
+    shufflePosition,
   );
 
   return QueueProjection<T>(
@@ -222,6 +229,7 @@ int? _nextIndex(
   int currentIndex,
   PlayMode mode,
   List<int>? shuffleIndices,
+  int? shufflePosition,
 ) {
   switch (mode) {
     case PlayMode.shuffle:
@@ -229,7 +237,7 @@ int? _nextIndex(
       if (length <= 1) return currentIndex;
       final order = shuffleIndices;
       if (order == null) return null;
-      final position = order.indexOf(currentIndex);
+      final position = shufflePosition ?? order.indexOf(currentIndex);
       if (position < 0 || position + 1 >= order.length) return null;
       final index = order[position + 1];
       return index >= 0 && index < length ? index : null;
@@ -298,13 +306,14 @@ List<int> _upNextIndices(
   int currentIndex,
   PlayMode mode,
   List<int>? shuffleIndices,
+  int? shufflePosition,
 ) {
   switch (mode) {
     case PlayMode.shuffle:
       if (length <= 1) return const [];
       final order = shuffleIndices;
       if (order == null) return const [];
-      final position = order.indexOf(currentIndex);
+      final position = shufflePosition ?? order.indexOf(currentIndex);
       if (position < 0) return const [];
       return [
         for (final index in order.skip(position + 1))

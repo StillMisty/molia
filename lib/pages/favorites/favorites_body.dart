@@ -557,6 +557,31 @@ Widget buildFavoritesLibraryBrowse(
   );
 }
 
+/// 展开后的显示行在合集可见行里的下标：智能列表会插入重复版本行，
+/// 展示下标不能直接当作 `view.visibleRows` 下标（选中 / 起播都以可见行为准）。
+int visibleRowIndexOf(List<CollectionRow> visibleRows, CollectionRow row) {
+  for (var i = 0; i < visibleRows.length; i++) {
+    if (identical(visibleRows[i], row)) return i;
+  }
+  for (var i = 0; i < visibleRows.length; i++) {
+    if (visibleRows[i].key == row.key) return i;
+  }
+  return -1;
+}
+
+/// 点击显示行 [index] → 行本体 + 对应可见行下标；越界 / 对不上返回 null。
+({CollectionRow row, int visibleIndex})? favoritesRowTapTarget({
+  required List<CollectionRow> displayRows,
+  required List<CollectionRow> visibleRows,
+  required int index,
+}) {
+  if (index < 0 || index >= displayRows.length) return null;
+  final row = displayRows[index];
+  final visibleIndex = visibleRowIndexOf(visibleRows, row);
+  if (visibleIndex < 0) return null;
+  return (row: row, visibleIndex: visibleIndex);
+}
+
 /// 合集正文（智能列表展开 / 表格列 / 行点击与批量动作接线）。
 ///
 /// 页面只给 ViewModel、当前合集与滚动控制器；行回调与定位结果都从这里
@@ -585,6 +610,12 @@ Widget buildFavoritesCollectionTab(
   final rows = view.isSmartList
       ? viewModel.displayRows(view: view, query: query)
       : view.visibleRows;
+  ({CollectionRow row, int visibleIndex})? tapTarget(int index) =>
+      favoritesRowTapTarget(
+        displayRows: rows,
+        visibleRows: view.visibleRows,
+        index: index,
+      );
   return buildFavoritesCollectionBody(
     context,
     l10n: l10n,
@@ -602,16 +633,35 @@ Widget buildFavoritesCollectionTab(
         row.song.isMissing,
     onToggleSmartVersions: viewModel.toggleSmartVersions,
     onRowTap: (index) {
-      final row = view.visibleRows[index];
-      if (viewModel.handleRowTap(row.key, view)) return;
-      unawaited(playFavoritesView(actions: actions, view: view, index: index));
+      final target = tapTarget(index);
+      if (target == null) return;
+      if (viewModel.handleRowTap(target.row.key, view)) return;
+      unawaited(
+        playFavoritesView(
+          actions: actions,
+          view: view,
+          index: target.visibleIndex,
+        ),
+      );
     },
     onRowTapWithModifiers: (index, {required ctrl, required shift}) {
-      final row = view.visibleRows[index];
-      if (viewModel.handleRowTap(row.key, view, ctrl: ctrl, shift: shift)) {
+      final target = tapTarget(index);
+      if (target == null) return;
+      if (viewModel.handleRowTap(
+        target.row.key,
+        view,
+        ctrl: ctrl,
+        shift: shift,
+      )) {
         return;
       }
-      unawaited(playFavoritesView(actions: actions, view: view, index: index));
+      unawaited(
+        playFavoritesView(
+          actions: actions,
+          view: view,
+          index: target.visibleIndex,
+        ),
+      );
     },
     onRowLongPress: (key) {
       if (viewModel.state.selecting && viewModel.selectionAnchorKey != null) {

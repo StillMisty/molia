@@ -440,13 +440,16 @@ class FavoritesHeaderCrossFade extends StatefulWidget {
   const FavoritesHeaderCrossFade({
     required this.selecting,
     required this.idle,
-    required this.selection,
+    this.selection,
     super.key,
-  });
+  }) : assert(!selecting || selection != null);
 
   final bool selecting;
   final Widget idle;
-  final Widget selection;
+
+  /// 多选栏；非多选态可不传（页面因此不必每帧计算多选表头数据）。
+  /// 退场过渡沿用最近一次传入的多选栏，落定后释放。
+  final Widget? selection;
 
   @override
   State<FavoritesHeaderCrossFade> createState() =>
@@ -460,7 +463,19 @@ class _FavoritesHeaderCrossFadeState extends State<FavoritesHeaderCrossFade>
   late final AnimationController _progress = AnimationController(
     vsync: this,
     value: widget.selecting ? 1 : 0,
-  );
+  )..addStatusListener(_handleProgressStatus);
+
+  Widget? _lastSelection;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastSelection = widget.selection;
+  }
+
+  void _handleProgressStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed) _lastSelection = null;
+  }
 
   @override
   void didChangeDependencies() {
@@ -472,10 +487,13 @@ class _FavoritesHeaderCrossFadeState extends State<FavoritesHeaderCrossFade>
   @override
   void didUpdateWidget(covariant FavoritesHeaderCrossFade oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final selection = widget.selection;
+    if (selection != null) _lastSelection = selection;
     if (oldWidget.selecting == widget.selecting) return;
     final double target = widget.selecting ? 1 : 0;
     if (_progress.duration == Duration.zero) {
       _progress.value = target;
+      if (target == 0) _lastSelection = null;
       return;
     }
     _progress.animateTo(target, curve: M3EMotion.emphasizedDecelerate);
@@ -498,10 +516,11 @@ class _FavoritesHeaderCrossFadeState extends State<FavoritesHeaderCrossFade>
         if (t <= 0) {
           return IgnorePointer(ignoring: widget.selecting, child: widget.idle);
         }
+        final selection = widget.selection ?? _lastSelection;
         if (t >= 1) {
           return IgnorePointer(
             ignoring: !widget.selecting,
-            child: widget.selection,
+            child: selection ?? widget.idle,
           );
         }
         return Stack(
@@ -511,10 +530,11 @@ class _FavoritesHeaderCrossFadeState extends State<FavoritesHeaderCrossFade>
               ignoring: widget.selecting,
               child: Opacity(opacity: 1 - t, child: widget.idle),
             ),
-            IgnorePointer(
-              ignoring: !widget.selecting,
-              child: Opacity(opacity: t, child: widget.selection),
-            ),
+            if (selection != null)
+              IgnorePointer(
+                ignoring: !widget.selecting,
+                child: Opacity(opacity: t, child: selection),
+              ),
           ],
         );
       },

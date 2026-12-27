@@ -514,7 +514,8 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
       // 恢复态没有真实队列：追加保存的会话并落盘；live 追加只编辑 facade
       // 队列（不换当前曲目），队列变化由快照监听落盘。
       if (_session.hasRestoredSession) {
-        await _session.enqueueRestoredTracks(List.of(tracks));
+        // 协调者在进入首条 await 前已把 tracks 并入新会话列表。
+        await _session.enqueueRestoredTracks(tracks);
       } else {
         await _facade.enqueueTracks(List.of(tracks));
       }

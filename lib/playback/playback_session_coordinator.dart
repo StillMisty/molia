@@ -76,7 +76,10 @@ typedef RestoredTrackReporter = void Function(Track track);
 ///   恢复态下为空。定时关闭、失败恢复、默认播放模式必须看这一面——恢复数据
 ///   并未起播，拿它当播放事实会过早暂停 / 误触发恢复 / 压掉默认模式。
 class PlaybackSessionCoordinator
-    implements PlaybackSessionSyncPort, PlaybackCommandPort {
+    implements
+        PlaybackSessionSyncPort,
+        PlaybackSessionSaveSnapshotSource,
+        PlaybackCommandPort {
   PlaybackSessionCoordinator({
     required this._facade,
     required this._store,
@@ -881,6 +884,9 @@ class PlaybackSessionCoordinator
 
   @override
   Future<Map<String, dynamic>?> loadRaw() => _store.loadRaw();
+
+  @override
+  PlaybackSessionSaveSnapshot? get lastSaveSnapshot => _store.lastSaveSnapshot;
 
   @override
   Future<void> applyRemote(Map<String, dynamic> raw) => _store.saveRaw(raw);

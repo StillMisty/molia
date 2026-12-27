@@ -8,6 +8,7 @@ import 'package:molia/providers/collection_io_commands.dart';
 import 'package:molia/providers/collection_presenter.dart';
 import 'package:molia/providers/favorites_view_model.dart';
 import 'package:molia/providers/library_collections.dart';
+import 'package:molia/utils/collection_row_query.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// FavoritesViewModel：弹层条目 / 导入结果映射 / 定位分支 / dispose 静默。
@@ -39,6 +40,39 @@ void main() {
       title: '$sourceKey $songId',
       addedAt: 0,
     ),
+  );
+
+  CollectionRow duplicateRow(
+    String songId, {
+    String title = '重复歌',
+    String artist = '歌手',
+    int? durationMs = 200000,
+  }) => TrackCollectionRow(
+    PlaylistTrack(
+      playlistId: 1,
+      sourceKey: 'perf',
+      songId: songId,
+      title: title,
+      artist: artist,
+      durationMs: durationMs,
+      addedAt: 0,
+    ),
+  );
+
+  CollectionView smartView(
+    List<CollectionRow> rows, {
+    String smartListId = SmartListIds.recentlyPlayed,
+  }) => CollectionView(
+    identity: CollectionIdentity(
+      selectedId: LibraryCollections.smartSentinelFor(smartListId),
+      kind: CollectionKind.smartList,
+      playlistId: null,
+      displayName: '智能列表',
+      smartListId: smartListId,
+    ),
+    tracks: const [],
+    visibleRows: rows,
+    hasItems: rows.isNotEmpty,
   );
 
   late FavoritesViewModel viewModel;
@@ -114,6 +148,93 @@ void main() {
       entries.firstWhere((e) => e.key == SmartListIds.missingFiles).selected,
       isFalse,
     );
+  });
+
+  test('智能列表 displayRows 缓存命中；展开 / 查询 / 来源变化失效', () {
+    final rows = [
+      duplicateRow('1'),
+      duplicateRow('2'),
+      duplicateRow('3', title: '另一首'),
+    ];
+    final view = smartView(rows);
+
+    final first = viewModel.displayRows(view: view, query: '');
+    expect(first.map((row) => row.key), ['perf:1', 'perf:3']);
+    expect(viewModel.smartVersionCounts, {'perf:1': 2, 'perf:3': 1});
+
+    final cached = viewModel.displayRows(view: view, query: '');
+    expect(identical(cached, first), isTrue, reason: '同视图 / 查询复用缓存');
+    expect(viewModel.smartVersionCounts, {'perf:1': 2, 'perf:3': 1});
+
+    viewModel.toggleSmartVersions(first.first);
+    final expanded = viewModel.displayRows(view: view, query: '');
+    expect(identical(expanded, first), isFalse);
+    expect(expanded.map((row) => row.key), ['perf:1', 'perf:2', 'perf:3']);
+    expect(viewModel.smartVersionCounts, {'perf:1': 2, 'perf:3': 1});
+
+    final expandedCached = viewModel.displayRows(view: view, query: '');
+    expect(identical(expandedCached, expanded), isTrue, reason: '展开态结果也复用');
+
+    viewModel.toggleSmartVersions(first.first);
+    final collapsed = viewModel.displayRows(view: view, query: '');
+    expect(collapsed.map((row) => row.key), ['perf:1', 'perf:3']);
+
+    // 展开后查询变化：签名重置展开集合，并重新投影。
+    viewModel.toggleSmartVersions(collapsed.first);
+    final expandedAgain = viewModel.displayRows(view: view, query: '');
+    expect(expandedAgain, hasLength(3));
+    final afterQuery = viewModel.displayRows(view: view, query: 'q');
+    expect(afterQuery.map((row) => row.key), ['perf:1', 'perf:3']);
+    expect(identical(afterQuery, expandedAgain), isFalse);
+    expect(
+      identical(viewModel.displayRows(view: view, query: 'q'), afterQuery),
+      isTrue,
+      reason: '查询改变后的新投影同样命中缓存',
+    );
+
+    // 来源行列表换引用（即使内容等价）必须重新投影。
+    final otherView = smartView([
+      duplicateRow('1'),
+      duplicateRow('2'),
+      duplicateRow('3', title: '另一首'),
+    ]);
+    final afterSource = viewModel.displayRows(view: otherView, query: 'q');
+    expect(identical(afterSource, afterQuery), isFalse);
+    expect(afterSource.map((row) => row.key), ['perf:1', 'perf:3']);
+  });
+
+  test('displayRows 缓存键：同 visibleRows 引用下查询 / 智能列表 / 排序变化都重新投影', () {
+    final rows = [
+      duplicateRow('1'),
+      duplicateRow('2'),
+      duplicateRow('3', title: '另一首'),
+    ];
+    final view = smartView(rows);
+
+    final first = viewModel.displayRows(view: view, query: '');
+    expect(first.map((row) => row.key), ['perf:1', 'perf:3']);
+
+    // 展开后切查询同一 visibleRows 引用：展开态重置且结果换新。
+    viewModel.toggleSmartVersions(first.first);
+    final expanded = viewModel.displayRows(view: view, query: '');
+    expect(expanded, hasLength(3));
+    final queried = viewModel.displayRows(view: view, query: '另一首');
+    expect(identical(queried, expanded), isFalse);
+    expect(queried.map((row) => row.key), ['perf:1', 'perf:3']);
+
+    // 不同智能列表 id 即使复用同一 visibleRows 引用也不能命中旧缓存。
+    final otherList = smartView(rows, smartListId: SmartListIds.mostPlayed);
+    final otherProjection = viewModel.displayRows(
+      view: otherList,
+      query: '另一首',
+    );
+    expect(identical(otherProjection, queried), isFalse);
+
+    // 排序变化同样使投影缓存失效。
+    final beforeSort = viewModel.displayRows(view: otherList, query: '另一首');
+    viewModel.setSort(CollectionTrackSort.title);
+    final afterSort = viewModel.displayRows(view: otherList, query: '另一首');
+    expect(identical(afterSort, beforeSort), isFalse);
   });
 
   test('导入结果映射：成功带列表与文案，取消不提示', () {

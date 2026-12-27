@@ -24,14 +24,22 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   });
 
   /// 按当前方案亮度派生（色调固定）：容器/前景成对生成，对比度有保证。
+  ///
+  /// 结果只依赖亮度与固定 seed，按亮度缓存一份；避免 ThemeData 构造 /
+  /// `Theme.of` 回退路径每帧重复跑两次 `ColorScheme.fromSeed`。
   factory AppSemanticColors.fromScheme(ColorScheme scheme) {
+    final brightness = scheme.brightness;
+    return _cache[brightness] ??= _derive(brightness);
+  }
+
+  static AppSemanticColors _derive(Brightness brightness) {
     final success = ColorScheme.fromSeed(
       seedColor: _successSeed,
-      brightness: scheme.brightness,
+      brightness: brightness,
     );
     final warning = ColorScheme.fromSeed(
       seedColor: _warningSeed,
-      brightness: scheme.brightness,
+      brightness: brightness,
     );
     return AppSemanticColors(
       success: success.primary,
@@ -44,6 +52,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
       onWarningContainer: warning.onPrimaryContainer,
     );
   }
+
+  static final Map<Brightness, AppSemanticColors> _cache = {};
 
   /// 读取全局语义色；未注册扩展时（局部 Theme/测试）即时派生。
   static AppSemanticColors of(BuildContext context) {

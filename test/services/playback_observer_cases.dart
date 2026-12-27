@@ -257,6 +257,25 @@ void main() {
     expect(preloader.preloaded.single.next, isNull);
   });
 
+  testWidgets('同一轮连续切歌：只发起最后一次封面预取', (tester) async {
+    final navigatorKey = GlobalKey<NavigatorState>();
+    final observer = buildObserver(navigatorKey: navigatorKey);
+    addTearDown(observer.dispose);
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: navigatorKey, home: const SizedBox.shrink()),
+    );
+    await tester.pump();
+
+    final a = track('a', artwork: 'https://img.example/a.jpg');
+    final b = track('b', artwork: 'https://img.example/b.jpg');
+    backend.emitFrame(snapshot(a));
+    backend.emitFrame(snapshot(b));
+    await tester.pump();
+
+    expect(preloader.preloaded, hasLength(1), reason: '旧快照的微任务被代次取消');
+    expect(preloader.preloaded.single.current?.id.uri, 'fake:b');
+  });
+
   testWidgets('恢复态展示曲目：首帧后按同一路径预取，后台期跳过、回前台补一次', (tester) async {
     final presence = AppPresence();
     final navigatorKey = GlobalKey<NavigatorState>();

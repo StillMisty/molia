@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -74,6 +75,9 @@ class ArtworkPaletteService {
     this._localFileBytesFor = _localFileBytesFromDisk,
     ArtworkPaletteSeedStore? seedStore,
     Future<CoverImageIdentity?> Function(String url)? identityFor,
+    @visibleForTesting
+    Future<int?> Function(Uint8List bytes, int width, int height)?
+    quantizeInBackground,
   }) : _seedStore = seedStore, // ignore: prefer_initializing_formals
        _providerFor =
            providerFor ??
@@ -90,7 +94,8 @@ class ArtworkPaletteService {
            cachedBytesFor ?? ((url) async => artworkCache?.bytesOf(url)),
        _identityFor =
            identityFor ??
-           ((url) => CoverImageIdentity.resolve(url, cache: artworkCache));
+           ((url) => CoverImageIdentity.resolve(url, cache: artworkCache)),
+       _quantizeInBackground = quantizeInBackground ?? _quantizeInIsolate;
 
   static const int _quantizeColorCount = 128;
 
@@ -102,6 +107,24 @@ class ArtworkPaletteService {
     final file = File(path);
     if (!await file.exists()) return null;
     return file.readAsBytes();
+  }
+
+  /// 后台 isolate 回传 seed；闭包只捕获字节与尺寸，不捕获服务 / 日志对象。
+  static Future<int?> _quantizeInIsolate(
+    Uint8List bytes,
+    int width,
+    int height,
+  ) {
+    return Isolate.run(
+      () => _quantizeSeedFromRgba(
+        bytes,
+        width,
+        height,
+        _sampleTargetSize,
+        _quantizeColorCount,
+      ),
+      debugName: 'molia-artwork-palette',
+    );
   }
 
   final int _maxCacheEntries;
@@ -121,6 +144,10 @@ class ArtworkPaletteService {
 
   /// 封面内容身份解析（默认只读本地文件元数据，不读图片字节）。
   final Future<CoverImageIdentity?> Function(String url) _identityFor;
+
+  /// 像素量化入口；默认在后台 isolate 执行，测试注入失败以覆盖主线程降级。
+  final Future<int?> Function(Uint8List bytes, int width, int height)
+  _quantizeInBackground;
 
   final LinkedHashMap<String, ArtworkPalette> _cache =
       LinkedHashMap<String, ArtworkPalette>();
@@ -323,8 +350,9 @@ class ArtworkPaletteService {
         null,
         imageProvider,
       );
-      final pixels = await _extractPixels(sampleProvider);
-      return await _paletteFromPixels(cacheKey ?? url, pixels);
+      final image = await _extractRgba(sampleProvider);
+      if (image == null) return null;
+      return await _paletteFromRgba(cacheKey ?? url, image);
     } on PathNotFoundException {
       // 检查后到取图前文件被删（下载清理 / 外部进程）：保持现色即可。
       _logger.fine('封面文件在取色时消失（保持现色）: $url');
@@ -352,30 +380,34 @@ class ArtworkPaletteService {
     Uint8List bytes,
   ) async {
     try {
-      // 取色只需色调：按采样边长缩略解码，避免整图解码开销。
-      final codec = await ui.instantiateImageCodec(
-        bytes,
-        targetWidth: _sampleTargetSize,
-      );
-      try {
-        final frame = await codec.getNextFrame();
-        try {
-          return await _paletteFromPixels(
-            cacheKey,
-            await _samplePixels(frame.image),
-          );
-        } finally {
-          // 采样完（含量化）再释放帧图像，保证 toByteData 期间仍然有效。
-          frame.image.dispose();
-        }
-      } finally {
-        // codec 只负责解码，帧图像已独立持有，用完即释放。
-        codec.dispose();
-      }
+      final image = await _decodeSampledImage(bytes);
+      if (image == null) return null;
+      return await _paletteFromRgba(cacheKey, image);
     } catch (e) {
       // 缓存文件 / 壁纸文件损坏、解码失败：返回 null，调用方回退稳态链路。
       _logger.warning('图像取色失败（保持现色）: $e');
       return null;
+    }
+  }
+
+  /// 本地字节按采样边长缩略解码，复制 RGBA 后立即释放帧与 codec。
+  static Future<_SampledImage?> _decodeSampledImage(Uint8List bytes) async {
+    // 取色只需色调：按采样边长缩略解码，避免整图解码开销。
+    final codec = await ui.instantiateImageCodec(
+      bytes,
+      targetWidth: _sampleTargetSize,
+    );
+    try {
+      final frame = await codec.getNextFrame();
+      try {
+        return await _copyRgba(frame.image);
+      } finally {
+        // 字节已复制，后续量化读取独立字节，不再需要解码后的帧图像。
+        frame.image.dispose();
+      }
+    } finally {
+      // codec 只负责解码，帧图像已独立持有，用完即释放。
+      codec.dispose();
     }
   }
 
@@ -392,19 +424,30 @@ class ArtworkPaletteService {
     }
   }
 
-  /// 采样像素 → 量化 → 方案，并写入 LRU；无有效像素 / 量化失败返回 null。
-  Future<ArtworkPalette?> _paletteFromPixels(
+  /// RGBA 像素 → 后台采样 / 量化 / 打分 → 方案，并写入 LRU。
+  Future<ArtworkPalette?> _paletteFromRgba(
     String cacheKey,
-    List<int> pixels,
+    _SampledImage image,
   ) async {
-    if (pixels.isEmpty) return null;
-    final quantized = await QuantizerCelebi().quantize(
-      pixels,
-      _quantizeColorCount,
-    );
-    final ranked = Score.score(quantized.colorToCount);
-    if (ranked.isEmpty) return null;
-    return _store(cacheKey, ArtworkPalette.fromSeed(Color(ranked.first)));
+    final seed = await _quantizeSeed(image.rgba, image.width, image.height);
+    if (seed == null) return null;
+    return _store(cacheKey, ArtworkPalette.fromSeed(Color(seed)));
+  }
+
+  /// 后台量化；isolate 不可用时退回主线程同一纯函数，优先保证取色结果。
+  Future<int?> _quantizeSeed(Uint8List bytes, int width, int height) async {
+    try {
+      return await _quantizeInBackground(bytes, width, height);
+    } catch (e) {
+      _logger.warning('后台取色量化失败，改在主线程重试: $e');
+      return _quantizeSeedFromRgba(
+        bytes,
+        width,
+        height,
+        _sampleTargetSize,
+        _quantizeColorCount,
+      );
+    }
   }
 
   /// 写入 LRU（超出上限淘汰最早条目）。
@@ -416,14 +459,14 @@ class ArtworkPaletteService {
     return palette;
   }
 
-  /// 取图 → 采样像素。
+  /// 取图 → 复制 RGBA 字节。
   ///
   /// [ImageStreamListener] 收到的是图片流克隆给监听方的 [ImageInfo]（各自
-  /// 持有一个 image 句柄）：采样必须在句柄释放前完成，所以采样在回调内启动，
-  /// 采样结束立即 dispose。先移除监听再异步读图则可能读到已被图片流 / 缓存
-  /// 释放的图（use-after-dispose）。
-  Future<List<int>> _extractPixels(ImageProvider imageProvider) {
-    final completer = Completer<List<int>>();
+  /// 持有一个 image 句柄）：像素必须在句柄释放前复制完，所以复制在回调内启动，
+  /// 复制结束立即 dispose；后续采样 / 量化读取独立字节，不再依赖 image。
+  /// 先移除监听再异步读图则可能读到已被图片流 / 缓存释放的图（use-after-dispose）。
+  Future<_SampledImage?> _extractRgba(ImageProvider imageProvider) {
+    final completer = Completer<_SampledImage?>();
     final stream = imageProvider.resolve(ImageConfiguration.empty);
 
     var listenerRemoved = false;
@@ -439,14 +482,14 @@ class ArtworkPaletteService {
         removeListenerOnce();
         unawaited(() async {
           try {
-            final pixels = await _samplePixels(info.image);
-            if (!completer.isCompleted) completer.complete(pixels);
+            final image = await _copyRgba(info.image);
+            if (!completer.isCompleted) completer.complete(image);
           } catch (error, stackTrace) {
             if (!completer.isCompleted) {
               completer.completeError(error, stackTrace);
             }
           } finally {
-            // ImageInfo 的所有权归监听方：采样完成必须释放，否则 image
+            // ImageInfo 的所有权归监听方：复制完成必须释放，否则 image
             // 句柄泄漏，整张封面无法回收。
             info.dispose();
           }
@@ -464,32 +507,64 @@ class ArtworkPaletteService {
     return completer.future;
   }
 
-  /// 采样像素（ARGB int 列表）：缩略采样 + 透明像素跳过。
-  Future<List<int>> _samplePixels(ui.Image image) async {
+  /// 复制解码后的 RGBA 字节；图像释放后字节仍独立有效。
+  static Future<_SampledImage?> _copyRgba(ui.Image image) async {
     final width = image.width;
     final height = image.height;
-    final stepX = (width / _sampleTargetSize).ceil().clamp(1, width);
-    final stepY = (height / _sampleTargetSize).ceil().clamp(1, height);
-
     final byteData = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    if (byteData == null) return const [];
-
-    final pixels = <int>[];
-    final bytes = byteData.buffer.asUint8List();
-    for (var y = 0; y < height; y += stepY) {
-      for (var x = 0; x < width; x += stepX) {
-        final index = (y * width + x) * 4;
-        if (index + 3 >= bytes.length) continue;
-        final a = bytes[index + 3];
-        if (a < 128) continue;
-        final r = bytes[index];
-        final g = bytes[index + 1];
-        final b = bytes[index + 2];
-        pixels.add((a << 24) | (r << 16) | (g << 8) | b);
-      }
-    }
-    return pixels;
+    if (byteData == null) return null;
+    final rgba = Uint8List.fromList(
+      byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      ),
+    );
+    return _SampledImage(rgba, width, height);
   }
+}
+
+/// 解码图像的 RGBA 字节副本与尺寸。
+class _SampledImage {
+  const _SampledImage(this.rgba, this.width, this.height);
+
+  final Uint8List rgba;
+  final int width;
+  final int height;
+}
+
+/// 采样 + 量化 + 打分；纯 CPU，供后台 isolate 与主线程降级共用。
+///
+/// 返回 ARGB seed；无有效像素 / 无可选色返回 null。
+Future<int?> _quantizeSeedFromRgba(
+  Uint8List bytes,
+  int width,
+  int height,
+  int sampleTargetSize,
+  int quantizeColorCount,
+) async {
+  final stepX = (width / sampleTargetSize).ceil().clamp(1, width);
+  final stepY = (height / sampleTargetSize).ceil().clamp(1, height);
+
+  final pixels = <int>[];
+  for (var y = 0; y < height; y += stepY) {
+    for (var x = 0; x < width; x += stepX) {
+      final index = (y * width + x) * 4;
+      if (index + 3 >= bytes.length) continue;
+      final a = bytes[index + 3];
+      if (a < 128) continue;
+      final r = bytes[index];
+      final g = bytes[index + 1];
+      final b = bytes[index + 2];
+      pixels.add((a << 24) | (r << 16) | (g << 8) | b);
+    }
+  }
+  if (pixels.isEmpty) return null;
+  final quantized = await QuantizerCelebi().quantize(
+    pixels,
+    quantizeColorCount,
+  );
+  final ranked = Score.score(quantized.colorToCount);
+  return ranked.isEmpty ? null : ranked.first;
 }
 
 /// 播放曲目 → 封面取色的接线：稳态延迟 + 过期丢弃 + 无封面回退。

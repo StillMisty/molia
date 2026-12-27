@@ -154,6 +154,10 @@ class PlaybackObserver {
   /// 已处理过的当前曲目（用于去重持久化 / 写库 / 预加载）。
   String? _processedTrackId;
 
+  /// 预取请求代次：同一事件循环内连续切歌只让最后一次微任务真正发起
+  /// 预取，避免旧快照在微任务里先占满图片解码并发槽。
+  int _preloadRequestId = 0;
+
   /// 恢复态展示曲目（facade 快照此时没有 current）。
   ///
   /// 预取按「展示中的曲目」工作：live 用快照 current，冷启动恢复态用这份
@@ -451,15 +455,16 @@ class PlaybackObserver {
     Track? previousOfPreviousTrack,
     List<Track>? upcomingTracks,
   }) {
+    final requestId = ++_preloadRequestId;
     if (_presence.isBackgrounded) return;
     if (_powerPolicy?.canPreloadCovers == false) return;
     if (_dataSaver?.blockNetworkArtwork ?? false) return;
     final context = _navigatorKey?.currentContext;
     if (context == null || !context.mounted) return;
 
-    // 异步执行预加载，不阻塞主流程
+    // 异步执行预加载，不阻塞主流程；期间已有更新的快照则丢弃本次。
     Future.microtask(() {
-      if (!context.mounted) return;
+      if (requestId != _preloadRequestId || !context.mounted) return;
       _albumArtPreloader.preloadForPlayback(
         context: context,
         currentTrack: currentTrack,

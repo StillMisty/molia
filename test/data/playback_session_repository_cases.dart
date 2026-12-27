@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/molia_database.dart';
+import 'package:molia/data/playback_session_codec.dart';
 import 'package:molia/data/playback_session_repository.dart';
 
 import '../support/memory_database.dart';
@@ -133,6 +134,43 @@ void main() {
           ),
         );
     expect(await repository.loadRaw(), isNull);
+  });
+
+  test('大队列快照解码（isolate）与进程内结果、队列哈希一致', () async {
+    final tracks = [
+      for (var i = 0; i < 400; i++)
+        {
+          'sourceKey': i.isEven ? 'fake' : 'wy',
+          'id': 'track-$i',
+          'title': 'Title $i',
+          'artists': [
+            {'name': 'Artist $i'},
+          ],
+          'origin': 'lx',
+          'payload': {'id': 'track-$i', 'blob': 'x' * 1024},
+        },
+    ];
+    final payload = jsonEncode({
+      'v': 1,
+      'index': 3,
+      'positionMs': 1000,
+      'savedAt': 10,
+      'mode': 'listLoop',
+      'tracks': tracks,
+    });
+    final snapshot = <Object?>[true, payload, 10, 5, 3456, 12];
+
+    final inline = decodePlaybackSessionSnapshot(snapshot);
+    final viaIsolate = await decodePlaybackSessionSnapshotInIsolate(snapshot);
+    expect(viaIsolate.handled, isTrue);
+    expect(viaIsolate.error, isNull);
+    expect(viaIsolate.raw, inline.raw);
+    expect(viaIsolate.queueHash, inline.queueHash);
+    expect((viaIsolate.raw!['tracks'] as List), hasLength(400));
+    expect(viaIsolate.raw!['index'], 5);
+    expect(viaIsolate.raw!['positionMs'], 3456);
+    expect(viaIsolate.raw!['savedAt'], 12);
+    expect(viaIsolate.queueHash, playbackSessionQueueHash(viaIsolate.raw!));
   });
 
   group('启动快读快照合并', () {

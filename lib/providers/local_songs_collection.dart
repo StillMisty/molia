@@ -26,6 +26,11 @@ typedef CachedAudioTrackIdsLookup = Future<Set<TrackId>> Function(
   List<Track> tracks,
 );
 
+/// 本地歌曲输入签名缓存：同一快照实例的 [LocalSongsInput.signature] 只算
+/// 一次。页面每帧会多次读 rows / count / state，重复遍历索引与下载键会把
+/// O(n) 哈希反复带进输入路径。
+final Expando<int> _signatureCache = Expando<int>();
+
 /// 一轮本地歌曲合集的输入快照。
 ///
 /// 列表字段都是只读视图：索引行 / 下载记录由各自状态源持有，这里只在同一个
@@ -75,7 +80,11 @@ class LocalSongsInput {
   ///
   /// 顺序敏感：同一批键换了元数据快照也值得重算；签名相同则零等待复用上一
   /// 轮结果。播放历史不在签名里——它已经和本地歌曲解耦。
-  int get signature => Object.hash(
+  ///
+  /// 同一输入实例缓存结果：单次 build 内 [LocalSongsCollection.rows] /
+  /// `count` / `state` 会反复读取签名，不能反复 O(n) 遍历键。输入是不可变
+  /// 快照，列表内容变化由调用方换新实例（或递增 revision）表达。
+  int get signature => _signatureCache[this] ??= Object.hash(
     Object.hashAll([for (final entry in indexEntries) entry.key]),
     Object.hashAll([for (final record in downloads) record.key]),
     recordsRevision,

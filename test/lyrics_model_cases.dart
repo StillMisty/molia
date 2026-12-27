@@ -51,6 +51,24 @@ void main() {
       );
       expect(lines[1].text, '短分钟');
     });
+
+    test('已排序输入与重复时间戳保留输入顺序，无实体文本原样返回', () {
+      final lines = parseLyrics(
+        '[00:01.00]a\n'
+        '[00:01.00]b &amp; c\n'
+        '[00:02.00]plain text only\n',
+      );
+      expect(lines.map((line) => line.text).toList(), [
+        'a',
+        'b & c',
+        'plain text only',
+      ]);
+      expect(lines.map((line) => line.timestamp.inMilliseconds).toList(), [
+        1000,
+        1000,
+        2000,
+      ]);
+    });
   });
 
   group('buildUnsyncedLyrics', () {

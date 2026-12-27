@@ -95,6 +95,35 @@ Future<Uint8List> _pngBytes(Color color, {int size = 8}) async {
   return data!.buffer.asUint8List();
 }
 
+/// 100×100 多色 + 透明 / 半透明区域 PNG：锁定采样跳过透明像素后的 seed。
+Future<Uint8List> _patternPngBytes() async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawRect(
+    const Rect.fromLTWH(0, 0, 40, 50),
+    Paint()..color = const Color(0xFFFF0000),
+  );
+  canvas.drawRect(
+    const Rect.fromLTWH(40, 0, 60, 50),
+    Paint()..color = const Color(0xFF00BB00),
+  );
+  canvas.drawRect(
+    const Rect.fromLTWH(0, 50, 50, 30),
+    Paint()..color = const Color(0xFF0000FF),
+  );
+  canvas.drawRect(
+    const Rect.fromLTWH(50, 50, 50, 30),
+    Paint()..color = const Color(0xFFFFFF00),
+  );
+  canvas.drawRect(
+    const Rect.fromLTWH(0, 80, 50, 20),
+    Paint()..color = const Color(0x50FF00FF),
+  );
+  final image = await recorder.endRecording().toImage(100, 100);
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  return data!.buffer.asUint8List();
+}
+
 /// 内存 seed store：写发生在 future 完成前，测试无需等待落盘队列。
 class _FakeSeedStore extends ArtworkPaletteSeedStore {
   final Map<String, int> entries = {};
@@ -183,6 +212,49 @@ void main() {
       );
       expect(identical(second, first), isTrue);
       expect(providerCalls, 1);
+    });
+
+    testWidgets('多色封面：后台量化结果不变，图像流与本地字节路径一致', (tester) async {
+      final bytes = (await tester.runAsync(_patternPngBytes))!;
+      const expectedSeed = 0xFF00BB00;
+      final streamService = ArtworkPaletteService(
+        providerFor: (url) async => MemoryImage(bytes),
+      );
+      final bytesService = ArtworkPaletteService(
+        localFileBytesFor: (path) async => bytes,
+      );
+
+      final fromStream = await tester.runAsync(
+        () => streamService.load('https://example.com/pattern.png'),
+      );
+      final fromBytes = await tester.runAsync(
+        () => bytesService.loadLocalFile('/tmp/pattern.png'),
+      );
+
+      expect(fromStream, isNotNull);
+      expect(fromBytes, isNotNull);
+      expect(fromStream!.seed.toARGB32(), expectedSeed);
+      expect(fromBytes!.seed.toARGB32(), expectedSeed);
+    });
+
+    testWidgets('后台量化失败时回退主线程纯函数，不向调用方抛错', (tester) async {
+      var backgroundCalls = 0;
+      final service = ArtworkPaletteService(
+        providerFor: (url) async =>
+            _SolidColorImageProvider(const Color(0xFF00BB00)),
+        quantizeInBackground: (bytes, width, height) {
+          backgroundCalls++;
+          expect(bytes.length, width * height * 4);
+          return Future<int?>.error(StateError('isolate unavailable'));
+        },
+      );
+
+      final palette = await tester.runAsync(
+        () => service.load('https://example.com/fallback.jpg'),
+      );
+      expect(backgroundCalls, 1);
+      expect(palette, isNotNull);
+      expect(palette!.seed.toARGB32(), 0xFF00BB00);
     });
 
     testWidgets('取色只缓存 100px 采样图，不把原图留在图片缓存', (tester) async {
@@ -349,6 +421,30 @@ void main() {
       expect(palette, isNull);
       expect(providerCalls, 0, reason: '启动预解析不能触网');
       expect(service.cacheSize, 0);
+    });
+
+    testWidgets('启动预解析：空字节 / 损坏字节返回 null，不写缓存', (tester) async {
+      final empty = ArtworkPaletteService(
+        cachedBytesFor: (url) async => Uint8List(0),
+      );
+      final corrupt = ArtworkPaletteService(
+        cachedBytesFor: (url) async => Uint8List.fromList([1, 2, 3]),
+      );
+
+      expect(
+        await tester.runAsync(
+          () => empty.loadCached('https://example.com/empty.jpg'),
+        ),
+        isNull,
+      );
+      expect(
+        await tester.runAsync(
+          () => corrupt.loadCached('https://example.com/corrupt.jpg'),
+        ),
+        isNull,
+      );
+      expect(empty.cacheSize, 0);
+      expect(corrupt.cacheSize, 0);
     });
 
     testWidgets('启动预解析：file:// 封面走本地文件，不读网络缓存', (tester) async {

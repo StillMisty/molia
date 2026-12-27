@@ -191,9 +191,19 @@ void main() {
   test('cachedAudioTrackIds：只认完整音频缓存；已有音频下载的曲目不算', () async {
     final a = track();
     final b = track(id: 'b');
+    final sameIdOtherSource = Track(
+      id: const TrackId('qq', 'a'),
+      title: a.title,
+      origin: a.origin,
+    );
+    // 同一曲目多音质变体共享身份前缀，任一完整文件即命中。
     await writeAudio(
       AudioCacheStore.key(sourceKey: 'kw', songId: 'a', quality: '320k'),
       100,
+    );
+    await writeAudio(
+      AudioCacheStore.key(sourceKey: 'kw', songId: 'a', quality: 'flac'),
+      200,
     );
     // 半成品（.part）不是可播放缓存，不算命中。
     await writeAudio(
@@ -201,7 +211,13 @@ void main() {
       '$audioCachePartSuffix',
       50,
     );
-    expect(await service.cachedAudioTrackIds([a, b]), {
+    // 只有半成品的曲目不算命中。
+    await writeAudio(
+      '${AudioCacheStore.key(sourceKey: 'kw', songId: 'b', quality: '320k')}'
+      '$audioCachePartSuffix',
+      50,
+    );
+    expect(await service.cachedAudioTrackIds([a, b, sameIdOtherSource]), {
       const TrackId('kw', 'a'),
     });
 

@@ -132,22 +132,23 @@ class PlaybackSnapshot {
 
   @override
   bool operator ==(Object other) =>
-      other is PlaybackSnapshot &&
-      other.current == current &&
-      deepEquals(other.queue, queue) &&
-      other.currentIndex == currentIndex &&
-      other.next == next &&
-      other.previous == previous &&
-      other.previousOfPrevious == previousOfPrevious &&
-      deepEquals(other.upNext, upNext) &&
-      deepEquals(other.upNextIndices, upNextIndices) &&
-      other.isPlaying == isPlaying &&
-      other.isLoading == isLoading &&
-      other.duration == duration &&
-      other.mode == mode &&
-      other.context == context &&
-      other.quality == quality &&
-      other.error == error;
+      identical(this, other) ||
+      (other is PlaybackSnapshot &&
+          other.current == current &&
+          deepEquals(other.queue, queue) &&
+          other.currentIndex == currentIndex &&
+          other.next == next &&
+          other.previous == previous &&
+          other.previousOfPrevious == previousOfPrevious &&
+          deepEquals(other.upNext, upNext) &&
+          deepEquals(other.upNextIndices, upNextIndices) &&
+          other.isPlaying == isPlaying &&
+          other.isLoading == isLoading &&
+          other.duration == duration &&
+          other.mode == mode &&
+          other.context == context &&
+          other.quality == quality &&
+          other.error == error);
 
   @override
   int get hashCode => Object.hash(

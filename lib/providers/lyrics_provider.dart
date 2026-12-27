@@ -333,27 +333,29 @@ class LyricsProvider extends _$LyricsProvider {
     if (result == null) {
       return LyricsState(trackId: trackId, status: LyricsStatus.empty);
     }
-    if (hasLyricTimestamps(result.lyric)) {
-      final parsed = DataPathTrace.sync(
-        'lyrics.parse',
-        () => attachWordTimings(parseLyrics(result.lyric), result.lxlyric),
-        fields: () => {
-          'synced': 1,
-          'chars': result.lyric.length,
-          'words': result.lxlyric?.length ?? 0,
-        },
+    final parsed = DataPathTrace.sync(
+      'lyrics.parse',
+      () {
+        final lines = parseLyrics(result.lyric);
+        if (lines.isEmpty) return const <LyricLine>[];
+        return attachWordTimings(lines, result.lxlyric);
+      },
+      fields: () => {
+        'synced': 1,
+        'chars': result.lyric.length,
+        'words': result.lxlyric?.length ?? 0,
+      },
+    );
+    if (parsed.isNotEmpty) {
+      return LyricsState(
+        trackId: trackId,
+        status: LyricsStatus.ready,
+        lines: parsed,
+        translations: alignExtendedLines(parsed, result.translation),
+        romas: alignExtendedLines(parsed, result.roma),
+        isSynced: true,
+        providerName: result.provider,
       );
-      if (parsed.isNotEmpty) {
-        return LyricsState(
-          trackId: trackId,
-          status: LyricsStatus.ready,
-          lines: parsed,
-          translations: alignExtendedLines(parsed, result.translation),
-          romas: alignExtendedLines(parsed, result.roma),
-          isSynced: true,
-          providerName: result.provider,
-        );
-      }
     }
     final unsynced = buildUnsyncedLyrics(result.lyric);
     if (unsynced.isEmpty) {

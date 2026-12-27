@@ -11,6 +11,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/molia_database.dart';
+import 'package:molia/data/playback_session_codec.dart';
 import 'package:molia/data/playback_session_repository.dart';
 import 'package:molia/domain/models/playback.dart';
 import 'package:molia/domain/models/track.dart';
@@ -57,8 +58,26 @@ class _GatedRepository extends PlaybackSessionRepository {
     writes.add('saveAll');
     final pending = gate;
     if (pending != null) await pending.future;
-    return super.saveAll(
+    await super.saveAll(
       payload: payload,
+      savedAt: savedAt,
+      index: index,
+      positionMs: positionMs,
+    );
+  }
+
+  @override
+  Future<bool> saveAllEncoded({
+    required Future<String?> payloadJson,
+    required int savedAt,
+    required int index,
+    required int positionMs,
+  }) async {
+    writes.add('saveAll');
+    final pending = gate;
+    if (pending != null) await pending.future;
+    return super.saveAllEncoded(
+      payloadJson: payloadJson,
       savedAt: savedAt,
       index: index,
       positionMs: positionMs,
@@ -412,6 +431,48 @@ void main() {
     await value.save(PlaybackSession(tracks: localTracks, index: 0));
     expect(repository.writes, ['saveAll', 'cursor']);
     expect((await value.load())!.current!.id.id, 'a');
+  });
+
+  test('大队列后台编解码往返一致；恢复后 cursor 保存复用队列哈希', () async {
+    final value = store();
+    final tracks = [
+      for (var i = 0; i < 300; i++)
+        Track(
+          id: TrackId('fake', 'track-$i'),
+          title: 'Title $i',
+          artists: [Artist(name: 'Artist $i')],
+          origin: TrackOrigin.lx,
+          payload: {'songmid': 'mid_$i', 'blob': 'x' * 2048},
+        ),
+    ];
+    final session = PlaybackSession(
+      tracks: tracks,
+      index: 10,
+      position: const Duration(seconds: 5),
+    );
+    await value.save(session);
+    final raw = await value.loadRaw();
+    expect(raw, isNotNull);
+    expect(raw!['tracks'], hasLength(300));
+    final expectedHash = playbackSessionQueueHash(raw);
+    expect(value.lastSaveSnapshot?.queueHash, expectedHash);
+
+    final restored = store();
+    final loaded = await restored.load();
+    expect(loaded!.tracks, hasLength(300));
+    expect(loaded.tracks.last.payload['blob'], 'x' * 2048);
+    repository.writes.clear();
+    clockMs = 2000;
+    await restored.save(
+      PlaybackSession(
+        tracks: List<Track>.of(loaded.tracks),
+        index: 20,
+        position: const Duration(seconds: 6),
+      ),
+    );
+    expect(repository.writes, ['cursor']);
+    expect(restored.lastSaveSnapshot?.queueHash, expectedHash);
+    expect(restored.lastSaveSnapshot?.index, 20);
   });
 
   test('savePosition 只更新 cursor 进度，不碰 payload / savedAt', () async {
