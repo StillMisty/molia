@@ -1,0 +1,10 @@
+v0.5.0-beta.18
+
+· 依赖升级：image 4.15.1、sqlite3 3.9.4（SQLite 3.55.0）、flutter_media_session 3.3.2、nativeapi 0.6.4
+· 桌面文件定位改用 nativeapi FileManager，不再调用系统外部命令
+· 桌面字体枚举与 Windows 默认界面字体改用 FontManager / SystemTypography
+· Linux MPRIS 播放位置由系统媒体会话自行插值，不再周期补发媒体状态
+· 同步图片解析与归档安全修复、更新传递依赖
+
+注意
+· 与稳定版同一签名，可直接覆盖安装
