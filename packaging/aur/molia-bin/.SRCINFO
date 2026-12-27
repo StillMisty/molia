@@ -1,6 +1,6 @@
 pkgbase = molia-bin
 	pkgdesc = Multi-source music player with local playback, lyrics and LX sources
-	pkgver = 0.4.1
+	pkgver = 0.5.0
 	pkgrel = 1
 	url = https://github.com/StillMisty/molia
 	install = molia-bin.install
@@ -18,7 +18,7 @@ pkgbase = molia-bin
 	conflicts = molia
 	options = !strip
 	options = !debug
-	source = molia-0.4.1-linux-x64.tar.gz::https://github.com/StillMisty/molia/releases/download/v0.4.1/molia-0.4.1-linux-x64.tar.gz
-	sha256sums = 0ed15e842c32be7bd247c26e30a60653eeb2df872b60759f4133b9df01906b67
+	source = molia-0.5.0-linux-x64.tar.gz::https://github.com/StillMisty/molia/releases/download/v0.5.0/molia-0.5.0-linux-x64.tar.gz
+	sha256sums = d03f079bdb6bd32f4f712a020e3f6dd6fb716572f2d46c6dc2a490b4f929a19c
 
 pkgname = molia-bin
