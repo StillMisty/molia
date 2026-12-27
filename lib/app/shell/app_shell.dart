@@ -391,6 +391,8 @@ class _MyAppState extends ConsumerState<MyApp>
     final current = _presentation.state.effectiveDestination;
     if (destination == current) return;
     if (!_presentation.select(destination)) return;
+    // 切页后释放旧页面的输入焦点：常驻页面里的搜索框不该把键盘带到新页。
+    FocusManager.instance.primaryFocus?.unfocus();
     HapticsService.lightImpact();
     // 记录切页，供下次启动恢复；开关关闭时 provider 自己跳过。
     unawaited(

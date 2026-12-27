@@ -8,6 +8,7 @@ import '../domain/models/source.dart' show SourceDescriptor;
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/discover_provider.dart';
+import '../services/back_claims.dart';
 import '../widgets/responsive.dart';
 import '../widgets/scroll_to_top.dart';
 import '../widgets/discover_layout.dart';
@@ -26,6 +27,23 @@ import '../widgets/shell_reselect.dart';
 /// 这里只消费聚合事实。
 bool sourceSupportsAnySearch(SourceDescriptor source) =>
     source.capabilities.supportsAnySearch;
+
+/// 此刻系统返回是否由资料库页接管（壳层 `BackClaims` 与页面 `PopScope` 同源）。
+///
+/// 只有页面可见、搜索激活且当前实际渲染的是搜索 tab 时才接管返回：否则
+/// 清掉看不见的搜索只会让返回看起来没有反应。隐藏页不接管（常驻挂载的登记
+/// 不能截胡别的页面）。
+bool libraryBackClaim({
+  required BuildContext context,
+  required bool searching,
+  required bool searchTabRendered,
+}) {
+  if (!searching || !searchTabRendered) return false;
+  return context
+          .getInheritedWidgetOfExactType<ShellPageVisibility>()
+          ?.visible !=
+      false;
+}
 
 /// 发现页 tab 标识（可见性随当前渠道能力变化，不用下标表示）。
 enum _LibraryTab { search, leaderboards, playlists }
@@ -61,6 +79,10 @@ class _LibraryState extends ConsumerState<Library> {
   /// build 期写入，不触发重建。
   _LibraryTab _renderedTab = _LibraryTab.search;
 
+  /// 当前实际渲染的是否搜索 tab（无渠道 / 无可见 tab 空态为 false）。
+  /// build 期写入，供 BackClaims 与 PopScope 判定同源。
+  bool _searchTabRendered = false;
+
   /// 当前渠道是否具备任一搜索能力（build 期写入）：重复点击「资料库」时
   /// 决定「聚焦搜索」还是「列表回顶」。
   bool _currentSupportsSearch = false;
@@ -77,9 +99,18 @@ class _LibraryState extends ConsumerState<Library> {
   final ScrollController _leaderboardsController = ScrollController();
   final ScrollController _playlistsController = ScrollController();
 
+  /// 返回占用判定：壳层 PopScope 收到系统返回时据此让位（搜索态由本页
+  /// 自己的 PopScope 处理）。
+  bool _backClaim() => libraryBackClaim(
+    context: context,
+    searching: ref.read(searchProvider).isSearchActive,
+    searchTabRendered: _searchTabRendered,
+  );
+
   @override
   void initState() {
     super.initState();
+    BackClaims.add(_backClaim);
     widget.reselect?.changes.addListener(_handleReselect);
     widget.showSearchRequest?.changes.addListener(_handleShowSearchRequest);
   }
@@ -109,6 +140,7 @@ class _LibraryState extends ConsumerState<Library> {
 
   @override
   void dispose() {
+    BackClaims.remove(_backClaim);
     widget.reselect?.changes.removeListener(_handleReselect);
     widget.showSearchRequest?.changes.removeListener(_handleShowSearchRequest);
     _searchResultsController.dispose();
@@ -116,6 +148,38 @@ class _LibraryState extends ConsumerState<Library> {
     _playlistsController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  /// 退出搜索：失焦并清空关键词（返回键先退搜索，不离开资料页）。
+  void _exitSearch() {
+    _searchFocusNode.unfocus();
+    ref.read(searchControllerProvider).clearSearch();
+  }
+
+  /// 选中的 tab 切换：切走搜索 tab（或点其它 tab）时释放搜索框焦点，
+  /// 避免 M3ETabsView 常驻页把键盘留在隐藏 tab 上。
+  void _selectTab(_LibraryTab tab) {
+    _searchFocusNode.unfocus();
+    setState(() => _tab = tab);
+  }
+
+  /// 系统返回作用域：只有「页面可见 + 搜索激活 + 搜索 tab 正在渲染」时
+  /// 拦截并先退出搜索。
+  Widget _withBackScope({required bool searchActive, required Widget child}) {
+    final claimed = libraryBackClaim(
+      context: context,
+      searching: searchActive,
+      searchTabRendered: _searchTabRendered,
+    );
+    return PopScope(
+      canPop: !claimed,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (!_backClaim()) return;
+        _exitSearch();
+      },
+      child: child,
+    );
   }
 
   /// 壳层重复点击「资料库」目的地：
@@ -170,6 +234,9 @@ class _LibraryState extends ConsumerState<Library> {
     final discover = visible
         ? ref.watch(discoverProvider)
         : ref.read(discoverProvider);
+    final searchActive = visible
+        ? ref.watch(searchProvider.select((state) => state.isSearchActive))
+        : ref.read(searchProvider).isSearchActive;
 
     // 仅启用项可被选中/展示；停用项保留在「音源管理」页以便再次启用。
     final enabledChannels = [
@@ -203,19 +270,23 @@ class _LibraryState extends ConsumerState<Library> {
     // 全部渠道停用：没有任何可展示的渠道，保留设置引导。
     if (enabledChannels.isEmpty) {
       _currentSupportsSearch = false;
-      return ResponsivePageContainer(
-        pageType: ResponsivePageType.browse,
-        maxWidth: double.infinity,
-        alignment: Alignment.topCenter,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: EmptyState(
-              icon: Icons.source_rounded,
-              message: l10n.libraryNoChannels,
-              action: M3EButton.text(
-                onPressed: () => showSettingsSheet(context),
-                child: Text(l10n.settingsTitle),
+      _searchTabRendered = false;
+      return _withBackScope(
+        searchActive: searchActive,
+        child: ResponsivePageContainer(
+          pageType: ResponsivePageType.browse,
+          maxWidth: double.infinity,
+          alignment: Alignment.topCenter,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: EmptyState(
+                icon: Icons.source_rounded,
+                message: l10n.libraryNoChannels,
+                action: M3EButton.text(
+                  onPressed: () => showSettingsSheet(context),
+                  child: Text(l10n.settingsTitle),
+                ),
               ),
             ),
           ),
@@ -251,8 +322,53 @@ class _LibraryState extends ConsumerState<Library> {
     if (visibleTabs.isEmpty) {
       // 当前渠道既不能搜索也没有发现内容：顶部渠道选择仍保留（可切到其它
       // 渠道），正文只提示当前渠道没有内容，不误报「所有渠道都已停用」。
-      return ResponsivePageContainer(
+      _searchTabRendered = false;
+      return _withBackScope(
+        searchActive: searchActive,
+        child: ResponsivePageContainer(
+          pageType: ResponsivePageType.browse,
+          maxWidth: double.infinity,
+          alignment: Alignment.topCenter,
+          child: Column(
+            children: [
+              _topBar(
+                l10n: l10n,
+                channels: sources.channels,
+                selectedKey: discover.channelKey,
+                visibleTabs: const [],
+                selectedIndex: 0,
+                multiChannel: multiChannel,
+                showTabBar: false,
+                gutter: gutter,
+                onSelected: _selectChannel,
+              ),
+              Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: EmptyState(
+                      icon: Icons.explore_off_rounded,
+                      message: l10n.discoverChannelUnavailable,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final renderedTab = visibleTabs[selectedIndex];
+    // 布局期写入（不触发重建）：重复点击回顶要滚「真正在渲染」的那个列表。
+    _renderedTab = renderedTab;
+    _searchTabRendered = renderedTab == _LibraryTab.search;
+
+    return _withBackScope(
+      searchActive: searchActive,
+      child: ResponsivePageContainer(
         pageType: ResponsivePageType.browse,
+        // 发现页全宽：browse 版式的 1600 桌面上限不适用。
         maxWidth: double.infinity,
         alignment: Alignment.topCenter,
         child: Column(
@@ -261,68 +377,30 @@ class _LibraryState extends ConsumerState<Library> {
               l10n: l10n,
               channels: sources.channels,
               selectedKey: discover.channelKey,
-              visibleTabs: const [],
-              selectedIndex: 0,
+              visibleTabs: visibleTabs,
+              selectedIndex: selectedIndex,
               multiChannel: multiChannel,
-              showTabBar: false,
+              showTabBar: showTabBar,
               gutter: gutter,
               onSelected: _selectChannel,
             ),
             Expanded(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: EmptyState(
-                    icon: Icons.explore_off_rounded,
-                    message: l10n.discoverChannelUnavailable,
-                  ),
-                ),
-              ),
+              child: showTabBar
+                  ? M3ETabsView(
+                      selectedIndex: selectedIndex,
+                      onTabSelected: (index) => _selectTab(visibleTabs[index]),
+                      children: [
+                        for (final tab in visibleTabs)
+                          KeyedSubtree(
+                            key: ValueKey(tab),
+                            child: _tabContent(tab),
+                          ),
+                      ],
+                    )
+                  : _tabContent(visibleTabs.first),
             ),
           ],
         ),
-      );
-    }
-
-    final renderedTab = visibleTabs[selectedIndex];
-    // 布局期写入（不触发重建）：重复点击回顶要滚「真正在渲染」的那个列表。
-    _renderedTab = renderedTab;
-
-    return ResponsivePageContainer(
-      pageType: ResponsivePageType.browse,
-      // 发现页全宽：browse 版式的 1600 桌面上限不适用。
-      maxWidth: double.infinity,
-      alignment: Alignment.topCenter,
-      child: Column(
-        children: [
-          _topBar(
-            l10n: l10n,
-            channels: sources.channels,
-            selectedKey: discover.channelKey,
-            visibleTabs: visibleTabs,
-            selectedIndex: selectedIndex,
-            multiChannel: multiChannel,
-            showTabBar: showTabBar,
-            gutter: gutter,
-            onSelected: _selectChannel,
-          ),
-          Expanded(
-            child: showTabBar
-                ? M3ETabsView(
-                    selectedIndex: selectedIndex,
-                    onTabSelected: (index) =>
-                        setState(() => _tab = visibleTabs[index]),
-                    children: [
-                      for (final tab in visibleTabs)
-                        KeyedSubtree(
-                          key: ValueKey(tab),
-                          child: _tabContent(tab),
-                        ),
-                    ],
-                  )
-                : _tabContent(visibleTabs.first),
-          ),
-        ],
       ),
     );
   }
@@ -402,8 +480,7 @@ class _LibraryState extends ConsumerState<Library> {
                         _tabSpec(l10n, tab, showLabels: showLabels),
                     ],
                     selectedIndex: selectedIndex,
-                    onTabSelected: (index) =>
-                        setState(() => _tab = visibleTabs[index]),
+                    onTabSelected: (index) => _selectTab(visibleTabs[index]),
                   ),
                 ),
               ] else if (multiChannel)

@@ -10,6 +10,7 @@ import 'sources_update_section_cases.dart' as widgets_sources_update_section;
 import 'lyrics_display_settings_pages_cases.dart'
     as widgets_lyrics_display_settings_pages;
 import 'compact_settings_cases.dart' as widgets_compact_settings;
+import 'music_folders_page_cases.dart' as widgets_music_folders_page;
 
 void main() {
   group('settings page', widgets_settings_page.main);
@@ -28,4 +29,5 @@ void main() {
     widgets_lyrics_display_settings_pages.main,
   );
   group('compact settings', widgets_compact_settings.main);
+  group('music folders page', widgets_music_folders_page.main);
 }

@@ -45,13 +45,17 @@ class LocalMetadataService {
   Future<void> Function()? awaitSessionWrites;
   void Function(DownloadedTrack record)? onCommitted;
 
+  /// 本地标题校验：与 [editTitle] 同一归一化规则，非法返回 null。
+  static String? normalizeTitle(String rawTitle) =>
+      normalizeTitleText(rawTitle);
+
   /// 编辑本地曲目标题；[appOnly] 表示用户已选择「只在 Molia 中修改」。
   Future<LocalTitleEditStatus> editTitle(
     DownloadedTrack record,
     String rawTitle, {
     bool appOnly = false,
   }) async {
-    final title = normalizeTitleText(rawTitle);
+    final title = normalizeTitle(rawTitle);
     if (title == null) return LocalTitleEditStatus.invalidTitle;
 
     if (!appOnly) {

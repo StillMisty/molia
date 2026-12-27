@@ -133,7 +133,7 @@ class MusicFoldersPage extends ConsumerWidget {
   }
 }
 
-class _FolderRow extends StatelessWidget {
+class _FolderRow extends ConsumerWidget {
   const _FolderRow({
     required this.folder,
     required this.state,
@@ -145,14 +145,14 @@ class _FolderRow extends StatelessWidget {
   final LocalLibraryService controller;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final scanning = state.scanning && state.scanningFolderId == folder.id;
     return ValueListenableBuilder<ScanProgress?>(
       valueListenable: controller.progressListenable,
       builder: (context, progress, _) => SettingsInfoTile(
         icon: Icons.folder_rounded,
-        title: folder.title.isEmpty ? l10n.musicFoldersTitle : folder.title,
+        title: _folderTitle(l10n),
         subtitle: scanning
             ? l10n.musicFoldersScanning(progress?.processed ?? 0)
             : _summaryText(l10n, folder.lastScan),
@@ -179,7 +179,7 @@ class _FolderRow extends StatelessWidget {
               ),
               onSelected: (value) {
                 if (value == 'remove') {
-                  unawaited(controller.removeFolder(folder.id));
+                  unawaited(_confirmRemove(context, ref));
                 }
               },
               entries: [
@@ -194,6 +194,63 @@ class _FolderRow extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _folderTitle(AppLocalizations l10n) =>
+      folder.title.isEmpty ? l10n.musicFoldersTitle : folder.title;
+
+  Future<void> _confirmRemove(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context)!;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final confirmed = await M3EDialog.show<bool>(
+      context,
+      dialog: M3EDialog(
+        title: l10n.musicFoldersRemoveConfirmTitle,
+        content: Text(l10n.musicFoldersRemoveConfirmBody(_folderTitle(l10n))),
+        actions: [
+          M3EButton.text(
+            onPressed: () => navigator.pop(false),
+            child: Text(l10n.cancel),
+          ),
+          settingsDestructiveAction(
+            context,
+            key: const Key('musicFolderRemoveConfirm'),
+            onPressed: () => navigator.pop(true),
+            label: l10n.musicFoldersRemove,
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await controller.removeFolder(folder.id);
+    } catch (_) {
+      if (!context.mounted) return;
+      _notify(context, ref, l10n.operationFailed, isError: true);
+      return;
+    }
+    if (!context.mounted) return;
+    _notify(context, ref, l10n.musicFoldersRemoved);
+  }
+
+  void _notify(
+    BuildContext context,
+    WidgetRef ref,
+    String message, {
+    bool isError = false,
+  }) {
+    final NotificationService? notifications = ref.read(
+      maybeNotificationServiceProvider,
+    );
+    if (notifications != null) {
+      if (isError) {
+        notifications.showErrorSnackBar(message);
+      } else {
+        notifications.showSuccessSnackBar(message);
+      }
+      return;
+    }
+    M3ESnackbar.show(context, message: message);
   }
 
   String _summaryText(AppLocalizations l10n, MusicFolderScanSummary? summary) {

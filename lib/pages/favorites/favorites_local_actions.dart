@@ -171,43 +171,62 @@ Future<void> editFavoritesLocalTitle({
 }) async {
   if (service == null) return;
   final controller = TextEditingController(text: record.title);
+  final navigator = Navigator.of(context, rootNavigator: true);
+  String? error;
   final title = await M3EDialog.show<String>(
     context,
-    dialog: M3EDialog(
-      title: l10n.localTitleEdit,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            M3ETextField(
-              controller: controller,
-              autofocus: true,
-              maxLength: 200,
-              label: l10n.localTitleEdit,
+    dialog: StatefulBuilder(
+      builder: (context, setDialogState) {
+        void submit() {
+          final normalized = LocalMetadataService.normalizeTitle(
+            controller.text,
+          );
+          if (normalized == null) {
+            setDialogState(() => error = l10n.localTitleInvalid);
+            return;
+          }
+          navigator.pop(normalized);
+        }
+
+        return M3EDialog(
+          title: l10n.localTitleEdit,
+          content: SizedBox(
+            width: settingsDialogWidth(context),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                M3ETextField(
+                  controller: controller,
+                  autofocus: true,
+                  maxLength: 200,
+                  label: l10n.localTitleEdit,
+                  errorText: error,
+                  textInputAction: TextInputAction.done,
+                  onChanged: (_) {
+                    if (error != null) setDialogState(() => error = null);
+                  },
+                  onSubmitted: (_) => submit(),
+                ),
+                const SizedBox(height: kSettingsSmallSpacing),
+                Text(
+                  l10n.localTitleNote,
+                  style: context.typeScale.bodySmall.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: kSettingsSmallSpacing),
-            Text(
-              l10n.localTitleNote,
-              style: context.typeScale.bodySmall.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+          ),
+          actions: [
+            M3EButton.text(
+              onPressed: () => navigator.pop(),
+              child: Text(l10n.cancelButton),
             ),
+            M3EButton.text(onPressed: submit, child: Text(l10n.save)),
           ],
-        ),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-          child: Text(l10n.cancelButton),
-        ),
-        M3EButton.text(
-          onPressed: () =>
-              Navigator.of(context, rootNavigator: true).pop(controller.text),
-          child: Text(l10n.save),
-        ),
-      ],
+        );
+      },
     ),
   );
   controller.dispose();

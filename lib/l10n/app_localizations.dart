@@ -10129,6 +10129,24 @@ abstract class AppLocalizations {
   /// **'Remove'**
   String get musicFoldersRemove;
 
+  /// No description provided for @musicFoldersRemoveConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove folder'**
+  String get musicFoldersRemoveConfirmTitle;
+
+  /// No description provided for @musicFoldersRemoveConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Molia will stop scanning “{name}”. Files stay where they are.'**
+  String musicFoldersRemoveConfirmBody(String name);
+
+  /// No description provided for @musicFoldersRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder removed'**
+  String get musicFoldersRemoved;
+
   /// No description provided for @musicFoldersAdded.
   ///
   /// In en, this message translates to:

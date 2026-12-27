@@ -126,6 +126,20 @@ class _GeneralSettingsSectionState extends State<GeneralSettingsSection> {
     );
     // 弹层 dialog 挂 root navigator（M3EDialog.show 语义），关闭要显式定向。
     final navigator = Navigator.of(context, rootNavigator: true);
+    var submitting = false;
+    var closed = false;
+    Future<void> submit() async {
+      if (submitting || closed) return;
+      submitting = true;
+      try {
+        await AppBrandingService.setTitle(controller.text);
+        closed = true;
+        navigator.pop();
+      } finally {
+        submitting = false;
+      }
+    }
+
     await M3EDialog.show<void>(
       context,
       dialog: M3EDialog(
@@ -138,6 +152,8 @@ class _GeneralSettingsSectionState extends State<GeneralSettingsSection> {
             leading: const Icon(Icons.badge_rounded),
             maxLength: AppBrandingService.maxLength,
             autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => submit(),
           ),
         ),
         actions: [
@@ -145,13 +161,7 @@ class _GeneralSettingsSectionState extends State<GeneralSettingsSection> {
             onPressed: () => navigator.pop(),
             child: Text(l10n.cancel),
           ),
-          M3EButton.filled(
-            onPressed: () async {
-              await AppBrandingService.setTitle(controller.text);
-              navigator.pop();
-            },
-            child: Text(l10n.saveChanges),
-          ),
+          M3EButton.filled(onPressed: submit, child: Text(l10n.saveChanges)),
         ],
       ),
     );

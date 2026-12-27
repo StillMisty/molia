@@ -94,6 +94,52 @@ void main() {
     );
   });
 
+  testWidgets('集合列表滚动视图拖动收起键盘（普通 / 排序列表）', (tester) async {
+    final controller = ScrollController();
+    final reorderController = ScrollController();
+    addTearDown(controller.dispose);
+    addTearDown(reorderController.dispose);
+
+    Widget build({
+      required ScrollController scrollController,
+      bool reorder = false,
+    }) => M3EMaterialApp(
+      data: themeData,
+      theme: theme,
+      home: Scaffold(
+        body: SizedBox(
+          height: 400,
+          width: 320,
+          child: CollectionTrackList<String>(
+            controller: scrollController,
+            rows: rows,
+            keyOf: (row) => ValueKey<String>(row),
+            itemBuilder: (context, row, index) =>
+                SizedBox(height: 72, child: Text(row)),
+            empty: const SizedBox.shrink(),
+            onReorder: reorder ? (_, _) {} : null,
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(build(scrollController: controller));
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).keyboardDismissBehavior,
+      ScrollViewKeyboardDismissBehavior.onDrag,
+    );
+
+    await tester.pumpWidget(
+      build(scrollController: reorderController, reorder: true),
+    );
+    expect(
+      tester
+          .widget<ReorderableListView>(find.byType(ReorderableListView))
+          .keyboardDismissBehavior,
+      ScrollViewKeyboardDismissBehavior.onDrag,
+    );
+  });
+
   testWidgets('桌面平台只保留 M3E 一根滚动条', (tester) async {
     final scrollController = ScrollController();
     addTearDown(scrollController.dispose);

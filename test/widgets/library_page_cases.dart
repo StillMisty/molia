@@ -14,9 +14,11 @@ import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/providers/search_provider.dart';
 import 'package:molia/providers/sources_provider.dart';
 import 'package:molia/sources/builtin/discover_source.dart';
+import 'package:molia/services/back_claims.dart';
 import 'package:molia/widgets/adaptive_layout.dart';
 import 'package:molia/widgets/channel_search_bar.dart';
 import 'package:molia/widgets/library_channel_selector.dart';
+import 'package:molia/widgets/shell_page_visibility.dart';
 import 'package:molia/widgets/shell_reselect.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -169,6 +171,7 @@ void main() {
     double width, {
     SourcesProvider? sourcesOverride,
     ShellReselectSignal? reselect,
+    bool? visible,
   }) async {
     tester.view.physicalSize = Size(width, 1000);
     tester.view.devicePixelRatio = 1;
@@ -194,7 +197,14 @@ void main() {
           supportedLocales: const [Locale('zh')],
           home: AdaptiveLayoutScope(
             layout: AdaptiveLayout.fromSize(width, 1000),
-            child: Scaffold(body: Library(reselect: reselect)),
+            child: Scaffold(
+              body: visible == null
+                  ? Library(reselect: reselect)
+                  : ShellPageVisibility(
+                      visible: visible,
+                      child: Library(reselect: reselect),
+                    ),
+            ),
           ),
         ),
       ),
@@ -414,5 +424,174 @@ void main() {
       expect(find.byType(EditableText), findsNothing);
       expect(find.text('飙升榜'), findsOneWidget);
     });
+
+    testWidgets('切 tab 后搜索框失焦（顶部 tab 与滑动切页）', (tester) async {
+      final searchSources = _searchSources();
+      addTearDown(searchSources.dispose);
+      await pump(tester, 900, sourcesOverride: searchSources);
+
+      await tester.tap(find.byType(EditableText));
+      await tester.pump();
+      final focusNode = tester
+          .widget<EditableText>(find.byType(EditableText))
+          .focusNode;
+      expect(focusNode.hasFocus, isTrue);
+
+      await tester.tap(tabIcon(Icons.leaderboard_rounded));
+      await tester.pumpAndSettle();
+      expect(focusNode.hasFocus, isFalse, reason: '顶部 tab 切换后搜索框应失焦');
+
+      await tester.tap(tabIcon(Icons.search_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(EditableText));
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+
+      await tester.fling(find.byType(PageView), const Offset(-600, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(focusNode.hasFocus, isFalse, reason: '滑动切 tab 后搜索框应失焦');
+    });
+
+    testWidgets('搜索激活时系统返回先清搜索并失焦，不离开页面', (tester) async {
+      addTearDown(BackClaims.reset);
+      final searchSources = _searchSources();
+      addTearDown(searchSources.dispose);
+      await pump(tester, 900, sourcesOverride: searchSources, visible: true);
+
+      await tester.tap(find.byType(EditableText));
+      await tester.pump();
+      await tester.enterText(find.byType(EditableText), '晴天');
+      await tester.pump();
+
+      final field = tester.widget<EditableText>(find.byType(EditableText));
+      final focusNode = field.focusNode;
+      expect(focusNode.hasFocus, isTrue);
+      expect(search.isSearchActive, isTrue);
+      expect(BackClaims.any, isTrue);
+      final popScope = tester.widget<PopScope<dynamic>>(
+        find
+            .descendant(
+              of: find.byType(Library),
+              matching: find.byWidgetPredicate((widget) => widget is PopScope),
+            )
+            .first,
+      );
+      expect(popScope.canPop, isFalse);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Library), findsOneWidget);
+      expect(search.isSearchActive, isFalse);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        isEmpty,
+      );
+      expect(focusNode.hasFocus, isFalse);
+      expect(BackClaims.any, isFalse);
+    });
+
+    testWidgets('搜索激活后切到榜单 tab：返回不被不可见搜索占用', (tester) async {
+      addTearDown(BackClaims.reset);
+      final searchSources = _searchSources();
+      addTearDown(searchSources.dispose);
+      await pump(tester, 900, sourcesOverride: searchSources, visible: true);
+
+      await tester.tap(find.byType(EditableText));
+      await tester.pump();
+      await tester.enterText(find.byType(EditableText), '晴天');
+      await tester.pump();
+      final controller = tester
+          .widget<EditableText>(find.byType(EditableText))
+          .controller;
+      expect(search.isSearchActive, isTrue);
+      expect(BackClaims.any, isTrue);
+
+      await tester.tap(tabIcon(Icons.leaderboard_rounded));
+      await tester.pumpAndSettle();
+      expect(search.isSearchActive, isTrue, reason: '切 tab 保留搜索会话');
+      expect(BackClaims.any, isFalse, reason: '搜索 tab 不可见时不占用返回');
+      final popScope = tester.widget<PopScope<dynamic>>(
+        find
+            .descendant(
+              of: find.byType(Library),
+              matching: find.byWidgetPredicate((widget) => widget is PopScope),
+            )
+            .first,
+      );
+      expect(popScope.canPop, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(search.isSearchActive, isTrue, reason: '返回不应清掉不可见的搜索');
+      expect(controller.text, '晴天');
+    });
+
+    testWidgets('隐藏页的搜索不占用返回', (tester) async {
+      addTearDown(BackClaims.reset);
+      final searchSources = _searchSources();
+      addTearDown(searchSources.dispose);
+      await pump(tester, 900, sourcesOverride: searchSources, visible: false);
+
+      search.updateSearchQuery('晴天');
+      await tester.pump();
+      expect(search.isSearchActive, isTrue);
+      expect(BackClaims.any, isFalse, reason: '隐藏页不能占用返回');
+
+      final popScope = tester.widget<PopScope<dynamic>>(
+        find
+            .descendant(
+              of: find.byType(Library),
+              matching: find.byWidgetPredicate((widget) => widget is PopScope),
+            )
+            .first,
+      );
+      expect(popScope.canPop, isTrue, reason: '隐藏页的 PopScope 不能拦返回');
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(search.isSearchActive, isTrue, reason: '隐藏页不应消费这次返回');
+      search.clearSearch();
+    });
+  });
+
+  testWidgets('资料库返回占用判定：仅页面可见、搜索激活且搜索 tab 在渲染时接管', (tester) async {
+    Future<Map<String, bool>> evaluate({required bool visible}) async {
+      final result = <String, bool>{};
+      await tester.pumpWidget(
+        ShellPageVisibility(
+          visible: visible,
+          child: Builder(
+            builder: (context) {
+              result['searching'] = libraryBackClaim(
+                context: context,
+                searching: true,
+                searchTabRendered: true,
+              );
+              result['otherTab'] = libraryBackClaim(
+                context: context,
+                searching: true,
+                searchTabRendered: false,
+              );
+              result['idle'] = libraryBackClaim(
+                context: context,
+                searching: false,
+                searchTabRendered: true,
+              );
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      return result;
+    }
+
+    final visible = await evaluate(visible: true);
+    expect(visible['searching'], isTrue);
+    expect(visible['otherTab'], isFalse, reason: '其它 tab 渲染时不能清不可见搜索');
+    expect(visible['idle'], isFalse);
+
+    final hidden = await evaluate(visible: false);
+    expect(hidden['searching'], isFalse, reason: '隐藏页的残留登记不能截胡返回');
   });
 }

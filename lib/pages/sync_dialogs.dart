@@ -30,6 +30,30 @@ Future<void> showWebdavConfigDialog(
   final passwordController = TextEditingController(text: password);
   final remoteDir = TextEditingController(text: config.remoteDir);
   final navigator = Navigator.of(context, rootNavigator: true);
+  var submitting = false;
+  var closed = false;
+  Future<void> submit() async {
+    if (submitting || closed) return;
+    submitting = true;
+    try {
+      // 配置与密码一次写入：分两步写会让已启用的 WebDAV 在中间跑到
+      // 一轮「新地址 + 旧密码」的失败轮。
+      await provider.commands.saveWebdavConfig(
+        WebDavConfig(
+          baseUrl: server.text.trim(),
+          username: username.text.trim(),
+          remoteDir: remoteDir.text.trim().isEmpty
+              ? 'molia-sync'
+              : remoteDir.text.trim(),
+        ),
+        passwordController.text,
+      );
+      closed = true;
+      navigator.pop();
+    } finally {
+      submitting = false;
+    }
+  }
 
   await M3EDialog.show<void>(
     context,
@@ -46,12 +70,14 @@ Future<void> showWebdavConfigDialog(
                 label: l10n.syncWebdavServer,
                 placeholder: 'https://dav.example.com/dav',
                 leading: const Icon(Icons.link_rounded),
+                textInputAction: TextInputAction.next,
               ),
               const SizedBox(height: 12),
               M3ETextField(
                 controller: username,
                 label: l10n.syncWebdavUsername,
                 leading: const Icon(Icons.person_rounded),
+                textInputAction: TextInputAction.next,
               ),
               const SizedBox(height: 12),
               M3ETextField(
@@ -59,12 +85,15 @@ Future<void> showWebdavConfigDialog(
                 label: l10n.syncWebdavPassword,
                 obscureText: true,
                 leading: const Icon(Icons.key_rounded),
+                textInputAction: TextInputAction.next,
               ),
               const SizedBox(height: 12),
               M3ETextField(
                 controller: remoteDir,
                 label: l10n.syncWebdavRemoteDir,
                 leading: const Icon(Icons.folder_rounded),
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => submit(),
               ),
             ],
           ),
@@ -75,24 +104,7 @@ Future<void> showWebdavConfigDialog(
           onPressed: () => navigator.pop(),
           child: Text(l10n.cancelButton),
         ),
-        M3EButton.filled(
-          onPressed: () async {
-            // 配置与密码一次写入：分两步写会让已启用的 WebDAV 在中间跑到
-            // 一轮「新地址 + 旧密码」的失败轮。
-            await provider.commands.saveWebdavConfig(
-              WebDavConfig(
-                baseUrl: server.text.trim(),
-                username: username.text.trim(),
-                remoteDir: remoteDir.text.trim().isEmpty
-                    ? 'molia-sync'
-                    : remoteDir.text.trim(),
-              ),
-              passwordController.text,
-            );
-            navigator.pop();
-          },
-          child: Text(l10n.syncSave),
-        ),
+        M3EButton.filled(onPressed: submit, child: Text(l10n.syncSave)),
       ],
     ),
   );
@@ -454,6 +466,25 @@ Future<void> _showTextDialog(
 }) async {
   final controller = TextEditingController(text: initialValue);
   final navigator = Navigator.of(context, rootNavigator: true);
+  var submitting = false;
+  var closed = false;
+  Future<void> submit() async {
+    if (submitting || closed) return;
+    submitting = true;
+    try {
+      final error = await onSave(controller.text);
+      if (!context.mounted) return;
+      if (error != null) {
+        showSyncNotice(context, error, isError: true);
+        return;
+      }
+      closed = true;
+      navigator.pop();
+    } finally {
+      submitting = false;
+    }
+  }
+
   await M3EDialog.show<void>(
     context,
     dialog: M3EDialog(
@@ -465,6 +496,9 @@ Future<void> _showTextDialog(
           label: title,
           placeholder: hint,
           leading: const Icon(Icons.edit_rounded),
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => submit(),
         ),
       ),
       actions: [
@@ -472,18 +506,7 @@ Future<void> _showTextDialog(
           onPressed: () => navigator.pop(),
           child: Text(AppLocalizations.of(context)!.cancelButton),
         ),
-        M3EButton.filled(
-          onPressed: () async {
-            final error = await onSave(controller.text);
-            if (!context.mounted) return;
-            if (error != null) {
-              showSyncNotice(context, error, isError: true);
-              return;
-            }
-            navigator.pop();
-          },
-          child: Text(saveLabel),
-        ),
+        M3EButton.filled(onPressed: submit, child: Text(saveLabel)),
       ],
     ),
   );
