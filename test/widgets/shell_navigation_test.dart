@@ -181,6 +181,24 @@ void main() {
     expect(list.position.pixels, before, reason: '切页不应重置滚动位置');
   });
 
+  testWidgets('切换一级目的地后释放旧页面输入焦点', (tester) async {
+    await pumpPerfApp(
+      tester,
+      desktopShell: false,
+      favoritesCount: 3,
+      size: const Size(500, 900),
+    );
+    await tester.tap(find.byKey(const Key('favoritesSearchButton')));
+    await pumpFrames(tester, frames: 5);
+
+    final field = tester.widget<EditableText>(find.byType(EditableText));
+    expect(field.focusNode.hasFocus, isTrue);
+
+    await tapDestination(tester, Icons.library_music_outlined);
+    expect(pageIsVisible(tester, Library), isTrue);
+    expect(field.focusNode.hasFocus, isFalse, reason: '切页后旧页搜索框应失焦');
+  });
+
   testWidgets('LayoutSkippingOffstage：隐藏不布局子级，显示后按当前约束补布局', (tester) async {
     addTearDown(() {
       tester.view.resetPhysicalSize();

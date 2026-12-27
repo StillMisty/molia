@@ -98,4 +98,21 @@ void main() {
     final size = tester.widget<AnimatedSize>(find.byType(AnimatedSize));
     expect(size.duration, Duration.zero);
   });
+
+  testWidgets('搜索结果滚动视图拖动收起键盘', (tester) async {
+    await pumpTab(tester);
+    await tester.enterText(find.byType(EditableText), '晴天');
+    await tester.pumpAndSettle();
+
+    final scrollView = tester.widget<CustomScrollView>(
+      find.descendant(
+        of: find.byType(SearchSection),
+        matching: find.byType(CustomScrollView),
+      ),
+    );
+    expect(
+      scrollView.keyboardDismissBehavior,
+      ScrollViewKeyboardDismissBehavior.onDrag,
+    );
+  });
 }

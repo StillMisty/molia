@@ -82,6 +82,7 @@ class CollectionTrackList<T> extends StatelessWidget {
           ? ListView.builder(
               controller: controller,
               padding: padding,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               itemExtent: itemExtent,
               itemCount: rows.length,
               itemBuilder: (context, index) => KeyedSubtree(
@@ -92,6 +93,7 @@ class CollectionTrackList<T> extends StatelessWidget {
           : ReorderableListView.builder(
               scrollController: controller,
               padding: padding,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               itemExtent: itemExtent,
               buildDefaultDragHandles: false,
               itemCount: rows.length,

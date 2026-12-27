@@ -196,6 +196,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     final controller = _pageController;
     final scrollView = CustomScrollView(
       controller: controller,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         if (showEmptyState)
           SliverLayoutBuilder(
