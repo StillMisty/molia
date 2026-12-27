@@ -30,6 +30,7 @@ import '../../services/window/app_tray.dart';
 import '../../services/window/playback_menu.dart';
 import '../../services/window/taskbar_thumb_bar.dart';
 import '../../services/window/tray_settings.dart';
+import '../../services/window/tray_tooltip.dart';
 import '../../services/window/window_chrome.dart';
 
 final Logger _quitLog = Logger('molia.quit');
@@ -285,7 +286,11 @@ Future<DesktopStack> buildDesktopStack({
     );
     AppTray.setFavorite(isFavorite);
     AppTray.setTooltip(
-      track == null ? brand : '$brand · ${_trackTooltip(track)}',
+      buildTrayTooltip(
+        brand: brand,
+        title: track?.title,
+        artists: track?.artistLabel ?? '',
+      ),
     );
     // Windows 任务栏缩略图按钮：同一份状态与文案。
     taskbar.setLabels(labels);
@@ -528,8 +533,8 @@ TrayMenuLabels _trayLabels() {
   );
 }
 
-/// 托盘 tooltip 的曲目部分：`曲名 - 歌手`（无歌手时只留曲名）。
+/// 窗口标题的曲目部分：`曲名 - 歌手`（无歌手时只留曲名）。
 String _trackTooltip(Track track) {
-  final artists = track.artists.map((artist) => artist.name).join(' / ');
+  final artists = track.artistLabel;
   return artists.isEmpty ? track.title : '${track.title} - $artists';
 }
