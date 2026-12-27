@@ -17,7 +17,8 @@ import '../../providers/favorites_view_model.dart';
 import '../../providers/sync_provider.dart';
 import '../../services/save_as.dart';
 import '../../services/download/download_requests.dart';
-import '../../theme/m3e_context.dart';
+import '../../widgets/app_message.dart';
+import '../../widgets/app_sheet.dart';
 import '../../widgets/link_import_dialog.dart';
 import '../../widgets/lxmc_import.dart' show importLxmcFavoritesFlow;
 
@@ -57,29 +58,22 @@ Future<void> importFavoritesCollection({
         label: l10n.playlistImportFromLink,
       ),
   ];
-  final choice = await M3EBottomSheet.show<String>(
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final choice = await showAppSheet<String>(
     context,
-    builder: (sheetContext) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
-            child: Text(
-              l10n.libraryImportFavorites,
-              style: sheetContext.typeScale.titleMedium,
-            ),
+    title: l10n.libraryImportFavorites,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final item in choices)
+          M3EListItem(
+            leading: Icon(item.icon),
+            headline: item.label,
+            onTap: () => navigator.pop(item.value),
           ),
-          for (final item in choices)
-            M3EListItem(
-              leading: Icon(item.icon),
-              headline: item.label,
-              onTap: () => Navigator.of(sheetContext).pop(item.value),
-            ),
-          const SizedBox(height: 8),
-        ],
-      ),
+        const SizedBox(height: 8),
+      ],
     ),
   );
   if (choice == null || !context.mounted || !isActive()) return;
@@ -135,7 +129,7 @@ Future<void> importFavoritesPlaylistFile({
   final playlistId = result.playlistId;
   if (playlistId != null) selectCollection(playlistId);
   final message = result.message;
-  if (message != null) M3ESnackbar.show(context, message: message);
+  if (message != null) showAppMessageFor(context, message);
 }
 
 /// 内置平台歌单 / 收藏夹链接导入：选平台 + 粘贴链接/ID → 拉取并存入本地列表。
@@ -165,5 +159,5 @@ Future<void> importFavoritesFromLink({
   final playlistId = result.playlistId;
   if (playlistId != null) selectCollection(playlistId);
   final message = result.message;
-  if (message != null) M3ESnackbar.show(context, message: message);
+  if (message != null) showAppMessageFor(context, message);
 }

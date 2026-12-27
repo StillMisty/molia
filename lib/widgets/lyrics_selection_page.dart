@@ -15,6 +15,7 @@ import '../services/covers/cover_resolution.dart';
 import '../services/haptics.dart';
 import '../services/lyrics_display/lyric_timing_policy.dart';
 import '../theme/m3e_context.dart';
+import 'app_card.dart';
 import 'responsive.dart';
 import 'lyrics_poster_preview_page.dart';
 import 'playback_selectors.dart';
@@ -641,14 +642,15 @@ class _LyricTile extends StatelessWidget {
 
     final card = Padding(
       padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 16),
-      child: M3ECard(
-        variant: M3ECardVariant.filled,
-        elevation: 0,
+      child: AppCard(
         borderRadius: borderRadius,
         color: isSelected
             ? theme.colorScheme.secondaryContainer
             : theme.colorScheme.surface, // 当前播放行不改变背景色
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+        paddingOverride: const EdgeInsets.symmetric(
+          vertical: 8,
+          horizontal: 16,
+        ),
         onPressed: onTap,
         onLongPress: onLongPress,
         child: Column(

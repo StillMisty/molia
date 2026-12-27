@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'color_usage_cases.dart' as architecture_color_usage;
+import 'design_usage_cases.dart' as architecture_design_usage;
 import 'icon_usage_cases.dart' as architecture_icon_usage;
 import 'm3e_button_cases.dart' as architecture_m3e_button;
 import 'm3e_component_usage_cases.dart' as architecture_m3e_component_usage;
@@ -17,6 +18,7 @@ import 'tray_import_cases.dart' as architecture_tray_import;
 
 void main() {
   group('color usage', architecture_color_usage.main);
+  group('design usage', architecture_design_usage.main);
   group('icon usage', architecture_icon_usage.main);
   group('m3e button', architecture_m3e_button.main);
   group('m3e component usage', architecture_m3e_component_usage.main);

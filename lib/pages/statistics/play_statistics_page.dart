@@ -32,13 +32,16 @@ import '../../services/play_statistics_service.dart';
 import '../../services/poster/poster_render_style.dart';
 import '../../widgets/clamped_menu.dart';
 import '../../services/statistics/listening_statistics.dart';
-import '../../theme/m3e_context.dart';
-import '../../widgets/detail_page/detail_page_chrome.dart';
+import '../../theme/app_spacing.dart';
+import '../../widgets/app_dialogs.dart';
+import '../../widgets/app_section_header.dart';
+import '../../widgets/app_sheet.dart';
+import '../../widgets/app_state_view.dart';
 import '../../widgets/poster_share_sheet.dart';
-import '../../widgets/responsive.dart';
 import '../../widgets/settings/settings_subpage.dart';
 import '../../widgets/settings/settings_tiles.dart';
 import '../../widgets/statistics/annual_report_entry_card.dart';
+import '../../widgets/statistics/statistics_layout.dart';
 import '../annual_report_page.dart';
 import 'statistics_heatmap.dart';
 import 'statistics_models.dart';
@@ -147,7 +150,7 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
           if (!_provider.hasLoaded) {
             return _provider.hasError
                 ? _errorState(l10n, _provider)
-                : const Center(child: M3ELoadingIndicator());
+                : const AppLoadingView();
           }
           return _content(l10n, _provider);
         },
@@ -157,8 +160,6 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
 
   Widget _content(AppLocalizations l10n, PlayStatisticsProvider provider) {
     final view = provider.view!;
-    final isWide = context.isLargeScreen;
-    final isDesktop = context.isDesktop;
     // 范围切换走设置页共享的分段行（SettingsChoiceRow 显式给紧约束宽度，
     // M3ESegmentedButton 才能等宽铺满；放 Row 尾位会零宽溢出）。
     final rangeRow = SettingsChoiceRow<PlayStatisticsRange>(
@@ -177,104 +178,113 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
     );
     final topTracks = view.snapshot.topTracks;
     final topArtists = view.snapshot.topArtists;
-    final sections = <Widget>[
-      // 采集开关跟随统计页：关闭 = 停止记录新事件，已有数据保留。
-      if (statistics != null) ...[
-        SettingsSectionCard(
-          children: [
-            ValueListenableBuilder<bool>(
-              valueListenable: statistics.enabledNotifier,
-              builder: (context, enabled, _) => SettingsSwitchTile(
-                switchKey: const Key('settingsPlayStatisticsSwitch'),
-                icon: Icons.query_stats_rounded,
-                title: l10n.statsRecordSwitch,
-                subtitle: l10n.statsRecordSwitchSubtitle,
-                value: enabled,
-                onChanged: (value) => unawaited(statistics.setEnabled(value)),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final padding = settingsPagePadding(context);
+        final contentWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth - padding.horizontal
+            : double.infinity;
+        final twoColumnRankings = statisticsRankingsUseTwoColumns(contentWidth);
+        final sections = <Widget>[
+          // 工具区：范围 + 年度入口（年度报告可用年份来自全量日历 rollup）。
+          rangeRow,
+          ..._annualEntry(view, afterGap: AppSpacing.md),
+          const SizedBox(height: AppSpacing.lg),
+          if (provider.isEmpty)
+            _emptyState(l10n)
+          else ...[
+            StatisticsSummaryBlocks(
+              l10n: l10n,
+              snapshot: view.snapshot,
+              now: view.window.now,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            StatisticsMetricsSection(
+              l10n: l10n,
+              snapshot: view.snapshot,
+              sourceName: (sourceKey) => statisticsSourceName(ref, sourceKey),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            StatisticsCalendarHeatmapCard(
+              l10n: l10n,
+              view: view,
+              valueMode: provider.valueMode,
+              selectedDay: _selectedDay,
+              onValueModeChanged: provider.setValueMode,
+              onDayTap: (day) => unawaited(_showDayDetail(day)),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            AppSectionHeader(title: l10n.statsWeekdayHour),
+            StatisticsWeekdayHourCard(
+              l10n: l10n,
+              view: view,
+              valueMode: provider.valueMode,
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            if (twoColumnRankings)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: StatisticsTopTracksSection(
+                      l10n: l10n,
+                      tracks: topTracks,
+                      onTap: (index) =>
+                          unawaited(_playTopTracks(topTracks, index)),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xl),
+                  Expanded(
+                    child: StatisticsTopArtistsSection(
+                      l10n: l10n,
+                      artists: topArtists,
+                    ),
+                  ),
+                ],
+              )
+            else ...[
+              StatisticsTopTracksSection(
+                l10n: l10n,
+                tracks: topTracks,
+                onTap: (index) => unawaited(_playTopTracks(topTracks, index)),
               ),
+              const SizedBox(height: AppSpacing.xl),
+              StatisticsTopArtistsSection(l10n: l10n, artists: topArtists),
+            ],
+          ],
+          // 采集开关跟随统计页底部：关闭 = 停止记录新事件，已有数据保留。
+          if (statistics != null) ...[
+            const SizedBox(height: AppSpacing.xl),
+            SettingsSectionCard(
+              children: [
+                ValueListenableBuilder<bool>(
+                  valueListenable: statistics.enabledNotifier,
+                  builder: (context, enabled, _) => SettingsSwitchTile(
+                    switchKey: const Key('settingsPlayStatisticsSwitch'),
+                    icon: Icons.query_stats_rounded,
+                    title: l10n.statsRecordSwitch,
+                    subtitle: l10n.statsRecordSwitchSubtitle,
+                    value: enabled,
+                    onChanged: (value) =>
+                        unawaited(statistics.setEnabled(value)),
+                  ),
+                ),
+              ],
             ),
           ],
-        ),
-        const SizedBox(height: 16),
-      ],
-      ..._annualEntry(view),
-      rangeRow,
-      const SizedBox(height: 16),
-      if (provider.isEmpty)
-        _emptyState(l10n)
-      else ...[
-        // 围绕热力图设计：范围切换 → hero 热力图 → 汇总条 → 作息 → 指标 → 榜单。
-        StatisticsCalendarHeatmapCard(
-          l10n: l10n,
-          view: view,
-          valueMode: provider.valueMode,
-          selectedDay: _selectedDay,
-          onValueModeChanged: provider.setValueMode,
-          onDayTap: (day) => unawaited(_showDayDetail(day)),
-        ),
-        const SizedBox(height: 16),
-        StatisticsSummaryBlocks(
-          l10n: l10n,
-          snapshot: view.snapshot,
-          now: view.window.now,
-          wide: isWide,
-        ),
-        const SizedBox(height: 16),
-        StatisticsWeekdayHourCard(
-          l10n: l10n,
-          view: view,
-          valueMode: provider.valueMode,
-        ),
-        const SizedBox(height: 16),
-        StatisticsMetricsSection(
-          l10n: l10n,
-          snapshot: view.snapshot,
-          sourceName: (sourceKey) => statisticsSourceName(ref, sourceKey),
-          wide: isWide,
-        ),
-        const SizedBox(height: 24),
-        // ≥900dp：Top 曲目与 Top 歌手并排两栏。
-        if (isDesktop)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: StatisticsTopTracksSection(
-                  l10n: l10n,
-                  tracks: topTracks,
-                  onTap: (index) => unawaited(_playTopTracks(topTracks, index)),
-                ),
-              ),
-              const SizedBox(width: 24),
-              Expanded(
-                child: StatisticsTopArtistsSection(
-                  l10n: l10n,
-                  artists: topArtists,
-                ),
-              ),
-            ],
-          )
-        else ...[
-          StatisticsTopTracksSection(
-            l10n: l10n,
-            tracks: topTracks,
-            onTap: (index) => unawaited(_playTopTracks(topTracks, index)),
-          ),
-          const SizedBox(height: 24),
-          StatisticsTopArtistsSection(l10n: l10n, artists: topArtists),
-        ],
-      ],
-    ];
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-      children: sections,
+        ];
+        return ListView(padding: padding, children: sections);
+      },
     );
   }
 
   /// 年度报告入口：数据来自本页已有的全量日历 rollup，不额外查询。
   ///
   /// 入口本身由统计视图投影（同一份日历 + 同一窗口 now）；页面不再拆分字段。
-  List<Widget> _annualEntry(ListeningStatisticsView view) {
+  List<Widget> _annualEntry(
+    ListeningStatisticsView view, {
+    double afterGap = 0,
+  }) {
     final entry = view.annualEntry;
     if (!entry.isVisible) return const [];
     return [
@@ -293,12 +303,12 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
           );
         },
       ),
-      const SizedBox(height: 16),
+      if (afterGap > 0) SizedBox(height: afterGap),
     ];
   }
 
   Widget _errorState(AppLocalizations l10n, PlayStatisticsProvider provider) {
-    return DetailPageFailure(
+    return AppStateView.failure(
       message: l10n.statsEmpty,
       retryLabel: l10n.retry,
       onRetry: () => unawaited(provider.refresh()),
@@ -306,32 +316,12 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
   }
 
   Widget _emptyState(AppLocalizations l10n) {
-    final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(top: 48),
-      child: Column(
-        children: [
-          M3EShapeContainer(
-            kind: M3EShapeKind.bun,
-            width: 96,
-            height: 96,
-            color: scheme.tertiaryContainer,
-            child: Icon(
-              Icons.music_note_rounded,
-              size: 40,
-              color: scheme.onTertiaryContainer,
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text(l10n.statsEmpty, style: context.typeScale.titleMedium),
-          const SizedBox(height: 6),
-          Text(
-            l10n.statsEmptyHint,
-            style: context.typeScale.bodySmall.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.only(top: AppSpacing.xxl),
+      child: AppStateView(
+        icon: Icons.music_note_rounded,
+        message: l10n.statsEmpty,
+        hint: l10n.statsEmptyHint,
       ),
     );
   }
@@ -395,10 +385,9 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
       final detail = await _provider.loadDay(day);
       if (!mounted) return;
       final events = detail.events;
-      await M3EBottomSheet.show<void>(
+      await showAppSheet<void>(
         context,
-        initialValue: M3EBottomSheetValue.expanded,
-        builder: (_) => StatisticsDayDetailSheet(
+        child: StatisticsDayDetailSheet(
           day: day,
           detail: detail,
           onPlay: (index) => unawaited(_playDayEvents(events, index)),
@@ -459,28 +448,15 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
 
   Future<void> _confirmClear() async {
     final l10n = AppLocalizations.of(context)!;
-    // 弹层 dialog 挂 root navigator（M3EDialog.show 语义）；本页位于设置弹层的
-    // 嵌套 Navigator 内，页面 context 上的 pop 会误退本页，关闭要显式定向。
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.statsClear,
-        content: Text(l10n.statsClearConfirm),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.statsClear,
-          ),
-        ],
-      ),
+      title: l10n.statsClear,
+      message: l10n.statsClearConfirm,
+      confirmLabel: l10n.statsClear,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final NotificationService? notifications = ref.read(
       notificationServiceProvider,
     );

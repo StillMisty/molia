@@ -13,7 +13,7 @@ import '../providers/app_providers.dart';
 import '../services/local/local_library_service.dart';
 import '../services/local/music_folder_scanner.dart';
 import '../services/local/music_folders.dart';
-import '../services/notification_service.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/clamped_menu.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/settings/settings_subpage.dart';
@@ -51,7 +51,7 @@ class MusicFoldersPage extends ConsumerWidget {
               subtitle: l10n.musicFoldersSubtitle,
               onTap: controller == null
                   ? null
-                  : () => _addFolder(ref, l10n, controller),
+                  : () => _addFolder(context, ref, l10n, controller),
             ),
             if (service != null && controller != null)
               for (final folder in folders)
@@ -89,13 +89,11 @@ class MusicFoldersPage extends ConsumerWidget {
   }
 
   Future<void> _addFolder(
+    BuildContext context,
     WidgetRef ref,
     AppLocalizations l10n,
     LocalLibraryService service,
   ) async {
-    final NotificationService? notifications = ref.read(
-      notificationServiceProvider,
-    );
     Uri? picked;
     try {
       picked = await FilePicker.pickDirectory(
@@ -110,25 +108,27 @@ class MusicFoldersPage extends ConsumerWidget {
       );
     } catch (_) {
       // 选择器本身失败 / provider 拒绝：给可执行提示，不暴露异常文本。
-      notifications?.showSnackBar(l10n.musicFoldersReadFailed);
+      if (!context.mounted) return;
+      showAppMessage(context, ref, l10n.musicFoldersReadFailed, error: true);
       return;
     }
-    if (picked == null) return;
+    if (picked == null || !context.mounted) return;
     final locator = picked.isScheme('file')
         ? picked.toFilePath()
         : picked.toString();
     final result = await service.addFolder(locator);
+    if (!context.mounted) return;
     switch (result) {
       case MusicFolderAddResult.added:
-        notifications?.showSnackBar(l10n.musicFoldersAdded);
+        showAppMessage(context, ref, l10n.musicFoldersAdded, success: true);
       case MusicFolderAddResult.duplicate:
-        notifications?.showSnackBar(l10n.musicFoldersDuplicate);
+        showAppMessage(context, ref, l10n.musicFoldersDuplicate);
       case MusicFolderAddResult.nested:
-        notifications?.showSnackBar(l10n.musicFoldersNested);
+        showAppMessage(context, ref, l10n.musicFoldersNested, error: true);
       case MusicFolderAddResult.invalid:
-        notifications?.showSnackBar(l10n.musicFoldersInvalid);
+        showAppMessage(context, ref, l10n.musicFoldersInvalid, error: true);
       case MusicFolderAddResult.unreadable:
-        notifications?.showSnackBar(l10n.musicFoldersReadFailed);
+        showAppMessage(context, ref, l10n.musicFoldersReadFailed, error: true);
     }
   }
 }
@@ -201,27 +201,16 @@ class _FolderRow extends ConsumerWidget {
 
   Future<void> _confirmRemove(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context)!;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.musicFoldersRemoveConfirmTitle,
-        content: Text(l10n.musicFoldersRemoveConfirmBody(_folderTitle(l10n))),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            key: const Key('musicFolderRemoveConfirm'),
-            onPressed: () => navigator.pop(true),
-            label: l10n.musicFoldersRemove,
-          ),
-        ],
-      ),
+      title: l10n.musicFoldersRemoveConfirmTitle,
+      message: l10n.musicFoldersRemoveConfirmBody(_folderTitle(l10n)),
+      confirmLabel: l10n.musicFoldersRemove,
+      cancelLabel: l10n.cancel,
+      destructive: true,
+      confirmKey: const Key('musicFolderRemoveConfirm'),
     );
-    if (confirmed != true || !context.mounted) return;
+    if (!confirmed || !context.mounted) return;
     try {
       await controller.removeFolder(folder.id);
     } catch (_) {
@@ -239,18 +228,7 @@ class _FolderRow extends ConsumerWidget {
     String message, {
     bool isError = false,
   }) {
-    final NotificationService? notifications = ref.read(
-      maybeNotificationServiceProvider,
-    );
-    if (notifications != null) {
-      if (isError) {
-        notifications.showErrorSnackBar(message);
-      } else {
-        notifications.showSuccessSnackBar(message);
-      }
-      return;
-    }
-    M3ESnackbar.show(context, message: message);
+    showAppMessage(context, ref, message, error: isError, success: !isError);
   }
 
   String _summaryText(AppLocalizations l10n, MusicFolderScanSummary? summary) {

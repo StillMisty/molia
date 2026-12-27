@@ -9,9 +9,12 @@ import '../services/haptics.dart';
 import '../services/library/playlist_folder_prefs.dart';
 import '../theme/m3e_context.dart';
 import 'add_to_playlist_sheet.dart' show showPlaylistNameDialog;
+import 'app_card.dart';
+import 'app_dialogs.dart';
+import 'app_message.dart';
+import 'app_sheet.dart';
 import 'clamped_menu.dart';
 import 'playlist_folder_dialog.dart';
-import 'settings/settings_tiles.dart';
 
 /// AppLocalizations 查找：测试等场景可能直接挂载弹层而不注册 delegate，
 /// 此时回退到简体中文（与收藏页 / 其它弹层同一约定）。
@@ -133,9 +136,9 @@ Future<CollectionPickerOutcome?> showCollectionPicker(
   Future<LibraryMutationOutcome> Function(String folder)? onFolderDelete,
   PlaylistFolderCollapseController? folderCollapse,
 }) {
-  return M3EBottomSheet.show<CollectionPickerOutcome>(
+  return showAppSheet<CollectionPickerOutcome>(
     context,
-    builder: (_) => _CollectionPickerSheet(
+    child: _CollectionPickerSheet(
       title: title,
       entries: entries,
       smartEntries: smartEntries,
@@ -347,31 +350,21 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
     // 重命名后的新名字按展开处理；合并时目标分组也展开。
     unawaited(_collapse.rename(header.folder, name, merged: merging));
     if (mounted) {
-      M3ESnackbar.show(context, message: l10n.playlistFolderRenamed);
+      showAppMessageFor(context, l10n.playlistFolderRenamed, success: true);
     }
   }
 
   Future<void> _deleteFolder(CollectionPickerEntry header) async {
     final l10n = _l10n(context);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.playlistFolderDelete,
-        content: Text(l10n.playlistFolderDeleteConfirm(header.folder)),
-        actions: [
-          M3EButton.text(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => Navigator.pop(context, true),
-            label: l10n.delete,
-          ),
-        ],
-      ),
+      title: l10n.playlistFolderDelete,
+      message: l10n.playlistFolderDeleteConfirm(header.folder),
+      confirmLabel: l10n.delete,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final remove = widget.onFolderDelete;
     if (remove == null) return;
     final outcome = await remove(header.folder);
@@ -393,7 +386,7 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
     });
     unawaited(_collapse.delete(header.folder));
     if (mounted) {
-      M3ESnackbar.show(context, message: l10n.playlistFolderDeleted);
+      showAppMessageFor(context, l10n.playlistFolderDeleted, success: true);
     }
   }
 
@@ -417,7 +410,7 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
 
   void _showFailure() {
     if (!mounted) return;
-    M3ESnackbar.show(context, message: _l10n(context).operationFailed);
+    showAppMessageFor(context, _l10n(context).operationFailed, error: true);
   }
 
   Future<void> _createPlaylist() async {
@@ -470,25 +463,15 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
     CollectionPickerEntry entry,
   ) async {
     final l10n = _l10n(context);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.playlistDelete,
-        content: Text(l10n.playlistDeleteConfirm(entry.name)),
-        actions: [
-          M3EButton.text(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => Navigator.pop(context, true),
-            label: l10n.delete,
-          ),
-        ],
-      ),
+      title: l10n.playlistDelete,
+      message: l10n.playlistDeleteConfirm(entry.name),
+      confirmLabel: l10n.delete,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     HapticsService.lightImpact();
     final outcome = await widget.onDelete(entry.playlistId!);
     if (!mounted) return;
@@ -504,49 +487,36 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
   Widget build(BuildContext context) {
     final l10n = _l10n(context);
     final visible = _visibleEntries;
-    return SafeArea(
+    return AppSheet(
+      title: widget.title,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 两个工具动作（新建 / 导入）：纯图标语义走 semanticLabel，key 保留稳定定位。
+          M3EIconButton(
+            key: const Key('favoritesCreatePlaylist'),
+            variant: M3EIconButtonVariant.standard,
+            size: M3EIconButtonSize.sm,
+            semanticLabel: l10n.playlistCreate,
+            icon: const Icon(Icons.add_rounded),
+            onPressed: _createPlaylist,
+          ),
+          M3EIconButton(
+            key: const Key('favoritesImportCollection'),
+            variant: M3EIconButtonVariant.standard,
+            size: M3EIconButtonSize.sm,
+            semanticLabel: l10n.libraryImportFavorites,
+            icon: const Icon(Icons.library_add_rounded),
+            onPressed: () =>
+                Navigator.of(context)
+                    .pop(const CollectionPickerOutcome.importRequested()),
+          ),
+        ],
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 标题行：合集名 + 右侧两个小按钮。
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    style: context.typeScale.titleMedium,
-                  ),
-                ),
-                // 这是两个工具动作（新建 / 导入）。docs/architecture.md §6 的
-                // 目标是收成 icon-only 动作组，但当前依赖版本
-                // （material_3_expressive 1.1.7）里 M3EButton 仅当 icon 与
-                // label 同时非空才渲染内容，icon-only 动作会退化成空白按钮
-                // （上游修复需 ≥ 1.1.8，尚未发布）；在依赖升级前保持两颗标准
-                // 图标键：可见、可点，纯图标语义走 semanticLabel，key 保留稳定定位。
-                M3EIconButton(
-                  key: const Key('favoritesCreatePlaylist'),
-                  variant: M3EIconButtonVariant.standard,
-                  size: M3EIconButtonSize.sm,
-                  semanticLabel: l10n.playlistCreate,
-                  icon: const Icon(Icons.add_rounded),
-                  onPressed: _createPlaylist,
-                ),
-                M3EIconButton(
-                  key: const Key('favoritesImportCollection'),
-                  variant: M3EIconButtonVariant.standard,
-                  size: M3EIconButtonSize.sm,
-                  semanticLabel: l10n.libraryImportFavorites,
-                  icon: const Icon(Icons.library_add_rounded),
-                  onPressed: () =>
-                      Navigator.of(context)
-                          .pop(const CollectionPickerOutcome.importRequested()),
-                ),
-              ],
-            ),
-          ),
           Flexible(
             child: ReorderableListView.builder(
               shrinkWrap: true,
@@ -563,12 +533,7 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
                     child: Row(
                       children: [
                         Expanded(
-                          child: M3ECard(
-                            variant: M3ECardVariant.filled,
-                            color: Colors.transparent,
-                            elevation: 0,
-                            borderRadius: M3EShapes.radiusMedium,
-                            padding: EdgeInsets.zero,
+                          child: AppTapSurface(
                             onPressed: () => _toggleFolder(entry.folder),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -640,12 +605,7 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
                   // 智能列表只有一行组标题：默认收起，不显示数量，保持克制。
                   return KeyedSubtree(
                     key: ValueKey<String>(entry.key),
-                    child: M3ECard(
-                      variant: M3ECardVariant.filled,
-                      color: Colors.transparent,
-                      elevation: 0,
-                      borderRadius: M3EShapes.radiusMedium,
-                      padding: EdgeInsets.zero,
+                    child: AppTapSurface(
                       onPressed: _toggleSmartGroup,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(24, 10, 24, 6),

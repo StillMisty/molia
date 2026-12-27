@@ -1,15 +1,23 @@
 /// 简单弹层正文的共享骨架。
 ///
 /// 定时关闭、来源分享、换封面等弹层的正文都是「可滚动的一列控件」；
-/// 统一在这里补滚动与底部余量，弹层宿主（底部抽屉 / 对话框）只负责标题栏。
+/// 统一在这里补标准内边距、滚动与底部余量，弹层宿主（底部抽屉 / 对话框）
+/// 已经消费安全区与键盘 inset，正文不再重复包 SafeArea。
 library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/app_spacing.dart';
+
+/// 简单弹层正文的标准内边距：左右 16、顶部 8、底部 16。
+const EdgeInsets kSimpleModalBodyPadding = EdgeInsets.fromLTRB(
+  AppSpacing.lg,
+  AppSpacing.sm,
+  AppSpacing.lg,
+  AppSpacing.lg,
+);
+
 /// 简单弹层的滚动正文：可选头部 + 一段纵向控件。
-///
-/// 底部默认留 8：弹层自身的标题栏 / 安全区已占掉一部分，正文再贴底会让
-/// 最后一行操作按钮显得被裁切；需要更紧的弹层可用 [padding] 覆盖。
 class SimpleModalBody extends StatelessWidget {
   const SimpleModalBody({
     super.key,
@@ -30,7 +38,7 @@ class SimpleModalBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final header = this.header;
     return SingleChildScrollView(
-      padding: padding ?? const EdgeInsets.only(bottom: 8),
+      padding: padding ?? kSimpleModalBodyPadding,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

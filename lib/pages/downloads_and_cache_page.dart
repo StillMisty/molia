@@ -22,6 +22,7 @@ import '../services/notification_permission.dart';
 import '../services/notification_service.dart';
 import '../services/save_as.dart';
 import '../theme/m3e_context.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/responsive.dart';
 import '../widgets/settings/cache_policy_dialog.dart';
 import '../widgets/settings/settings_subpage.dart';
@@ -113,28 +114,15 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
   /// 单分区清理：与「全部清理」同一口径，先确认再执行（防误触）。
   Future<void> _clear(CachePartition partition) async {
     final l10n = AppLocalizations.of(context)!;
-    // 弹层 dialog 挂 root navigator（M3EDialog.show 语义）；本页位于设置弹层的
-    // 嵌套 Navigator 内，页面 context 上的 pop 会误退本页，关闭要显式定向。
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.cacheClearPart(_partitionLabel(l10n, partition)),
-        content: Text(l10n.trackCacheClearHint),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.clear,
-          ),
-        ],
-      ),
+      title: l10n.cacheClearPart(_partitionLabel(l10n, partition)),
+      message: l10n.trackCacheClearHint,
+      confirmLabel: l10n.clear,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _busy = true);
     try {
       await _service?.clear(partition);
@@ -148,28 +136,15 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
 
   Future<void> _clearAll() async {
     final l10n = AppLocalizations.of(context)!;
-    // 弹层 dialog 挂 root navigator（M3EDialog.show 语义）；本页位于设置弹层的
-    // 嵌套 Navigator 内，页面 context 上的 pop 会误退本页，关闭要显式定向。
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.cacheClearAll,
-        content: Text(l10n.cacheClearAllConfirm),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.cacheClearAll,
-          ),
-        ],
-      ),
+      title: l10n.cacheClearAll,
+      message: l10n.cacheClearAllConfirm,
+      confirmLabel: l10n.cacheClearAll,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _busy = true);
     try {
       await _service?.clearAll();
@@ -195,14 +170,7 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
 
   void _notifyCleared() {
     final l10n = AppLocalizations.of(context)!;
-    final NotificationService? notifications = ref.read(
-      notificationServiceProvider,
-    );
-    if (notifications != null) {
-      notifications.showSuccessSnackBar(l10n.cacheCleared);
-    } else {
-      M3ESnackbar.show(context, message: l10n.cacheCleared);
-    }
+    showAppMessage(context, ref, l10n.cacheCleared, success: true);
   }
 
   @override
@@ -222,7 +190,9 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
           const SizedBox(height: kSettingsSectionSpacing),
         ],
         if (cacheAvailable) ...[
-          _cacheSection(l10n),
+          _cachePolicySection(l10n),
+          const SizedBox(height: kSettingsSectionSpacing),
+          _cacheUsageSection(l10n),
           const SizedBox(height: 24),
           // 唯一整行主操作：全清仍走确认弹层。
           SizedBox(
@@ -266,9 +236,10 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
           value: _saveLocationLabel(l10n, settings),
           onTap: _supportsCustomSaveDir
               ? () => unawaited(_pickDirectory(context))
-              : () => M3ESnackbar.show(
+              : () => showAppMessage(
                   context,
-                  message: _fixedLocationHint(l10n, settings),
+                  ref,
+                  _fixedLocationHint(l10n, settings),
                 ),
         ),
         // 公共目录发布只在 Android 有语义（其余平台的下载根目录本身
@@ -332,7 +303,8 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
     );
   }
 
-  Widget _cacheSection(AppLocalizations l10n) {
+  /// 缓存策略卡：开关与容量 / 保留策略（可调项与只读用量分开成两张卡）。
+  Widget _cachePolicySection(AppLocalizations l10n) {
     return SettingsSectionCard(
       title: l10n.settingsCacheTitle,
       children: [
@@ -438,7 +410,15 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
             },
           ),
         ),
-        // 用量行 + 行尾清理按钮：破坏性动作不占整行，也不夹在普通行中间。
+      ],
+    );
+  }
+
+  /// 缓存用量卡：各分区占用 + 行尾清理按钮（破坏性动作不占整行）。
+  Widget _cacheUsageSection(AppLocalizations l10n) {
+    return SettingsSectionCard(
+      title: l10n.cacheUsageTitle,
+      children: [
         for (final partition in CachePartition.values)
           SettingsInfoTile(
             key: Key('cacheClear${_partitionSuffix(partition)}Item'),
@@ -572,77 +552,56 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
   ) async {
     final l10n = AppLocalizations.of(context)!;
     final controller = TextEditingController(text: settings.filenameTemplate);
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final result = await M3EDialog.show<String>(
+    final result = await showAppFormDialog<String>(
       context,
-      dialog: StatefulBuilder(
-        builder: (context, setDialogState) {
-          final preview = DownloadSettings.applyTemplate(
-            controller.text,
-            const {'artist': '歌手', 'title': '歌名', 'album': '专辑'},
-          );
-          return M3EDialog(
-            title: l10n.downloadFilenameTemplate,
-            content: SizedBox(
-              width: settingsDialogWidth(context),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  M3ETextField(
-                    controller: controller,
-                    autofocus: true,
-                    placeholder: l10n.downloadFilenameTemplate,
-                    onChanged: (_) => setDialogState(() {}),
-                    onSubmitted: (_) => navigator.pop(controller.text),
-                  ),
-                  const SizedBox(height: kSettingsSmallSpacing),
-                  Text(
-                    l10n.downloadFilenameTemplateHint,
-                    style: context.typeScale.bodySmall.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${l10n.downloadFilenamePreview}: $preview',
-                          style: context.typeScale.bodySmall.copyWith(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: kSettingsSmallSpacing),
-                      M3EButton.text(
-                        key: const Key('downloadFilenameReset'),
-                        onPressed: () {
-                          controller.text = kDefaultFilenameTemplate;
-                          setDialogState(() {});
-                        },
-                        child: Text(l10n.downloadReset),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+      title: l10n.downloadFilenameTemplate,
+      confirmLabel: l10n.save,
+      cancelLabel: l10n.cancel,
+      contentBuilder: (context, form) {
+        final preview = DownloadSettings.applyTemplate(controller.text, const {
+          'artist': '歌手',
+          'title': '歌名',
+          'album': '专辑',
+        });
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            M3ETextField(
+              controller: controller,
+              label: l10n.downloadFilenameTemplate,
+              supportingText: l10n.downloadFilenameTemplateHint,
+              autofocus: true,
+              onChanged: (_) => form.setState(() {}),
+              onSubmitted: (_) => form.submit(),
             ),
-            actions: [
-              M3EButton.text(
-                onPressed: () => navigator.pop(),
-                child: Text(l10n.cancel),
-              ),
-              M3EButton.filled(
-                onPressed: () => navigator.pop(controller.text),
-                child: Text(l10n.save),
-              ),
-            ],
-          );
-        },
-      ),
+            const SizedBox(height: 4),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: kSettingsSmallSpacing,
+              runSpacing: 4,
+              children: [
+                Text(
+                  '${l10n.downloadFilenamePreview}: $preview',
+                  style: context.typeScale.bodySmall.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                M3EButton.text(
+                  key: const Key('downloadFilenameReset'),
+                  onPressed: () {
+                    controller.text = kDefaultFilenameTemplate;
+                    form.setState(() {});
+                  },
+                  child: Text(l10n.downloadReset),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+      onSubmit: (form) async => form.close(controller.text),
     );
     controller.dispose();
     if (result == null) return;

@@ -12,7 +12,7 @@ import 'package:molia/providers/app_providers.dart';
 import 'package:molia/services/cache_service.dart';
 import 'package:molia/services/download/download_records.dart';
 import 'package:molia/services/local_cache_index_store.dart';
-import 'package:molia/widgets/app_search_bar.dart';
+import 'package:molia/widgets/channel_search_bar.dart';
 import 'package:molia/widgets/playing_indicator.dart';
 import 'package:molia/widgets/track_table_header.dart';
 
@@ -90,6 +90,30 @@ void main() {
     expect(find.text(l10n.sortByTitle), findsOneWidget);
     expect(find.text(l10n.sortByArtist), findsOneWidget);
     expect(find.text(l10n.playlistCoverChange), findsOneWidget);
+  });
+
+  testWidgets('搜索过滤无结果：空态给清除搜索动作，清除后恢复列表', (tester) async {
+    await pumpFavorites(tester);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('favoritesSearchButton')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), '不存在的歌');
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.favoritesSearchEmpty), findsOneWidget);
+    expect(find.byKey(const Key('collectionSearchEmptyClear')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('collectionSearchEmptyClear')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.favoritesSearchEmpty), findsNothing);
+    expect(find.text('Performance Track 0'), findsOneWidget);
+    expect(
+      find.byType(ChannelSearchBar),
+      findsOneWidget,
+      reason: '清除过滤保留搜索态，只清空输入与过滤词',
+    );
   });
 
   testWidgets('更换列表封面不把列表打回加载态', (tester) async {
@@ -251,7 +275,7 @@ void main() {
       await tester.tap(find.byKey(const Key('favoritesSearchButton')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.byType(AppSearchBar), findsOneWidget);
+      expect(find.byType(ChannelSearchBar), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();

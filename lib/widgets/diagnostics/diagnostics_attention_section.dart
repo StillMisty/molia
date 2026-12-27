@@ -1,11 +1,10 @@
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/diagnostics.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/diagnostics_provider.dart';
-import '../card_list_surface.dart';
 import '../settings/settings_tiles.dart';
+import '../settings/status_row.dart';
 import 'diagnostics_labels.dart';
 
 /// 首屏「需要处理」：只列失败 / 警告检查与未重复的最近问题，合并同渠道同
@@ -122,7 +121,6 @@ class _AttentionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final m3e = M3ETheme.of(context);
     final check = item.check;
     final issue = item.issue;
     final title = check != null
@@ -140,55 +138,18 @@ class _AttentionRow extends StatelessWidget {
       ],
     ];
     final detail = detailParts.join(' · ');
-    final icon = check != null
-        ? diagnosticStatusIcon(check.status)
-        : Icons.error_outline_rounded;
-    final iconColor = check != null
-        ? diagnosticStatusColor(context, check.status)
-        : m3e.colorScheme.error;
-    return CardListSurface(
-      position: SettingsRowPosition.of(context),
-      padding: kSettingsRowPadding,
+    return SettingsStatusRow(
+      icon: check != null
+          ? diagnosticStatusIcon(check.status)
+          : Icons.error_outline_rounded,
+      tone: check != null
+          ? diagnosticStatusTone(check.status)
+          : SettingsInfoTone.error,
+      title: title,
+      subtitle: detail,
       onPressed: onTap,
+      trailing: const SettingsStatusChevron(),
       semanticLabel: '$title, $detail, ${l10n.diagnosticsOpenDetails}',
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(icon, size: 20, color: iconColor),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: m3e.typeScale.bodyLarge,
-                ),
-                if (detail.isNotEmpty)
-                  Text(
-                    detail,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: m3e.typeScale.bodySmall.copyWith(
-                      color: m3e.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Icon(
-            Icons.chevron_right_rounded,
-            size: kSettingsTileActionSize,
-            color: m3e.colorScheme.onSurfaceVariant,
-          ),
-        ],
-      ),
     );
   }
 }

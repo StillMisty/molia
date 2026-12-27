@@ -9,7 +9,30 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart' show TextScaler;
 
+import '../theme/app_spacing.dart';
+import 'adaptive_layout.dart';
 import 'cover_deck_metrics.dart';
+
+/// 播放页阅读轴线：常规移动 / 桌面档水平内容 24dp。
+const double nowPlayingContentHorizontalPaddingRegular = AppSpacing.xl;
+
+/// 播放页阅读轴线：紧凑矮窗口 / 短横屏水平内容 16dp。
+const double nowPlayingContentHorizontalPaddingCompact = AppSpacing.lg;
+
+/// 播放页内容水平内边距：常规移动 / 桌面档 24，紧凑 / 短横屏保持 16。
+///
+/// [compact] 用于小窗聚焦态展开出的内容（可能尺寸不矮但仍走紧凑度量）；
+/// 结构判定沿用 [AdaptiveLayout.isShortViewport] 与既有 compact 度量，
+/// 不在各页面重复写阈值。
+double nowPlayingContentHorizontalPadding({
+  required AdaptiveLayout layout,
+  bool compact = false,
+}) {
+  if (compact || layout.isShortViewport) {
+    return nowPlayingContentHorizontalPaddingCompact;
+  }
+  return nowPlayingContentHorizontalPaddingRegular;
+}
 
 /// 左播放器栏的宽度上限：窗口足够宽时保持现状。
 const double desktopPlayerColumnMaxWidth = 480;

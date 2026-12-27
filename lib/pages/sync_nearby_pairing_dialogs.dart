@@ -15,6 +15,7 @@ import '../providers/sync_provider.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/m3e_context.dart';
 import '../utils/device_id.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/settings/settings_tiles.dart';
 import 'sync_notices.dart';
 
@@ -40,14 +41,15 @@ Future<void> showSyncNearbyPairingDialog(
   required SyncNearbyDevice device,
 }) {
   final key = GlobalKey<_NearbyPairingDialogState>();
-  return M3EDialog.show<void>(
+  return showAppDialog<void>(
     context,
     // 关闭只走「取消」：点空白误关会让后台配对请求继续占着唯一的发起方槽位。
     barrierDismissible: false,
     // 返回键 / Esc 同样不能静默关窗：等待期间必须由用户显式取消，流程收口
     // （成功 / 失败已提示）后才允许关闭。
     onDismissRequest: () async => key.currentState?.dismissible ?? false,
-    dialog: _NearbyPairingDialog(key: key, provider: provider, device: device),
+    builder: (_) =>
+        _NearbyPairingDialog(key: key, provider: provider, device: device),
   );
 }
 
@@ -224,9 +226,10 @@ class _NearbyPairingDialogState extends State<_NearbyPairingDialog> {
     final theme = Theme.of(context);
     final groupedCode = formatSyncPairingCode(_code);
     return M3EDialog(
+      titleMaxLines: 2,
       title: l10n.syncNearbyPairTitle(_peerName),
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -248,13 +251,16 @@ class _NearbyPairingDialogState extends State<_NearbyPairingDialog> {
                 ),
               ),
               const SizedBox(height: kSettingsSmallSpacing),
-              Text(
-                groupedCode,
-                textAlign: TextAlign.center,
-                semanticsLabel: groupedCode,
-                style: context.typeScale.displaySmall.copyWith(
-                  letterSpacing: 4,
-                  color: theme.colorScheme.primary,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  groupedCode,
+                  textAlign: TextAlign.center,
+                  semanticsLabel: groupedCode,
+                  style: context.typeScale.displaySmall.copyWith(
+                    letterSpacing: 4,
+                    color: theme.colorScheme.primary,
+                  ),
                 ),
               ),
               const SizedBox(height: kSettingsElementSpacing),
@@ -305,12 +311,12 @@ Future<void> showSyncIncomingPairingDialog(
     await provider.commands.pairing.respond(request.requestId, accept: false);
     return;
   }
-  await M3EDialog.show<void>(
+  await showAppDialog<void>(
     hostContext,
     // 这是一次授权决定：点空白 / 返回键都不应静默忽略，必须明确拒绝或接受。
     barrierDismissible: false,
     onDismissRequest: () async => false,
-    dialog: _IncomingPairingDialog(
+    builder: (_) => _IncomingPairingDialog(
       provider: provider,
       request: request,
       l10n: l10n,
@@ -443,11 +449,12 @@ class _IncomingPairingDialogState extends State<_IncomingPairingDialog> {
     final groupedCode = formatSyncPairingCode(_request.code);
     final invitation = _request.intent == SyncPairingIntent.invite;
     return M3EDialog(
+      titleMaxLines: 2,
       title: invitation
           ? l10n.syncNearbyIncomingInviteTitle(_peerName)
           : l10n.syncNearbyIncomingJoinTitle(_peerName),
       content: SizedBox(
-        width: settingsDialogWidth(context),
+        width: appDialogWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -460,13 +467,16 @@ class _IncomingPairingDialogState extends State<_IncomingPairingDialog> {
               ),
             ),
             const SizedBox(height: kSettingsSmallSpacing),
-            Text(
-              groupedCode,
-              textAlign: TextAlign.center,
-              semanticsLabel: groupedCode,
-              style: context.typeScale.displaySmall.copyWith(
-                letterSpacing: 4,
-                color: theme.colorScheme.primary,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                groupedCode,
+                textAlign: TextAlign.center,
+                semanticsLabel: groupedCode,
+                style: context.typeScale.displaySmall.copyWith(
+                  letterSpacing: 4,
+                  color: theme.colorScheme.primary,
+                ),
               ),
             ),
             if (_totalMs > 0) ...[

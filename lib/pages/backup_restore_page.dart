@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
@@ -11,8 +10,10 @@ import '../providers/sync_provider.dart';
 import '../services/json_backup_picker.dart';
 import '../services/notification_service.dart';
 import '../services/save_as.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/labels/save_as_label.dart';
 import '../widgets/lxmc_import.dart' show importLxmcFavoritesFlow;
+import '../widgets/app_inline_notice.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 
@@ -107,51 +108,40 @@ class BackupRestorePage extends ConsumerWidget {
     final NotificationService notificationService = ref.read(
       notificationServiceProvider,
     );
-    final navigator = Navigator.of(context, rootNavigator: true);
     final currentContext = context;
 
-    M3EDialog.show<void>(
+    final confirmed = await showAppConfirmDialog(
       currentContext,
-      dialog: M3EDialog(
-        title: l10n.importDialogTitle,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: Text(l10n.importDialogMessage),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(),
-            child: Text(l10n.cancelButton),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () async {
-              navigator.pop();
-              try {
-                var success = false;
-                if (syncProvider != null) {
-                  final text = await pickJsonBackupText();
-                  if (text == null) return; // 用户取消
-                  await syncProvider.commands.backup.importJson(text);
-                  success = true;
-                }
-                if (!currentContext.mounted) return;
-                if (success) {
-                  notificationService.showSuccessSnackBar(l10n.importSuccess);
-                } else {
-                  notificationService.showErrorSnackBar(l10n.importFailed);
-                }
-              } catch (e) {
-                if (currentContext.mounted) {
-                  notificationService.showErrorSnackBar(l10n.importFailed);
-                }
-              }
-            },
-            label: l10n.importButton,
-          ),
-        ],
+      title: l10n.importDialogTitle,
+      content: AppInlineNotice(
+        tone: AppInlineNoticeTone.warning,
+        icon: Icons.warning_amber_rounded,
+        message: l10n.importDialogMessage,
       ),
+      confirmLabel: l10n.importButton,
+      cancelLabel: l10n.cancelButton,
+      destructive: true,
     );
+    if (!confirmed) return;
+    try {
+      var success = false;
+      if (syncProvider != null) {
+        final text = await pickJsonBackupText();
+        if (text == null) return; // 用户取消
+        await syncProvider.commands.backup.importJson(text);
+        success = true;
+      }
+      if (!currentContext.mounted) return;
+      if (success) {
+        notificationService.showSuccessSnackBar(l10n.importSuccess);
+      } else {
+        notificationService.showErrorSnackBar(l10n.importFailed);
+      }
+    } catch (e) {
+      if (currentContext.mounted) {
+        notificationService.showErrorSnackBar(l10n.importFailed);
+      }
+    }
   }
 }
 

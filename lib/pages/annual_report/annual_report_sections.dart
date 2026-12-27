@@ -8,8 +8,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models/annual_report.dart';
 import '../../domain/models/track.dart';
 import '../../l10n/app_localizations.dart';
+import '../../theme/app_spacing.dart';
 import '../../theme/m3e_context.dart';
-import '../../theme/motion_policy.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/app_inline_notice.dart';
+import '../../widgets/app_metric_tile.dart';
+import '../../widgets/app_section_header.dart';
 import '../../widgets/card_list_surface.dart';
 import '../../widgets/labels/listened_duration.dart';
 import '../../widgets/row_extent.dart';
@@ -73,10 +77,9 @@ class AnnualReportHero extends StatelessWidget {
     final labelHeight =
         scaledLineHeightOf(context, context.typeScale.labelLarge) + 8;
     final chipHeight = labelHeight > 32 ? labelHeight : 32.0;
-    return M3ECard(
-      variant: M3ECardVariant.filled,
-      color: scheme.primaryContainer,
-      padding: const EdgeInsets.all(20),
+    return AppCard(
+      role: AppCardRole.accent,
+      padding: AppCardPadding.hero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -130,34 +133,35 @@ class AnnualReportNumbers extends StatelessWidget {
     super.key,
     required this.l10n,
     required this.report,
-    required this.wide,
   });
 
   final AppLocalizations l10n;
   final AnnualReport report;
-  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final tiles = [
       for (final metric in buildAnnualReportMetrics(l10n, report))
-        _NumberTile(metric: metric),
+        AppMetricTile(
+          icon: metric.icon,
+          value: '${metric.value}',
+          label: metric.label,
+          // 一次性入场：从 0 滚到目标值；减弱动效直接落到目标值。
+          animateValue: true,
+        ),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
         final contentWidth = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : double.infinity;
-        final columns = statisticsSummaryGridColumns(
-          wide: wide,
-          contentWidth: contentWidth,
-        );
+        final columns = statisticsSummaryGridColumnsForWidth(contentWidth);
         if (columns == 4) return _row(tiles);
         if (columns == 1) {
           return Column(
             children: [
               for (final tile in tiles) ...[
-                if (tile != tiles.first) const SizedBox(height: 12),
+                if (tile != tiles.first) const SizedBox(height: AppSpacing.md),
                 tile,
               ],
             ],
@@ -166,7 +170,7 @@ class AnnualReportNumbers extends StatelessWidget {
         return Column(
           children: [
             _row(tiles.sublist(0, 2)),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             _row(tiles.sublist(2, 4)),
           ],
         );
@@ -180,7 +184,7 @@ class AnnualReportNumbers extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final tile in tiles) ...[
-            if (tile != tiles.first) const SizedBox(width: 12),
+            if (tile != tiles.first) const SizedBox(width: AppSpacing.md),
             Expanded(child: tile),
           ],
         ],
@@ -315,8 +319,7 @@ class AnnualReportTopTracks extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l10n.annualReportTopTracks, style: context.typeScale.titleMedium),
-        const SizedBox(height: 12),
+        AppSectionHeader(title: l10n.annualReportTopTracks),
         for (var index = 0; index < tracks.length; index++) ...[
           if (index > 0) SizedBox(height: TrackRow.gapOf(context)),
           TrackRow(
@@ -503,29 +506,10 @@ Widget? buildAnnualReportCoverage(
       ),
     );
   }
-  return M3ECard(
-    variant: M3ECardVariant.filled,
-    color: scheme.tertiaryContainer,
-    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          Icons.info_outline_rounded,
-          size: 20,
-          color: scheme.onTertiaryContainer,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            text,
-            style: context.typeScale.bodySmall.copyWith(
-              color: scheme.onTertiaryContainer,
-            ),
-          ),
-        ),
-      ],
-    ),
+  return AppInlineNotice(
+    tone: AppInlineNoticeTone.warning,
+    icon: Icons.info_outline_rounded,
+    message: text,
   );
 }
 
@@ -538,16 +522,16 @@ class _Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: context.typeScale.titleMedium),
-        const SizedBox(height: 12),
-        M3ECard(
-          variant: M3ECardVariant.filled,
-          color: scheme.surfaceContainerLow,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        AppSectionHeader(title: title),
+        AppCard(
+          role: AppCardRole.quiet,
+          paddingOverride: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.sm,
+          ),
           child: child,
         ),
       ],
@@ -567,8 +551,7 @@ class _RankList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: context.typeScale.titleMedium),
-        const SizedBox(height: 12),
+        AppSectionHeader(title: title),
         for (var i = 0; i < children.length; i++) ...[
           if (i > 0) SizedBox(height: TrackRow.gapOf(context)),
           children[i],
@@ -633,68 +616,6 @@ class _RankRow extends StatelessWidget {
   }
 }
 
-class _NumberTile extends StatelessWidget {
-  const _NumberTile({required this.metric});
-
-  final AnnualReportMetric metric;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight: statisticsMetricTileMinHeight(context),
-      ),
-      child: M3ECard(
-        variant: M3ECardVariant.filled,
-        color: scheme.surfaceContainerHigh,
-        padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 一次性入场：从 0 滚到目标值，落定后停在目标数字（不是常驻
-                  // ticker）；减弱动效零时长，直接硬切到目标值。
-                  TweenAnimationBuilder<double>(
-                    tween: Tween<double>(
-                      begin: 0,
-                      end: metric.value.toDouble(),
-                    ),
-                    duration: effectDurationOf(context, M3EMotion.short4),
-                    curve: M3EMotion.emphasizedDecelerate,
-                    builder: (context, current, _) => Text(
-                      '${current.round()}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.emphasizedTypeScale.titleLarge.copyWith(
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    metric.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.typeScale.labelSmall.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Icon(metric.icon, size: 22, color: scheme.primary),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _MomentTile extends StatelessWidget {
   const _MomentTile({required this.label, required this.moment});
 
@@ -706,10 +627,9 @@ class _MomentTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final date = MaterialLocalizations.of(context)
         .formatMediumDate(moment.localDay);
-    return M3ECard(
-      variant: M3ECardVariant.filled,
-      color: scheme.surfaceContainerHigh,
-      padding: const EdgeInsets.all(16),
+    return AppCard(
+      role: AppCardRole.primary,
+      padding: AppCardPadding.standard,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -719,7 +639,7 @@ class _MomentTile extends StatelessWidget {
               color: scheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           Text(
             moment.title,
             maxLines: 1,

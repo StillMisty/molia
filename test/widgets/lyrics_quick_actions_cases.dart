@@ -8,6 +8,9 @@ import 'package:molia/providers/lyrics_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/services/lyrics_display/lyrics_display_settings.dart';
 import 'package:molia/widgets/lyrics.dart';
+import 'package:molia/widgets/lyrics/lyrics_layout_metrics.dart';
+import 'package:molia/widgets/lyrics/lyrics_loading_skeleton.dart';
+import 'package:molia/widgets/skeleton.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/cover_test_support.dart';
@@ -147,6 +150,115 @@ void main() {
         ['换源', '复制歌词'],
         reason: '文案与「换源」页 / 复制动作对齐',
       );
+    });
+  });
+
+  group('歌词取词骨架', () {
+    testWidgets('加载态用同版式骨架替代居中进度环，FAB 保留', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final l10n = lookupAppLocalizations(const Locale('zh'));
+      final facade = FakePlaybackFacade();
+      final playback = buildTestPlaybackProvider(facade: facade);
+      final display = LyricsDisplaySettings(settings: testSettingsRegistry());
+      const lyricsState = LyricsState(
+        trackId: 'kw:1',
+        status: LyricsStatus.loading,
+      );
+      final track = Track(
+        id: const TrackId('kw', '1'),
+        title: 'Song',
+        duration: const Duration(minutes: 3),
+        origin: TrackOrigin.builtin,
+      );
+      facade.emit(
+        PlaybackSnapshot(
+          current: track,
+          queue: [track],
+          currentIndex: 0,
+          isPlaying: true,
+          duration: const Duration(minutes: 3),
+        ),
+      );
+      addTearDown(() {
+        playback.dispose();
+        display.dispose();
+      });
+
+      final semantics = tester.ensureSemantics();
+      final scope = ProviderTestScope(
+        overrides: [fixedLyricsOverride(lyricsState)],
+      );
+      scope.put<PlaybackProvider>(playback);
+      scope.put<LyricsDisplaySettings>(display);
+      putCoverStore(scope);
+      await tester.pumpWidget(
+        scope.wrap(
+          M3EMaterialApp(
+            data: M3EThemeData.fromMaterial(ThemeData.light()),
+            theme: ThemeData.light(),
+            locale: const Locale('zh'),
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            supportedLocales: const [Locale('zh')],
+            home: const Scaffold(body: LyricsWidget()),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byType(M3EProgressIndicator), findsNothing);
+      final skeleton = find.byKey(const Key('lyricsLoadingSkeleton'));
+      expect(skeleton, findsOneWidget);
+      expect(find.byType(SkeletonBlock), findsWidgets);
+      expect(find.bySemanticsLabel(l10n.lyricsLoading), findsOneWidget);
+      expect(find.byKey(const Key('lyricsQuickActions')), findsOneWidget);
+      // 800×600 宽版歌词度量：水平 24 / 顶部 80 / 行高 32，与真实列表同源。
+      final list = tester.widget<ListView>(
+        find.descendant(of: skeleton, matching: find.byType(ListView)),
+      );
+      expect(list.padding, const EdgeInsets.fromLTRB(24, 80, 24, 40));
+      final firstBlock = tester.widget<SkeletonBlock>(
+        find.byType(SkeletonBlock).first,
+      );
+      expect(firstBlock.height, closeTo(32, 0.01));
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+
+    testWidgets('减弱动效时骨架保持静态（不挂脉冲淡入）', (tester) async {
+      Future<void> pumpState({required bool reduceMotion}) async {
+        await tester.pumpWidget(
+          M3EMaterialApp(
+            data: M3EThemeData(),
+            theme: ThemeData.light(),
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: const Size(360, 800),
+                disableAnimations: reduceMotion,
+              ),
+              child: const Scaffold(
+                body: LyricsLoadingState(
+                  message: '正在加载歌词...',
+                  metrics: LyricsLayoutMetrics.defaultNarrow,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      final fades = find.descendant(
+        of: find.byKey(const Key('lyricsLoadingSkeleton')),
+        matching: find.byType(FadeTransition),
+      );
+      await pumpState(reduceMotion: false);
+      expect(fades, findsOneWidget);
+      await pumpState(reduceMotion: true);
+      expect(fades, findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

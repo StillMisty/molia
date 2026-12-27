@@ -8,6 +8,7 @@ import '../pages/discover_tracks_page.dart';
 import '../providers/discover_provider.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
+import 'app_card.dart';
 import 'app_network_image.dart';
 import 'app_scrollbar.dart';
 import 'cover_hero.dart';
@@ -173,10 +174,9 @@ class _DiscoverLeaderboardsTabState
   }
 
   Widget _leaderboardTile(BuildContext context, DiscoverLeaderboard board) {
-    return M3ECard(
-      variant: M3ECardVariant.filled,
+    return AppCard(
       onPressed: () => _openBoard(board),
-      padding: const EdgeInsets.all(8),
+      paddingOverride: const EdgeInsets.all(8),
       child: Row(
         children: [
           CoverHero(

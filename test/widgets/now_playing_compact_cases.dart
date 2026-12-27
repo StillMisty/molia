@@ -23,6 +23,8 @@ import 'package:molia/widgets/mdtab.dart';
 import 'package:molia/widgets/now_playing_controller.dart';
 import 'package:molia/widgets/now_playing_layout_metrics.dart';
 import 'package:molia/widgets/player.dart';
+import 'package:molia/widgets/settings/settings_tiles.dart';
+import 'package:molia/widgets/track_row.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/cover_test_support.dart';
@@ -349,7 +351,7 @@ void main() {
       expect(defaultWide.fontSize, 24);
       expect(defaultWide.lineHeight, 32);
       expect(defaultWide.height, closeTo(32 / 24, 1e-9));
-      expect(defaultWide.horizontalPadding, 16);
+      expect(defaultWide.horizontalPadding, 24);
 
       final shortWide = LyricsLayoutMetrics.resolve(
         layout: AdaptiveLayout.fromSize(800, 360),
@@ -409,6 +411,46 @@ void main() {
       expect(forcedCompact.lineHeight, closeTo(18.5 * 32 / 24, 1e-9));
       expect(forcedCompact.horizontalPadding, 16);
       expect(forcedCompact.listTopPadding, 8);
+    });
+
+    test('播放页阅读轴线：常规移动 / 桌面 24，紧凑 / 短横屏 16', () {
+      expect(
+        nowPlayingContentHorizontalPadding(
+          layout: AdaptiveLayout.fromSize(360, 800),
+        ),
+        24,
+      );
+      expect(
+        nowPlayingContentHorizontalPadding(
+          layout: AdaptiveLayout.fromSize(1000, 800),
+        ),
+        24,
+      );
+      expect(
+        nowPlayingContentHorizontalPadding(
+          layout: AdaptiveLayout.fromSize(360, 800),
+          compact: true,
+        ),
+        16,
+      );
+      expect(
+        nowPlayingContentHorizontalPadding(
+          layout: AdaptiveLayout.fromSize(222, 350),
+        ),
+        16,
+      );
+      expect(
+        nowPlayingContentHorizontalPadding(
+          layout: AdaptiveLayout.fromSize(800, 360),
+        ),
+        16,
+      );
+      expect(
+        nowPlayingContentHorizontalPadding(
+          layout: AdaptiveLayout.fromSize(1000, 400),
+        ),
+        16,
+      );
     });
 
     test('短视口锚点贴顶，尾部留白按 (1 - 锚点) 反推', () {
@@ -557,6 +599,46 @@ void main() {
         findsNothing,
       );
       expect(tester.getSize(find.byType(Player)).height, greaterThan(0));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('360×800 常规移动：标题 / 队列 / 信息同处 24 轴线', (tester) async {
+      await pumpShellOnPlayer(tester, size: const Size(360, 800));
+
+      expect(
+        tester
+            .getRect(
+              find
+                  .descendant(
+                    of: find.byType(Player),
+                    matching: find.textContaining('Queue Track 0'),
+                  )
+                  .first,
+            )
+            .left,
+        closeTo(24, 0.5),
+        reason: '标题 / 进度排内容轴为 24',
+      );
+
+      await tester.tap(dotFinder(0));
+      await pumpFrames(tester, frames: 180);
+      final queueRow = find
+          .descendant(
+            of: inNowPlaying(find.byKey(const Key('nowPlayingQueuePage'))),
+            matching: find.byType(TrackRow),
+          )
+          .first;
+      expect(tester.getRect(queueRow).left, closeTo(24, 0.5));
+
+      await tester.tap(dotFinder(2));
+      await pumpFrames(tester, frames: 180);
+      final infoCard = find
+          .descendant(
+            of: inNowPlaying(find.byKey(const Key('nowPlayingInfoPage'))),
+            matching: find.byType(SettingsSectionCard),
+          )
+          .first;
+      expect(tester.getRect(infoCard).left, closeTo(24, 0.5));
       expect(tester.takeException(), isNull);
     });
 
@@ -720,6 +802,40 @@ void main() {
       expect(tester.getRect(current).bottom, lessThanOrEqualTo(footerTop));
       expect(tester.getRect(translation).top, greaterThanOrEqualTo(0));
       expect(tester.getRect(translation).bottom, lessThanOrEqualTo(footerTop));
+    });
+  });
+
+  group('桌面两栏阅读轴线', () {
+    testWidgets('1000 宽：播放器 / tab / 歌词同处 24 轴线', (tester) async {
+      const lyrics = LyricsState(
+        trackId: 'kw:1',
+        status: LyricsStatus.ready,
+        isSynced: true,
+        lines: [LyricLine(Duration(seconds: 30), '当前歌词行')],
+      );
+      await pumpPlayerHarness(
+        tester,
+        size: const Size(1000, 800),
+        lyrics: lyrics,
+        desktopLayout: true,
+      );
+      await pumpFrames(tester, frames: 30);
+      expect(find.byKey(const Key('desktopNowPlayingLayout')), findsOneWidget);
+
+      final sideRect = tester.getRect(find.byKey(const Key('desktopSidePane')));
+      final tabsRect = tester.getRect(find.byType(M3ETabs));
+      expect(tabsRect.left, closeTo(sideRect.left + 24, 0.5));
+      final lineRect = tester.getRect(find.text('当前歌词行'));
+      expect(lineRect.left, closeTo(sideRect.left + 24, 0.5));
+      final title = find.descendant(
+        of: find.byType(Player),
+        matching: find.textContaining('Compact Song 1'),
+      );
+      final titlePadding = tester.widget<Padding>(
+        find.ancestor(of: title, matching: find.byType(Padding)).first,
+      );
+      expect(titlePadding.padding, const EdgeInsets.symmetric(horizontal: 24));
+      expect(tester.takeException(), isNull);
     });
   });
 

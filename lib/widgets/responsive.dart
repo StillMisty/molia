@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart'
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../l10n/app_localizations.dart';
 import 'adaptive_layout.dart';
+import 'app_sheet.dart';
 import 'focus_restore.dart';
 import 'm3e_page_route.dart';
 import 'page_modal.dart';
@@ -444,7 +444,7 @@ class ResponsiveNavigation {
       if (!context.isLargeScreen) {
         return _showBottomSheet<T>(
           context: context,
-          child: localChild,
+          child: child,
           showCloseButton: false,
           showDragHandle: showDragHandle,
           onDismissRequest: onDismissRequest,
@@ -476,7 +476,7 @@ class ResponsiveNavigation {
   /// 简单弹层（定时关闭 / 来源分享）：窄屏 M3E 底部弹层，宽屏 M3EDialog。
   ///
   /// [child] 是弹窗正文（自带内边距与滚动内容）；宽屏由 M3EDialog 负责
-  /// 标题栏与滚动、窄屏由 [_buildSheetContent] 提供标题栏。
+  /// 标题栏与滚动、窄屏由共享 [AppSheet] 提供标题栏。
   ///
   /// [showCloseButton] 只影响底部弹层的标题行；定时关闭不显示关闭按钮，
   /// 靠下滑 / 点遮罩 / 系统返回关闭。
@@ -488,16 +488,21 @@ class ResponsiveNavigation {
     bool barrierDismissible = true,
   }) {
     return withFocusRestore(() {
-      final localChild = AdaptiveLayoutScope.local(child: child);
       if (context.isLargeScreen) {
+        final localChild = AdaptiveLayoutScope.local(child: child);
+        final width = math.min(
+          MediaQuery.sizeOf(context).width * 0.9,
+          context.layoutType(ResponsivePageType.modal).modalWidth,
+        );
         return M3EDialog.show<T>(
           context,
           dialog: Builder(
             builder: (context) => M3EDialog(
               title: title,
-              content: localChild,
-              // 正文自己带左右内边距（与底部弹层共用），避免再叠 24。
-              contentPadding: const EdgeInsets.only(bottom: 8),
+              titleMaxLines: 2,
+              content: SizedBox(width: width, child: localChild),
+              // 正文自己带标准内边距，避免再叠 24。
+              contentPadding: EdgeInsets.zero,
             ),
           ),
           barrierDismissible: barrierDismissible,
@@ -505,12 +510,13 @@ class ResponsiveNavigation {
       }
       return _showBottomSheet<T>(
         context: context,
-        child: localChild,
+        child: child,
         title: title,
         showCloseButton: showCloseButton,
         // 正文自带滚动：按内容展开（页面型弹层才用 fillHeight），不要撑满整屏。
         contentLayout: AdaptiveModalContentLayout.wrapContent,
         pageType: ResponsivePageType.modal,
+        barrierDismissible: barrierDismissible,
       );
     });
   }
@@ -594,6 +600,7 @@ class ResponsiveNavigation {
     String? title,
     bool showCloseButton = true,
     bool showDragHandle = true,
+    bool barrierDismissible = true,
     Future<bool> Function()? onDismissRequest,
     M3EBottomSheetTheme Function(M3EBottomSheetTheme)? sheetThemeBuilder,
     AdaptiveModalContentLayout contentLayout =
@@ -610,116 +617,18 @@ class ResponsiveNavigation {
     final baseTheme = M3ETheme.of(context).bottomSheetTheme
         .copyWith(compactTopMargin: topMargin, wideTopMargin: topMargin);
     final theme = sheetThemeBuilder?.call(baseTheme) ?? baseTheme;
-    return M3EBottomSheet.show<T>(
+    return showAppSheet<T>(
       context,
-      theme: theme,
-      // 初始展开到内容高度（上限为屏幕高度减顶部留白），向下可回落到
-      // 半屏 collapsed。
-      initialValue: M3EBottomSheetValue.expanded,
+      title: title,
+      showCloseButton: showCloseButton,
       showDragHandle: showDragHandle,
+      isDismissible: barrierDismissible,
       onDismissRequest: onDismissRequest,
-      // M3E 弹层不提供 Material 祖先，InkWell 等水波组件会直接崩溃；
-      // 透明 Material 只补齐 ink 绘制层，不改变观感。
-      builder: (context) => Material(
-        type: MaterialType.transparency,
-        child: _buildSheetContent(
-          context: context,
-          child: child,
-          title: title,
-          showCloseButton: showCloseButton,
-          showDragHandle: showDragHandle,
-          drawDragHandle: false, // M3E 弹层自带拖拽把手，避免双层
-          contentLayout: contentLayout,
-        ),
-      ),
-    );
-  }
-
-  static Widget _buildSheetContent({
-    required BuildContext context,
-    required Widget child,
-    String? title,
-    bool showCloseButton = true,
-    bool showDragHandle = false,
-    bool drawDragHandle = true,
-    AdaptiveModalContentLayout contentLayout =
-        AdaptiveModalContentLayout.fillHeight,
-  }) {
-    if (title == null && !showCloseButton && !showDragHandle) {
-      return child;
-    }
-
-    final body = switch (contentLayout) {
-      AdaptiveModalContentLayout.wrapContent => Flexible(
-        fit: FlexFit.loose,
-        child: child,
-      ),
-      AdaptiveModalContentLayout.fillHeight => Expanded(child: child),
-    };
-    final theme = M3ETheme.of(context);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (showDragHandle && drawDragHandle)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.outlineVariant,
-                borderRadius: M3EShapes.radiusExtraSmall,
-              ),
-            ),
-          ),
-        if (title != null || showCloseButton) ...[
-          // M3EBottomSheetHeader 在 material_3_expressive 1.2.0 未公开导出，
-          // 这里按同一套 token 自绘：高度取 bottomSheetTheme 的
-          // fullScreenHeaderHeight（默认 64）、标题用 typeScale.titleLarge，
-          // 换包版本时跟着主题一起变，不再依赖写死的 48 高标题行。
-          SizedBox(
-            height: theme.bottomSheetTheme.fullScreenHeaderHeight,
-            child: Padding(
-              // 无关闭按钮时标题从 16 起排，避免贴边；有按钮时留给 48 槽。
-              padding: EdgeInsets.symmetric(
-                horizontal: showCloseButton ? 8 : 16,
-              ),
-              child: Row(
-                children: [
-                  if (showCloseButton)
-                    M3EIconButton(
-                      variant: M3EIconButtonVariant.standard,
-                      icon: const Icon(Icons.close_rounded),
-                      // 弹层头部是通用件，l10n 可能未注册（测试 / 独立挂载）。
-                      semanticLabel:
-                          (AppLocalizations.of(context) ??
-                                  lookupAppLocalizations(const Locale('zh')))
-                              .close,
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  if (title != null)
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.typeScale.titleLarge.copyWith(
-                          color: theme.colorScheme.onSurface,
-                        ),
-                      ),
-                    ),
-                  if (title == null) const Spacer(),
-                ],
-              ),
-            ),
-          ),
-          // 分隔线单独一条：header 高度固定后不再用 Container 的 bottom
-          // border（border 会算进盒高，把标题行压窄）。
-          const M3EDivider(),
-        ],
-        body,
-      ],
+      theme: theme,
+      initialValue: M3EBottomSheetValue.expanded,
+      fillHeight: contentLayout == AdaptiveModalContentLayout.fillHeight,
+      restoreFocus: false,
+      child: child,
     );
   }
 }

@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/ai_dj.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../services/haptics.dart';
+import 'app_dialogs.dart';
 import 'responsive.dart';
 import 'ai_dj_shared.dart';
 import 'settings/settings_tiles.dart';
@@ -31,7 +31,6 @@ class _AiDjScopeSheet extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final prefs = ref.watch(aiDjProvider).preferences;
     return SimpleModalBody(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       header: Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: SettingsSectionHint(text: l10n.aiDjScopeSheetHint),
@@ -95,29 +94,16 @@ Future<bool> _confirmScope(
     _ => null,
   };
   if (body == null) return true;
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final agreed = await M3EDialog.show<bool>(
+  final agreed = await showAppConfirmDialog(
     context,
-    dialog: M3EDialog(
-      title: l10n.aiDjPreferencesTitle,
-      content: Text(body),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(false),
-          child: Text(l10n.cancel),
-        ),
-        M3EButton.filled(
-          key: Key('aiDjScopeConfirm_${section.storageValue}'),
-          onPressed: () {
-            HapticsService.lightImpact();
-            navigator.pop(true);
-          },
-          child: Text(l10n.save),
-        ),
-      ],
-    ),
+    title: l10n.aiDjPreferencesTitle,
+    message: body,
+    confirmLabel: l10n.save,
+    cancelLabel: l10n.cancel,
+    confirmKey: Key('aiDjScopeConfirm_${section.storageValue}'),
   );
-  return agreed == true;
+  if (agreed) HapticsService.lightImpact();
+  return agreed;
 }
 
 IconData _scopeIcon(AiUpstreamSection section) => switch (section) {

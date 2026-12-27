@@ -18,6 +18,7 @@ class ArtistRow extends StatelessWidget {
     this.coverSize = 44,
     this.position = M3ECardPosition.single,
     this.selected = false,
+    this.highlighted = false,
     this.showFocusRing = false,
     this.showFocusFill = false,
     this.onTap,
@@ -44,8 +45,12 @@ class ArtistRow extends StatelessWidget {
   final double coverSize;
   final M3ECardPosition position;
 
-  /// 高亮 / 键盘焦点：搜索结果面在遮罩里高亮当前项、Tab 到行时显示焦点。
+  /// 选中态（多选）；独立于 [highlighted] 的键盘游标高亮。
   final bool selected;
+
+  /// 键盘 / 光标游标高亮（搜索遮罩预览行）：与曲目行高亮同一套表面观感。
+  final bool highlighted;
+
   final bool showFocusRing;
   final bool showFocusFill;
 
@@ -64,7 +69,7 @@ class ArtistRow extends StatelessWidget {
     return CardListSurface(
       position: position,
       onPressed: onTap,
-      selected: selected,
+      selected: selected || highlighted,
       showFocusRing: showFocusRing,
       showFocusFill: showFocusFill,
       semanticLabel: subtitle == null ? name : '$name, $subtitle',

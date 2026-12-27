@@ -79,4 +79,63 @@ void main() {
       M3ECardPosition.last,
     );
   });
+
+  testWidgets('设置行图标：中性项用低强调底，危险项用 error 成对色', (tester) async {
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        home: const Scaffold(
+          body: Row(
+            children: [
+              SettingsTileIcon(
+                key: Key('neutralIcon'),
+                icon: Icons.tune_rounded,
+              ),
+              SettingsTileIcon(
+                key: Key('destructiveIcon'),
+                icon: Icons.delete_rounded,
+                isDestructive: true,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scheme = M3ETheme.of(
+      tester.element(find.byKey(const Key('neutralIcon'))),
+    ).colorScheme;
+    final neutralBox = tester.widget<Container>(
+      find.descendant(
+        of: find.byKey(const Key('neutralIcon')),
+        matching: find.byType(Container),
+      ),
+    );
+    final neutralDecoration = neutralBox.decoration! as BoxDecoration;
+    expect(neutralDecoration.color, scheme.surfaceContainerHigh);
+    final neutralGlyph = tester.widget<Icon>(
+      find.descendant(
+        of: find.byKey(const Key('neutralIcon')),
+        matching: find.byType(Icon),
+      ),
+    );
+    expect(neutralGlyph.color, scheme.onSurfaceVariant);
+
+    final destructiveBox = tester.widget<Container>(
+      find.descendant(
+        of: find.byKey(const Key('destructiveIcon')),
+        matching: find.byType(Container),
+      ),
+    );
+    final destructiveDecoration = destructiveBox.decoration! as BoxDecoration;
+    expect(destructiveDecoration.color, scheme.errorContainer);
+    final destructiveGlyph = tester.widget<Icon>(
+      find.descendant(
+        of: find.byKey(const Key('destructiveIcon')),
+        matching: find.byType(Icon),
+      ),
+    );
+    expect(destructiveGlyph.color, scheme.onErrorContainer);
+  });
 }

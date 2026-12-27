@@ -8,11 +8,12 @@ import '../domain/models/diagnostics.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/diagnostics_provider.dart';
+import '../widgets/app_state_view.dart';
 import '../widgets/card_list_surface.dart';
 import '../widgets/diagnostics/diagnostics_labels.dart';
-import '../widgets/empty_state.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
+import '../widgets/settings/status_row.dart';
 
 /// 日志级别筛选。
 enum DiagnosticsLogLevelFilter { all, warning, error }
@@ -92,19 +93,16 @@ class _DiagnosticsLogPageState extends ConsumerState<DiagnosticsLogPage> {
   ) {
     if (logs.status == DiagnosticsLogsStatus.loading ||
         logs.status == DiagnosticsLogsStatus.idle) {
-      return const Center(child: M3ELoadingIndicator());
+      return const AppLoadingView();
     }
     if (logs.status == DiagnosticsLogsStatus.unavailable ||
         logs.status == DiagnosticsLogsStatus.failed) {
       return SettingsSubPageList(
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 32),
-            child: EmptyState(
-              icon: Icons.receipt_long_rounded,
-              message: l10n.diagnosticsLogsUnavailable,
-              hint: l10n.diagnosticsLogsUnavailableHint,
-            ),
+          AppStateView(
+            icon: Icons.receipt_long_rounded,
+            message: l10n.diagnosticsLogsUnavailable,
+            hint: l10n.diagnosticsLogsUnavailableHint,
           ),
           const SizedBox(height: kSettingsSectionSpacing),
           _openDirectoryRow(context, provider, l10n),
@@ -112,8 +110,23 @@ class _DiagnosticsLogPageState extends ConsumerState<DiagnosticsLogPage> {
       );
     }
     return ListView(
-      padding: const EdgeInsets.all(kSettingsPadding),
+      padding: settingsPagePadding(context),
       children: [
+        SettingsChoiceRow<DiagnosticsLogLevelFilter>(
+          icon: Icons.filter_alt_rounded,
+          title: l10n.diagnosticsLogsFilterSemantics,
+          value: _level,
+          options: [
+            (DiagnosticsLogLevelFilter.all, l10n.diagnosticsLogsLevelAll),
+            (
+              DiagnosticsLogLevelFilter.warning,
+              l10n.diagnosticsLogsLevelWarning,
+            ),
+            (DiagnosticsLogLevelFilter.error, l10n.diagnosticsLogsLevelError),
+          ],
+          onChanged: (value) => setState(() => _level = value),
+        ),
+        const SizedBox(height: kSettingsSmallSpacing),
         SettingsSectionCard(
           children: [
             Builder(
@@ -124,30 +137,6 @@ class _DiagnosticsLogPageState extends ConsumerState<DiagnosticsLogPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    M3ESegmentedButton<DiagnosticsLogLevelFilter>(
-                      semanticLabel: l10n.diagnosticsLogsFilterSemantics,
-                      segments: [
-                        M3ESegment(
-                          value: DiagnosticsLogLevelFilter.all,
-                          label: l10n.diagnosticsLogsLevelAll,
-                        ),
-                        M3ESegment(
-                          value: DiagnosticsLogLevelFilter.warning,
-                          label: l10n.diagnosticsLogsLevelWarning,
-                        ),
-                        M3ESegment(
-                          value: DiagnosticsLogLevelFilter.error,
-                          label: l10n.diagnosticsLogsLevelError,
-                        ),
-                      ],
-                      selected: {_level},
-                      onSelectionChanged: (selection) {
-                        if (selection.isNotEmpty) {
-                          setState(() => _level = selection.first);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: kSettingsElementSpacing),
                     M3ETextField(
                       key: const Key('diagnosticsLogSearch'),
                       controller: _search,
@@ -172,22 +161,16 @@ class _DiagnosticsLogPageState extends ConsumerState<DiagnosticsLogPage> {
         ),
         const SizedBox(height: kSettingsElementSpacing),
         if (logs.entries.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 32),
-            child: EmptyState(
-              icon: Icons.history_rounded,
-              message: l10n.diagnosticsLogsEmpty,
-              hint: l10n.diagnosticsLogsEmptyHint,
-            ),
+          AppStateView(
+            icon: Icons.history_rounded,
+            message: l10n.diagnosticsLogsEmpty,
+            hint: l10n.diagnosticsLogsEmptyHint,
           )
         else if (filtered.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 32),
-            child: EmptyState(
-              icon: Icons.filter_alt_off_rounded,
-              message: l10n.diagnosticsLogsFilteredEmpty,
-              hint: l10n.diagnosticsLogsFilteredEmptyHint,
-            ),
+          AppStateView(
+            icon: Icons.filter_alt_off_rounded,
+            message: l10n.diagnosticsLogsFilteredEmpty,
+            hint: l10n.diagnosticsLogsFilteredEmptyHint,
           )
         else
           SettingsSectionCard(
@@ -249,17 +232,20 @@ class _DiagnosticsLogPageState extends ConsumerState<DiagnosticsLogPage> {
     AppLocalizations l10n,
     List<DiagnosticLogEntry> filtered,
   ) async {
-    final notifications = ref.read(notificationServiceProvider);
     if (filtered.isEmpty) {
-      notifications.showSnackBar(l10n.diagnosticsLogsCopyEmpty);
+      showAppMessage(context, ref, l10n.diagnosticsLogsCopyEmpty);
       return;
     }
     final ok = await provider.copyLogEntries(filtered);
-    notifications.showSnackBar(
+    if (!context.mounted) return;
+    showAppMessage(
+      context,
+      ref,
       ok
           ? l10n.diagnosticsLogsCopied(filtered.length)
           : l10n.diagnosticsActionCopyFailed,
-      isError: !ok,
+      error: !ok,
+      success: ok,
     );
   }
 
@@ -268,10 +254,15 @@ class _DiagnosticsLogPageState extends ConsumerState<DiagnosticsLogPage> {
     DiagnosticsProvider provider,
     AppLocalizations l10n,
   ) async {
-    final notifications = ref.read(notificationServiceProvider);
     final ok = await provider.revealLogDirectory();
+    if (!context.mounted) return;
     if (!ok) {
-      notifications.showErrorSnackBar(l10n.diagnosticsLogsOpenDirectoryFailed);
+      showAppMessage(
+        context,
+        ref,
+        l10n.diagnosticsLogsOpenDirectoryFailed,
+        error: true,
+      );
     }
   }
 }
@@ -284,57 +275,17 @@ class _LogEntryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final m3e = M3ETheme.of(context);
     final level = diagnosticLogLevelText(l10n, entry.level);
-    return CardListSurface(
-      position: SettingsRowPosition.of(context),
-      padding: kSettingsRowPadding,
-      onPressed: null,
-      semanticLabel:
-          '${diagnosticLogLevelText(l10n, entry.level)}, ${entry.message}',
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Icon(
-              Icons.article_rounded,
-              size: 18,
-              color: diagnosticLogLevelColor(context, entry.level),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${diagnosticShortTime(entry.time)} · $level · ${entry.logger}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: m3e.typeScale.bodySmall.copyWith(
-                    color: m3e.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(entry.message, style: m3e.typeScale.bodyMedium),
-                if (entry.detail case final detail? when detail.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    detail,
-                    maxLines: 6,
-                    overflow: TextOverflow.ellipsis,
-                    style: m3e.typeScale.bodySmall.copyWith(
-                      color: m3e.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
+    return SettingsStatusRow(
+      icon: Icons.article_rounded,
+      tone: diagnosticLogLevelTone(entry.level),
+      density: SettingsStatusDensity.compact,
+      meta: '${diagnosticShortTime(entry.time)} · $level · ${entry.logger}',
+      title: entry.message,
+      subtitle: entry.detail ?? '',
+      titleMaxLines: null,
+      subtitleMaxLines: 6,
+      semanticLabel: '$level, ${entry.message}',
     );
   }
 }

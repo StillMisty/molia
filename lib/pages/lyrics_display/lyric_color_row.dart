@@ -14,6 +14,7 @@ import '../../services/lyrics_display/lyric_color_resolver.dart';
 import '../../services/lyrics_display/lyrics_display_settings.dart';
 import '../../utils/color_hex.dart';
 import '../../widgets/app_color_picker.dart';
+import '../../widgets/app_dialogs.dart';
 import '../../widgets/settings/settings_tiles.dart';
 
 class LyricColorRow extends StatelessWidget {
@@ -70,55 +71,58 @@ Future<void> showLyricColorSourcePanel(
   required Future<void> Function(int) onCustomColorChanged,
 }) {
   final l10n = AppLocalizations.of(context)!;
-  // M3EDialog.show 固定把 dialog 推入 root navigator，关闭也必须定向 root。
-  final navigator = Navigator.of(context, rootNavigator: true);
-  Future<void> apply(LyricColorSource source) async {
-    if (source != LyricColorSource.custom) {
-      await onSourceChanged(source);
-      navigator.pop();
-      return;
-    }
-    navigator.pop();
-    final picked = await showAppColorPicker(
-      context,
-      initialColor: customColor,
-      withAlpha: true,
-    );
-    if (picked == null) return;
-    await onSourceChanged(LyricColorSource.custom);
-    await onCustomColorChanged(picked);
-  }
-
-  return M3EDialog.show<void>(
+  return showAppDialog<void>(
     context,
-    dialog: M3EDialog(
-      title: title,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: M3ERadioGroup<LyricColorSource>(
-          groupValue: selected,
-          onChanged: (source) => unawaited(apply(source)),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final source in LyricColorSource.values)
-                _ColorSourceOption(
-                  source: source,
-                  groupValue: selected,
-                  argb: resolveLyricColor(source, customColor, scheme),
-                  onSelected: (value) => unawaited(apply(value)),
-                ),
-            ],
+    builder: (dialogContext) {
+      // 弹层固定推入 root navigator，关闭也必须定向 root。
+      final navigator = Navigator.of(dialogContext, rootNavigator: true);
+      Future<void> apply(LyricColorSource source) async {
+        if (source != LyricColorSource.custom) {
+          await onSourceChanged(source);
+          navigator.pop();
+          return;
+        }
+        navigator.pop();
+        final picked = await showAppColorPicker(
+          context,
+          initialColor: customColor,
+          withAlpha: true,
+        );
+        if (picked == null) return;
+        await onSourceChanged(LyricColorSource.custom);
+        await onCustomColorChanged(picked);
+      }
+
+      return M3EDialog(
+        titleMaxLines: 2,
+        title: title,
+        content: SizedBox(
+          width: appDialogWidth(dialogContext),
+          child: M3ERadioGroup<LyricColorSource>(
+            groupValue: selected,
+            onChanged: (source) => unawaited(apply(source)),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final source in LyricColorSource.values)
+                  _ColorSourceOption(
+                    source: source,
+                    groupValue: selected,
+                    argb: resolveLyricColor(source, customColor, scheme),
+                    onSelected: (value) => unawaited(apply(value)),
+                  ),
+              ],
+            ),
           ),
         ),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-      ],
-    ),
+        actions: [
+          M3EButton.text(
+            onPressed: () => navigator.pop(),
+            child: Text(l10n.cancelButton),
+          ),
+        ],
+      );
+    },
   );
 }
 

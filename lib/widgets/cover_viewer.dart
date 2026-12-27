@@ -21,6 +21,7 @@ import '../services/haptics.dart';
 import '../services/save_as.dart';
 import '../theme/m3e_context.dart';
 import 'labels/save_as_label.dart';
+import 'app_dialogs.dart';
 import 'app_network_image.dart';
 import 'm3e_page_route.dart';
 
@@ -242,24 +243,14 @@ class _CoverViewerPageState extends ConsumerState<CoverViewerPage> {
     final notifications = ref.read(notificationServiceProvider);
     final dataSaver = ref.read(dataSaverServiceControllerProvider);
     if (_isNetworkUrl(widget.coverUrl) && (dataSaver?.active ?? false)) {
-      final confirmed = await M3EDialog.show<bool>(
+      final confirmed = await showAppConfirmDialog(
         context,
-        dialog: M3EDialog(
-          title: l10n.downloadDataSaverTitle,
-          content: Text(l10n.downloadDataSaverConfirm),
-          actions: [
-            M3EButton.text(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(l10n.cancel),
-            ),
-            M3EButton.filled(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(l10n.downloadContinue),
-            ),
-          ],
-        ),
+        title: l10n.downloadDataSaverTitle,
+        message: l10n.downloadDataSaverConfirm,
+        confirmLabel: l10n.downloadContinue,
+        cancelLabel: l10n.cancel,
       );
-      if (confirmed != true || !mounted) return;
+      if (!confirmed || !mounted) return;
     }
 
     HapticsService.lightImpact();

@@ -75,7 +75,7 @@ class SettingsChoiceRow<T> extends StatelessWidget {
       semanticLabel: title,
       onPressed: null,
       child: Opacity(
-        opacity: enabled ? 1.0 : 0.45,
+        opacity: enabled ? 1.0 : kSettingsDisabledOpacity,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

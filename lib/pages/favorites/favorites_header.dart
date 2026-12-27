@@ -14,8 +14,9 @@ import '../../domain/models/smart_lists.dart';
 import '../../services/haptics.dart';
 import '../../theme/m3e_context.dart';
 import '../../theme/motion_policy.dart';
+import '../../widgets/app_card.dart';
 import '../../widgets/responsive.dart';
-import '../../widgets/app_search_bar.dart';
+import '../../widgets/channel_search_bar.dart';
 import '../../widgets/collection_spine.dart';
 import '../../widgets/icon_swap.dart';
 import '../../widgets/playlist_cover.dart';
@@ -86,15 +87,9 @@ Widget buildFavoritesTitleRow(BuildContext context, FavoritesHeaderData data) {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                // 透明底 M3ECard 只借它的交互层：hover / press 状态、焦点环与
-                // Enter/Space 激活（裸 InkWell 没有键盘语义）。
-                child: M3ECard(
+                // 透明交互壳：hover / press 状态、焦点环与 Enter/Space 激活。
+                child: AppTapSurface(
                   key: const Key('favoritesTitleSwitcher'),
-                  variant: M3ECardVariant.filled,
-                  color: Colors.transparent,
-                  elevation: 0,
-                  borderRadius: M3EShapes.radiusMedium,
-                  padding: EdgeInsets.zero,
                   onPressed: () {
                     HapticsService.lightImpact();
                     data.onOpenPicker();
@@ -195,12 +190,13 @@ Widget buildFavoritesSearchHeader(
       horizontalPadding,
       metrics.bottomPadding,
     ),
-    // 不套固定高度：AppSearchBar 会随系统文字缩放长高，父级再钉 56 会把
+    // 不套固定高度：共享搜索胶囊会随系统文字缩放长高，父级再钉 56 会把
     // hint 压回裁切；搜索态头部允许比标题行高。
-    child: AppSearchBar(
+    child: ChannelSearchBar(
       controller: data.searchController,
       focusNode: data.searchFocus,
       hintText: data.l10n.favoritesSearchHint,
+      showChannelChip: false,
       leading: M3EIconButton(
         variant: M3EIconButtonVariant.standard,
         semanticLabel: data.l10n.cancel,

@@ -27,6 +27,7 @@ import '../scroll_edge_fade.dart';
 import '../shell_page_visibility.dart';
 import 'lyrics_controls.dart';
 import 'lyrics_layout_metrics.dart';
+import 'lyrics_loading_skeleton.dart';
 import 'lyrics_line_tile.dart';
 import 'lyrics_scroll.dart';
 
@@ -365,7 +366,10 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
           children: [
             if (_session.lines.isEmpty && _isLoading)
               Positioned.fill(
-                child: LyricsLoadingState(message: l10n.lyricsLoading),
+                child: LyricsLoadingState(
+                  message: l10n.lyricsLoading,
+                  metrics: _metrics,
+                ),
               ),
             // 空态（取词失败 / 没找到词）：俏皮话提示，动作由 FAB menu
             // （换歌词 / 显示设置）承担；不拦截手势。

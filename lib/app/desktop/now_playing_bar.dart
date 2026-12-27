@@ -44,8 +44,8 @@ class DesktopNowPlayingBar extends StatelessWidget {
   /// 播放条固定高度（桌面骨架底栏档位）。
   static const double barHeight = 80;
 
-  /// 窄窗口（贴靠 / 手动缩到 480）的底栏高度：单行只留曲目 + 传输 + 队列，
-  /// 不再把 720 内容缩成小字。
+  /// 窄窗口（贴靠 / 手动缩到 480）的底栏高度：单行只留曲目 + 传输 + 收藏 /
+  /// 模式 / 队列，不再把 720 内容缩成小字。
   static const double compactBarHeight = 64;
 
   /// 紧凑底栏的稳定 Key（测试定位）。
@@ -144,10 +144,10 @@ class DesktopNowPlayingBar extends StatelessWidget {
                       variant: M3EIconButtonVariant.tonal,
                     ),
                     const PlaybackNextButton(),
-                    // 紧凑版式保留收藏（宽版式已把它移进右区动作组）；
-                    // 模式 / 音量在播放页都有落点，这里只多留队列入口，
-                    // 保证「看接下来放什么」仍然一步可达。
+                    // 紧凑版式与宽版式同一动作顺序：收藏 → 播放模式 → 队列
+                    // （音量仍留在播放页）；窄窗不必进播放页就能切模式。
                     const NowPlayingFavoriteButton(),
+                    const PlaybackModeButton(),
                     M3EIconButton(
                       key: openQueueKey,
                       variant: M3EIconButtonVariant.standard,

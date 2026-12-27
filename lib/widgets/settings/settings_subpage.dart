@@ -1,7 +1,23 @@
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app_page_padding.dart';
+import '../responsive.dart';
 import 'settings_tiles.dart';
+
+/// 设置域滚动正文的统一页边距：水平走 modal 响应式档位（compact 12 /
+/// mobile 16 / tablet 20 / desktop 24），顶部 16、底部 32 留白。
+///
+/// 设置首屏、设置子页、统计 / 年度报告 / AI 页共用同一来源，避免各页写死
+/// `EdgeInsets.fromLTRB(16, 8, 16, 32)` 后在宽屏 / 紧凑小窗出现两套对齐。
+EdgeInsets settingsPagePadding(
+  BuildContext context, {
+  double top = kSettingsPadding,
+  double bottom = kSettingsScrollBottomPadding,
+}) {
+  final base = appPagePadding(context, pageType: ResponsivePageType.modal);
+  return EdgeInsets.fromLTRB(base.left, top, base.right, bottom);
+}
 
 /// 设置子页的统一 chrome：M3E 顶栏 + 统一内边距的滚动正文。
 ///
@@ -72,9 +88,6 @@ class SettingsSubPageList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(kSettingsPadding),
-      children: children,
-    );
+    return ListView(padding: settingsPagePadding(context), children: children);
   }
 }

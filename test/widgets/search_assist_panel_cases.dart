@@ -11,6 +11,7 @@ import 'package:molia/providers/channel_selection.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/providers/search_assist_controller.dart';
 import 'package:molia/providers/search_provider.dart';
+import 'package:molia/widgets/app_card.dart';
 import 'package:molia/widgets/search_assist_panel.dart';
 
 import '../support/fake_music_source.dart';
@@ -165,6 +166,12 @@ void main() {
       final setup = await setUpAssist();
       addTearDown(() => tearDownAssist(setup));
       await pumpPanel(tester, setup.assist, variant);
+      expect(find.byType(AppPanel), findsOneWidget);
+      expect(
+        tester.getSize(find.byType(AppPanel)).width,
+        800,
+        reason: '两种宿主共用同一面板容器，页面版不再额外缩进 4dp',
+      );
       expect(find.text('热搜'), findsOneWidget);
       expect(find.text('热搜1'), findsOneWidget);
       expect(find.text('热搜3'), findsOneWidget);

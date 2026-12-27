@@ -27,6 +27,9 @@ import 'package:molia/services/app_branding_service.dart';
 import 'package:molia/services/download/download_records.dart';
 import 'package:molia/services/local/local_metadata_service.dart';
 import 'package:molia/services/notification_service.dart';
+import 'package:molia/widgets/app_dialogs.dart';
+import 'package:molia/widgets/link_import_dialog.dart';
+import 'package:molia/widgets/sources_import_dialog.dart';
 import 'package:molia/widgets/settings/general_settings_section.dart';
 import 'package:molia/widgets/settings/settings_section_availability.dart';
 
@@ -483,8 +486,286 @@ void main() {
 
     expect(find.text(l10n.sourcesDisclaimerTitle), findsOneWidget);
     expect(find.text(l10n.sourcesDisclaimerBody), findsOneWidget);
+    expect(
+      tester.widget<M3ETextField>(find.byType(M3ETextField)).controller!.text,
+      '  https://example.com/source.js  ',
+      reason: '展开免责说明时输入仍保留在同一弹窗里',
+    );
     await tester.tap(find.text(l10n.cancel));
     await tester.pumpAndSettle();
     expect(find.text(l10n.sourcesDisclaimerTitle), findsNothing);
+  });
+
+  testWidgets('共享表单弹窗：提交防重入，异常不暴露原始错误', (tester) async {
+    var calls = 0;
+    final gate = Completer<void>();
+    late BuildContext host;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: const [Locale('zh')],
+        home: Builder(
+          builder: (context) {
+            host = context;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    unawaited(
+      showAppFormDialog<void>(
+        host,
+        title: '编辑',
+        confirmLabel: '保存',
+        cancelLabel: '取消',
+        contentBuilder: (context, form) =>
+            M3ETextField(label: '名称', onSubmitted: (_) => form.submit()),
+        onSubmit: (form) async {
+          calls++;
+          await gate.future;
+          throw StateError('secret-internal-error');
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    final confirm = find.widgetWithText(M3EButton, '保存');
+    expect(tester.widget<M3EButton>(confirm).onPressed, isNull);
+    expect(calls, 1);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(M3EDialog), findsOneWidget);
+    expect(
+      find.text(lookupAppLocalizations(const Locale('zh')).operationFailed),
+      findsOneWidget,
+    );
+    expect(find.textContaining('secret-internal-error'), findsNothing);
+  });
+
+  testWidgets('222×350 + 200% 字号：共享表单 / 确认弹窗不溢出', (tester) async {
+    tester.view.physicalSize = const Size(222, 350);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+    late BuildContext host;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: const [Locale('zh')],
+        home: Builder(
+          builder: (context) {
+            host = context;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    unawaited(
+      showAppFormDialog<void>(
+        host,
+        title: '一个比较长的弹窗标题',
+        confirmLabel: '保存更改',
+        cancelLabel: '取消',
+        contentBuilder: (context, form) => M3ETextField(
+          label: '名称',
+          supportingText: '这是一段较长的支持说明文字',
+          onSubmitted: (_) => form.submit(),
+        ),
+        onSubmit: (form) async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    unawaited(
+      showAppConfirmDialog(
+        host,
+        title: '确认清理',
+        message: '这会清理全部缓存（音频、歌词、封面）？此操作无法撤销。',
+        confirmLabel: '清理全部缓存',
+        cancelLabel: '取消',
+        destructive: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('清理全部缓存'), findsOneWidget);
+  });
+
+  testWidgets('链接导入弹窗：平台走共享单选弹层，空输入校验后回车提交', (tester) async {
+    final l10n = lookupAppLocalizations(const Locale('zh'));
+    late BuildContext host;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: const [Locale('zh')],
+        home: Builder(
+          builder: (context) {
+            host = context;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    LinkImportInput? result;
+    unawaited(
+      showLinkImportDialog(
+        host,
+        channels: const [(key: 'wy', name: '网易云'), (key: 'qq', name: 'QQ 音乐')],
+      ).then((value) => result = value),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(M3ETextField), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('linkImportChannel')));
+    await tester.pumpAndSettle();
+    expect(find.byType(M3EDialog), findsNWidgets(2));
+    await tester.tap(find.byKey(const ValueKey('linkImportChannelOption-1')));
+    await tester.pumpAndSettle();
+    expect(find.byType(M3EDialog), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('linkImportChannel')),
+        matching: find.text('QQ 音乐'),
+      ),
+      findsOneWidget,
+    );
+
+    final field = find.byKey(const Key('linkImportRawId'));
+    await tester.enterText(field, '   ');
+    await tester.tap(find.text(l10n.discoverOpen));
+    await tester.pumpAndSettle();
+    expect(find.byType(M3EDialog), findsOneWidget);
+    expect(result, isNull);
+
+    await tester.enterText(field, '  playlist-42  ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.byType(M3EDialog), findsNothing);
+    expect(result?.sourceKey, 'qq');
+    expect(result?.rawId, 'playlist-42');
+  });
+
+  testWidgets('222×350 + 200% 字号：链接导入与选择弹层不溢出', (tester) async {
+    tester.view.physicalSize = const Size(222, 350);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+    late BuildContext host;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: const [Locale('zh')],
+        home: Builder(
+          builder: (context) {
+            host = context;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    unawaited(
+      showLinkImportDialog(
+        host,
+        channels: const [(key: 'wy', name: '网易云'), (key: 'qq', name: 'QQ 音乐')],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const Key('linkImportChannel')));
+    await tester.pumpAndSettle();
+    expect(find.byType(M3EDialog), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('222×350 + 200% 字号：音源导入同屏确认不溢出', (tester) async {
+    tester.view.physicalSize = const Size(222, 350);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+    late BuildContext host;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: const [Locale('zh')],
+        home: Builder(
+          builder: (context) {
+            host = context;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    String? result;
+    final l10n = lookupAppLocalizations(const Locale('zh'));
+    unawaited(
+      showSourcesImportDialog(
+        host,
+        title: l10n.sourcesPasteTitle,
+        confirmLabel: l10n.sourcesImportAction,
+        multiline: true,
+      ).then((value) => result = value),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.enterText(
+      find.byKey(const Key('sourcesImportInput')),
+      'script',
+    );
+    await tester.pump();
+    await tester.tap(find.text(l10n.sourcesImportAction));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.sourcesDisclaimerTitle), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text(l10n.sourcesContinueImport));
+    await tester.pumpAndSettle();
+    expect(result, 'script');
   });
 }

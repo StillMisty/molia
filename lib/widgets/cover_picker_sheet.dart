@@ -226,104 +226,101 @@ class _CoverPickerSheetState extends ConsumerState<CoverPickerSheet> {
         : (_hasOriginal ? l10n.coverFollowSong : l10n.coverDefaultTitle);
     final viewerUrl = _viewerCoverUrl;
 
-    return SafeArea(
-      child: SimpleModalBody(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        header: Text(
-          subtitle,
-          style: m3e.typeScale.bodyMedium.copyWith(
-            color: scheme.onSurfaceVariant,
+    return SimpleModalBody(
+      header: Text(
+        subtitle,
+        style: m3e.typeScale.bodyMedium.copyWith(
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+      children: [
+        const SizedBox(height: 16),
+        Center(
+          child: CoverChangeBuilder(
+            builder: (context, _) => TrackArtwork(
+              key: const Key('coverPickerPreview'),
+              // 外层已订阅；默认封面 / 列表封面没有曲目身份，直接看目标图。
+              listenForChanges: false,
+              trackId: _isPlaylist ? null : widget.trackId,
+              coverKey: _isPlaylist ? widget.playlistCoverKey : null,
+              originalUrl: widget.originalCoverUrl,
+              width: 120,
+              height: 120,
+              // 方形预览按 cover 裁切；原图查看走 cover_viewer 的 contain。
+              fit: BoxFit.cover,
+              borderRadius: M3EShapes.radiusLarge,
+              memCacheWidth: (120 * MediaQuery.devicePixelRatioOf(context))
+                  .round(),
+              fallbackIconSize: 48,
+              // 列表封面没有全局默认封面语义：缺图就是中性占位。
+              showDefaultCover: !_isPlaylist,
+            ),
           ),
         ),
-        children: [
-          const SizedBox(height: 16),
-          Center(
-            child: CoverChangeBuilder(
-              builder: (context, _) => TrackArtwork(
-                key: const Key('coverPickerPreview'),
-                // 外层已订阅；默认封面 / 列表封面没有曲目身份，直接看目标图。
-                listenForChanges: false,
-                trackId: _isPlaylist ? null : widget.trackId,
-                coverKey: _isPlaylist ? widget.playlistCoverKey : null,
-                originalUrl: widget.originalCoverUrl,
-                width: 120,
-                height: 120,
-                // 方形预览按 cover 裁切；原图查看走 cover_viewer 的 contain。
-                fit: BoxFit.cover,
-                borderRadius: M3EShapes.radiusLarge,
-                memCacheWidth: (120 * MediaQuery.devicePixelRatioOf(context))
-                    .round(),
-                fallbackIconSize: 48,
-                // 列表封面没有全局默认封面语义：缺图就是中性占位。
-                showDefaultCover: !_isPlaylist,
-              ),
-            ),
+        const SizedBox(height: 20),
+        M3EButton.filled(
+          key: const Key('coverPickerChooseButton'),
+          size: M3EButtonSize.md,
+          onPressed: _busy ? null : () => unawaited(_pickImage()),
+          icon: _busy
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: M3EProgressIndicator.circular(
+                    size: 18,
+                    strokeWidth: 2,
+                  ),
+                )
+              : const Icon(Icons.image_rounded),
+          label: Text(
+            _hasCustom ? l10n.coverChangeImage : l10n.coverChooseImage,
           ),
-          const SizedBox(height: 20),
-          M3EButton.filled(
-            key: const Key('coverPickerChooseButton'),
+        ),
+        if (viewerUrl != null) ...[
+          const SizedBox(height: 8),
+          M3EButton.outlined(
+            key: const Key('coverPickerViewButton'),
             size: M3EButtonSize.md,
-            onPressed: _busy ? null : () => unawaited(_pickImage()),
-            icon: _busy
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: M3EProgressIndicator.circular(
-                      size: 18,
-                      strokeWidth: 2,
+            onPressed: _busy
+                ? null
+                : () => unawaited(
+                    showCoverViewer(
+                      context,
+                      coverUrl: viewerUrl,
+                      title: _isDefault
+                          ? l10n.coverDefaultTitle
+                          : l10n.coverTitle,
+                      fileNameBase:
+                          widget.fileNameBase ??
+                          (_isPlaylist
+                              ? l10n.playlistCover
+                              : _isDefault
+                              ? l10n.coverDefaultTitle
+                              : l10n.coverTitle),
                     ),
-                  )
-                : const Icon(Icons.image_rounded),
+                  ),
+            icon: const Icon(Icons.zoom_out_map_rounded),
+            label: Text(l10n.coverViewOriginal),
+          ),
+        ],
+        if (_hasCustom) ...[
+          const SizedBox(height: 8),
+          M3EButton.outlined(
+            key: const Key('coverPickerResetButton'),
+            size: M3EButtonSize.md,
+            onPressed: _busy ? null : () => unawaited(_reset()),
+            icon: const Icon(Icons.restart_alt_rounded),
             label: Text(
-              _hasCustom ? l10n.coverChangeImage : l10n.coverChooseImage,
+              _isPlaylist
+                  ? l10n.playlistCoverReset
+                  : _isDefault
+                  ? l10n.coverResetDefault
+                  : (_hasOriginal
+                        ? l10n.coverResetSong
+                        : l10n.coverResetToDefault),
             ),
           ),
-          if (viewerUrl != null) ...[
-            const SizedBox(height: 8),
-            M3EButton.outlined(
-              key: const Key('coverPickerViewButton'),
-              size: M3EButtonSize.md,
-              onPressed: _busy
-                  ? null
-                  : () => unawaited(
-                      showCoverViewer(
-                        context,
-                        coverUrl: viewerUrl,
-                        title: _isDefault
-                            ? l10n.coverDefaultTitle
-                            : l10n.coverTitle,
-                        fileNameBase:
-                            widget.fileNameBase ??
-                            (_isPlaylist
-                                ? l10n.playlistCover
-                                : _isDefault
-                                ? l10n.coverDefaultTitle
-                                : l10n.coverTitle),
-                      ),
-                    ),
-              icon: const Icon(Icons.zoom_out_map_rounded),
-              label: Text(l10n.coverViewOriginal),
-            ),
-          ],
-          if (_hasCustom) ...[
-            const SizedBox(height: 8),
-            M3EButton.outlined(
-              key: const Key('coverPickerResetButton'),
-              size: M3EButtonSize.md,
-              onPressed: _busy ? null : () => unawaited(_reset()),
-              icon: const Icon(Icons.restart_alt_rounded),
-              label: Text(
-                _isPlaylist
-                    ? l10n.playlistCoverReset
-                    : _isDefault
-                    ? l10n.coverResetDefault
-                    : (_hasOriginal
-                          ? l10n.coverResetSong
-                          : l10n.coverResetToDefault),
-              ),
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 }

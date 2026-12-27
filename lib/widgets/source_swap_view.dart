@@ -10,6 +10,8 @@ import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/source_swap_provider.dart';
 import '../services/haptics.dart';
+import 'app_dialogs.dart';
+import 'app_message.dart';
 import 'labels/lyrics_provider_label.dart';
 import 'detail_page/detail_page_chrome.dart';
 import 'source_swap/source_swap_chrome.dart';
@@ -316,32 +318,20 @@ class _SourceSwapViewState extends ConsumerState<SourceSwapView>
       if (result.status ==
           SourceSwapApplyStatus.duplicateConfirmationRequired) {
         if (!mounted) return;
-        final confirmed = await M3EDialog.show<bool>(
+        final confirmed = await showAppConfirmDialog(
           context,
-          dialog: M3EDialog(
-            title: l10n.sourceSwapDuplicateTitle,
-            content: Text(l10n.sourceSwapDuplicateMessage),
-            actions: [
-              M3EButton.text(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(l10n.cancel),
-              ),
-              M3EButton.filled(
-                onPressed: () {
-                  HapticsService.lightImpact();
-                  Navigator.pop(context, true);
-                },
-                child: Text(l10n.sourceSwapConfirm),
-              ),
-            ],
-          ),
+          title: l10n.sourceSwapDuplicateTitle,
+          message: l10n.sourceSwapDuplicateMessage,
+          confirmLabel: l10n.sourceSwapConfirm,
+          cancelLabel: l10n.cancel,
         );
-        if (confirmed != true) return;
+        if (!confirmed) return;
+        HapticsService.lightImpact();
         result = await _provider.apply(removeDuplicate: true);
       }
     } catch (_) {
       if (!mounted) return;
-      M3ESnackbar.show(context, message: l10n.sourceSwapApplyFailed);
+      showAppMessageFor(context, l10n.sourceSwapApplyFailed, error: true);
       return;
     } finally {
       if (mounted) setState(() => _isApplying = false);
@@ -349,18 +339,19 @@ class _SourceSwapViewState extends ConsumerState<SourceSwapView>
     if (!mounted) return;
     switch (result.status) {
       case SourceSwapApplyStatus.swapped:
-        M3ESnackbar.show(
+        showAppMessageFor(
           context,
-          message: result.queueFollowed
+          result.queueFollowed
               ? l10n.sourceSwapQueueFollowed
               : l10n.sourceSwapDone,
+          success: true,
         );
         Navigator.of(context).pop();
       case SourceSwapApplyStatus.targetNotFound:
-        M3ESnackbar.show(context, message: l10n.sourceSwapNotFound);
+        showAppMessageFor(context, l10n.sourceSwapNotFound, error: true);
       case SourceSwapApplyStatus.writeFailed:
         // 库内写失败：队列仍指向原曲，留在弹层让用户重试或改选。
-        M3ESnackbar.show(context, message: l10n.operationFailed);
+        showAppMessageFor(context, l10n.operationFailed, error: true);
       case SourceSwapApplyStatus.duplicateConfirmationRequired:
         break; // 已在上面处理后重试；走到这里说明状态异常，保持弹层。
     }

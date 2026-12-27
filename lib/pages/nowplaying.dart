@@ -279,6 +279,7 @@ class _NowPlayingState extends State<NowPlaying>
             controller: queueController,
             // 顶部留出圆点过渡带；紧凑内容态圆点条独立在页底，收紧为 8。
             topPadding: _currentPageTopPadding,
+            compact: _currentCompactContent,
           ),
         ),
       ),
@@ -309,6 +310,7 @@ class _NowPlayingState extends State<NowPlaying>
               controller: infoController,
               // 顶部留出圆点过渡带（与队列页一致）。
               topPadding: _currentPageTopPadding,
+              compact: _currentCompactContent,
             ),
           ),
         ),

@@ -8,20 +8,22 @@ library;
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../l10n/app_localizations.dart';
 import '../domain/search/search_assist.dart';
+import '../l10n/app_localizations.dart';
 import '../providers/search_assist_controller.dart';
-import '../theme/m3e_context.dart';
+import '../theme/app_spacing.dart';
+import 'app_card.dart';
+import 'app_section_header.dart';
 
 AppLocalizations _l10n(BuildContext context) =>
     AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('zh'));
 
-/// 面板在两种宿主里的版式差异。
+/// 面板在两种宿主里的版式差异（容器本身统一，差异只在外层布局）。
 enum SearchAssistVariant {
   /// 桌面遮罩：与结果面板同一块圆角容器，紧贴搜索条下缘。
   docked,
 
-  /// 资料库搜索 tab：搜索条下方的低强调块，不抢结果的视觉重心。
+  /// 资料库搜索 tab：外层 gutter 由宿主提供，面板本身不再额外缩进。
   page,
 }
 
@@ -45,32 +47,11 @@ class SearchAssistPanel extends StatelessWidget {
         final content = value.showChips
             ? _chips(context, value)
             : _suggestions(context, value);
-        if (variant == SearchAssistVariant.docked) {
-          final m3e = M3ETheme.of(context);
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: m3e.searchViewTheme.containedContainerColor(
-                m3e.colorScheme,
-              ),
-              borderRadius: M3EShapes.radiusExtraLarge,
-            ),
-            child: ClipRRect(
-              borderRadius: M3EShapes.radiusExtraLarge,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: content,
-              ),
-            ),
-          );
-        }
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-          child: M3ECard(
-            variant: M3ECardVariant.filled,
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: content,
-          ),
+        // 两种宿主共用同一面板容器（AppPanel 统一 surface / 圆角 / 纯黑描边）；
+        // docked 与页面的差异只由宿主外层布局承担，不再各自画一套底色。
+        return AppPanel(
+          key: ValueKey('searchAssistPanel:${variant.name}'),
+          child: content,
         );
       },
     );
@@ -78,21 +59,18 @@ class SearchAssistPanel extends StatelessWidget {
 
   Widget _chips(BuildContext context, SearchAssistViewModel value) {
     final l10n = _l10n(context);
-    final scheme = Theme.of(context).colorScheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          l10n.discoverHotSearches,
-          style: context.typeScale.labelLarge.copyWith(
-            color: scheme.onSurfaceVariant,
-          ),
+        AppSectionHeader(
+          title: l10n.discoverHotSearches,
+          role: AppSectionHeaderRole.overline,
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
         ),
-        const SizedBox(height: 8),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
           children: [
             for (final query in value.chips.hot)
               M3EChip(

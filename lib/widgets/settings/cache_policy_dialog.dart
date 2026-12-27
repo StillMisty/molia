@@ -3,8 +3,9 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../theme/app_spacing.dart';
 import '../../theme/m3e_context.dart';
-import 'settings_tiles.dart';
+import '../app_dialogs.dart';
 
 /// 缓存策略数值的显示：整 GB 显示为 GB（1024 → 1 GB），其余 MB。
 String cachePolicySizeLabel(AppLocalizations l10n, int value) {
@@ -37,87 +38,87 @@ Future<int?> showCachePolicyValueDialog(
       baseOffset: 0,
       extentOffset: initialText.length,
     );
-  final result = await M3EDialog.show<int>(
-    context,
-    dialog: StatefulBuilder(
-      builder: (context, setState) {
+  int? parseValid() {
+    final parsed = int.tryParse(controller.text.trim());
+    if (parsed == null) return null;
+    if (parsed == 0 || (parsed >= min && parsed <= max)) return parsed;
+    return null;
+  }
+
+  try {
+    return await showAppFormDialog<int>(
+      context,
+      title: title,
+      confirmLabel: l10n.saveChanges,
+      cancelLabel: l10n.cancel,
+      confirmEnabledBuilder: (context, form) => parseValid() != null,
+      contentBuilder: (context, form) {
         final parsed = int.tryParse(controller.text.trim());
-        final valid =
-            parsed != null && (parsed == 0 || (parsed >= min && parsed <= max));
-        return M3EDialog(
-          title: title,
-          content: SizedBox(
-            width: settingsDialogWidth(context),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (suggestedMb != null) ...[
-                  Text(
-                    l10n.cacheAudioMaxSuggested(
-                      cachePolicySizeLabel(l10n, suggestedMb),
-                    ),
-                    style: context.typeScale.bodySmall.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (presets != null) ...[
-                  Wrap(
-                    spacing: 8,
-                    // 换行后行距不能为 0：chips 贴边会被看成叠在一起。
-                    runSpacing: 8,
-                    children: [
-                      for (final preset in presets)
-                        M3EChip(
-                          type: M3EChipType.filter,
-                          label: labelOf(preset),
-                          selected: parsed == preset,
-                          onPressed: () {
-                            controller.text = '$preset';
-                            controller.selection = TextSelection.collapsed(
-                              offset: controller.text.length,
-                            );
-                            setState(() {});
-                          },
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                M3ETextField(
-                  controller: controller,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  suffixText: unitLabel,
-                  supportingText: l10n.cacheCustomHint(zeroLabel, min, max),
-                  errorText: controller.text.isNotEmpty && !valid
-                      ? l10n.cacheCustomRangeError(min, max)
-                      : null,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: valid
-                      ? (_) => Navigator.pop(context, parsed)
-                      : null,
+        final valid = parseValid() != null;
+        final showError = controller.text.isNotEmpty && !valid;
+        final m3e = M3ETheme.of(context);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (suggestedMb != null) ...[
+              Text(
+                l10n.cacheAudioMaxSuggested(
+                  cachePolicySizeLabel(l10n, suggestedMb),
                 ),
-              ],
-            ),
-          ),
-          actions: [
-            M3EButton.text(
-              onPressed: () => Navigator.pop(context),
-              child: Text(l10n.cancel),
-            ),
-            M3EButton.filled(
-              onPressed: valid ? () => Navigator.pop(context, parsed) : null,
-              child: Text(l10n.saveChanges),
+                style: context.typeScale.bodySmall.copyWith(
+                  color: m3e.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
+            if (presets != null) ...[
+              Wrap(
+                spacing: AppSpacing.sm,
+                // 换行后行距不能为 0：chips 贴边会被看成叠在一起。
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final preset in presets)
+                    M3EChip(
+                      type: M3EChipType.filter,
+                      label: labelOf(preset),
+                      selected: parsed == preset,
+                      onPressed: () {
+                        controller.text = '$preset';
+                        controller.selection = TextSelection.collapsed(
+                          offset: controller.text.length,
+                        );
+                        form.setState(() {});
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
+            M3ETextField(
+              controller: controller,
+              label: title,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              suffixText: unitLabel,
+              supportingText: l10n.cacheCustomHint(zeroLabel, min, max),
+              errorText: showError
+                  ? l10n.cacheCustomRangeError(min, max)
+                  : null,
+              onChanged: (_) => form.setState(() {}),
+              onSubmitted: valid ? (_) => form.submit() : null,
             ),
           ],
         );
       },
-    ),
-  );
-  controller.dispose();
-  return result;
+      onSubmit: (form) async {
+        final parsed = parseValid();
+        if (parsed == null) return;
+        form.close(parsed);
+      },
+    );
+  } finally {
+    controller.dispose();
+  }
 }

@@ -2,13 +2,13 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/library.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../services/library/lxmc_import_service.dart';
+import 'app_message.dart';
 
 /// AppLocalizations 查找：测试等场景可能直接挂载本页而不注册 delegate，
 /// 此时回退到简体中文（与 favorites 页的约定一致）。
@@ -39,9 +39,10 @@ Future<LxmcImportResult?> importLxmcFavoritesFlow(BuildContext context) async {
     );
   } catch (e) {
     if (messengerContext.mounted) {
-      M3ESnackbar.show(
+      showAppMessageFor(
         messengerContext,
-        message: l10n.libraryImportFailed('$e'),
+        l10n.libraryImportFailed('$e'),
+        error: true,
       );
     }
     return null;
@@ -55,9 +56,10 @@ Future<LxmcImportResult?> importLxmcFavoritesFlow(BuildContext context) async {
     bytes = await file.readAsBytes();
   } catch (e) {
     if (messengerContext.mounted) {
-      M3ESnackbar.show(
+      showAppMessageFor(
         messengerContext,
-        message: l10n.libraryImportFailed('$e'),
+        l10n.libraryImportFailed('$e'),
+        error: true,
       );
     }
     return null;
@@ -66,21 +68,27 @@ Future<LxmcImportResult?> importLxmcFavoritesFlow(BuildContext context) async {
   try {
     final result = await service.importBytes(bytes, fileName: file.name);
     if (!messengerContext.mounted) return null;
-    M3ESnackbar.show(
+    showAppMessageFor(
       messengerContext,
-      message: l10n.libraryImportSuccess(result.imported),
+      l10n.libraryImportSuccess(result.imported),
+      success: true,
     );
     return result;
   } on LxmcImportException catch (e) {
     if (!messengerContext.mounted) return null;
-    M3ESnackbar.show(
+    showAppMessageFor(
       messengerContext,
-      message: _decodeErrorMessage(l10n, e.reason),
+      _decodeErrorMessage(l10n, e.reason),
+      error: true,
     );
     return null;
   } catch (e) {
     if (!messengerContext.mounted) return null;
-    M3ESnackbar.show(messengerContext, message: l10n.libraryImportFailed('$e'));
+    showAppMessageFor(
+      messengerContext,
+      l10n.libraryImportFailed('$e'),
+      error: true,
+    );
     return null;
   }
 }

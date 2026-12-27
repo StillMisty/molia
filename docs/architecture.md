@@ -1891,7 +1891,7 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   中区封顶 520）· 中：上一首/播放/暂停/下一首 + 可拖波浪进度 + 时间 · 右：收藏 /
   播放模式 / 音量（图标 + 弹出滑杆）/ 队列入口；模式按钮与播放页进度排同源
   `PlaybackModeButton`，见 ADR-0030）；更窄（贴靠区 / 最小 480）换成 64dp 紧凑
-  单行（封面/歌名 + 传输三键 + 收藏 + 队列，模式与音量留在播放页），不再把 720
+  单行（封面/歌名 + 传输三键 + 收藏 + 播放模式 + 队列，音量留在播放页），不再把 720
   内容等比缩成小字：
   播放页是沉浸主场，整条让位（瞬时，不做收起动画——进入方向的共享飞行以底栏
   封面为起点，动画会把起点拖走）。队列是播放页右栏的一栏：底栏队列入口 =
@@ -1903,8 +1903,8 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   `widgets/now_playing_layout_metrics.dart`；封面/歌名·歌手两行/进度/传输控制
   + 音量，不显示专辑行），更窄走单栏播放页（480 窗口下两栏必然挤压）；
   右栏「队列 / 歌词 / 详细」三 tab（**次 tab**：图标 + 文案一行、行高 48、默认歌词，图标走 `M3EIcons`；
-  tab 栏与内容同一内容边距 **16**（队列列表 / 宽版式歌词行 / 歌曲信息页都对齐
-  tab 栏，页面边距 24 只用于浏览 / 详情页），队列列表不再分「正在播放 / 接下来」
+  tab 栏与内容同一阅读轴线：常规档 **24**、紧凑矮窗口 / 短横屏 16（队列列表 /
+  宽版式歌词行 / 歌曲信息页都对齐 tab 栏），队列列表不再分「正在播放 / 接下来」
   小标题（tab 文案已表达分组，只有 `includeCurrent` 面板保留「正在播放」小节）；
   `NowPlaying(desktopLayout: true)`，无圆点手势）。
   最小窗口 480×400：Windows 11 贴靠布局要求最小宽度 ≤500 epx（1080p 四宫格
@@ -1990,7 +1990,8 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   详情紧凑档，不再单独决定播放页是否隐藏内容。普通单栏播放器高度由
   `nowPlayingSinglePaneBudget` 给内容保底（`max(120, 30%)`）；800×360 等短横屏
   右栏圆点改为顶部 28dp 独立条，歌词字号 / 行内边距 / 列表留白 / 渐隐 / 锚点
-  统一由 `LyricsLayoutMetrics` 派生（高窗口默认值不变）。曲目行列表加渐进式
+  统一由 `LyricsLayoutMetrics` 派生（宽版式歌词行水平内边距 24，窄版式 40，
+  紧凑 / 短横屏 16；其余高窗口默认值不变）。曲目行列表加渐进式
   `rowColumnsFor`：完整档 720 / 812 不变，精简档标准 652（标题 + 歌手 + 时长、
   无专辑）/ 历史 700（标题 + 歌手 + 播放时间 + 时长、无专辑）；紧凑矮窗口双行
   行高 64dp / 封面 40dp / 内边距 12dp，时长折进副标题，`itemExtent` / 定位 /
@@ -2099,6 +2100,20 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
 - 组件：UI 全面使用 `M3E*`；基础件（Scaffold/Text/Icon/Theme 等）来自 `material_ui`
   （M3E 必需依赖，不要试图移除）；禁止 import `package:flutter/material.dart`，
   组件 import 用 `package:material_3_expressive/material_3_expressive.dart`。
+- **共享基础件**（新页面优先复用；旧页面按迁移推进，现有组件继续可用）：
+  `lib/theme/app_spacing.dart`（纯 4/8/12/16/24/32 间距 token 与 `EdgeInsets`
+  构造助手，不依赖 widgets）；`lib/widgets/app_page_padding.dart`（`appPagePadding` /
+  `appPageHorizontalPadding` 响应式页边距解析）；`lib/widgets/app_card.dart`
+  （`AppCard` 表面角色 primary/grouped/quiet/accent/hero + 内边距档位
+  compact/standard/hero，可用 `paddingOverride` 表达 0 或不对称内边距；
+  `AppPanel` 浮层容器，`AppTapSurface` 透明交互壳；纯黑模式自动补
+  `outlineVariant` 细边框，圆角与高程取卡片主题）；`lib/widgets/app_section_header.dart`
+  （section/settings/overline 三种标题角色，`Semantics(header: true)`）；
+  `lib/widgets/app_state_view.dart`（`AppStateView` 空/失败态与 `AppLoadingView`
+  加载态，矮视口退化、减弱动效降级）；`lib/widgets/app_inline_notice.dart`
+  （info/success/warning/error/muted 行内提示，容器与前景成对）；`lib/widgets/app_metric_tile.dart`
+  （数字指标卡，复用 `statisticsMetricTileMinHeight` 与 `emphasizedTypeScale`）。
+  新基础件不往 `test/architecture/architecture_guards_test.dart` 白名单加条目。
 - 滚动条统一走 `lib/widgets/app_scrollbar.dart::AppScrollbar`（包装
   `M3EScrollbar.interactive`：覆盖式 8dp 轨道、拇指常显，拖拽 / 点轨道按
   0..1 分数换算滚动偏移）；不要再直接使用 `material_ui` 的 `Scrollbar`。
@@ -2117,7 +2132,11 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
 - **二级页详情 chrome**：详细 tab 子页（评论 / 本地数据 / 换源 / 专辑 / 歌手）统一走
   `lib/widgets/detail_page/detail_page_chrome.dart`：detail 页边距 12/16/24/24、40 紧凑曲目头、
   96 hero 头、次 tab 栏、统一空/错/加载态；侧滑二级页默认 720，本地数据不再单独 520；
-  根详细 tab 仍在播放页内容区，保持 16 边距。简单弹层正文统一走
+  根详细 tab 仍在播放页内容区，常规 24 / 紧凑或短横屏 16 边距。发现详情 / 专辑 /
+  歌手独立页的 AppBar 标题走 `detail_page_title.dart::DetailPageTitle` +
+  `PagedTrackCollectionBody.appBarTitleVisible`：头部 Hero 可见时留空（保留
+  `Semantics` 页面名），滚过真实头部高度后显示标题，避免同屏重复；评论 / 换源 /
+  本地数据沿用宿主外层固定标题与 40 曲目条。简单弹层正文统一走
   `lib/widgets/simple_modal_body.dart`，曲目类弹层（音质 / 来源）顶部带 40 曲目头、
   内容 16 内边距；列表型动作行统一 `M3EListItem`，封面选择保留预览 + 按钮形态。
 - **详情页封面头与播放全部**：专辑 / 歌手 / 发现详情的 96dp 封面头与「播放全部」
@@ -2149,8 +2168,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   设计稿，但字重仍只用 w400 / w500 / w700 档位）。
 - **已知例外**（`m3e_component_usage_test` 白名单）：3 处 `ReorderableListView`；
   2 处 `SelectableText`（M3E 无可选文本件）；热力图 `Tooltip`（需要 400ms wait，
-  `M3ETooltip` 无 wait API）；M3E 弹层 / 歌词滚动区 / 全局搜索遮罩 / 音量面板 /
-  壳层底栏的透明或容器 `Material`（补 ink 祖先 / 浮层表面，不是可点组件）；
+  `M3ETooltip` 无 wait API）；M3E 弹层（含 `app_sheet.dart` 共享宿主）/ 歌词滚动区 /
+  全局搜索遮罩 / 音量面板 / 壳层底栏的透明或容器 `Material`（补 ink 祖先 / 浮层表面，
+  不是可点组件）；
   全局搜索自建 route（pitfalls #57）。
 - 动效：**spatial（位置/尺寸/形状/缩放）走 motor 弹簧**——token 取
   `M3EMotion.*` / `MaterialSpringMotion.*`，落定统一 `snapToEnd`；
@@ -2172,8 +2192,11 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   0..1；多选栏与页头同高交叉淡入淡出（effects 时长 + 曲线，离场层
   `IgnorePointer`）。
 - 滚动边缘渐隐：唯一实现是 `lib/widgets/scroll_edge_fade.dart`
-  （`FadeEdge.top` / `bottom`，surface 覆盖层，**不是** `ShaderMask`——后者会给
-  整块内容建 saveLayer）。使用点：播放页顶部圆点带、歌词页顶部 chrome、歌词页
+  （`FadeEdge.top` / `bottom` / `left` / `right`，surface 覆盖层，**不是**
+  `ShaderMask`——后者会给整块内容建 saveLayer）。横向滚动用
+  `HorizontalScrollEdgeFade` 包装器（按 `extentBefore` / `extentAfter` 只在可继续
+  滚动侧显示，局部 `ValueNotifier` 驱动覆盖层，不重建内容；歌单标签横向行已接入，
+  右渐隐常驻条件显示）。使用点：播放页顶部圆点带、歌词页顶部 chrome、歌词页
   底部（画在 `M3EFabMenu` 之前，只压歌词不压可点胶囊）、钉住表头下缘
   （`paged_track_collection.dart`，12dp 同时就是表头与首行的间距；layering 理由
   见 `docs/pitfalls.md` #106 / #107）。调用点不要再手写 `LinearGradient`。
@@ -2196,6 +2219,42 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   胶囊写 `const BorderRadius.all(Radius.circular(M3EShapes.full))`（包内没有
   `radiusFull` 常量）。由尺寸推导的圆角（`height / 2` 等）不受限；护栏
   `test/architecture/architecture_guards_test.dart`。
+- 设计统一（批次收敛口径）：页面/子页边距统一走 `lib/widgets/app_page_padding.dart`
+  的 `appPagePadding`；设置域首屏、子页、统计 / 年度报告 / AI 页共用
+  `settingsPagePadding`（modal 响应式 12/16/20/24，顶部 16 / 底部 32）。设置首屏
+  在滚动正文顶部显示轻量 `AppSectionHeader`（桌面弹窗可 pop 时带关闭入口），
+  不改 `ModalPageNavigator` 的返回归属；设置行中性图标用低强调
+  `surfaceContainerHigh + onSurfaceVariant`，语义 tone / 危险 / 选中才用成对容器色；
+  禁用透明度统一 `kSettingsDisabledOpacity`。统计页顺序为「工具区（范围 + 年度
+  入口）→ 汇总指标 → 热力图 → 榜单 → 采集开关设置区」，列数按局部内容宽决定；
+  年度报告与统计共用 `AppSectionHeader` / `AppCard` / `AppMetricTile`。AI 页
+  分区标题走 `AppSectionHeader`，错误合并为单条 `AppInlineNotice`，状态区 / 进度带
+  拆在 `widgets/ai_dj_*`；弹窗宽度走 `settingsDialogWidth`，清空配置 / 记忆走危险
+  语义。音源页错误只展示映射后的用户文案（不展示 `$e` 与内部 source key）。提示
+  统一经 `lib/widgets/app_message.dart` 的 `showAppMessage` / `showAppMessageFor` /
+  `showAppMessageWith`（优先 `NotificationService`，无 ProviderScope 或测试环境回退
+  `M3ESnackbar`；全仓不再直接调用 `M3ESnackbar.show`）。
+  发现 / 收藏 / 歌单 / 全局搜索共用 `ChannelSearchBar`（无 chip 变体支持
+  `leading` / `trailing`），搜索辅助与 docked 结果面共用 `AppPanel`；键盘游标
+  高亮用独立的 `highlighted` 状态，不复用多选 `selected`。队列空态 / 收藏 / 搜索
+  空错加载统一走 `EmptyState` / `AppStateView` / `AppLoadingView`；歌词取词中
+  使用 `lyrics_loading_skeleton.dart` 的同版式骨架。只读状态行 / 紧凑日志行统一走
+  `lib/widgets/settings/status_row.dart`（`SettingsStatusRow`：标准 56/72dp、40dp
+  图标槽；compact 44/48dp、32dp 槽 + 20dp 图标；语义 tone 与禁用透明度同设置行），
+  诊断 / 同步日志 / 听歌记录 / 账号 / any-listen 不再自绘行骨架；`showAppMessageWith`
+  与 `showAppMessage` 统一提示出口。弹窗基础设施收在 `lib/widgets/app_dialogs.dart`
+  （`AppFormDialog` / `showAppFormDialog`、`showAppConfirmDialog`、`AppDialogActions`：
+  统一 `appDialogWidth`、root navigator 语义、提交防重入、正文下方错误位、取消 text +
+  确认 filled；危险确认走 error 文本）与 `lib/widgets/app_sheet.dart`
+  （`showAppSheet` / `AppSheet` / `AppSheetHeader`：统一 64dp 标题栏、局部布局档位、
+  焦点恢复、安全区去重、键盘 inset）；`showSettingsSelectDialog` / `showAppSelectDialog`
+  共用列表式单选弹层；音源脚本与链接导入改为同弹层分步确认（保留输入与二次免责确认）。
+  `SimpleModalBody` 标准内边距为 16/8/16/16，正文不再自行包 `SafeArea`；
+  `poster_style_sheet` 窄宽堆叠、`sleep_timer_sheet` 窄宽单列。弹层 / 提示 / 卡片 /
+  弹窗的直连出口由 `test/architecture/design_usage_cases.dart` 守卫（U1 裸
+  `M3EBottomSheet.show`、U2 直调 `M3ESnackbar.show`、U3 裸 `M3ECard`、U4 直调
+  `M3EDialog.show`）：白名单只保留共享宿主 / 表面组件，业务代码新增直连或陈旧条目
+  都会让守卫失败。
 - 设置页（ADR-0027 / ADR-0033 由 ADR-0044 修订）：首屏 9 个语义分区（外观 / 播放 /
   歌词 / 音源与在线服务 / 曲库与存储 / 数据与同步 / 通用 / 桌面〔仅桌面〕/ 关于），
   不设纯目录子页，也没有全局「高级设置」出口；同一域只在一张卡，卡内按「常用 →

@@ -15,6 +15,7 @@ import '../providers/app_providers.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'ai_dj_shared.dart';
+import 'app_dialogs.dart';
 
 /// 打开「反馈与记忆」弹窗。
 ///
@@ -23,9 +24,10 @@ Future<void> showAiDjFeedbackDialog(
   BuildContext context, {
   required Future<void> Function() onClearMemory,
 }) {
-  return M3EDialog.show<void>(
+  return showAppDialog<void>(
     context,
-    dialog: _AiDjFeedbackDialog(onClearMemory: onClearMemory),
+    builder: (dialogContext) =>
+        _AiDjFeedbackDialog(onClearMemory: onClearMemory),
   );
 }
 
@@ -60,10 +62,11 @@ class _AiDjFeedbackDialog extends ConsumerWidget {
     final hasAny = hasRound || hasMemory || hasSeeds;
 
     return M3EDialog(
+      titleMaxLines: 2,
       key: const Key('aiDjFeedbackDialog'),
       title: l10n.aiDjFeedbackTitle,
       content: SizedBox(
-        width: 520,
+        width: appDialogWidth(context),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxHeight),
           child: hasAny
@@ -164,22 +167,24 @@ class _AiDjFeedbackDialog extends ConsumerWidget {
                 ),
         ),
       ),
-      actions: [
-        if (hasAny)
-          M3EButton.text(
-            key: const Key('aiDjClearMemoryButton'),
-            onPressed: () {
-              HapticsService.lightImpact();
-              unawaited(onClearMemory());
-            },
-            child: Text(l10n.aiDjClearMemory),
-          ),
-        M3EButton.text(
-          key: const Key('aiDjFeedbackCloseButton'),
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-          child: Text(l10n.close),
-        ),
-      ],
+      actions: hasAny
+          ? AppDialogActions(
+              cancelLabel: l10n.close,
+              confirmLabel: l10n.aiDjClearMemory,
+              cancelKey: const Key('aiDjFeedbackCloseButton'),
+              confirmKey: const Key('aiDjClearMemoryButton'),
+              destructive: true,
+              onCancel: () => Navigator.of(context, rootNavigator: true).pop(),
+              onConfirm: () => unawaited(onClearMemory()),
+            ).build(context)
+          : [
+              M3EButton.text(
+                key: const Key('aiDjFeedbackCloseButton'),
+                onPressed: () =>
+                    Navigator.of(context, rootNavigator: true).pop(),
+                child: Text(l10n.close),
+              ),
+            ],
     );
   }
 

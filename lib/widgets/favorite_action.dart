@@ -11,13 +11,13 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/track.dart';
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/library_outcome.dart';
+import 'app_message.dart';
 
 AppLocalizations _l10n(BuildContext context) =>
     AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('zh'));
@@ -90,12 +90,14 @@ void showFavoriteFeedback(
 }) {
   if (feedback == FavoriteFeedback.failureOnly && !outcome.isFailure) return;
   final l10n = _l10n(context);
-  M3ESnackbar.show(
+  showAppMessageFor(
     context,
-    message: outcome.isFailure
+    outcome.isFailure
         ? l10n.operationFailed
         : outcome.isFavorite
         ? l10n.favoriteAdd
         : l10n.favoriteRemove,
+    error: outcome.isFailure,
+    success: !outcome.isFailure,
   );
 }

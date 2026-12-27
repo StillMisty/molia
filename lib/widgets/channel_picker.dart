@@ -4,6 +4,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/source.dart' show SourceDescriptor;
+import 'app_card.dart';
 
 /// 渠道选择器的视觉变体。
 enum ChannelPickerSurface {
@@ -157,12 +158,13 @@ class ChannelPicker extends StatelessWidget {
       final foreground = selected
           ? menuTheme.itemSelectedForegroundColor(scheme)
           : menuTheme.itemForegroundColor(scheme);
-      return M3ECard(
-        variant: M3ECardVariant.filled,
+      return AppCard(
         color: background,
-        elevation: 0,
         borderRadius: M3EShapes.radiusMedium,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        paddingOverride: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 12,
+        ),
         width: double.infinity,
         onPressed: item.disabled ? null : onTap,
         child: Row(

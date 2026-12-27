@@ -38,6 +38,7 @@ import '../services/ai/ai_generation_executor.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'responsive.dart';
+import 'app_card.dart';
 import 'ai_dj_shared.dart';
 import 'ai_dj_waiting.dart';
 import 'discover_layout.dart';
@@ -163,7 +164,7 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(gutter, 4, 8, 0),
+          padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
           child: Row(
             children: [
               Expanded(
@@ -294,11 +295,10 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: discoverGutterOf(context)),
-      child: M3ECard(
+      child: AppCard(
         key: key,
-        variant: M3ECardVariant.filled,
         color: scheme.surfaceContainerHigh,
-        padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+        paddingOverride: const EdgeInsets.fromLTRB(16, 14, 12, 14),
         onPressed: () {
           HapticsService.lightImpact();
           onTap();

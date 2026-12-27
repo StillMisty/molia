@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../services/haptics.dart';
 import '../../card_list_surface.dart';
+import '../../select_dialog.dart';
 import 'settings_tiles_support.dart';
 
 const double _selectValueMaxWidth = 140;
@@ -143,7 +144,7 @@ class SettingsSelectRow<T> extends StatelessWidget {
                 }
               : null,
           child: Opacity(
-            opacity: enabled ? 1.0 : 0.45,
+            opacity: enabled ? 1.0 : kSettingsDisabledOpacity,
             child: SettingsRowContent(
               hasSubtitle: subtitleText.isNotEmpty,
               child: content,
@@ -155,7 +156,7 @@ class SettingsSelectRow<T> extends StatelessWidget {
   }
 }
 
-/// 统一单选弹层：选项列表共用设置行形状，点选后关闭并把值交回调用方。
+/// 设置域单选弹层：共享实现 + 设置既有 key 前缀（兼容旧测试 / 调用方）。
 Future<void> showSettingsSelectDialog<T>(
   BuildContext context, {
   required String title,
@@ -166,54 +167,15 @@ Future<void> showSettingsSelectDialog<T>(
   Map<T, IconData>? icons,
   bool Function(T value)? optionEnabled,
 }) {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  return M3EDialog.show<void>(
+  return showAppSelectDialog<T>(
     context,
-    dialog: M3EDialog(
-      title: title,
-      content: SizedBox(
-        width: settingsDialogWidth(context),
-        child: SingleChildScrollView(
-          child: SettingsSectionCard(
-            children: [
-              for (final (index, option) in options.indexed)
-                MergeSemantics(
-                  child: Semantics(
-                    selected: option.$1 == value,
-                    child: SettingsTileRow(
-                      key: ValueKey('settingsSelectOption-$index'),
-                      // 选项自带图标才显示行首图标；未配图标的选项只用选中
-                      // 行底色 + 行尾对勾，不再叠 radio + check 两套标识。
-                      icon: icons?[option.$1],
-                      title: option.$2,
-                      subtitle: '',
-                      selected: option.$1 == value,
-                      enabled: optionEnabled?.call(option.$1) ?? true,
-                      trailing: option.$1 == value
-                          ? Icon(
-                              Icons.check_rounded,
-                              size: kSettingsTileActionSize,
-                              color: M3ETheme.of(context).colorScheme.primary,
-                            )
-                          : null,
-                      onPressed: () {
-                        if (!(optionEnabled?.call(option.$1) ?? true)) {
-                          return;
-                        }
-                        HapticsService.lightImpact();
-                        onSelected(option.$1);
-                        navigator.pop();
-                      },
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        M3EButton.text(onPressed: navigator.pop, child: Text(closeLabel)),
-      ],
-    ),
+    title: title,
+    value: value,
+    options: options,
+    onSelected: onSelected,
+    closeLabel: closeLabel,
+    icons: icons,
+    optionEnabled: optionEnabled,
+    optionKeyPrefix: 'settingsSelectOption',
   );
 }

@@ -4,12 +4,15 @@
 /// 溢出菜单；这里只负责展示与回调，状态仍由海报页持有并负责重新生成。
 library;
 
+import 'dart:math' as math;
+
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import '../services/poster/poster_style_settings.dart';
 import '../theme/m3e_context.dart';
+import 'select_dialog.dart';
 import 'simple_modal_body.dart';
 
 /// 海报样式弹层。
@@ -50,28 +53,81 @@ class PosterStyleSheet extends StatelessWidget {
   final Widget? coverThumbnail;
   final VoidCallback? onPickCover;
 
-  /// 值控件统一宽度：右值成一列，行与行之间不参差。
-  static const double _valueWidth = 190;
+  /// 行尾值控件最大宽度：过窄 / 大字号下整行换成上下堆叠。
+  static const double _maxValueWidth = 190;
+  static const double _stackedThreshold = 300;
+
+  String _colorSourceLabel(AppLocalizations l10n, PosterColorSource source) {
+    return switch (source) {
+      PosterColorSource.appTheme => l10n.posterColorSourceAppTheme,
+      PosterColorSource.artwork => l10n.posterColorSourceArtwork,
+      PosterColorSource.custom => l10n.posterColorSourceCustom,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return SafeArea(
-      child: SimpleModalBody(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        children: [
-          _settingRow(
-            label: fontLabel,
-            value: M3EButton(
-              key: const Key('posterStyleFont'),
+    final scheme = Theme.of(context).colorScheme;
+    return SimpleModalBody(
+      children: [
+        _settingRow(
+          context,
+          label: fontLabel,
+          value: M3EButton(
+            key: const Key('posterStyleFont'),
+            style: M3EButtonStyle.text,
+            onPressed: onPickFont,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    fontValue,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.expand_more_rounded, size: 18),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        _settingRow(
+          context,
+          label: l10n.posterColorSource,
+          value: Builder(
+            builder: (context) => M3EButton(
+              key: const Key('posterStyleColorSource'),
               style: M3EButtonStyle.text,
-              onPressed: onPickFont,
+              onPressed: () => showAppSelectDialog<PosterColorSource>(
+                context,
+                title: l10n.posterColorSource,
+                value: colorSource,
+                closeLabel: l10n.close,
+                optionKeyPrefix: 'posterColorSourceOption',
+                options: [
+                  (PosterColorSource.appTheme, l10n.posterColorSourceAppTheme),
+                  (PosterColorSource.artwork, l10n.posterColorSourceArtwork),
+                  (PosterColorSource.custom, l10n.posterColorSourceCustom),
+                ],
+                icons: const {
+                  PosterColorSource.appTheme: Icons.brightness_auto_rounded,
+                  PosterColorSource.artwork: Icons.image_rounded,
+                  PosterColorSource.custom: Icons.palette_rounded,
+                },
+                optionEnabled: (source) =>
+                    source != PosterColorSource.artwork || hasArtwork,
+                onSelected: onColorSourceChanged,
+              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Flexible(
                     child: Text(
-                      fontValue,
+                      _colorSourceLabel(l10n, colorSource),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -82,109 +138,115 @@ class PosterStyleSheet extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 4),
-          _settingRow(
-            label: l10n.posterColorSource,
-            value: M3EDropdownMenu<PosterColorSource>(
-              items: [
-                M3EDropdownItem<PosterColorSource>(
-                  label: l10n.posterColorSourceAppTheme,
-                  value: PosterColorSource.appTheme,
-                  selected: colorSource == PosterColorSource.appTheme,
+        ),
+        const SizedBox(height: 4),
+        _settingRow(
+          context,
+          label: coverLabel,
+          value: M3EButton(
+            key: const Key('posterStyleCover'),
+            style: M3EButtonStyle.text,
+            onPressed: onPickCover,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (coverThumbnail != null) ...[
+                  coverThumbnail!,
+                  const SizedBox(width: 8),
+                ],
+                Flexible(
+                  child: Text(
+                    coverValue,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                M3EDropdownItem<PosterColorSource>(
-                  label: l10n.posterColorSourceArtwork,
-                  value: PosterColorSource.artwork,
-                  selected: colorSource == PosterColorSource.artwork,
-                  disabled: !hasArtwork,
-                ),
-                M3EDropdownItem<PosterColorSource>(
-                  label: l10n.posterColorSourceCustom,
-                  value: PosterColorSource.custom,
-                  selected: colorSource == PosterColorSource.custom,
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.expand_more_rounded,
+                  size: 18,
+                  color: scheme.onSurfaceVariant,
                 ),
               ],
-              singleSelect: true,
-              showChipAnimation: false,
-              onSelectionChanged: (items) {
-                if (items.isNotEmpty) onColorSourceChanged(items.first.value);
-              },
             ),
           ),
+        ),
+        if (colorSource == PosterColorSource.custom) ...[
           const SizedBox(height: 4),
           _settingRow(
-            label: coverLabel,
+            context,
+            label: customColorLabel,
             value: M3EButton(
-              key: const Key('posterStyleCover'),
+              key: const Key('posterStyleCustomColor'),
               style: M3EButtonStyle.text,
-              onPressed: onPickCover,
+              onPressed: onPickCustomColor,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (coverThumbnail != null) ...[
-                    coverThumbnail!,
-                    const SizedBox(width: 8),
-                  ],
-                  Flexible(
-                    child: Text(
-                      coverValue,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(customColor),
+                      border: Border.all(color: scheme.outlineVariant),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.expand_more_rounded,
-                    size: 18,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      customColorHex,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.typeScale.bodyMedium,
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-          if (colorSource == PosterColorSource.custom) ...[
-            const SizedBox(height: 4),
-            _settingRow(
-              label: customColorLabel,
-              value: M3EButton(
-                key: const Key('posterStyleCustomColor'),
-                style: M3EButtonStyle.text,
-                onPressed: onPickCustomColor,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Color(customColor),
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.outlineVariant,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(customColorHex, style: context.typeScale.bodyMedium),
-                  ],
-                ),
-              ),
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 
-  Widget _settingRow({required String label, required Widget value}) {
-    return Row(
-      children: [
-        Expanded(child: Text(label)),
-        SizedBox(
-          width: _valueWidth,
-          child: Align(alignment: Alignment.centerRight, child: value),
-        ),
-      ],
+  Widget _settingRow(
+    BuildContext context, {
+    required String label,
+    required Widget value,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked =
+            constraints.maxWidth < _stackedThreshold ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.3;
+        final labelWidget = Text(label, style: context.typeScale.bodyMedium);
+        if (stacked) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              labelWidget,
+              const SizedBox(height: 4),
+              Align(alignment: Alignment.centerRight, child: value),
+            ],
+          );
+        }
+        final valueWidth = math.min(
+          _maxValueWidth,
+          constraints.maxWidth * 0.55,
+        );
+        return Row(
+          children: [
+            Expanded(child: labelWidget),
+            const SizedBox(width: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: valueWidth),
+              child: Align(alignment: Alignment.centerRight, child: value),
+            ),
+          ],
+        );
+      },
     );
   }
 }

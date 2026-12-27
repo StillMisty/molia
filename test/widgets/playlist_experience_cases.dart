@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:molia/domain/models/library.dart';
+import 'package:molia/domain/models/play_mode.dart';
 import 'package:molia/domain/models/playback.dart';
 import 'package:molia/domain/models/track.dart';
 import 'package:molia/l10n/app_localizations.dart';
@@ -16,12 +17,15 @@ import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/services/covers/custom_cover_store.dart';
 import 'package:molia/services/library/playlist_folder_prefs.dart';
 import 'package:molia/services/playlist/playlist_import_service.dart';
+import 'package:molia/widgets/app_inline_notice.dart';
 import 'package:molia/widgets/collection_picker.dart';
+import 'package:molia/widgets/empty_state.dart';
 import 'package:molia/widgets/playlist_cover.dart';
 import 'package:molia/widgets/playlist_folder_dialog.dart';
 import 'package:molia/widgets/playlist_sheets.dart';
 import 'package:molia/widgets/queue.dart';
 
+import '../support/fake_library_repository.dart';
 import '../support/fakes.dart';
 import '../support/provider_test_scope.dart';
 
@@ -414,6 +418,89 @@ void main() {
     expect(find.byKey(const Key('queueOverflow')), findsNothing);
     // 队列行自己的 ⋮ 保留（只有一行且是当前曲目时没有可编辑动作，因此不出现）。
     expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+  });
+
+  testWidgets('队列空态使用 EmptyState（队列图标 + 既有文案）', (tester) async {
+    final l10n = lookupAppLocalizations(const Locale('zh'));
+    final facade = FakePlaybackFacade();
+    final playback = buildTestPlaybackProvider(facade: facade);
+    final controller = ScrollController();
+    addTearDown(() {
+      controller.dispose();
+      playback.dispose();
+    });
+    facade.emit(PlaybackSnapshot.empty);
+    await tester.pumpWidget(
+      host(QueueDisplay(controller: controller), playback: playback),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('queueEmptyState')), findsOneWidget);
+    expect(find.byType(EmptyState), findsOneWidget);
+    expect(find.byIcon(Icons.queue_music_rounded), findsOneWidget);
+    expect(find.text(l10n.currentQueueEmpty), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('单曲循环尾提示改用安静行内提示，保留既有文案', (tester) async {
+    final l10n = lookupAppLocalizations(const Locale('zh'));
+    final repository = FakeLibraryRepository();
+    final facade = FakePlaybackFacade();
+    final playback = buildTestPlaybackProvider(
+      facade: facade,
+      libraryRepository: repository,
+    );
+    final library = LibraryProvider(
+      repository: repository,
+      playbackProvider: playback,
+    );
+    final covers = _FakePlaylistCoverStore();
+    final controller = ScrollController();
+    addTearDown(() async {
+      controller.dispose();
+      library.dispose();
+      playback.dispose();
+      await repository.dispose();
+    });
+    addTearDown(covers.revision.dispose);
+    final one = Track(
+      id: const TrackId('wy', '1'),
+      title: 'One',
+      origin: TrackOrigin.builtin,
+    );
+    final two = Track(
+      id: const TrackId('wy', '2'),
+      title: 'Two',
+      origin: TrackOrigin.builtin,
+    );
+    facade.emit(
+      PlaybackSnapshot(
+        current: one,
+        queue: [one, two],
+        currentIndex: 0,
+        upNext: [two],
+        upNextIndices: [1],
+        mode: PlayMode.singleRepeat,
+      ),
+    );
+    await tester.pumpWidget(
+      host(
+        QueueDisplay(controller: controller),
+        playback: playback,
+        library: library,
+        covers: covers,
+      ),
+    );
+    await tester.pump();
+
+    final notice = find.byType(AppInlineNotice);
+    expect(notice, findsOneWidget);
+    expect(
+      tester.widget<AppInlineNotice>(notice).tone,
+      AppInlineNoticeTone.muted,
+    );
+    expect(find.text(l10n.queueSingleRepeatHint), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 

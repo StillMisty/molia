@@ -22,6 +22,7 @@ import '../providers/app_providers.dart';
 import '../widgets/adaptive_layout.dart';
 import '../widgets/responsive.dart';
 import '../widgets/detail_page/detail_cover_header.dart';
+import '../widgets/detail_page/detail_page_title.dart';
 import '../widgets/favorite_action.dart';
 import '../widgets/favorite_track_tile.dart';
 import '../widgets/paged_track_collection.dart';
@@ -89,6 +90,9 @@ class _AlbumPageState extends State<AlbumPage> {
   /// 播放 / 加入列表的唯一编排（洗牌、上下文名、addedAt 都在模块内）。
   final TrackHandoff _handoff = const TrackHandoff();
 
+  /// AppBar 标题显隐：头部 Hero 可见时留空，滚过 Hero 后由正文写 true。
+  final DetailPageTitleVisibility _titleVisible = DetailPageTitleVisibility();
+
   @override
   void initState() {
     super.initState();
@@ -102,6 +106,7 @@ class _AlbumPageState extends State<AlbumPage> {
 
   @override
   void dispose() {
+    _titleVisible.dispose();
     _viewModel.dispose();
     super.dispose();
   }
@@ -147,7 +152,11 @@ class _AlbumPageState extends State<AlbumPage> {
     if (widget.embedded) return body;
     return Scaffold(
       appBar: M3EAppBar.top(
-        title: Text(l10n.trackInfoAlbum),
+        title: DetailPageTitle(
+          key: const Key('albumAppBarTitle'),
+          title: l10n.trackInfoAlbum,
+          visibility: _titleVisible,
+        ),
         automaticallyImplyLeading: true,
       ),
       body: body,
@@ -161,6 +170,7 @@ class _AlbumPageState extends State<AlbumPage> {
   ) {
     return PagedTrackCollectionBody<Track>(
       state: viewState.page,
+      appBarTitleVisible: _titleVisible,
       headerBuilder: (context, state) {
         final album = viewState.album;
         // 列表态必有实体（与曲目同一响应写入）；空值只为类型收窄。

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/playlist_folders.dart';
 import '../l10n/app_localizations.dart';
+import 'app_dialogs.dart';
 
 AppLocalizations _l10n(BuildContext context) =>
     AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('zh'));
@@ -14,82 +15,50 @@ AppLocalizations _l10n(BuildContext context) =>
 Future<String?> showPlaylistFolderNameDialog(
   BuildContext context, {
   String initialValue = '',
-}) {
-  return M3EDialog.show<String>(
-    context,
-    dialog: _PlaylistFolderNameDialog(initialValue: initialValue),
-  );
-}
-
-class _PlaylistFolderNameDialog extends StatefulWidget {
-  const _PlaylistFolderNameDialog({required this.initialValue});
-
-  final String initialValue;
-
-  @override
-  State<_PlaylistFolderNameDialog> createState() =>
-      _PlaylistFolderNameDialogState();
-}
-
-class _PlaylistFolderNameDialogState extends State<_PlaylistFolderNameDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initialValue,
-  );
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final l10n = _l10n(context);
-    final check = checkPlaylistFolderName(_controller.text);
-    if (check.normalized.isEmpty) {
-      setState(() => _error = l10n.playlistFolderNameRequired);
-      return;
-    }
-    if (!check.isValid) {
-      setState(
-        () => _error = switch (check.issue!) {
-          PlaylistFolderNameIssue.tooLong => l10n.playlistFolderNameTooLong,
-          PlaylistFolderNameIssue.controlCharacters =>
-            l10n.playlistFolderNameInvalid,
-        },
-      );
-      return;
-    }
-    Navigator.of(context).pop(check.normalized);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = _l10n(context);
-    return M3EDialog(
+}) async {
+  final l10n = _l10n(context);
+  final controller = TextEditingController(text: initialValue);
+  String? error;
+  try {
+    return await showAppFormDialog<String>(
+      context,
       title: l10n.playlistFolderRename,
-      content: M3ETextField(
+      confirmLabel: l10n.saveChanges,
+      cancelLabel: l10n.cancel,
+      confirmKey: const Key('playlistFolderNameConfirm'),
+      contentBuilder: (context, form) => M3ETextField(
         key: const Key('playlistFolderNameField'),
-        controller: _controller,
+        controller: controller,
         placeholder: l10n.playlistFolder,
         autofocus: true,
-        errorText: _error,
+        errorText: error,
         onChanged: (_) {
-          if (_error != null) setState(() => _error = null);
+          if (error != null) {
+            form.setState(() => error = null);
+          }
         },
-        onSubmitted: (_) => _submit(),
+        onSubmitted: (_) => form.submit(),
       ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        M3EButton.filled(
-          key: const Key('playlistFolderNameConfirm'),
-          onPressed: _submit,
-          child: Text(l10n.saveChanges),
-        ),
-      ],
+      onSubmit: (form) async {
+        final check = checkPlaylistFolderName(controller.text);
+        if (check.normalized.isEmpty) {
+          form.setState(() => error = l10n.playlistFolderNameRequired);
+          return;
+        }
+        if (!check.isValid) {
+          form.setState(
+            () => error = switch (check.issue!) {
+              PlaylistFolderNameIssue.tooLong => l10n.playlistFolderNameTooLong,
+              PlaylistFolderNameIssue.controlCharacters =>
+                l10n.playlistFolderNameInvalid,
+            },
+          );
+          return;
+        }
+        form.close(check.normalized);
+      },
     );
+  } finally {
+    controller.dispose();
   }
 }

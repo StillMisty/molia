@@ -85,11 +85,23 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
         textScaler: MediaQuery.textScalerOf(context),
       );
 
-  /// 播放器内容的横向内边距：标题/专辑/进度排与封面区同一留白。
+  /// 播放器内容横向边距：常规移动 / 桌面档 24，紧凑 / 短横屏 16。
   ///
   /// 大屏版式里封面两侧是硬边界（导航轨 / 分栏线），封面堆叠按它反推可用
   /// 宽度后不会再压过界（桌面列宽 480 → 可用 432 → 封面边 ≈288）。
-  static const double _contentHorizontalPadding = 24;
+  double _horizontalPadding(BuildContext context) {
+    if (widget.compact) return nowPlayingContentHorizontalPaddingCompact;
+    return nowPlayingContentHorizontalPadding(
+      layout: AdaptiveLayoutScope.of(context),
+    );
+  }
+
+  /// 进度排 / 传输排横向内边距：让 44dp 视觉格图标边缘落在内容轴线上。
+  ///
+  /// M3E sm 图标按钮命中区 48 比视觉格 44 外扩 2dp，视觉格内图标两侧各 10dp，
+  /// 因此行内边距 = 内容边距 - 12（常规 24 → 12，紧凑 / 短横屏 16 → 4）。
+  double _controlsRowPaddingFor(BuildContext context) =>
+      max(0.0, _horizontalPadding(context) - 12);
 
   /// 大屏封面区纵向留白（上下各一份）：高度预算里的固定占位是估算值，
   /// 字号被放大时会先让封面收缩，而不是把进度排挤出可视区。
@@ -100,13 +112,6 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
 
   /// 短横屏宽版式：上下留白收紧，把高度还给封面。
   static const double _shortLargeScreenDeckMargin = 8;
-
-  /// 紧凑矮窗口横向页边距：标题 / 封面与圆点 footer 同一 gutter 视觉轴线。
-  static const double _compactHorizontalPadding = 16;
-
-  /// 传输排 / 进度排的横向内边距：两排首尾控件（播放模式 / 音量）的视觉
-  /// 边缘对齐。
-  static const double _controlsRowPadding = 12;
 
   /// 小屏封面尺寸预算：容器高只扣标题/进度排。
   ///
@@ -254,9 +259,10 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
     return LayoutBuilder(
       builder: (context, constraints) {
         final bool compact = widget.compact;
+        final double horizontalPadding = _horizontalPadding(context);
         // 紧凑档封面与标题同吃 16dp gutter，不能用旧固定预留把封面压小。
         final double availableWidth = compact
-            ? max(0.0, constraints.maxWidth - _compactHorizontalPadding * 2)
+            ? max(0.0, constraints.maxWidth - horizontalPadding * 2)
             : constraints.maxWidth;
         final metrics = _smallScreenDeckMetrics(
           availableWidth,
@@ -282,24 +288,18 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
           children: [
             if (compact)
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: _compactHorizontalPadding,
-                ),
+                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
                 child: Center(child: cover),
               )
             else
               cover,
             SizedBox(height: compact ? 4 : 6),
             Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: compact
-                    ? _compactHorizontalPadding
-                    : _contentHorizontalPadding,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
               child: _buildTrackInfo(context, displayTrack, playback),
             ),
             const SizedBox(height: 2),
-            _buildSeekBar(),
+            _buildSeekBar(context),
           ],
         );
       },
@@ -404,15 +404,14 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
   /// 音量入口只在「桌面平台 + 没有传输排」的单栏播放页补：桌面骨架分栏
   /// （[Player.desktopLayout]）的音量在传输排，底栏窄窗又会主动去掉音量，
   /// 不补这一处 480–839 的桌面窗口就没有任何屏幕音量控件。
-  Widget _buildSeekBar() {
+  Widget _buildSeekBar(BuildContext context) {
     final bool showVolume = isDesktopPlatform() && !widget.desktopLayout;
     return Padding(
       // 纵向不留内边距：上方 2dp 由外层排布给（小屏 / 大屏两套版式都是
       // `SizedBox(height: 2)`），下方 2dp 由时间行自己的呼吸位承担——进度排
-      // 的纵向预算就是滑杆盒子本身。紧凑档把 44dp 视觉格的图标边缘对齐
-      // 16dp 内容 gutter（44 格内图标两侧各留 10）。
+      // 的纵向预算就是滑杆盒子本身。横向让 44dp 视觉格图标边缘对齐内容轴线。
       padding: EdgeInsets.symmetric(
-        horizontal: widget.compact ? 6 : _controlsRowPadding,
+        horizontal: _controlsRowPaddingFor(context),
       ),
       child: Row(
         // 图标与进度条同一行居中：进度排的布局高度就是滑杆盒（时间行是溢出
@@ -507,8 +506,9 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
   ) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final bool shortViewport = AdaptiveLayoutScope.of(context)
-            .isShortViewport;
+        final AdaptiveLayout layout = AdaptiveLayoutScope.of(context);
+        final bool shortViewport = layout.isShortViewport;
+        final double horizontalPadding = _horizontalPadding(context);
         // 标题块高度预算：桌面版式是两行（歌名 + 作者），移动 / 平板大屏单行。
         // 预算随 textScaler 放大：固定值会把 200% 字号的标题块按实际高度占位、
         // 封面却仍按旧预算吃满，矮窗口里把进度排（含条下方时间行）顶出可视区。
@@ -544,7 +544,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
         // 封面两侧与文字块共用同一内边距：大屏封面的左右是硬边界
         // （导航轨 / 分栏线），堆叠不能贴上去。
         final metrics = coverDeckMetricsFor(
-          availableWidth: constraints.maxWidth - _contentHorizontalPadding * 2,
+          availableWidth: constraints.maxWidth - horizontalPadding * 2,
           availableHeight: _largeScreenDeckAvailableHeight(
             constraints.maxHeight,
             textSectionFixedHeight +
@@ -572,17 +572,15 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
             ),
             SizedBox(height: coverToInfoGap),
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _contentHorizontalPadding,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
               child: _buildTrackInfo(context, displayTrack, playback),
             ),
             if (desktopLayout) ...[
               SizedBox(height: infoToTransportGap),
-              _buildTransportRow(),
+              _buildTransportRow(context),
             ],
             SizedBox(height: transportToSeekGap),
-            _buildSeekBar(),
+            _buildSeekBar(context),
           ],
         );
       },
@@ -595,7 +593,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
   /// 底栏进播放页会隐藏（沉浸主场），音量必须在这一排同样可达；传输三键
   /// 居中（播放键是这一列的视觉锚点），音量作为次级控件贴右缘。三个键的
   /// 启用谓词 / 图标 / 标签 / 触感全在共享传输模块，这里只管布局。
-  Widget _buildTransportRow() {
+  Widget _buildTransportRow(BuildContext context) {
     return SizedBox(
       // 撑满列宽：传输三键按列居中，音量贴列右缘（Stack 只按最大子项定宽，
       // 不撑满就会缩到三键那一小条上）。
@@ -621,7 +619,9 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
               alignment: Alignment.centerRight,
               child: Padding(
                 // 与进度排右侧播放模式同一内边距：两排右缘对齐。
-                padding: const EdgeInsets.only(right: _controlsRowPadding),
+                padding: EdgeInsets.only(
+                  right: _controlsRowPaddingFor(context),
+                ),
                 child: VolumeControl(
                   buttonKey: Player.volumeButtonKey,
                   panelKey: Player.volumePanelKey,

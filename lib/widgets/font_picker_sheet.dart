@@ -5,6 +5,7 @@ import '../l10n/app_localizations.dart';
 import '../services/system_fonts_service.dart';
 import '../theme/m3e_context.dart';
 import 'app_search_bar.dart';
+import 'app_sheet.dart';
 import 'card_list_surface.dart';
 
 /// AppLocalizations 查找：与收藏页同一约定，测试未注册 delegate 时回退中文。
@@ -44,10 +45,10 @@ Future<FontChoice?> showFontPickerSheet(
   String? inheritLabel,
   Future<List<String>> Function()? loadFamilies,
 }) {
-  return M3EBottomSheet.show<FontChoice>(
+  return showAppSheet<FontChoice>(
     context,
-    builder: (_) => _FontPickerSheet(
-      title: title,
+    title: title,
+    child: _FontPickerSheet(
       selected: selected,
       includeInherit: includeInherit,
       inheritLabel: inheritLabel,
@@ -58,14 +59,12 @@ Future<FontChoice?> showFontPickerSheet(
 
 class _FontPickerSheet extends StatefulWidget {
   const _FontPickerSheet({
-    required this.title,
     required this.selected,
     required this.includeInherit,
     required this.inheritLabel,
     required this.loadFamilies,
   });
 
-  final String title;
   final FontChoice? selected;
   final bool includeInherit;
   final String? inheritLabel;
@@ -113,47 +112,41 @@ class _FontPickerSheetState extends State<_FontPickerSheet> {
     final theme = Theme.of(context);
     final families = _families;
 
-    return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 字体较多时（iOS 等）提供搜索，避免长列表滚动找字体。
+        if (families != null && families.length > 15)
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
-            child: Text(widget.title, style: context.typeScale.titleMedium),
-          ),
-          // 字体较多时（iOS 等）提供搜索，避免长列表滚动找字体。
-          if (families != null && families.length > 15)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: AppSearchBar(
-                controller: _searchController,
-                hintText: l10n.fontPickerSearchHint,
-                onChanged: (value) =>
-                    setState(() => _query = value.trim().toLowerCase()),
-              ),
+            child: AppSearchBar(
+              controller: _searchController,
+              hintText: l10n.fontPickerSearchHint,
+              onChanged: (value) =>
+                  setState(() => _query = value.trim().toLowerCase()),
             ),
-          Flexible(
-            child: switch (families) {
-              null => const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: M3ELoadingIndicator()),
-              ),
-              [] => Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  l10n.fontPickerEmpty,
-                  style: context.typeScale.bodyMedium.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+          ),
+        Flexible(
+          child: switch (families) {
+            null => const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: M3ELoadingIndicator()),
+            ),
+            [] => Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                l10n.fontPickerEmpty,
+                style: context.typeScale.bodyMedium.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              final list => _buildFamilyList(context, l10n, list),
-            },
-          ),
-          const SizedBox(height: 8),
-        ],
-      ),
+            ),
+            final list => _buildFamilyList(context, l10n, list),
+          },
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 
@@ -236,6 +229,7 @@ class _FontOptionTile extends StatelessWidget {
     );
     return CardListSurface(
       position: position,
+      selected: selected,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
       onPressed: onTap,
       child: Row(

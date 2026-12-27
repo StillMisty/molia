@@ -10,10 +10,14 @@ import '../providers/app_providers.dart';
 import '../services/bili_account_service.dart';
 import '../theme/app_semantic_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialogs.dart';
+import '../widgets/app_inline_notice.dart';
+import '../widgets/app_state_view.dart';
 import '../widgets/card_list_surface.dart';
 import '../widgets/qr_code_view.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
+import '../widgets/settings/status_row.dart';
 
 /// AppLocalizations 查找：独立挂载 / 测试场景回退简体中文。
 AppLocalizations _l10n(BuildContext context) =>
@@ -81,7 +85,7 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
           final service = ref.watch(biliAccountProvider);
           if (service == null) return const SizedBox.shrink();
           if (service.status == BiliAccountStatus.unknown) {
-            return const Center(child: M3ELoadingIndicator());
+            return const AppLoadingView();
           }
           return SettingsSubPageList(
             children: [
@@ -108,16 +112,20 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
         children: [
           SettingsInfoTile(
             icon: Icons.account_circle_rounded,
+            tone: SettingsInfoTone.success,
             title: name == null
                 ? l10n.biliAccountLoggedIn
                 : l10n.biliAccountLoggedInAs(name),
-            subtitle: l10n.biliAccountTitle,
+            subtitle: '',
           ),
         ],
       ),
       if (!service.lastLoginPersisted) ...[
         const SizedBox(height: kSettingsSmallSpacing),
-        SettingsSectionHint(text: l10n.biliAccountLoginPersistFailed),
+        AppInlineNotice(
+          tone: AppInlineNoticeTone.warning,
+          message: l10n.biliAccountLoginPersistFailed,
+        ),
       ],
       const SizedBox(height: kSettingsSectionSpacing),
       SettingsSectionCard(
@@ -127,6 +135,7 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
             icon: Icons.logout_rounded,
             title: l10n.biliAccountLogoutAction,
             subtitle: '',
+            isDestructive: true,
             onTap: _loggingOut ? null : () => unawaited(_confirmLogout(l10n)),
           ),
         ],
@@ -147,28 +156,27 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
         children: [
           SettingsInfoTile(
             icon: Icons.account_circle_rounded,
+            tone: SettingsInfoTone.muted,
             title: l10n.biliAccountLoggedOut,
-            subtitle: l10n.biliAccountTitle,
+            subtitle: '',
           ),
         ],
       ),
       if (service.sessionExpired) ...[
         const SizedBox(height: kSettingsSmallSpacing),
-        SettingsSectionHint(text: l10n.biliAccountSessionExpired),
+        AppInlineNotice(
+          tone: AppInlineNoticeTone.warning,
+          message: l10n.biliAccountSessionExpired,
+        ),
       ],
       const SizedBox(height: kSettingsSectionSpacing),
       SettingsSectionCard(
         children: [
-          CardListSurface(
-            position: SettingsRowPosition.of(context),
-            padding: kSettingsRowPadding,
-            onPressed: null,
-            child: Text(
-              l10n.biliAccountLoginIntro,
-              style: M3ETheme.of(context).typeScale.bodyMedium.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
+          SettingsStatusRow(
+            icon: Icons.info_outline_rounded,
+            title: l10n.biliAccountLoginIntro,
+            titleMaxLines: null,
+            subtitleMaxLines: null,
           ),
         ],
       ),
@@ -205,7 +213,10 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
         ),
       if (_session == null && _qrStatus == BiliQrPollStatus.failed) ...[
         const SizedBox(height: kSettingsSmallSpacing),
-        SettingsSectionHint(text: l10n.biliAccountQrFailed),
+        AppInlineNotice(
+          tone: AppInlineNoticeTone.error,
+          message: l10n.biliAccountQrFailed,
+        ),
       ],
       const SizedBox(height: kSettingsSectionSpacing),
       SettingsSectionHint(text: l10n.biliAccountPrivacyHint),
@@ -322,9 +333,11 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
             _session = null;
             _qrStatus = BiliQrPollStatus.confirmed;
           });
-          M3ESnackbar.show(
+          showAppMessage(
             context,
-            message: _l10n(context).biliAccountLoginSuccess,
+            ref,
+            _l10n(context).biliAccountLoginSuccess,
+            success: true,
           );
         case BiliQrPollStatus.expired:
         case BiliQrPollStatus.failed:
@@ -340,37 +353,23 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
   }
 
   Future<void> _confirmLogout(AppLocalizations l10n) async {
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.biliAccountLogoutAction,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: Text(l10n.biliAccountLogoutConfirm),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancelButton),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.biliAccountLogoutAction,
-          ),
-        ],
-      ),
+      title: l10n.biliAccountLogoutAction,
+      message: l10n.biliAccountLogoutConfirm,
+      confirmLabel: l10n.biliAccountLogoutAction,
+      cancelLabel: l10n.cancelButton,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _loggingOut = true);
     try {
       await _service.logout();
       if (!mounted) return;
-      M3ESnackbar.show(context, message: l10n.biliAccountLoggedOut);
+      showAppMessage(context, ref, l10n.biliAccountLoggedOut, success: true);
     } catch (_) {
       if (!mounted) return;
-      M3ESnackbar.show(context, message: l10n.biliAccountLogoutFailed);
+      showAppMessage(context, ref, l10n.biliAccountLogoutFailed, error: true);
     } finally {
       if (mounted) setState(() => _loggingOut = false);
     }

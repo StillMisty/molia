@@ -26,10 +26,11 @@ import '../../services/download/download_records.dart';
 import '../../widgets/responsive.dart';
 import '../../utils/sync_format.dart';
 import '../../widgets/adaptive_layout.dart';
+import '../../widgets/app_message.dart';
+import '../../widgets/app_state_view.dart';
 import '../../widgets/collection_mode_switch.dart';
 import '../../widgets/collection_track_list.dart';
 import '../../widgets/desktop_layout.dart';
-import '../../widgets/detail_page/detail_page_chrome.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/library_browse_view.dart';
 import '../../widgets/local_audio_import.dart' show importLocalAudioFilesFlow;
@@ -57,6 +58,7 @@ class FavoritesBodyData {
     required this.onReorder,
     required this.rowActionsFor,
     required this.onImportLocal,
+    required this.onClearSearch,
   });
 
   final AppLocalizations l10n;
@@ -88,6 +90,9 @@ class FavoritesBodyData {
   rowActionsFor;
 
   final VoidCallback onImportLocal;
+
+  /// 清除合集内搜索过滤（搜索无结果空态的主要脱困动作）。
+  final VoidCallback onClearSearch;
 }
 
 /// 列表 / 表格正文。表格列只在内容宽足够时出现（[columnSpec] 非空）。
@@ -111,6 +116,7 @@ Widget buildFavoritesCollectionBody(
   required List<RowAction> Function(BuildContext rowContext, CollectionRow row)
   rowActionsFor,
   required VoidCallback onImportLocal,
+  required VoidCallback onClearSearch,
   required void Function(List<CollectionRow> rows, TrackRowSurface surface)
   onRowsReady,
 }) {
@@ -142,6 +148,7 @@ Widget buildFavoritesCollectionBody(
       onReorder: onReorder,
       rowActionsFor: rowActionsFor,
       onImportLocal: onImportLocal,
+      onClearSearch: onClearSearch,
     ),
   );
 }
@@ -172,9 +179,16 @@ Widget buildFavoritesBody(BuildContext context, FavoritesBodyData data) {
     controller: data.controller,
     rows: data.rows,
     keyOf: (row) => ValueKey<String>(row.key),
-    // 合集本身为空 → 合集空态；有内容但被搜索过滤掉 → 搜索空态。
+    // 合集本身为空 → 合集空态；有内容但被搜索过滤掉 → 搜索空态 + 清除搜索。
     empty: data.view.hasItems
-        ? CollectionSearchEmpty(message: data.l10n.favoritesSearchEmpty)
+        ? CollectionSearchEmpty(
+            message: data.l10n.favoritesSearchEmpty,
+            action: M3EButton.text(
+              key: const Key('collectionSearchEmptyClear'),
+              onPressed: data.onClearSearch,
+              child: Text(data.l10n.clearSearch),
+            ),
+          )
         : buildFavoritesEmptyState(context, data),
     onReorder: data.reorderActive
         ? (from, to) => unawaited(data.onReorder(from, to))
@@ -309,13 +323,13 @@ Widget buildFavoritesEmptyState(BuildContext context, FavoritesBodyData data) {
   );
 }
 
-/// 资料库读取失败：给出错误 + 重试，而不是把失败伪装成空资料库。
+/// 资料库读取失败：页面级统一失败态（错误色图标 + 主重试），不伪装成空资料库。
 Widget buildFavoritesReadFailed(
   BuildContext context, {
   required AppLocalizations l10n,
   required VoidCallback onRetry,
 }) {
-  return DetailPageFailure(
+  return AppStateView.failure(
     message: l10n.libraryLoadFailed,
     retryLabel: l10n.retryButton,
     onRetry: onRetry,
@@ -493,7 +507,7 @@ Widget buildFavoritesLibraryBrowse(
     localLibraryProvider.select((provider) => provider.snapshot?.index),
   );
   if (index == null) {
-    return const Center(child: M3ELoadingIndicator());
+    return AppLoadingView(label: l10n.loading);
   }
   final horizontalPadding = context
       .layoutType(ResponsivePageType.browse)
@@ -559,6 +573,7 @@ Widget buildFavoritesCollectionTab(
   required ScrollController controller,
   required CollectionActions actions,
   required bool Function() isActive,
+  required VoidCallback onClearSearch,
   required void Function(
     AppLocalizations l10n,
     CollectionView view,
@@ -612,7 +627,7 @@ Widget buildFavoritesCollectionTab(
       to: to,
       reportMutation: (outcome) {
         if (outcome.isFailure && context.mounted) {
-          M3ESnackbar.show(context, message: l10n.operationFailed);
+          showAppMessageFor(context, l10n.operationFailed, error: true);
         }
       },
     ),
@@ -627,6 +642,7 @@ Widget buildFavoritesCollectionTab(
       isActive: isActive,
     ),
     onImportLocal: () => unawaited(importLocalAudioFilesFlow(context)),
+    onClearSearch: onClearSearch,
     onRowsReady: (rows, surface) => onRowsReady(l10n, view, rows, surface),
   );
 }

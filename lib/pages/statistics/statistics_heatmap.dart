@@ -11,7 +11,9 @@ import '../../l10n/app_localizations.dart';
 import '../../providers/play_statistics_provider.dart';
 import '../../services/haptics.dart';
 import '../../services/statistics/listening_statistics.dart';
+import '../../theme/app_spacing.dart';
 import '../../theme/m3e_context.dart';
+import '../../widgets/app_card.dart';
 import '../../widgets/labels/listened_duration.dart';
 import '../../widgets/statistics/listening_heatmap.dart';
 import '../../widgets/track_row.dart';
@@ -43,11 +45,10 @@ class StatisticsCalendarHeatmapCard extends StatelessWidget {
     final values = view.calendarValues(duration: duration);
     final localizations = MaterialLocalizations.of(context);
 
-    return M3ECard(
-      variant: M3ECardVariant.filled,
+    return AppCard(
       // 底色降一档：空日格（surfaceContainerHighest）才有对比可见。
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      padding: const EdgeInsets.all(16),
+      role: AppCardRole.quiet,
+      padding: AppCardPadding.standard,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -86,7 +87,7 @@ class StatisticsCalendarHeatmapCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           CalendarHeatmap(
             values: values,
             firstDay: view.firstDay,
@@ -131,11 +132,10 @@ class StatisticsWeekdayHourCard extends StatelessWidget {
     final values = view.weekdayHourValues(duration: duration);
     final narrow = MaterialLocalizations.of(context).narrowWeekdays;
 
-    return M3ECard(
-      variant: M3ECardVariant.filled,
+    return AppCard(
       // 与日历热力图同底色：空时段格可见。
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      padding: const EdgeInsets.all(16),
+      role: AppCardRole.quiet,
+      padding: AppCardPadding.standard,
       child: WeekdayHourHeatmap(
         values: values,
         tooltipFor: (weekday, hour, value) => l10n.statsTooltip(

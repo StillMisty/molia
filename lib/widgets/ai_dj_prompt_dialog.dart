@@ -17,10 +17,16 @@ import '../providers/app_providers.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'ai_dj_shared.dart';
+import 'app_dialogs.dart';
+import 'app_state_view.dart';
+import 'settings/settings_tiles.dart';
 
 /// 打开「发送给 AI 的内容」弹窗。
 Future<void> showAiDjPromptDialog(BuildContext context) {
-  return M3EDialog.show<void>(context, dialog: const _AiDjPromptDialog());
+  return showAppDialog<void>(
+    context,
+    builder: (dialogContext) => const _AiDjPromptDialog(),
+  );
 }
 
 enum _PromptTab { preview, lastSent, lastRaw }
@@ -71,11 +77,12 @@ class _AiDjPromptDialogState extends ConsumerState<_AiDjPromptDialog> {
     );
 
     return M3EDialog(
+      titleMaxLines: 2,
       key: const Key('aiDjPromptDialog'),
       title: l10n.aiDjTransparencyTitle,
       subhead: summary,
       content: SizedBox(
-        width: 520,
+        width: appDialogWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -131,10 +138,7 @@ class _AiDjPromptDialogState extends ConsumerState<_AiDjPromptDialog> {
 
   Widget _buildPreview(AppLocalizations l10n, AiDjState state) {
     if (_loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 24),
-        child: Center(child: M3ELoadingIndicator()),
-      );
+      return const AppLoadingView(compact: true);
     }
     final prompt = _preview;
     if (prompt == null) {
@@ -218,6 +222,6 @@ class _AiDjPromptDialogState extends ConsumerState<_AiDjPromptDialog> {
     HapticsService.lightImpact();
     await Clipboard.setData(ClipboardData(text: content));
     if (!mounted) return;
-    M3ESnackbar.show(context, message: l10n.aiDjPromptCopied);
+    showAppMessage(context, ref, l10n.aiDjPromptCopied, success: true);
   }
 }

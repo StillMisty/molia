@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/diagnostics.dart';
@@ -9,11 +8,11 @@ import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/diagnostics/diagnostics_view_models.dart';
 import '../providers/diagnostics_provider.dart';
-import '../widgets/card_list_surface.dart';
+import '../widgets/app_state_view.dart';
 import '../widgets/diagnostics/diagnostics_attention_detail.dart';
 import '../widgets/diagnostics/diagnostics_labels.dart';
-import '../widgets/empty_state.dart';
 import '../widgets/settings/settings_subpage.dart';
+import '../widgets/settings/status_row.dart';
 import '../widgets/settings/settings_tiles.dart';
 import 'diagnostics_routes.dart';
 
@@ -33,24 +32,13 @@ class DiagnosticsChecksPage extends ConsumerWidget {
         return SettingsSubPage.body(
           title: l10n.diagnosticsAllChecksTitle,
           body: groups.isEmpty
-              ? SettingsSubPageList(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 32),
-                      child: EmptyState(
-                        icon: checks.running
-                            ? Icons.hourglass_top_rounded
-                            : Icons.fact_check_rounded,
-                        message: checks.running
-                            ? l10n.diagnosticsSummaryRunning
-                            : l10n.diagnosticsCheckResultsEmpty,
-                        hint: checks.running
-                            ? l10n.diagnosticsCheckingHint
-                            : l10n.diagnosticsCheckResultsEmptyHint,
-                      ),
-                    ),
-                  ],
-                )
+              ? (checks.running
+                    ? AppLoadingView(label: l10n.diagnosticsSummaryRunning)
+                    : AppStateView(
+                        icon: Icons.fact_check_rounded,
+                        message: l10n.diagnosticsCheckResultsEmpty,
+                        hint: l10n.diagnosticsCheckResultsEmptyHint,
+                      ))
               : SettingsSubPageList(
                   children: [
                     for (final (index, group) in groups.indexed) ...[
@@ -115,56 +103,16 @@ class _CheckRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final m3e = M3ETheme.of(context);
     final title = diagnosticCheckRowTitle(l10n, row);
     final detail = diagnosticCheckRowDetail(l10n, row);
-    return CardListSurface(
-      position: SettingsRowPosition.of(context),
-      padding: kSettingsRowPadding,
+    return SettingsStatusRow(
+      icon: diagnosticStatusIcon(row.status),
+      tone: diagnosticStatusTone(row.status),
+      title: title,
+      subtitle: detail,
       onPressed: onTap,
+      trailing: const SettingsStatusChevron(),
       semanticLabel: '$title, $detail, ${l10n.diagnosticsOpenDetails}',
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(
-              diagnosticStatusIcon(row.status),
-              size: 20,
-              color: diagnosticStatusColor(context, row.status),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: m3e.typeScale.bodyLarge,
-                ),
-                if (detail.isNotEmpty)
-                  Text(
-                    detail,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: m3e.typeScale.bodySmall.copyWith(
-                      color: m3e.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Icon(
-            Icons.chevron_right_rounded,
-            size: kSettingsTileActionSize,
-            color: m3e.colorScheme.onSurfaceVariant,
-          ),
-        ],
-      ),
     );
   }
 }

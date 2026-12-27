@@ -16,7 +16,9 @@ import '../../providers/play_statistics_provider.dart';
 import '../../services/notification_service.dart';
 import '../../services/play_statistics_export.dart';
 import '../../services/save_as.dart';
+import '../../theme/app_spacing.dart';
 import '../../theme/m3e_context.dart';
+import '../../widgets/app_section_header.dart';
 import '../../widgets/card_list_surface.dart';
 import '../../widgets/labels/listened_duration.dart';
 import '../../widgets/labels/save_as_label.dart';
@@ -40,8 +42,7 @@ class StatisticsTopTracksSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l10n.statsTopTracks, style: context.typeScale.titleMedium),
-        const SizedBox(height: 12),
+        AppSectionHeader(title: l10n.statsTopTracks),
         for (var i = 0; i < tracks.length; i++) ...[
           if (i > 0) SizedBox(height: TrackRow.gapOf(context)),
           TrackRow(
@@ -82,8 +83,7 @@ class StatisticsTopArtistsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l10n.statsTopArtists, style: context.typeScale.titleMedium),
-        const SizedBox(height: 12),
+        AppSectionHeader(title: l10n.statsTopArtists),
         // 与 Top 曲目同一视觉层级：都用页面裸行（CardListSurface 分段形状），
         // 不再一边裸行一边套 filled 卡。
         for (var i = 0; i < artists.length; i++) ...[
@@ -95,7 +95,7 @@ class StatisticsTopArtistsSection extends ConsumerWidget {
             child: Row(
               children: [
                 StatisticsRankBadge(index: i),
-                const SizedBox(width: 12),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Text(
                     artists[i].artist,
@@ -104,7 +104,7 @@ class StatisticsTopArtistsSection extends ConsumerWidget {
                     style: context.typeScale.bodyLarge,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: AppSpacing.md),
                 Text(
                   l10n.statsPlaysCount(artists[i].playCount),
                   style: context.typeScale.labelSmall.copyWith(

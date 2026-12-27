@@ -443,44 +443,31 @@ void main() {
   });
 
   group('详情页紧凑头', () {
-    Widget discoverPage() => DiscoverTracksPage(
+    Widget discoverPage({int trackCount = 3}) => DiscoverTracksPage(
       title: '测试歌单',
       coverUrl: 'file:///tmp/molia-missing-cover.jpg',
       loader: (page) async => DiscoverDetail(
-        info: const DiscoverPlaylist(
+        info: DiscoverPlaylist(
           id: 'p1',
           name: '测试歌单',
           author: '作者',
           description: '简介',
-          trackCount: 3,
+          trackCount: trackCount,
         ),
-        tracks: const [
-          DiscoverTrack(
-            sourceKey: 'kw',
-            songId: '1',
-            title: '曲目 1',
-            artist: '歌手',
-            album: '专辑',
-          ),
-          DiscoverTrack(
-            sourceKey: 'kw',
-            songId: '2',
-            title: '曲目 2',
-            artist: '歌手',
-            album: '专辑',
-          ),
-          DiscoverTrack(
-            sourceKey: 'kw',
-            songId: '3',
-            title: '曲目 3',
-            artist: '歌手',
-            album: '专辑',
-          ),
+        tracks: [
+          for (var i = 1; i <= trackCount; i++)
+            DiscoverTrack(
+              sourceKey: 'kw',
+              songId: '$i',
+              title: '曲目 $i',
+              artist: '歌手',
+              album: '专辑',
+            ),
         ],
       ),
     );
 
-    Widget albumPage() => AlbumPage(
+    Widget albumPage({int trackCount = 3}) => AlbumPage(
       repository: _FakeAlbumRepository(
         Album(
           id: 'a1',
@@ -488,21 +475,21 @@ void main() {
           artist: '歌手',
           coverUrl: 'file:///tmp/molia-missing-cover.jpg',
           year: 2024,
-          tracks: [_track('1'), _track('2'), _track('3')],
+          tracks: [for (var i = 1; i <= trackCount; i++) _track('$i')],
         ),
       ),
       sourceKey: 'kw',
       albumId: 'a1',
     );
 
-    Widget artistPage() => ArtistPage(
+    Widget artistPage({int trackCount = 3}) => ArtistPage(
       repository: _FakeArtistRepository(
         ArtistDetail(
           id: 'ar1',
           name: '测试歌手',
           avatarUrl: 'file:///tmp/molia-missing-cover.jpg',
           description: '歌手简介',
-          tracks: [_track('1'), _track('2'), _track('3')],
+          tracks: [for (var i = 1; i <= trackCount; i++) _track('$i')],
         ),
       ),
       sourceKey: 'kw',
@@ -642,6 +629,41 @@ void main() {
           tester.getSize(find.byType(DetailCoverArtwork).first).width,
           entry.$2,
         );
+      }
+    });
+
+    testWidgets('发现详情 / 专辑 / 歌手：Hero 可见时 AppBar 标题留空，滚动后显示', (tester) async {
+      final entries = <(Widget Function(), Key, String)>[
+        (
+          () => discoverPage(trackCount: 20),
+          const Key('discoverAppBarTitle'),
+          '测试歌单',
+        ),
+        (() => albumPage(trackCount: 20), const Key('albumAppBarTitle'), '专辑'),
+        (
+          () => artistPage(trackCount: 20),
+          const Key('artistAppBarTitle'),
+          '歌手',
+        ),
+      ];
+      for (final entry in entries) {
+        await pumpAt(tester, entry.$1(), size: const Size(222, 350));
+        expect(tester.takeException(), isNull);
+        final title = find.byKey(entry.$2);
+        expect(title, findsOneWidget);
+        expect(
+          find.descendant(of: title, matching: find.text(entry.$3)),
+          findsNothing,
+          reason: '顶部 Hero 可见时 AppBar 不重复标题',
+        );
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: title, matching: find.text(entry.$3)),
+          findsOneWidget,
+          reason: '滚动过 Hero 后 AppBar 显示标题',
+        );
+        expect(tester.takeException(), isNull);
       }
     });
 

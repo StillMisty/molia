@@ -75,7 +75,7 @@ void main() {
       );
     }
     expect(find.byType(SettingsNavTile), findsNothing);
-    expect(find.text('已用空间'), findsNothing);
+    expect(find.text('已用空间'), findsOneWidget);
     expect(find.text('音频缓存'), findsOneWidget);
     expect(find.text('歌词缓存'), findsOneWidget);
     expect(find.text('封面缓存'), findsOneWidget);

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,15 +9,18 @@ import '../l10n/app_localizations.dart';
 import '../providers/search_row.dart';
 import '../providers/search_session.dart';
 import '../services/haptics.dart';
-import '../theme/m3e_context.dart';
+import '../theme/app_spacing.dart';
 import '../theme/motion_policy.dart';
+import 'app_card.dart';
+import 'app_inline_notice.dart';
 import 'app_scrollbar.dart';
-import 'responsive.dart';
+import 'app_state_view.dart';
 import 'artist_row.dart';
 import 'desktop_layout.dart';
-import 'empty_state.dart';
+import 'discover_layout.dart';
 import 'key_claim_scope.dart';
 import 'paged_list_auto_load.dart';
+import 'responsive.dart';
 import 'row_actions.dart';
 import 'track_menu_tile.dart';
 import 'track_row.dart';
@@ -181,9 +183,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
   Widget _buildPage(BuildContext context, SearchProjection projection) {
     final l10n = _l10n(context);
     final layout = DesktopLayout.of(context);
-    final horizontalPadding = context
-        .layoutType(ResponsivePageType.browse)
-        .horizontalPadding;
+    final horizontalPadding = discoverGutterOf(context);
     final results = projection.results;
     final itemCount = results.items.length;
     final failure = results.failure;
@@ -203,7 +203,11 @@ class _SearchResultsViewState extends State<SearchResultsView> {
             builder: (context, constraints) => SliverToBoxAdapter(
               child: SizedBox(
                 height: constraints.viewportMainAxisExtent,
-                child: _pageEmptyView(l10n, projection),
+                child: _pageEmptyView(
+                  l10n,
+                  projection,
+                  horizontalPadding: horizontalPadding,
+                ),
               ),
             ),
           )
@@ -219,31 +223,41 @@ class _SearchResultsViewState extends State<SearchResultsView> {
 
     final content = Column(
       children: [
-        const SizedBox(height: 8),
+        const SizedBox(height: discoverSectionGap),
         if (projection.isActive && kinds.length > 1)
           Padding(
             padding: EdgeInsets.fromLTRB(
               horizontalPadding,
               0,
               horizontalPadding,
-              8,
+              discoverSectionGap,
             ),
             child: _kindSwitch(l10n, kinds, projection.kind),
           ),
         if (projection.isBusy)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 8),
-            child: M3EProgressIndicator.linear(),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              0,
+              horizontalPadding,
+              discoverSectionGap,
+            ),
+            child: const M3EProgressIndicator.linear(),
           ),
         // 首屏失败才占顶部错误条；追加页失败只停底部页脚。
         if (failure != null && itemCount == 0)
-          _failure(
-            context,
-            l10n,
-            compact: false,
-            detail: failure.message,
-            horizontalPadding: horizontalPadding,
-            onRetry: () => unawaited(widget.session.retry()),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              0,
+              horizontalPadding,
+              discoverSectionGap,
+            ),
+            child: _failure(
+              l10n,
+              detail: failure.message,
+              onRetry: () => unawaited(widget.session.retry()),
+            ),
           ),
         if (columnSpec != null)
           Padding(
@@ -358,7 +372,11 @@ class _SearchResultsViewState extends State<SearchResultsView> {
   }
 
   /// 空状态区分：无可用来源 / 当前渠道不支持搜索 / 未输入 / 当前渠道无结果。
-  Widget _pageEmptyView(AppLocalizations l10n, SearchProjection projection) {
+  Widget _pageEmptyView(
+    AppLocalizations l10n,
+    SearchProjection projection, {
+    required double horizontalPadding,
+  }) {
     final IconData icon;
     final String title;
     String? hint;
@@ -384,28 +402,20 @@ class _SearchResultsViewState extends State<SearchResultsView> {
       title = l10n.noResultsFound;
       if (sourceName != null) hint = l10n.searchNoResultsInSource(sourceName);
     }
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: math.max(0, constraints.maxHeight - 48),
-          ),
-          child: Center(
-            child: EmptyState(
-              icon: icon,
-              message: title,
-              hint: hint,
-              action: widget.correction == null
-                  ? null
-                  : M3EButton.text(
-                      onPressed: widget.onCorrectionTap,
-                      child: Text(l10n.searchDidYouMean(widget.correction!)),
-                    ),
-            ),
-          ),
-        ),
+    return AppStateView(
+      icon: icon,
+      message: title,
+      hint: hint,
+      padding: EdgeInsets.symmetric(
+        horizontal: horizontalPadding,
+        vertical: AppSpacing.xl,
       ),
+      action: widget.correction == null
+          ? null
+          : M3EButton.text(
+              onPressed: widget.onCorrectionTap,
+              child: Text(l10n.searchDidYouMean(widget.correction!)),
+            ),
     );
   }
 
@@ -425,7 +435,6 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     _scheduleEnsureHighlighted(widget.highlightedKey);
 
     return _panel(
-      context,
       child: SingleChildScrollView(
         primary: false,
         child: Column(
@@ -439,16 +448,27 @@ class _SearchResultsViewState extends State<SearchResultsView> {
               ),
             if (projection.isBusy && preview.items.isEmpty)
               const Padding(
-                padding: EdgeInsets.fromLTRB(12, 4, 12, 0),
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.xs,
+                  AppSpacing.md,
+                  0,
+                ),
                 child: M3EProgressIndicator.linear(),
               ),
             if (!showEmpty && results.failure != null)
-              _failure(
-                context,
-                l10n,
-                compact: true,
-                detail: results.failure!.message,
-                onRetry: () => unawaited(widget.session.retry()),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.xs,
+                  AppSpacing.md,
+                  AppSpacing.xs,
+                ),
+                child: _failure(
+                  l10n,
+                  detail: results.failure!.message,
+                  onRetry: () => unawaited(widget.session.retry()),
+                ),
               ),
             if (!showEmpty && preview.items.isNotEmpty)
               Padding(
@@ -469,7 +489,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
                   ],
                 ),
               ),
-            if (showEmpty) _dockedEmptyView(context, l10n, projection),
+            if (showEmpty) _dockedEmptyView(l10n, projection),
             // 有结果才给「查看全部结果」：零结果时它无处可去。
             if (preview.totalItems > 0) _dockedFooter(l10n),
           ],
@@ -486,7 +506,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     int count, {
     required String? highlightedKey,
   }) {
-    final selected = item.key == highlightedKey;
+    final highlighted = item.key == highlightedKey;
     final key = _itemKey(item.key);
     return switch (item) {
       SearchPreviewTrack(:final row) => Padding(
@@ -502,7 +522,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
             showFocusFill: true,
           ),
           showArtistLinks: false,
-          selected: selected,
+          highlighted: highlighted,
           onTap: widget.onPlay,
           onOpenArtist: null,
         ),
@@ -518,7 +538,7 @@ class _SearchResultsViewState extends State<SearchResultsView> {
               ? null
               : l10n.artistSongCount(artist.songCount!),
           position: calculateCardPosition(index, count),
-          selected: selected,
+          highlighted: highlighted,
           showFocusRing: true,
           showFocusFill: true,
           onTap: () {
@@ -538,25 +558,12 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     };
   }
 
-  /// 结果面板底：颜色与圆角取包内 docked 结果面同一套 token。
-  Widget _panel(BuildContext context, {required Widget child}) {
-    final m3e = M3ETheme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: m3e.searchViewTheme.containedContainerColor(m3e.colorScheme),
-        borderRadius: M3EShapes.radiusExtraLarge,
-      ),
-      child: ClipRRect(borderRadius: M3EShapes.radiusExtraLarge, child: child),
-    );
-  }
+  /// 结果面板容器：与搜索辅助面板共用 [AppPanel] 表面。
+  Widget _panel({required Widget child}) =>
+      AppPanel(padding: EdgeInsets.zero, child: child);
 
   /// 空态：当前渠道不支持搜索 / 全应用无来源 / 当前渠道无结果。
-  Widget _dockedEmptyView(
-    BuildContext context,
-    AppLocalizations l10n,
-    SearchProjection projection,
-  ) {
-    final theme = Theme.of(context);
+  Widget _dockedEmptyView(AppLocalizations l10n, SearchProjection projection) {
     final sourceName = projection.activeSourceName;
     final unsupported =
         !projection.hasActiveSearchSource &&
@@ -565,49 +572,23 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     final title = unsupported
         ? l10n.searchChannelUnsupported
         : (noSources ? l10n.searchNoSourcesTitle : l10n.noResultsFound);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-      child: Center(
-        heightFactor: 1,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: context.typeScale.bodyMedium.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+    final hint = noSources
+        ? l10n.searchNoSourcesHint
+        : (!unsupported && sourceName != null
+              ? l10n.searchNoResultsInSource(sourceName)
+              : null);
+    return AppStateView(
+      compact: true,
+      icon: noSources ? Icons.source_rounded : Icons.search_off_rounded,
+      message: title,
+      hint: hint,
+      action: widget.correction == null
+          ? null
+          : M3EButton.text(
+              onPressed: widget.onCorrectionTap,
+              child: Text(l10n.searchDidYouMean(widget.correction!)),
             ),
-            if (noSources) ...[
-              const SizedBox(height: 4),
-              Text(
-                l10n.searchNoSourcesHint,
-                textAlign: TextAlign.center,
-                style: context.typeScale.bodySmall.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ] else if (!unsupported && sourceName != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                l10n.searchNoResultsInSource(sourceName),
-                textAlign: TextAlign.center,
-                style: context.typeScale.bodySmall.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            if (widget.correction != null) ...[
-              const SizedBox(height: 4),
-              M3EButton.text(
-                onPressed: widget.onCorrectionTap,
-                child: Text(l10n.searchDidYouMean(widget.correction!)),
-              ),
-            ],
-          ],
-        ),
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
     );
   }
 
@@ -654,78 +635,19 @@ class _SearchResultsViewState extends State<SearchResultsView> {
     SearchKind.lyric => l10n.searchKindLyrics,
   };
 
-  /// 搜索失败提示：本地化标题 + 每来源独立重试。
+  /// 搜索失败提示：统一错误提示条 + 同一套文本重试形态。
   Widget _failure(
-    BuildContext context,
     AppLocalizations l10n, {
-    required bool compact,
     required VoidCallback onRetry,
-    double horizontalPadding = 16,
     String? detail,
   }) {
-    final theme = Theme.of(context);
-    final retry = M3EButton.icon(
-      style: M3EButtonStyle.text,
-      onPressed: onRetry,
-      icon: const Icon(Icons.refresh_rounded, size: 18),
-      label: Text(l10n.retry),
-    );
-    final title = Text(
-      l10n.searchFailed,
-      maxLines: compact ? 1 : null,
-      overflow: compact ? TextOverflow.ellipsis : null,
-      style: context.typeScale.titleSmall.copyWith(
-        color: theme.colorScheme.error,
-      ),
-    );
-    if (compact) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(0, 4, 0, 4),
-        child: Row(
-          children: [
-            Icon(
-              Icons.error_outline_rounded,
-              size: 20,
-              color: theme.colorScheme.error,
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: title),
-            retry,
-          ],
-        ),
-      );
-    }
-    return Padding(
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.error_outline_rounded,
-                size: 20,
-                color: theme.colorScheme.error,
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: title),
-              retry,
-            ],
-          ),
-          if ((detail ?? '').isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 28, right: 8),
-              child: Text(
-                // 归一化失败的 message（平台 / 边界给出的可读说明），
-                // 不是原始异常字符串。
-                detail!,
-                style: context.typeScale.bodySmall.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-        ],
-      ),
+    final detailText = (detail ?? '').trim();
+    return AppInlineNotice(
+      tone: AppInlineNoticeTone.error,
+      message: detailText.isEmpty
+          ? l10n.searchFailed
+          : '${l10n.searchFailed} · $detailText',
+      action: M3EButton.text(onPressed: onRetry, child: Text(l10n.retry)),
     );
   }
 }
@@ -755,11 +677,10 @@ class _TrackResultsSliver extends StatelessWidget {
     if (items.isEmpty) {
       return SliverFillRemaining(
         hasScrollBody: false,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(_l10n(context).noItemsFound),
-          ),
+        child: AppStateView(
+          compact: true,
+          icon: Icons.search_off_rounded,
+          message: _l10n(context).noItemsFound,
         ),
       );
     }
@@ -801,11 +722,10 @@ class _ArtistResultsSliver extends StatelessWidget {
     if (items.isEmpty) {
       return SliverFillRemaining(
         hasScrollBody: false,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(_l10n(context).noItemsFound),
-          ),
+        child: AppStateView(
+          compact: true,
+          icon: Icons.search_off_rounded,
+          message: _l10n(context).noItemsFound,
         ),
       );
     }
@@ -853,7 +773,7 @@ class _SearchResultTile extends StatelessWidget {
     required this.showArtistLinks,
     required this.onTap,
     this.onOpenArtist,
-    this.selected = false,
+    this.highlighted = false,
   });
 
   final SearchRow row;
@@ -866,8 +786,8 @@ class _SearchResultTile extends StatelessWidget {
   /// 是否把逐名歌手渲染成歌手页链接（页面版式；遮罩版式保持纯文本）。
   final bool showArtistLinks;
 
-  /// 遮罩键盘高亮（与当前曲目高亮同一套 selected 观感）。
-  final bool selected;
+  /// 遮罩键盘游标高亮（独立于多选 selected，不翻勾选 / 不改标题色）。
+  final bool highlighted;
 
   final void Function(SearchRow row) onTap;
   final OpenSearchArtist? onOpenArtist;
@@ -895,7 +815,7 @@ class _SearchResultTile extends StatelessWidget {
         durationMs: row.duration?.inMilliseconds,
         album: row.albumName,
         trackId: row.id,
-        selected: selected,
+        highlighted: highlighted,
       ),
       surface: surface,
       position: calculateCardPosition(index, count),

@@ -3,7 +3,6 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/failure.dart';
@@ -12,7 +11,7 @@ import '../l10n/app_localizations.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
 import '../services/haptics.dart';
-import 'settings/settings_tiles.dart';
+import 'app_dialogs.dart';
 
 /// 首次开启前的隐私确认：未确认则弹窗，确认后落库；返回是否已确认。
 Future<bool> ensureAiDjConsent(
@@ -21,31 +20,18 @@ Future<bool> ensureAiDjConsent(
 ) async {
   if (controller.state.consentGranted) return true;
   final l10n = AppLocalizations.of(context)!;
-  // 弹层 dialog 挂 root navigator（M3EDialog.show 语义）；AI 页位于设置弹层的
-  // 嵌套 Navigator 内，页面 context 上的 pop 会误退本页，关闭要显式定向。
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final agreed = await M3EDialog.show<bool>(
+  // 确认弹层挂 root navigator（showAppConfirmDialog 语义）；AI 页位于设置弹层的
+  // 嵌套 Navigator 内，关闭结果不依赖页面所在的嵌套 Navigator。
+  final agreed = await showAppConfirmDialog(
     context,
-    dialog: M3EDialog(
-      title: l10n.aiDjConsentTitle,
-      content: SingleChildScrollView(child: Text(l10n.aiDjConsentBody)),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(false),
-          child: Text(l10n.cancel),
-        ),
-        M3EButton.filled(
-          key: const Key('aiDjConsentAgreeButton'),
-          onPressed: () {
-            HapticsService.lightImpact();
-            navigator.pop(true);
-          },
-          child: Text(l10n.aiDjAgree),
-        ),
-      ],
-    ),
+    title: l10n.aiDjConsentTitle,
+    content: SingleChildScrollView(child: Text(l10n.aiDjConsentBody)),
+    confirmLabel: l10n.aiDjAgree,
+    cancelLabel: l10n.cancel,
+    confirmKey: const Key('aiDjConsentAgreeButton'),
   );
-  if (agreed != true) return false;
+  if (!agreed) return false;
+  HapticsService.lightImpact();
   await controller.grantConsent();
   return true;
 }
@@ -125,27 +111,16 @@ Future<void> confirmAndClearAiDjMemory(
   AiDjProvider controller,
 ) async {
   final l10n = AppLocalizations.of(context)!;
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final confirmed = await M3EDialog.show<bool>(
+  final confirmed = await showAppConfirmDialog(
     context,
-    dialog: M3EDialog(
-      title: l10n.aiDjClearMemoryTitle,
-      content: Text(l10n.aiDjClearMemoryBody),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(false),
-          child: Text(l10n.cancel),
-        ),
-        settingsDestructiveAction(
-          context,
-          key: const Key('aiDjClearMemoryConfirm'),
-          onPressed: () => navigator.pop(true),
-          label: l10n.aiDjClearMemory,
-        ),
-      ],
-    ),
+    title: l10n.aiDjClearMemoryTitle,
+    message: l10n.aiDjClearMemoryBody,
+    confirmLabel: l10n.aiDjClearMemory,
+    cancelLabel: l10n.cancel,
+    confirmKey: const Key('aiDjClearMemoryConfirm'),
+    destructive: true,
   );
-  if (confirmed != true) return;
+  if (!confirmed) return;
   await controller.clearFeedbackMemory();
   if (!context.mounted) return;
   final notifications = ProviderScope.containerOf(

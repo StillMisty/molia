@@ -14,6 +14,7 @@ import '../providers/lyrics_provider.dart';
 import '../providers/sleep_timer.dart';
 import '../providers/track_info_controller.dart';
 import '../providers/sources_provider.dart';
+import 'adaptive_layout.dart';
 import 'app_scrollbar.dart';
 import 'labels/lyrics_provider_label.dart';
 import 'labels/source_label.dart';
@@ -27,6 +28,7 @@ import 'track_artwork.dart';
 import 'track_quality_sheet.dart';
 import 'sleep_timer_sheet.dart';
 import 'track_actions.dart';
+import 'now_playing_layout_metrics.dart';
 import 'track_share_sheet.dart';
 
 /// 播放页第三个 tab：当前曲目操作 + 信息 + 本地数据入口。
@@ -47,6 +49,7 @@ class TrackInfoView extends ConsumerWidget {
     super.key,
     required this.controller,
     this.topPadding = 0,
+    this.compact = false,
   });
 
   /// 滚动控制器（父页面「滑到顶下拉收起播放器」与滚动条共用）。
@@ -55,9 +58,16 @@ class TrackInfoView extends ConsumerWidget {
   /// 内容顶部额外留白（播放页圆点过渡带）。
   final double topPadding;
 
+  /// 小窗聚焦态展开出的紧凑内容：尺寸不矮也沿用 16dp 阅读边距。
+  final bool compact;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    final double horizontalPadding = nowPlayingContentHorizontalPadding(
+      layout: AdaptiveLayoutScope.of(context),
+      compact: compact,
+    );
     // 本地数据 / 省流 / 切歌订阅都在控制器内；页面只读不可变状态。
     final infoState = ref.watch(trackInfoControllerProvider);
     final info = ref.read(trackInfoControllerProvider.notifier);
@@ -119,9 +129,9 @@ class TrackInfoView extends ConsumerWidget {
       child: ListView(
         controller: controller,
         padding: EdgeInsets.fromLTRB(
-          kSettingsPadding,
+          horizontalPadding,
           topPadding,
-          kSettingsPadding,
+          horizontalPadding,
           kSettingsPadding * 2,
         ),
         children: [

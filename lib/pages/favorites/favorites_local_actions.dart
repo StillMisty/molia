@@ -22,6 +22,8 @@ import '../../services/local/local_metadata_service.dart';
 import '../../services/local_cache_index_store.dart';
 import '../../services/notification_service.dart';
 import '../../theme/m3e_context.dart';
+import '../../widgets/app_dialogs.dart';
+import '../../widgets/app_message.dart';
 import '../../widgets/settings/settings_tiles.dart';
 
 /// 本地删除的反馈：缓存行沿用原提示（写入中 / 无缓存），失败统一提示。
@@ -48,7 +50,7 @@ void reportFavoritesLocalDelete({
     }
   }
   if (outcome.hasFailure) {
-    M3ESnackbar.show(context, message: l10n.operationFailed);
+    showAppMessageFor(context, l10n.operationFailed, error: true);
   }
 }
 
@@ -139,23 +141,13 @@ Future<bool?> _confirmDeleteLocalSongs({
     title = l10n.downloadDelete;
     content = l10n.downloadDeleteConfirm;
   }
-  return M3EDialog.show<bool>(
+  return showAppConfirmDialog(
     context,
-    dialog: M3EDialog(
-      title: title,
-      content: Text(content),
-      actions: [
-        M3EButton.text(
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(l10n.cancel),
-        ),
-        settingsDestructiveAction(
-          context,
-          onPressed: () => Navigator.pop(context, true),
-          label: l10n.delete,
-        ),
-      ],
-    ),
+    title: title,
+    message: content,
+    confirmLabel: l10n.delete,
+    cancelLabel: l10n.cancel,
+    destructive: true,
   );
 }
 
@@ -171,63 +163,49 @@ Future<void> editFavoritesLocalTitle({
 }) async {
   if (service == null) return;
   final controller = TextEditingController(text: record.title);
-  final navigator = Navigator.of(context, rootNavigator: true);
   String? error;
-  final title = await M3EDialog.show<String>(
+  final title = await showAppFormDialog<String>(
     context,
-    dialog: StatefulBuilder(
-      builder: (context, setDialogState) {
-        void submit() {
-          final normalized = LocalMetadataService.normalizeTitle(
-            controller.text,
-          );
-          if (normalized == null) {
-            setDialogState(() => error = l10n.localTitleInvalid);
-            return;
-          }
-          navigator.pop(normalized);
-        }
-
-        return M3EDialog(
-          title: l10n.localTitleEdit,
-          content: SizedBox(
-            width: settingsDialogWidth(context),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                M3ETextField(
-                  controller: controller,
-                  autofocus: true,
-                  maxLength: 200,
-                  label: l10n.localTitleEdit,
-                  errorText: error,
-                  textInputAction: TextInputAction.done,
-                  onChanged: (_) {
-                    if (error != null) setDialogState(() => error = null);
-                  },
-                  onSubmitted: (_) => submit(),
-                ),
-                const SizedBox(height: kSettingsSmallSpacing),
-                Text(
-                  l10n.localTitleNote,
-                  style: context.typeScale.bodySmall.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
+    title: l10n.localTitleEdit,
+    confirmLabel: l10n.save,
+    cancelLabel: l10n.cancelButton,
+    contentBuilder: (_, form) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        M3ETextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 200,
+          label: l10n.localTitleEdit,
+          errorText: error,
+          textInputAction: TextInputAction.done,
+          onChanged: (_) {
+            if (error != null) {
+              error = null;
+              form.setState(() {});
+            }
+          },
+          onSubmitted: (_) => form.submit(),
+        ),
+        const SizedBox(height: kSettingsSmallSpacing),
+        Text(
+          l10n.localTitleNote,
+          style: context.typeScale.bodySmall.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
-          actions: [
-            M3EButton.text(
-              onPressed: () => navigator.pop(),
-              child: Text(l10n.cancelButton),
-            ),
-            M3EButton.text(onPressed: submit, child: Text(l10n.save)),
-          ],
-        );
-      },
+        ),
+      ],
     ),
+    onSubmit: (form) async {
+      final normalized = LocalMetadataService.normalizeTitle(controller.text);
+      if (normalized == null) {
+        error = l10n.localTitleInvalid;
+        form.setState(() {});
+        return;
+      }
+      form.close(normalized);
+    },
   );
   controller.dispose();
   if (title == null || !context.mounted || !isActive()) return;
@@ -239,28 +217,14 @@ Future<void> editFavoritesLocalTitle({
   if (status == LocalTitleEditStatus.appOnlyRequired &&
       context.mounted &&
       isActive()) {
-    final appOnly = await M3EDialog.show<bool>(
+    final appOnly = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.localTitleMoliaOnly,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: Text(l10n.localTitleMoliaOnlyNote),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-            child: Text(l10n.cancelButton),
-          ),
-          M3EButton.text(
-            onPressed: () =>
-                Navigator.of(context, rootNavigator: true).pop(true),
-            child: Text(l10n.localTitleMoliaOnly),
-          ),
-        ],
-      ),
+      title: l10n.localTitleMoliaOnly,
+      message: l10n.localTitleMoliaOnlyNote,
+      confirmLabel: l10n.localTitleMoliaOnly,
+      cancelLabel: l10n.cancelButton,
     );
-    if (appOnly != true || !isActive()) return;
+    if (!appOnly || !isActive()) return;
     status = await service.editTitle(record, title, appOnly: true);
   }
   if (!isActive()) return;
@@ -344,9 +308,9 @@ Future<void> checkFavoritesLocalCache({
   } catch (e) {
     debugPrint('[Favorites] 核对本地缓存失败: $e');
     if (!context.mounted || !isActive()) return;
-    M3ESnackbar.show(context, message: l10n.operationFailed);
+    showAppMessageFor(context, l10n.operationFailed, error: true);
     return;
   }
   if (!context.mounted || !isActive()) return;
-  M3ESnackbar.show(context, message: l10n.localCacheCheckDone);
+  showAppMessageFor(context, l10n.localCacheCheckDone, success: true);
 }

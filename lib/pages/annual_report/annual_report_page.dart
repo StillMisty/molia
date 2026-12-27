@@ -22,9 +22,8 @@ import '../../providers/app_providers.dart';
 import '../../services/haptics.dart';
 import '../../services/notification_service.dart';
 import '../../theme/m3e_context.dart';
+import '../../widgets/app_state_view.dart';
 import '../../widgets/clamped_menu.dart';
-import '../../widgets/detail_page/detail_page_chrome.dart';
-import '../../widgets/empty_state.dart';
 import '../../widgets/settings/settings_subpage.dart';
 import 'annual_report_poster.dart';
 import 'annual_report_sections.dart';
@@ -160,10 +159,10 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
     AnnualReportProvider provider,
   ) {
     if (provider.isLoading && !provider.hasLoaded) {
-      return const Center(child: M3ELoadingIndicator());
+      return const AppLoadingView();
     }
     if (provider.hasError && !provider.hasLoaded) {
-      return DetailPageFailure(
+      return AppStateView.failure(
         message: l10n.annualReportLoadFailed,
         retryLabel: l10n.retry,
         onRetry: () => unawaited(provider.refresh()),
@@ -171,31 +170,29 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
     }
     final report = provider.report;
     if (report == null) {
-      return const Center(child: M3ELoadingIndicator());
+      return const AppLoadingView();
     }
     if (!report.hasData) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: EmptyState(
-            icon: Icons.insights_rounded,
-            message: l10n.annualReportEmpty,
-            hint: l10n.annualReportEmptyHint,
-          ),
-        ),
+      return AppStateView(
+        icon: Icons.insights_rounded,
+        message: l10n.annualReportEmpty,
+        hint: l10n.annualReportEmptyHint,
       );
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        // 报告页活在设置弹层里，内容区比窗口窄：两栏必须按实际内容宽判断，
-        // 否则 880 弹层里的 600 宽窗口会误判成宽屏。
-        const horizontalPadding = 16.0;
-        final wide = constraints.maxWidth - horizontalPadding * 2 >= 760;
+        // 报告页活在设置弹层里，内容区比窗口窄：两栏与页边距都按实际
+        // 内容宽判断，否则 880 弹层里的 600 宽窗口会误判成宽屏。
+        final padding = settingsPagePadding(context);
+        final contentWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth - padding.horizontal
+            : double.infinity;
+        final wide = contentWidth >= 760;
         final coverage = buildAnnualReportCoverage(context, l10n, report);
         final sections = <Widget>[
           AnnualReportHero(l10n: l10n, report: report),
           const SizedBox(height: 20),
-          AnnualReportNumbers(l10n: l10n, report: report, wide: wide),
+          AnnualReportNumbers(l10n: l10n, report: report),
           const SizedBox(height: 24),
           AnnualReportMonthly(l10n: l10n, report: report),
           if (report.pageTopTracks.isNotEmpty) ...[
@@ -232,15 +229,7 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
           _playlistAction(context, l10n, report, wide: wide),
           const SizedBox(height: 24),
         ];
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(
-            horizontalPadding,
-            8,
-            horizontalPadding,
-            32,
-          ),
-          children: sections,
-        );
+        return ListView(padding: padding, children: sections);
       },
     );
   }

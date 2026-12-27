@@ -58,8 +58,14 @@ void main() {
     playback.dispose();
   });
 
-  Future<void> pumpPage(WidgetTester tester, double width) async {
-    tester.view.physicalSize = Size(width, 1000);
+  Future<void> pumpPage(
+    WidgetTester tester,
+    double width, {
+    double height = 1000,
+    int trackCount = 1,
+    bool importable = false,
+  }) async {
+    tester.view.physicalSize = Size(width, height);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -77,21 +83,23 @@ void main() {
           supportedLocales: const [Locale('zh')],
           home: DiscoverTracksPage(
             title: '测试歌单',
-            loader: (page) async => const DiscoverDetail(
+            importable: importable,
+            loader: (page) async => DiscoverDetail(
               info: DiscoverPlaylist(
                 id: 'p1',
                 name: '测试歌单',
                 author: '作者',
-                trackCount: 1,
+                trackCount: trackCount,
               ),
               tracks: [
-                DiscoverTrack(
-                  sourceKey: 'wy',
-                  songId: '1',
-                  title: '歌曲A',
-                  artist: '歌手',
-                  album: '专辑',
-                ),
+                for (var i = 0; i < trackCount; i++)
+                  DiscoverTrack(
+                    sourceKey: 'wy',
+                    songId: '${i + 1}',
+                    title: '歌曲$i',
+                    artist: '歌手',
+                    album: '专辑',
+                  ),
               ],
             ),
           ),
@@ -118,5 +126,52 @@ void main() {
 
     final body = find.byType(PagedTrackCollectionBody<DiscoverTrack>);
     expect(tester.getSize(body).width, 500.0);
+  });
+
+  testWidgets('Hero 可见时 AppBar 不重复标题，滚过头部后显示并保留返回 / 导入 / 语义', (tester) async {
+    await pumpPage(tester, 500, height: 800, trackCount: 30, importable: true);
+    const titleKey = Key('discoverAppBarTitle');
+    final appBarTitle = find.byKey(titleKey);
+    expect(appBarTitle, findsOneWidget);
+    expect(
+      find.descendant(of: appBarTitle, matching: find.text('测试歌单')),
+      findsNothing,
+      reason: '顶部 Hero 已显示同名大标题，AppBar 不再重复',
+    );
+    expect(find.text('测试歌单'), findsOneWidget);
+
+    final handle = tester.ensureSemantics();
+    expect(
+      tester.getSemantics(appBarTitle).label,
+      contains('测试歌单'),
+      reason: '无视觉标题时 AppBar 仍保留可读语义',
+    );
+    handle.dispose();
+
+    expect(
+      tester
+          .widget<M3EAppBar>(find.byType(M3EAppBar))
+          .automaticallyImplyLeading,
+      isTrue,
+      reason: '返回键配置保持不变',
+    );
+    expect(
+      find.byKey(const Key('discoverImportPlaylistButton')),
+      findsOneWidget,
+    );
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(of: appBarTitle, matching: find.text('测试歌单')),
+      findsOneWidget,
+      reason: '滚过封面头后 AppBar 显示标题',
+    );
+    expect(
+      find.byKey(const Key('discoverImportPlaylistButton')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 }

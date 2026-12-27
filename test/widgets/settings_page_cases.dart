@@ -143,6 +143,7 @@ void main() {
   testWidgets('首屏是九张语义卡，卡片改名且高级入口消失', (tester) async {
     await pumpSettings(tester);
 
+    expect(find.text('设置'), findsOneWidget);
     for (final title in const [
       '外观',
       '播放',

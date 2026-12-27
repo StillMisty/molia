@@ -5,9 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../providers/app_providers.dart';
 import '../../../services/haptics.dart';
-import '../../../services/notification_service.dart';
 import '../../../utils/color_hex.dart';
 import 'settings_tiles_support.dart';
 
@@ -44,18 +42,9 @@ class SettingsCopyTile extends ConsumerWidget {
   void _copy(BuildContext context, WidgetRef ref) {
     HapticsService.lightImpact();
     Clipboard.setData(ClipboardData(text: copyText));
-    // 统一走全局提示出口：M3ESnackbar 挂在根 Overlay 上，关闭设置弹层不会
-    // 把提示一起带走；观感也与全应用一致（局部 ScaffoldMessenger 会换成
-    // 另一套 SnackBar）。
-    final NotificationService? notifications = ref.read(
-      notificationServiceProvider,
-    );
-    if (notifications != null) {
-      notifications.showSuccessSnackBar(copiedMessage);
-      return;
-    }
-    // 独立挂载（单页预览 / 未注入 provider 的测试）的兜底。
-    M3ESnackbar.show(context, message: copiedMessage);
+    // 统一走全局提示出口：优先注入的 NotificationService，独立挂载（单页
+    // 预览 / 未注入 provider 的测试）回退局部 M3ESnackbar。
+    showAppMessage(context, ref, copiedMessage, success: true);
   }
 
   @override

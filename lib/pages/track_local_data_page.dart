@@ -31,7 +31,6 @@ import '../services/download/download_queue.dart';
 import '../services/download/download_records.dart';
 import '../services/download/download_requests.dart';
 import '../services/haptics.dart';
-import '../services/notification_service.dart';
 import '../services/save_as.dart';
 import '../services/track_local_data_controller.dart';
 import '../services/track_local_data_service.dart';
@@ -41,6 +40,7 @@ import '../widgets/labels/download_task_label.dart';
 import '../widgets/responsive.dart';
 import '../widgets/labels/source_quality_label.dart';
 import '../widgets/labels/track_local_data_label.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/detail_page/detail_page_chrome.dart';
 import '../widgets/download_data_saver_guard.dart';
 import '../widgets/settings/settings_tiles.dart';
@@ -266,30 +266,17 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
     final downloads = _downloads;
     if (downloads == null || _busy) return;
     final l10n = AppLocalizations.of(context)!;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: record.imported ? l10n.localSongsRemove : l10n.downloadDelete,
-        content: Text(
-          record.imported
-              ? l10n.localSongsRemoveConfirm
-              : l10n.downloadDeleteConfirm,
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.delete,
-          ),
-        ],
-      ),
+      title: record.imported ? l10n.localSongsRemove : l10n.downloadDelete,
+      message: record.imported
+          ? l10n.localSongsRemoveConfirm
+          : l10n.downloadDeleteConfirm,
+      confirmLabel: l10n.delete,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     HapticsService.lightImpact();
     setState(() => _busy = true);
     try {
@@ -321,26 +308,15 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
     final service = _service;
     if (service == null || _busy) return;
     final l10n = AppLocalizations.of(context)!;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.trackCacheClearConfirm(localDataPartLabel(l10n, part)),
-        content: Text(l10n.trackCacheClearHint),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.delete,
-          ),
-        ],
-      ),
+      title: l10n.trackCacheClearConfirm(localDataPartLabel(l10n, part)),
+      message: l10n.trackCacheClearHint,
+      confirmLabel: l10n.delete,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     HapticsService.lightImpact();
     setState(() => _busy = true);
     try {
@@ -357,26 +333,15 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
     final service = _service;
     if (service == null || _busy) return;
     final l10n = AppLocalizations.of(context)!;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.trackCacheClearAll,
-        content: Text(l10n.trackCacheClearAllConfirm),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.delete,
-          ),
-        ],
-      ),
+      title: l10n.trackCacheClearAll,
+      message: l10n.trackCacheClearAllConfirm,
+      confirmLabel: l10n.delete,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     HapticsService.lightImpact();
     setState(() => _busy = true);
     try {
@@ -392,14 +357,7 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
   }
 
   void _showMessage(String message) {
-    final NotificationService? notifications = ref.read(
-      notificationServiceProvider,
-    );
-    if (notifications != null) {
-      notifications.showSnackBar(message);
-    } else {
-      M3ESnackbar.show(context, message: message);
-    }
+    showAppMessage(context, ref, message);
   }
 
   @override

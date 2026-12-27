@@ -1,10 +1,9 @@
-import 'dart:math' as math;
-
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import '../theme/m3e_context.dart';
+import 'app_dialogs.dart';
 
 /// 解析 Hex 颜色（输入框与单测共用）。
 ///
@@ -37,33 +36,31 @@ Future<int?> showAppColorPicker(
 }) async {
   final l10n = AppLocalizations.of(context)!;
   final selected = ValueNotifier<int>(initialColor);
-  final width = math.min(MediaQuery.sizeOf(context).width * 0.9, 420.0);
-  // M3EDialog.show 固定把 dialog 推入 root navigator；关闭也必须定向 root，
-  // 否则在带内部 Navigator 的弹层（设置页）里 pop 无效。
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final result = await M3EDialog.show<int>(
+  final result = await showAppDialog<int>(
     context,
-    dialog: M3EDialog(
-      title: l10n.colorPickerTitle,
-      content: SizedBox(
-        width: width,
-        child: _ColorPickerContent(
-          initialColor: initialColor,
-          withAlpha: withAlpha,
-          selected: selected,
+    builder: (dialogContext) {
+      // 弹层挂 root navigator；关闭也必须定向 root，否则在带内部 Navigator 的
+      // 弹层（设置页）里 pop 无效。
+      final navigator = Navigator.of(dialogContext, rootNavigator: true);
+      return M3EDialog(
+        titleMaxLines: 2,
+        title: l10n.colorPickerTitle,
+        content: SizedBox(
+          width: appDialogWidth(dialogContext),
+          child: _ColorPickerContent(
+            initialColor: initialColor,
+            withAlpha: withAlpha,
+            selected: selected,
+          ),
         ),
-      ),
-      actions: [
-        M3EButton.text(
-          onPressed: () => navigator.pop(),
-          child: Text(l10n.cancelButton),
-        ),
-        M3EButton.filled(
-          onPressed: () => navigator.pop(selected.value),
-          child: Text(l10n.saveChanges),
-        ),
-      ],
-    ),
+        actions: AppDialogActions(
+          cancelLabel: l10n.cancelButton,
+          confirmLabel: l10n.saveChanges,
+          onCancel: () => navigator.pop(),
+          onConfirm: () => navigator.pop(selected.value),
+        ).build(dialogContext),
+      );
+    },
   );
   selected.dispose();
   return result;

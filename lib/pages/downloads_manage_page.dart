@@ -32,6 +32,7 @@ import '../services/download/download_queue.dart';
 import '../services/notification_service.dart';
 import '../theme/m3e_context.dart';
 import '../theme/motion_policy.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/labels/download_failure_label.dart';
 import '../widgets/labels/download_task_label.dart';
 import '../widgets/labels/source_quality_label.dart';
@@ -176,24 +177,24 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
         SettingsSectionCard(
           title: l10n.downloadsMaintenanceSection,
           children: [
-            SettingsNavTile(
+            SettingsTileRow(
               key: const Key('downloadsCleanupPartsItem'),
               icon: Icons.cleaning_services_rounded,
               title: l10n.downloadsCleanupParts,
               subtitle: l10n.downloadsCleanupPartsSubtitle,
-              onTap: _busy || maintenance == null
+              onPressed: _busy || maintenance == null
                   ? null
                   : () => unawaited(_cleanupParts(maintenance)),
             ),
             // 公共目录补发布只在 Android 有语义（其余平台下载根目录本身
             // 就是公共目录）。
             if (downloads?.publisherSupported ?? false)
-              SettingsNavTile(
+              SettingsTileRow(
                 key: const Key('downloadsPublishPublicItem'),
                 icon: Icons.public_rounded,
                 title: l10n.downloadsPublishPublic,
                 subtitle: l10n.downloadsPublishPublicSubtitle,
-                onTap: _busy || maintenance == null
+                onPressed: _busy || maintenance == null
                     ? null
                     : () => unawaited(_publishPublic(maintenance)),
               ),
@@ -309,12 +310,12 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
           SettingsSectionCard(
             title: l10n.downloadsFailedSection,
             children: [
-              SettingsNavTile(
+              SettingsTileRow(
                 key: const Key('downloadsRetryAllItem'),
                 icon: Icons.refresh_rounded,
                 title: l10n.downloadsRetryAll,
                 subtitle: '',
-                onTap: () => _retryAll(manager, failed),
+                onPressed: () => _retryAll(manager, failed),
               ),
               for (final task in failed) _failedTile(l10n, manager, task),
             ],
@@ -521,37 +522,40 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
       _showMessage(l10n.downloadsEmpty);
       return;
     }
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final picked = await M3EDialog.show<PlaylistInfo>(
+    final picked = await showAppDialog<PlaylistInfo>(
       context,
-      dialog: M3EDialog(
-        title: l10n.downloadsPickPlaylist,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final playlist in playlists)
-                  M3EListItem(
-                    key: Key('downloadsPlaylist_${playlist.id}'),
-                    leading: const Icon(Icons.queue_music_rounded),
-                    headline: playlist.isFavorites
-                        ? l10n.favoritesPlaylistName
-                        : playlist.name,
-                    onTap: () => navigator.pop(playlist),
-                  ),
-              ],
+      builder: (dialogContext) {
+        final navigator = Navigator.of(dialogContext, rootNavigator: true);
+        return M3EDialog(
+          titleMaxLines: 2,
+          title: l10n.downloadsPickPlaylist,
+          content: SizedBox(
+            width: appDialogWidth(dialogContext),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final playlist in playlists)
+                    M3EListItem(
+                      key: Key('downloadsPlaylist_${playlist.id}'),
+                      leading: const Icon(Icons.queue_music_rounded),
+                      headline: playlist.isFavorites
+                          ? l10n.favoritesPlaylistName
+                          : playlist.name,
+                      onTap: () => navigator.pop(playlist),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(),
-            child: Text(l10n.cancel),
-          ),
-        ],
-      ),
+          actions: [
+            M3EButton.text(
+              onPressed: () => navigator.pop(),
+              child: Text(l10n.cancel),
+            ),
+          ],
+        );
+      },
     );
     if (picked == null || !mounted) return;
     final tracks = await libraryController.loadPlaylistTracks(picked.id);
@@ -604,27 +608,16 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
     final l10n = AppLocalizations.of(context)!;
     final queued = downloads.taskGroups.queued;
     if (queued.isEmpty) return;
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.downloadsCancelAll,
-        content: Text(l10n.downloadsWaitingMore(queued.length)),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            key: const Key('downloadsCancelAllConfirm'),
-            onPressed: () => navigator.pop(true),
-            label: l10n.downloadsCancelAll,
-          ),
-        ],
-      ),
+      title: l10n.downloadsCancelAll,
+      message: l10n.downloadsWaitingMore(queued.length),
+      confirmLabel: l10n.downloadsCancelAll,
+      cancelLabel: l10n.cancel,
+      destructive: true,
+      confirmKey: const Key('downloadsCancelAllConfirm'),
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     for (final task in downloads.taskGroups.queued) {
       downloads.cancelTrack(task.track);
     }
@@ -684,57 +677,41 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
       _showMessage(l10n.downloadsCleanupOrphansNone);
       return;
     }
-    final navigator = Navigator.of(context, rootNavigator: true);
     final names = [for (final path in orphans.take(5)) p.basename(path)];
     final scheme = Theme.of(context).colorScheme;
-    final confirmed = await M3EDialog.show<bool>(
+    final confirmed = await showAppConfirmDialog(
       context,
-      dialog: M3EDialog(
-        title: l10n.downloadsCleanupOrphans,
-        content: SizedBox(
-          width: settingsDialogWidth(context),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l10n.downloadsCleanupOrphansConfirm(orphans.length)),
-              if (names.isNotEmpty) ...[
-                const SizedBox(height: kSettingsSmallSpacing),
-                Text(
-                  names.join('\n'),
-                  style: context.typeScale.bodySmall.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-              if (orphans.length > names.length) ...[
-                const SizedBox(height: kSettingsSmallSpacing),
-                Text(
-                  l10n.downloadsCleanupOrphansMore(
-                    orphans.length - names.length,
-                  ),
-                  style: context.typeScale.bodySmall.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          M3EButton.text(
-            onPressed: () => navigator.pop(false),
-            child: Text(l10n.cancel),
-          ),
-          settingsDestructiveAction(
-            context,
-            onPressed: () => navigator.pop(true),
-            label: l10n.delete,
-          ),
+      title: l10n.downloadsCleanupOrphans,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l10n.downloadsCleanupOrphansConfirm(orphans.length)),
+          if (names.isNotEmpty) ...[
+            const SizedBox(height: kSettingsSmallSpacing),
+            Text(
+              names.join('\n'),
+              style: context.typeScale.bodySmall.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          if (orphans.length > names.length) ...[
+            const SizedBox(height: kSettingsSmallSpacing),
+            Text(
+              l10n.downloadsCleanupOrphansMore(orphans.length - names.length),
+              style: context.typeScale.bodySmall.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ],
       ),
+      confirmLabel: l10n.delete,
+      cancelLabel: l10n.cancel,
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _busy = true);
     try {
       final count = await maintenance.deleteOrphanFiles(paths: orphans);
@@ -746,13 +723,6 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
   }
 
   void _showMessage(String message) {
-    final NotificationService? notifications = ref.read(
-      maybeNotificationServiceProvider,
-    );
-    if (notifications != null) {
-      notifications.showSnackBar(message);
-    } else {
-      M3ESnackbar.show(context, message: message);
-    }
+    showAppMessage(context, ref, message);
   }
 }

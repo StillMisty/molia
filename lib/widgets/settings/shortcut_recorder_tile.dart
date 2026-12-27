@@ -6,7 +6,6 @@ import '../../l10n/app_localizations.dart';
 import '../../services/haptics.dart';
 import '../../services/shortcut_bindings.dart';
 import '../../services/shortcut_settings.dart';
-import '../card_list_surface.dart';
 import 'settings_tiles.dart';
 
 /// 快捷键绑定行：动作名 + 当前组合；点击进入录制态，抓下一次按键组合。
@@ -123,7 +122,6 @@ class _ShortcutRecorderTileState extends State<ShortcutRecorderTile> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final m3e = M3ETheme.of(context);
-    final item = m3e.listTheme.item;
     final valueText = _recording
         ? l10n.shortcutsRecording
         : widget.combo.label();
@@ -139,47 +137,39 @@ class _ShortcutRecorderTileState extends State<ShortcutRecorderTile> {
         if (!hasFocus && _recording) _stopRecording();
       },
       onKeyEvent: _handleKeyEvent,
-      child: CardListSurface(
-        position: SettingsRowPosition.of(context),
-        padding: kSettingsRowPadding,
+      child: SettingsTileRow(
+        icon: widget.icon,
+        title: widget.title,
+        subtitle: '',
         selected: _recording,
         semanticLabel: '${widget.title}, $valueText',
         onPressed: _toggleRecording,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: item.minHeight - kSettingsRowPadding.vertical,
-          ),
-          child: Row(
-            children: [
-              SettingsTileIcon(icon: widget.icon, isDestructive: false),
-              const SizedBox(width: 12),
-              Expanded(
-                child: SettingsTileLabel(title: widget.title, subtitle: ''),
+        flexibleTrailing: true,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                valueText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: m3e.typeScale.bodyMedium.copyWith(color: valueColor),
               ),
+            ),
+            if (widget.overridden && widget.onReset != null) ...[
               const SizedBox(width: kSettingsSmallSpacing),
-              Flexible(
-                child: Text(
-                  valueText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: m3e.typeScale.bodyMedium.copyWith(color: valueColor),
-                ),
+              M3EIconButton(
+                key: widget.resetKey,
+                variant: M3EIconButtonVariant.standard,
+                // 复用既有单数文案（恢复默认 / Reset to default），不再用
+                // 组级「恢复全部」的语义标签（不新增 l10n key）。
+                semanticLabel: l10n.downloadReset,
+                icon: const Icon(Icons.restart_alt_rounded),
+                onPressed: widget.onReset,
               ),
-              if (widget.overridden && widget.onReset != null) ...[
-                const SizedBox(width: kSettingsSmallSpacing),
-                M3EIconButton(
-                  key: widget.resetKey,
-                  variant: M3EIconButtonVariant.standard,
-                  // 复用既有单数文案（恢复默认 / Reset to default），不再用
-                  // 组级「恢复全部」的语义标签（不新增 l10n key）。
-                  semanticLabel: l10n.downloadReset,
-                  icon: const Icon(Icons.restart_alt_rounded),
-                  onPressed: widget.onReset,
-                ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
     );
