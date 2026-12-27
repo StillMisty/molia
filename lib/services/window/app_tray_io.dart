@@ -2,14 +2,26 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
-import 'package:nativeapi/nativeapi.dart' show Size;
-import 'package:tray_manager/tray_manager.dart';
+import 'package:nativeapi/nativeapi.dart'
+    show
+        ContextMenuTrigger,
+        Image,
+        ListenerId,
+        Menu,
+        MenuItem,
+        MenuItemClickedEvent,
+        MenuItemType,
+        Size,
+        TrayIcon,
+        TrayIconClickedEvent,
+        TrayIconDoubleClickedEvent;
+import 'package:nativeapi_flutter/nativeapi_flutter.dart' show ImageAsset;
 
 import 'tray_menu_labels.dart';
 
-/// 桌面托盘（Linux / Windows / macOS）：tray_manager（nativeapi 后端）实现。
+/// 桌面托盘（Linux / Windows / macOS）：nativeapi + nativeapi_flutter 实现。
 ///
-/// 全仓只有本文件 import `tray_manager`（入口见 `app_tray.dart`）。
+/// 全仓只有本文件使用 nativeapi 的托盘 API（入口见 `app_tray.dart`）。
 ///
 /// nativeapi 的包装对象（TrayIcon / Menu / MenuItem / Image）都挂 finalizer，
 /// 对象被 GC 时会释放原生句柄——托盘图标与菜单会从系统里消失。因此本类把

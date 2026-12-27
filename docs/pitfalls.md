@@ -248,8 +248,8 @@
     `release.yml` 加了产物校验。
     今后新增任何「字符串引用」的资源（自定义动作图标等）都要同步进 keep.xml。
 35. **托盘对象必须长期持有（nativeapi finalizer），且 Linux 必须显式设置菜单触发方式**：
-    `tray_manager 0.8` 的 `TrayIcon` / `Menu` / `MenuItem` / `Image` 都挂 nativeapi
-    的 finalizer，对象被 GC 时会释放原生句柄——托盘图标或菜单会从系统里
+    nativeapi 的 `TrayIcon` / `Menu` / `MenuItem` / `Image` 都挂 finalizer，
+    对象被 GC 时会释放原生句柄——托盘图标或菜单会从系统里
     「无声消失」（不是崩溃）。所有创建出来的对象都要持有到 `dispose()`
     （`AppTray` 用静态字段 + `_itemListeners` 列表），不要只留局部变量。
     另一条同源事实：Linux 上必须

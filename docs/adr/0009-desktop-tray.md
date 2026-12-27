@@ -1,6 +1,8 @@
 # ADR-0009：桌面托盘（常驻图标 + 关闭到托盘 + 托盘菜单）
 
-- 状态：已采纳
+- 状态：已采纳（2026-12-27 修订：`tray_manager 0.9.2` 已是 nativeapi 的
+  re-export，实现直接依赖 `nativeapi` / `nativeapi_flutter`，已移除
+  `tray_manager`）
 - 日期：2026-10-15
 - 相关：`lib/services/window/app_tray.dart` / `app_tray_stub.dart` / `app_tray_io.dart`、
   `lib/services/window/tray_menu_labels.dart`、`lib/services/window/tray_settings.dart`、
@@ -72,7 +74,7 @@ Linux / Windows 桌面端此前只有「关掉窗口 = 进程退出」一条路�
    两者都归到「唤起窗口」）。菜单状态只在值变化时下发原生调用；文案由
    组合根按当前语言解析（`TrayMenuLabels`）。
 6. **架构约束与 window_chrome 同构**：`app_tray.dart` 条件导出 stub/io，
-   全仓只有 `app_tray_io.dart` import `tray_manager` / `nativeapi`，
+   全仓只有 `app_tray_io.dart` import `nativeapi` / `nativeapi_flutter`，
    由 `test/architecture/architecture_guards_test.dart` 扫描强制。
 7. **托盘对象生命周期**：nativeapi 的 `TrayIcon` / `Menu` / `MenuItem` /
    `Image` 都挂 finalizer，对象被 GC 会释放原生句柄（图标/菜单无声消失）：
