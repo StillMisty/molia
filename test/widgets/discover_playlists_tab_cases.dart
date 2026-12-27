@@ -9,6 +9,9 @@ import 'package:molia/providers/channel_selection.dart';
 import 'package:molia/providers/app_providers.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
+import 'package:molia/widgets/app_inline_notice.dart';
+import 'package:molia/widgets/channel_search_bar.dart';
+import 'package:molia/widgets/discover_layout.dart';
 import 'package:molia/widgets/discover_playlists_tab.dart';
 import 'package:molia/widgets/shell_page_visibility.dart';
 import 'package:molia/widgets/skeleton.dart';
@@ -20,8 +23,8 @@ import '../support/fake_discover_api.dart';
 import '../support/fake_library_repository.dart';
 import '../support/fakes.dart';
 
-/// 发现 › 歌单：打开歌单在搜索栏尾部，有文本时让位给清除键；标签行首 chip
-/// 展示当前筛选并可一键清空，空分类不渲染标题。
+/// 发现 › 歌单：搜索栏与全局搜索同源，打开歌单常驻尾部、有文本时清除键
+/// 同时可用；标签行首 chip 展示当前筛选并可一键清空，空分类不渲染标题。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -85,22 +88,65 @@ void main() {
     );
   }
 
-  testWidgets('搜索栏尾部：空输入打开歌单，有文本换成清除键', (tester) async {
+  testWidgets('搜索栏尾部：打开歌单常驻，有文本时与清除键并存', (tester) async {
     await tester.pumpWidget(host());
     await tester.pumpAndSettle();
 
+    expect(find.byType(ChannelSearchBar), findsOneWidget);
     expect(find.byKey(const Key('discoverOpenPlaylist')), findsOneWidget);
     expect(find.byIcon(Icons.close_rounded), findsNothing);
 
-    await tester.enterText(find.byType(M3ESearchBar), '华语');
+    await tester.enterText(find.byType(EditableText), '华语');
     await tester.pump();
-    expect(find.byKey(const Key('discoverOpenPlaylist')), findsNothing);
+    expect(find.byKey(const Key('discoverOpenPlaylist')), findsOneWidget);
     expect(find.byIcon(Icons.close_rounded), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('discoverOpenPlaylist')), findsOneWidget);
     expect(find.byIcon(Icons.close_rounded), findsNothing);
+  });
+
+  testWidgets('歌单加载失败：错误提示条 + 重试恢复', (tester) async {
+    source.fail = true;
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+
+    final notice = find.byType(AppInlineNotice);
+    expect(notice, findsOneWidget);
+    expect(
+      tester.widget<AppInlineNotice>(notice).tone,
+      AppInlineNoticeTone.error,
+    );
+    expect(find.byKey(const Key('discoverPlaylistsRetry')), findsOneWidget);
+
+    source.fail = false;
+    await tester.tap(find.byKey(const Key('discoverPlaylistsRetry')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppInlineNotice), findsNothing);
+    expect(find.text('测试歌单'), findsOneWidget);
+  });
+
+  testWidgets('窄屏歌单竖列表卡间距与网格 / 热榜统一走 discoverGridGap', (tester) async {
+    source.playlistsPerPage = 2;
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+
+    final list = tester.widget<SliverFixedExtentList>(
+      find.byKey(const Key('discoverPlaylistList')),
+    );
+    final firstCard = find.ancestor(
+      of: find.text('歌单 1-0'),
+      matching: find.byType(M3ECard),
+    );
+    expect(
+      list.itemExtent - tester.getSize(firstCard.first).height,
+      closeTo(discoverGridGap, 0.01),
+    );
   });
 
   testWidgets('选中标签显性化并可一键清除', (tester) async {
@@ -231,7 +277,7 @@ void main() {
     await tester.pumpWidget(host());
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(M3ESearchBar), '测试');
+    await tester.enterText(find.byType(EditableText), '测试');
     await tester.pump(const Duration(milliseconds: 299));
     expect(find.text('搜索:测试'), findsNothing, reason: '防抖窗口内不发请求');
     expect(find.text('测试歌单'), findsOneWidget);
@@ -256,7 +302,7 @@ void main() {
       isTrue,
     );
 
-    await tester.enterText(find.byType(M3ESearchBar), '测试');
+    await tester.enterText(find.byType(EditableText), '测试');
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 

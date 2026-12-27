@@ -18,8 +18,9 @@ AppLocalizations _l10n(BuildContext context) =>
 /// 单渠道时没有可切换目标，回退到 [AppSearchBar]（左侧搜索图标 + 输入占满）。
 ///
 /// [showChannelChip] 为 false 时是同一条胶囊的「无 chip」变体：不渲染渠道
-/// 下拉（资料库搜索 tab 顶部已有唯一渠道控件），高度 / 清除键 / 焦点环与
-/// Ctrl+F 完全同源，避免同一页出现两个渠道入口或两套搜索框观感。
+/// 下拉，高度 / 清除键 / 焦点环与 Ctrl+F 完全同源；资料库搜索 tab（顶部
+/// 已有唯一渠道控件）、收藏页搜索态（[leading] 放返回键）与歌单搜索
+/// （[trailing] 常驻「打开歌单」）都复用这一变体，避免同页出现两套搜索框观感。
 class ChannelSearchBar extends StatelessWidget {
   const ChannelSearchBar({
     super.key,
@@ -36,6 +37,9 @@ class ChannelSearchBar extends StatelessWidget {
     this.enabled = true,
     this.showChannelChip = true,
     this.channelFocusNode,
+    this.leading,
+    this.trailing = const <Widget>[],
+    this.trailingWhenEmpty,
   });
 
   /// 渠道选择触发的稳定 Key（测试定位用）。
@@ -67,6 +71,17 @@ class ChannelSearchBar extends StatelessWidget {
   /// 渠道选择的焦点节点（宿主可在选择后主动失焦，避免关闭时抢回焦点）。
   final FocusNode? channelFocusNode;
 
+  /// 无 chip 变体左侧的前导动作（如收藏页搜索态返回键）；缺省显示搜索图标。
+  final Widget? leading;
+
+  /// 输入框右侧常驻的尾部动作（如歌单搜索的「打开歌单」）。
+  ///
+  /// 与清除键并存：有文本时清除键在前，尾部动作仍保留。
+  final List<Widget> trailing;
+
+  /// 输入为空时占据清除键位置的尾部动作（与 [trailing] 不同，有文本后让位）。
+  final Widget? trailingWhenEmpty;
+
   @override
   Widget build(BuildContext context) {
     // 无 chip 变体：仍是同一条胶囊，只是左侧不占渠道选择区。
@@ -90,16 +105,19 @@ class ChannelSearchBar extends StatelessWidget {
         onChanged: onChanged,
         onSubmitted: onSubmitted,
         onEscape: onEscape,
+        leading: leading,
+        trailing: trailing,
+        trailingWhenEmpty: trailingWhenEmpty,
       );
     }
 
     return _buildCapsule(context, showChip: true);
   }
 
-  /// 单层搜索胶囊：可选左侧渠道 chip + 裸输入 + 清除键。
+  /// 单层搜索胶囊：可选左侧渠道 chip / 前导动作 + 裸输入 + 清除键 + 尾部动作。
   ///
-  /// chip 与无 chip 两个变体共用同一份高度 / 焦点环 / 清除键实现，避免
-  /// 「资料库里的搜索框」和「Ctrl+F 的搜索框」各长一套。
+  /// 所有入口共用同一份高度 / 焦点环 / 清除键实现，避免收藏 / 歌单 / 资料库
+  /// 与「Ctrl+F 的搜索框」各长一套。
   Widget _buildCapsule(BuildContext context, {required bool showChip}) {
     final m3e = M3ETheme.of(context);
     final barTheme = m3e.searchBarTheme;
@@ -171,9 +189,13 @@ class ChannelSearchBar extends StatelessWidget {
                       if (!showChip)
                         SizedBox(
                           width: 48,
-                          child: Icon(
-                            Icons.search_rounded,
-                            color: chipScheme.onSurface,
+                          child: Center(
+                            child:
+                                leading ??
+                                Icon(
+                                  Icons.search_rounded,
+                                  color: chipScheme.onSurface,
+                                ),
                           ),
                         ),
                       Expanded(
@@ -211,8 +233,11 @@ class ChannelSearchBar extends StatelessWidget {
                             },
                           ),
                         )
-                      else
+                      else if (!hasText && trailingWhenEmpty != null)
+                        trailingWhenEmpty!
+                      else if (trailing.isEmpty)
                         const SizedBox(width: 4),
+                      ...trailing,
                     ],
                   );
                 },

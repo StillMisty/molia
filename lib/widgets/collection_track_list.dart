@@ -7,9 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import '../providers/collection_presenter.dart';
-import '../theme/m3e_context.dart';
 import '../theme/motion_policy.dart';
 import 'app_scrollbar.dart';
+import 'empty_state.dart';
 import 'responsive.dart';
 import 'row_actions.dart';
 import 'track_row.dart';
@@ -251,21 +251,24 @@ class CollectionTrackRow extends StatelessWidget {
   }
 }
 
-/// 搜索无结果空态：合集本身有内容，只是被搜索条件过滤掉（合集为空的
-/// 图标版空态见 `widgets/empty_state.dart`）。
+/// 搜索无结果空态：合集本身有内容，只是被搜索条件过滤掉。
+///
+/// 与合集为空共用共享 [EmptyState] 配方；调用方可给「清除搜索」等脱困动作。
 class CollectionSearchEmpty extends StatelessWidget {
-  const CollectionSearchEmpty({super.key, required this.message});
+  const CollectionSearchEmpty({super.key, required this.message, this.action});
 
   final String message;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Center(
-      child: Text(
-        message,
-        style: context.typeScale.bodyMedium.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: EmptyState(
+          icon: Icons.search_off_rounded,
+          message: message,
+          action: action,
         ),
       ),
     );

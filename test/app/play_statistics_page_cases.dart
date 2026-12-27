@@ -12,6 +12,7 @@ import 'package:molia/pages/play_statistics_page.dart';
 import 'package:molia/pages/statistics/play_statistics_page.dart'
     show playStatisticsPosterFileName;
 import 'package:molia/pages/statistics/statistics_summary.dart';
+import 'package:molia/widgets/app_metric_tile.dart';
 import 'package:molia/widgets/statistics/statistics_layout.dart';
 import 'package:molia/providers/app_providers.dart';
 import 'package:molia/providers/play_statistics_provider.dart';
@@ -273,6 +274,12 @@ void main() {
     expect(statisticsSummaryGridColumns(wide: true, contentWidth: 120), 4);
     expect(statisticsSummaryGridColumns(wide: false, contentWidth: 299.9), 1);
     expect(statisticsSummaryGridColumns(wide: false, contentWidth: 300), 2);
+    expect(statisticsSummaryGridColumnsForWidth(299.9), 1);
+    expect(statisticsSummaryGridColumnsForWidth(300), 2);
+    expect(statisticsSummaryGridColumnsForWidth(639.9), 2);
+    expect(statisticsSummaryGridColumnsForWidth(640), 4);
+    expect(statisticsRankingsUseTwoColumns(719.9), isFalse);
+    expect(statisticsRankingsUseTwoColumns(720), isTrue);
     expect(
       statisticsShareRowStacks(
         contentWidth: 299.9,
@@ -356,7 +363,6 @@ void main() {
                         l10n: AppLocalizations.of(context)!,
                         snapshot: snapshot,
                         now: DateTime(2026),
-                        wide: false,
                       ),
                     ),
                   ),
@@ -370,7 +376,7 @@ void main() {
     }
 
     await pumpSummary(width: 190);
-    final narrowBlocks = find.byType(StatisticsStatBlock);
+    final narrowBlocks = find.byType(AppMetricTile);
     expect(narrowBlocks, findsNWidgets(4));
     final ys = [
       for (var i = 0; i < 4; i++) tester.getTopLeft(narrowBlocks.at(i)).dy,
@@ -381,7 +387,7 @@ void main() {
     expect(tester.getSize(narrowBlocks.first).height, 84);
 
     await pumpSummary(width: 328);
-    final wideBlocks = find.byType(StatisticsStatBlock);
+    final wideBlocks = find.byType(AppMetricTile);
     expect(
       tester.getTopLeft(wideBlocks.at(0)).dy,
       tester.getTopLeft(wideBlocks.at(1)).dy,
@@ -399,7 +405,7 @@ void main() {
     await pumpSummary(width: 328, textScale: 2);
     expect(tester.takeException(), isNull);
     final scaledHeight = tester
-        .getSize(find.byType(StatisticsStatBlock).first)
+        .getSize(find.byType(AppMetricTile).first)
         .height;
     expect(scaledHeight, greaterThan(84));
   });

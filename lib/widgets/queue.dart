@@ -12,7 +12,11 @@ import '../providers/app_providers.dart';
 import '../providers/playback_provider.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
+import 'adaptive_layout.dart';
+import 'app_inline_notice.dart';
 import 'app_scrollbar.dart';
+import 'empty_state.dart';
+import 'now_playing_layout_metrics.dart';
 import 'responsive.dart';
 import 'row_actions.dart';
 import 'track_menu_tile.dart';
@@ -72,6 +76,7 @@ class QueueDisplay extends ConsumerWidget {
     required this.controller,
     this.topPadding = 0,
     this.includeCurrent = false,
+    this.compact = false,
   });
 
   /// 队列滚动控制器（滚动条与父页面「滑到顶下拉收起」共用）。
@@ -86,6 +91,9 @@ class QueueDisplay extends ConsumerWidget {
   /// 未来的内嵌面板需要把当前曲目也嵌进列表时传 true。
   final bool includeCurrent;
 
+  /// 小窗聚焦态展开出的紧凑内容：尺寸不矮也沿用 16dp 阅读边距。
+  final bool compact;
+
   /// 「正在播放」小节与队列列表之间的空气：比行距大，避免两段视觉上粘成一段。
   static const double _sectionSpacing = 16;
 
@@ -93,6 +101,10 @@ class QueueDisplay extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final cardList = M3ETheme.of(context).listTheme.cardList;
+    final double horizontalPadding = nowPlayingContentHorizontalPadding(
+      layout: AdaptiveLayoutScope.of(context),
+      compact: compact,
+    );
 
     // 队列视图一次取齐播放顺序 / 真实队列下标 / 当前下标 / 模式 / 是否有
     // 当前曲目：record 只在队列快照变化时失效（进度 tick / 无关通知不会重建
@@ -135,8 +147,13 @@ class QueueDisplay extends ConsumerWidget {
           // 「正在播放」小节（无当前曲目时整段不存在）。
           if (current != null)
             SliverPadding(
-              // 左右 16 与 tab 栏 / 其它内容同一内容边距（M3E 口径）。
-              padding: EdgeInsets.fromLTRB(16, topPadding, 16, 0),
+              // 与 tab 栏 / 标题 / 信息页同一阅读轴线（常规 24 / 紧凑 16）。
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                topPadding,
+                horizontalPadding,
+                0,
+              ),
               sliver: SliverToBoxAdapter(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -170,9 +187,9 @@ class QueueDisplay extends ConsumerWidget {
               // 有「正在播放」段时用小节间距分隔两段；否则沿用顶部留白
               // （播放页圆点过渡带 / tab 栏下的内容间距）。
               padding: EdgeInsets.fromLTRB(
-                16,
+                horizontalPadding,
                 current != null ? _sectionSpacing : topPadding,
-                16,
+                horizontalPadding,
                 0,
               ),
               sliver: SliverFixedExtentList.builder(
@@ -226,38 +243,44 @@ class QueueDisplay extends ConsumerWidget {
             // 由播放器承载，此时按「有没有当前曲目 + 模式」给出真实的尾态
             // 文案：最后一首 / 单曲循环 / 随机轮末都不是「队列为空」。
             SliverFillRemaining(
-              hasScrollBody: false,
+              // EmptyState 内部用 LayoutBuilder 做矮高度退化；带滚动体的
+              // fill 不查询子项固有高度，避免 SliverFillRemaining 的
+              // intrinsic 断言（空态仍由 EmptyState 自己居中 / 可滚动）。
+              hasScrollBody: true,
               child: Center(
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    _emptyQueueText(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: horizontalPadding,
+                    vertical: 16,
+                  ),
+                  child: EmptyState(
+                    key: const Key('queueEmptyState'),
+                    icon: Icons.queue_music_rounded,
+                    message: _emptyQueueText(
                       l10n: l10n,
                       hasTrack: queueState.hasTrack,
                       queueLength: queueState.queueLength,
                       mode: queueState.mode,
-                    ),
-                    textAlign: TextAlign.center,
-                    style: context.typeScale.bodyMedium.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),
               ),
             ),
           // 单曲循环时列表仍列着后面的歌，但自动播完会重播当前曲目；尾部
-          // 补一句口径，避免把「接下来」误读成会自动前进。
+          // 补一条安静的行内提示，避免把「接下来」误读成会自动前进。
           if (queueState.mode == PlayMode.singleRepeat &&
               currentQueue.isNotEmpty)
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                12,
+                horizontalPadding,
+                0,
+              ),
               sliver: SliverToBoxAdapter(
-                child: Text(
-                  l10n.queueSingleRepeatHint,
-                  textAlign: TextAlign.center,
-                  style: context.typeScale.bodySmall.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                child: AppInlineNotice(
+                  tone: AppInlineNoticeTone.muted,
+                  message: l10n.queueSingleRepeatHint,
                 ),
               ),
             ),

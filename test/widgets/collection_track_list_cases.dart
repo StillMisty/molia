@@ -140,6 +140,31 @@ void main() {
     );
   });
 
+  testWidgets('CollectionSearchEmpty 复用 EmptyState 并支持清除搜索动作', (tester) async {
+    var cleared = 0;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: themeData,
+        theme: theme,
+        home: Scaffold(
+          body: CollectionSearchEmpty(
+            message: '没有匹配的歌曲',
+            action: M3EButton.text(
+              key: const Key('collectionSearchEmptyClear'),
+              onPressed: () => cleared++,
+              child: const Text('清除搜索'),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.search_off_rounded), findsOneWidget);
+    expect(find.text('没有匹配的歌曲'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('collectionSearchEmptyClear')));
+    await tester.pump();
+    expect(cleared, 1);
+  });
+
   testWidgets('桌面平台只保留 M3E 一根滚动条', (tester) async {
     final scrollController = ScrollController();
     addTearDown(scrollController.dispose);

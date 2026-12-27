@@ -30,6 +30,7 @@ import '../../services/haptics.dart';
 import '../../services/save_as.dart';
 import '../../theme/motion_policy.dart';
 import '../../widgets/responsive.dart';
+import '../../widgets/app_state_view.dart';
 import '../../widgets/collection_handoff.dart';
 import '../../widgets/cross_fade_swap.dart';
 import '../../widgets/local_audio_import.dart' show importLocalAudioFilesFlow;
@@ -239,6 +240,13 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
     _searchFocus.unfocus();
     _searchController.clear();
     _vm.exitSearch();
+  }
+
+  /// 清除合集内搜索过滤，保留搜索态（空态主行动调用）。
+  void _clearSearchQuery() {
+    _searchController.clear();
+    _vm.onQueryChanged();
+    setState(() {});
   }
 
   /// 此刻 Esc 是否由本页接管（判定与壳层占用同源，见 favorites_escape）。
@@ -651,8 +659,8 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
                 child: CrossFadeSwap(
                   value: displaySurface,
                   child: switch (displaySurface) {
-                    FavoritesCollectionSurface.loading => const Center(
-                      child: M3ELoadingIndicator(),
+                    FavoritesCollectionSurface.loading => AppLoadingView(
+                      label: l10n.loading,
                     ),
                     FavoritesCollectionSurface.failed =>
                       buildFavoritesReadFailed(
@@ -693,6 +701,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
                         ),
                         actions: _actions,
                         isActive: () => mounted,
+                        onClearSearch: _clearSearchQuery,
                         onRowsReady: _applyLocateResult,
                       ),
                   },

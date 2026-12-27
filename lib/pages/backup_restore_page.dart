@@ -13,6 +13,7 @@ import '../services/notification_service.dart';
 import '../services/save_as.dart';
 import '../widgets/labels/save_as_label.dart';
 import '../widgets/lxmc_import.dart' show importLxmcFavoritesFlow;
+import '../widgets/app_inline_notice.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 
@@ -116,7 +117,11 @@ class BackupRestorePage extends ConsumerWidget {
         title: l10n.importDialogTitle,
         content: SizedBox(
           width: settingsDialogWidth(context),
-          child: Text(l10n.importDialogMessage),
+          child: AppInlineNotice(
+            tone: AppInlineNoticeTone.warning,
+            icon: Icons.warning_amber_rounded,
+            message: l10n.importDialogMessage,
+          ),
         ),
         actions: [
           M3EButton.text(

@@ -16,11 +16,10 @@ import '../l10n/app_localizations.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
 import '../services/haptics.dart';
-import '../services/notification_service.dart';
 import '../theme/m3e_context.dart';
 import '../widgets/ai_dj_shared.dart';
+import '../widgets/app_state_view.dart';
 import '../widgets/card_list_surface.dart';
-import '../widgets/empty_state.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 import '../widgets/track_artwork.dart';
@@ -142,14 +141,7 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
   }
 
   void _notify(String message) {
-    final NotificationService? notifications = ref.read(
-      notificationServiceProvider,
-    );
-    if (notifications == null) {
-      M3ESnackbar.show(context, message: message);
-    } else {
-      notifications.showSuccessSnackBar(message);
-    }
+    showAppMessage(context, ref, message, success: true);
   }
 
   @override
@@ -173,7 +165,7 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
           ? _empty(l10n)
           : ListView.separated(
               key: const Key('aiDjHistoryList'),
-              padding: const EdgeInsets.all(kSettingsPadding),
+              padding: settingsPagePadding(context),
               itemCount: entries.length,
               separatorBuilder: (context, index) => SizedBox(height: gap),
               itemBuilder: (context, index) => _entryCard(
@@ -188,15 +180,10 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
   }
 
   Widget _empty(AppLocalizations l10n) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: EmptyState(
-          icon: Icons.history_rounded,
-          message: l10n.aiDjHistoryEmpty,
-          hint: l10n.aiDjHistoryEmptyHint,
-        ),
-      ),
+    return AppStateView(
+      icon: Icons.history_rounded,
+      message: l10n.aiDjHistoryEmpty,
+      hint: l10n.aiDjHistoryEmptyHint,
     );
   }
 

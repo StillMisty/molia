@@ -12,8 +12,9 @@ import '../providers/discover_provider.dart';
 import '../providers/paged_list_controller.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
+import 'app_inline_notice.dart';
 import 'app_scrollbar.dart';
-import 'app_search_bar.dart';
+import 'channel_search_bar.dart';
 import 'cover_hero.dart';
 import 'discover_layout.dart';
 import 'empty_state.dart';
@@ -91,7 +92,7 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
   ///
   /// 真实 CJK 字体在 1.3× 下常比 token 行高多 2–4px（TextPainter 的字体
   /// 回退度量），因此内容侧预留 4px 安全余量；1.0× 下仍被 56 的最小值
-  /// 覆盖，默认视觉保持 72 + 8 间距不变。
+  /// 覆盖，默认视觉保持 72 卡片高，卡片间距统一走 [discoverGridGap]。
   double _playlistCardHeight(BuildContext context) {
     final m3e = M3ETheme.of(context);
     return scaledRowExtentOf(
@@ -426,23 +427,22 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
                                 padding: EdgeInsets.symmetric(
                                   horizontal: gutter,
                                 ),
-                                child: AppSearchBar(
+                                child: ChannelSearchBar(
                                   controller: _searchController,
                                   focusNode: _searchFocusNode,
                                   hintText: l10n.discoverPlaylistSearchHint,
-                                  // 搜索栏铺满内容栏，不再居中在默认 720 里。
-                                  constraints: discoverSearchBarConstraints(
-                                    context,
-                                  ),
-                                  // 空输入时右侧是「打开歌单」，输入后同一位置
-                                  // 换成清除键（AppSearchBar 保证互斥）。
-                                  trailingWhenEmpty: M3EIconButton(
-                                    key: const Key('discoverOpenPlaylist'),
-                                    variant: M3EIconButtonVariant.standard,
-                                    semanticLabel: l10n.discoverOpenPlaylist,
-                                    icon: const Icon(Icons.link_rounded),
-                                    onPressed: _openLinkDialog,
-                                  ),
+                                  showChannelChip: false,
+                                  // 「打开歌单」常驻尾部：有文本时清除键在前，
+                                  // 不会把打开入口永久挤出搜索条。
+                                  trailing: [
+                                    M3EIconButton(
+                                      key: const Key('discoverOpenPlaylist'),
+                                      variant: M3EIconButtonVariant.standard,
+                                      semanticLabel: l10n.discoverOpenPlaylist,
+                                      icon: const Icon(Icons.link_rounded),
+                                      onPressed: _openLinkDialog,
+                                    ),
+                                  ],
                                   onChanged: (value) {
                                     // 输入防抖：停止输入 300ms 后提交；
                                     // 清空（清除键或手动删空）立即回到全部。
@@ -660,11 +660,11 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
         padding: EdgeInsets.symmetric(horizontal: gutter),
         sliver: SliverFixedExtentList.builder(
           key: const Key('discoverPlaylistSkeletonList'),
-          // 与真实列表同一条表达式：卡片高 + 8dp 卡片间距。
-          itemExtent: _playlistCardHeight(context) + 8,
+          // 与真实列表同一条表达式：卡片高 + 网格列距（12dp）。
+          itemExtent: _playlistCardHeight(context) + discoverGridGap,
           itemCount: 8,
           itemBuilder: (context, index) => Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: discoverGridGap),
             child: Center(child: SkeletonRow(gap: 0, coverSize: 56)),
           ),
         ),
@@ -701,24 +701,14 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: gutter, vertical: 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l10n.discoverLoadFailed,
-                    style: context.typeScale.bodyMedium.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                M3EIconButton(
-                  key: const Key('discoverPlaylistsRetry'),
-                  variant: M3EIconButtonVariant.standard,
-                  icon: const Icon(Icons.refresh_rounded),
-                  semanticLabel: l10n.discoverRetry,
-                  onPressed: _reload,
-                ),
-              ],
+            child: AppInlineNotice(
+              tone: AppInlineNoticeTone.error,
+              message: l10n.discoverLoadFailed,
+              action: M3EButton.text(
+                key: const Key('discoverPlaylistsRetry'),
+                onPressed: _reload,
+                child: Text(l10n.discoverRetry),
+              ),
             ),
           ),
         ),
@@ -791,8 +781,9 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
         padding: EdgeInsets.symmetric(horizontal: gutter),
         sliver: SliverFixedExtentList.builder(
           key: const Key('discoverPlaylistList'),
-          // 卡片高度随系统文字缩放；+8 为卡片间距，与 SizedBox 同源。
-          itemExtent: _playlistCardHeight(context) + 8,
+          // 卡片高度随系统文字缩放；+discoverGridGap 为卡片间距，
+          // 与网格 / 热榜同一节奏。
+          itemExtent: _playlistCardHeight(context) + discoverGridGap,
           itemCount: items.length,
           itemBuilder: (context, index) =>
               _playlistCard(theme, l10n, items[index], channelKey),
@@ -817,7 +808,7 @@ class _DiscoverPlaylistsTabState extends ConsumerState<DiscoverPlaylistsTab>
   ) {
     final subtitle = _playlistSubtitle(l10n, playlist);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: discoverGridGap),
       child: SizedBox(
         height: _playlistCardHeight(context),
         child: M3ECard(

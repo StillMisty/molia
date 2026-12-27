@@ -9,6 +9,7 @@ import 'package:molia/pages/favorites/favorites_page.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/services/notification_service.dart';
+import 'package:molia/widgets/app_state_view.dart';
 import 'package:molia/widgets/row_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -154,6 +155,14 @@ void main() {
     expect(find.text('Favorites Track 0'), findsNothing);
     expect(find.text('Other Track 0'), findsNothing);
     expect(find.byType(M3ELoadingIndicator), findsOneWidget);
+    expect(find.byType(AppLoadingView), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppLoadingView),
+        matching: find.text(lookupAppLocalizations(const Locale('zh')).loading),
+      ),
+      findsOneWidget,
+    );
 
     repository.release();
     await tester.pumpAndSettle();

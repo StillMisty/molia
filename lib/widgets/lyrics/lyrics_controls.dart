@@ -1,4 +1,6 @@
-/// 歌词页的轻量控件：加载 / 空态、扩展行（翻译 / 罗马音）与快捷操作项。
+/// 歌词页的轻量控件：空态、扩展行（翻译 / 罗马音）与快捷操作项。
+///
+/// 取词中的同版式骨架拆在 `lyrics_loading_skeleton.dart`，避免控件文件膨胀。
 ///
 /// 这些组件只负责渲染与手势回调；跟随时机在 `lyrics_view_session.dart`，
 /// 滚动几何在 `lyrics_scroll.dart`，页面组合在 `lyrics_view.dart`。
@@ -11,37 +13,6 @@ import '../../l10n/app_localizations.dart';
 import '../../theme/m3e_context.dart';
 import '../../theme/motion_policy.dart';
 import 'lyrics_models.dart';
-
-/// 取词中的占位：小进度环 + 文案。
-class LyricsLoadingState extends StatelessWidget {
-  const LyricsLoadingState({super.key, required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(
-            width: 24,
-            height: 24,
-            child: M3EProgressIndicator.circular(size: 24, strokeWidth: 2.5),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: context.typeScale.titleSmall.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// 空态（取词失败 / 没找到词）：俏皮话提示，动作由 FAB menu 承担。
 class LyricsEmptyState extends StatelessWidget {

@@ -16,10 +16,10 @@ import '../l10n/app_localizations.dart';
 import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
 import '../services/haptics.dart';
-import '../services/notification_service.dart';
 import '../widgets/ai_dj_feedback_dialog.dart';
 import '../widgets/ai_dj_scope_sheet.dart';
 import '../widgets/ai_dj_shared.dart';
+import '../widgets/app_section_header.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 
@@ -117,14 +117,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
   }
 
   void _notify(String message) {
-    final NotificationService? notifications = ref.read(
-      notificationServiceProvider,
-    );
-    if (notifications == null) {
-      M3ESnackbar.show(context, message: message);
-    } else {
-      notifications.showSuccessSnackBar(message);
-    }
+    showAppMessage(context, ref, message, success: true);
   }
 
   @override
@@ -173,7 +166,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
           ],
         ),
         const SizedBox(height: kSettingsElementSpacing),
-        _sectionTitle(l10n.aiDjPrefsExplorationTitle),
+        _sectionHeader(l10n.aiDjPrefsExplorationTitle),
         _optionChips(
           groupLabel: l10n.aiDjPrefsExplorationTitle,
           options: kAiExplorationOptions,
@@ -183,7 +176,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
           onToggle: (value) =>
               _update(_preferences.copyWith(exploration: value)),
         ),
-        _sectionTitle(l10n.aiDjPrefsStylesGroup),
+        _sectionHeader(l10n.aiDjPrefsStylesGroup),
         _optionChips(
           groupLabel: l10n.aiDjPrefsStylesGroup,
           options: kAiStyleOptions,
@@ -195,7 +188,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
             ),
           ),
         ),
-        _sectionTitle(l10n.aiDjPrefsScenesGroup),
+        _sectionHeader(l10n.aiDjPrefsScenesGroup),
         _optionChips(
           groupLabel: l10n.aiDjPrefsScenesGroup,
           options: kAiSceneOptions,
@@ -207,7 +200,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
             ),
           ),
         ),
-        _sectionTitle(l10n.aiDjPrefsLanguagesGroup),
+        _sectionHeader(l10n.aiDjPrefsLanguagesGroup),
         _optionChips(
           groupLabel: l10n.aiDjPrefsLanguagesGroup,
           options: kAiLanguageOptions,
@@ -223,7 +216,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
             ),
           ),
         ),
-        _sectionTitle(l10n.aiDjPrefsEraGroup),
+        _sectionHeader(l10n.aiDjPrefsEraGroup),
         _optionChips(
           groupLabel: l10n.aiDjPrefsEraGroup,
           options: kAiEraOptions,
@@ -232,7 +225,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
           singleSelect: true,
           onToggle: (value) => _update(_preferences.copyWith(era: value)),
         ),
-        _sectionTitle(l10n.aiDjPrefsExtraGroup),
+        _sectionHeader(l10n.aiDjPrefsExtraGroup),
         M3ETextField(
           key: const Key('aiDjPrefExtraField'),
           controller: _extraController,
@@ -276,10 +269,11 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
         const SizedBox(height: kSettingsSectionSpacing),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: M3EButton.text(
+          child: settingsDestructiveAction(
+            context,
             key: const Key('aiDjPrefsResetButton'),
             onPressed: _reset,
-            child: Text(l10n.aiDjPrefsReset),
+            label: l10n.aiDjPrefsReset,
           ),
         ),
       ],
@@ -299,20 +293,12 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
     ];
   }
 
-  Widget _sectionTitle(String title) {
-    final m3e = M3ETheme.of(context);
+  Widget _sectionHeader(String title) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        4,
-        kSettingsSectionSpacing,
-        4,
-        kSettingsSmallSpacing,
-      ),
-      child: Text(
-        title,
-        style: m3e.typeScale.titleSmall.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
+      padding: const EdgeInsets.only(top: kSettingsSectionSpacing),
+      child: AppSectionHeader(
+        title: title,
+        role: AppSectionHeaderRole.settings,
       ),
     );
   }

@@ -15,6 +15,7 @@ import '../providers/app_providers.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'ai_dj_shared.dart';
+import 'settings/settings_tiles.dart';
 
 /// 打开「反馈与记忆」弹窗。
 ///
@@ -63,7 +64,7 @@ class _AiDjFeedbackDialog extends ConsumerWidget {
       key: const Key('aiDjFeedbackDialog'),
       title: l10n.aiDjFeedbackTitle,
       content: SizedBox(
-        width: 520,
+        width: settingsDialogWidth(context),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxHeight),
           child: hasAny
@@ -166,13 +167,14 @@ class _AiDjFeedbackDialog extends ConsumerWidget {
       ),
       actions: [
         if (hasAny)
-          M3EButton.text(
+          settingsDestructiveAction(
+            context,
             key: const Key('aiDjClearMemoryButton'),
             onPressed: () {
               HapticsService.lightImpact();
               unawaited(onClearMemory());
             },
-            child: Text(l10n.aiDjClearMemory),
+            label: l10n.aiDjClearMemory,
           ),
         M3EButton.text(
           key: const Key('aiDjFeedbackCloseButton'),

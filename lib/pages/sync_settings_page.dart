@@ -210,12 +210,12 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
         // 只能干等下一轮定时唤醒。省电 / 移动数据暂停时点了也不会跑，
         // 因此直接隐藏。
         if (_shouldOfferRecheck(state, view))
-          SettingsNavTile(
+          SettingsTileRow(
             key: const Key('settingsSyncPeersRecheck'),
             icon: Icons.refresh_rounded,
             title: l10n.syncRecheckConnections,
             subtitle: l10n.syncRecheckConnectionsHint,
-            onTap: () => unawaited(provider.commands.checkConnections()),
+            onPressed: () => unawaited(provider.commands.checkConnections()),
           ),
       ],
     );
@@ -305,12 +305,12 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
                               ? l10n.syncNearbyEmptyHint
                               : l10n.syncNearbySearchHint,
                         ),
-                        SettingsNavTile(
+                        SettingsTileRow(
                           key: const Key('settingsSyncNearbyRescan'),
                           icon: Icons.refresh_rounded,
                           title: l10n.syncNearbyRescan,
                           subtitle: l10n.syncNearbySearchHint,
-                          onTap: () => unawaited(_nearbyScan.rescan()),
+                          onPressed: () => unawaited(_nearbyScan.rescan()),
                         ),
                       ],
                     );

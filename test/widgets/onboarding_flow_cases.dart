@@ -223,6 +223,24 @@ void main() {
     }
   });
 
+  testWidgets('短横屏 / 窄宽四屏不溢出，内容受最大宽度约束', (tester) async {
+    for (final size in const [Size(800, 360), Size(222, 350)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(tester);
+      for (var i = 0; i < 4; i++) {
+        expect(tester.takeException(), isNull, reason: '$size 第 ${i + 1} 屏');
+        if (i < 3) {
+          await tester.tap(find.byKey(const Key('onboardingNext')));
+          await tester.pump();
+        }
+      }
+    }
+  });
+
   testWidgets('壳层首次启动 → 跳过 → 下次启动不再出现，且全程零网络', (tester) async {
     final previous = HttpOverrides.current;
     final network = _NoNetworkOverrides();

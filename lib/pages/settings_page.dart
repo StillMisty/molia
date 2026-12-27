@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
@@ -6,6 +7,7 @@ import '../providers/app_providers.dart';
 import '../services/window/tray_settings.dart';
 import '../providers/nav_provider.dart';
 import '../theme/m3e_context.dart';
+import '../widgets/app_section_header.dart';
 import '../widgets/responsive.dart';
 import '../widgets/adaptive_layout.dart';
 import '../widgets/settings/about_settings_section.dart';
@@ -18,6 +20,7 @@ import '../widgets/settings/network_settings_section.dart';
 import '../widgets/settings/playback_settings_section.dart';
 import '../widgets/settings/settings_section_availability.dart';
 import '../widgets/settings/settings_section_grid.dart';
+import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 import 'lyrics_display/desktop_lyrics_settings_page.dart';
 import 'lyrics_display/lyrics_content_settings_page.dart';
@@ -100,47 +103,65 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     // （expanded）给出，不看桌面平台标记。
     final twoColumn = AdaptiveLayoutScope.of(context).isExpanded;
 
-    return Container(
-      padding: ResponsivePadding.horizontal(
-        context,
+    return SingleChildScrollView(
+      // 挂弹层的滚动控制器：拖动列表到顶后继续下滑可收缩/关闭弹层。
+      controller: widget.scrollController,
+      // 设置页只作为底部弹层/对话框内容出现，状态栏 padding 由弹层承担，
+      // 这里再加会造成顶部大片空白；页边距与子页共用 modal 响应式档位。
+      padding: settingsPagePadding(context),
+      child: ResponsivePageContainer(
         pageType: ResponsivePageType.modal,
-      ),
-      width: double.infinity,
-      child: SingleChildScrollView(
-        // 挂弹层的滚动控制器：拖动列表到顶后继续下滑可收缩/关闭弹层。
-        controller: widget.scrollController,
-        // 设置页只作为底部弹层/对话框内容出现，状态栏 padding 由弹层承担，
-        // 这里再加会造成顶部大片空白。
-        padding: const EdgeInsets.symmetric(vertical: kSettingsPadding),
-        child: ResponsivePageContainer(
-          pageType: ResponsivePageType.modal,
-          maxWidth: twoColumn ? kSettingsSheetDesktopWidth : null,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SettingsSectionGrid(
-                twoColumn: twoColumn,
-                // 宽屏按内容量分列：外观 / 歌词 / 曲库 / 通用在左，播放 /
-                // 音源与在线服务 / 数据与同步 / 桌面 / 关于在右；九张卡按
-                // 「同一类事情」聚合，同类不跨卡。
-                startColumn: const {0, 2, 4, 6},
-                children: [
-                  const AppearanceSettingsSection(),
-                  PlaybackSettingsSection(availability: availability),
-                  _lyricsSection(context, l10n, availability: availability),
-                  NetworkSettingsSection(availability: availability),
-                  LibraryStorageSection(availability: availability),
-                  DataBackupSection(availability: availability),
-                  GeneralSettingsSection(availability: availability),
-                  if (isDesktopPlatform())
-                    DesktopSettingsSection(availability: availability),
-                  AboutSettingsSection(availability: availability),
-                ],
-              ),
-            ],
-          ),
+        maxWidth: twoColumn ? kSettingsSheetDesktopWidth : null,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _chromeHeader(context, l10n),
+            SettingsSectionGrid(
+              twoColumn: twoColumn,
+              // 宽屏按内容量分列：外观 / 歌词 / 曲库 / 通用在左，播放 /
+              // 音源与在线服务 / 数据与同步 / 桌面 / 关于在右；九张卡按
+              // 「同一类事情」聚合，同类不跨卡。
+              startColumn: const {0, 2, 4, 6},
+              children: [
+                const AppearanceSettingsSection(),
+                PlaybackSettingsSection(availability: availability),
+                _lyricsSection(context, l10n, availability: availability),
+                NetworkSettingsSection(availability: availability),
+                LibraryStorageSection(availability: availability),
+                DataBackupSection(availability: availability),
+                GeneralSettingsSection(availability: availability),
+                if (isDesktopPlatform())
+                  DesktopSettingsSection(availability: availability),
+                AboutSettingsSection(availability: availability),
+              ],
+            ),
+          ],
         ),
+      ),
+    );
+  }
+
+  /// 轻量首屏标题区：桌面弹窗补关闭入口；移动端底部弹层已有拖拽把手与
+  /// 预测返回，只显示标题，不叠第二层 AppBar。
+  Widget _chromeHeader(BuildContext context, AppLocalizations l10n) {
+    final canClose =
+        isDesktopPlatform() &&
+        Navigator.of(context, rootNavigator: true).canPop();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: kSettingsElementSpacing),
+      child: AppSectionHeader(
+        title: l10n.settingsTitle,
+        trailing: canClose
+            ? M3EIconButton(
+                key: const Key('settingsCloseButton'),
+                variant: M3EIconButtonVariant.standard,
+                icon: const Icon(Icons.close_rounded),
+                semanticLabel: l10n.close,
+                onPressed: () =>
+                    Navigator.of(context, rootNavigator: true).maybePop(),
+              )
+            : null,
       ),
     );
   }

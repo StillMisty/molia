@@ -195,14 +195,7 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
 
   void _notifyCleared() {
     final l10n = AppLocalizations.of(context)!;
-    final NotificationService? notifications = ref.read(
-      notificationServiceProvider,
-    );
-    if (notifications != null) {
-      notifications.showSuccessSnackBar(l10n.cacheCleared);
-    } else {
-      M3ESnackbar.show(context, message: l10n.cacheCleared);
-    }
+    showAppMessage(context, ref, l10n.cacheCleared, success: true);
   }
 
   @override
@@ -222,7 +215,9 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
           const SizedBox(height: kSettingsSectionSpacing),
         ],
         if (cacheAvailable) ...[
-          _cacheSection(l10n),
+          _cachePolicySection(l10n),
+          const SizedBox(height: kSettingsSectionSpacing),
+          _cacheUsageSection(l10n),
           const SizedBox(height: 24),
           // 唯一整行主操作：全清仍走确认弹层。
           SizedBox(
@@ -266,9 +261,10 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
           value: _saveLocationLabel(l10n, settings),
           onTap: _supportsCustomSaveDir
               ? () => unawaited(_pickDirectory(context))
-              : () => M3ESnackbar.show(
+              : () => showAppMessage(
                   context,
-                  message: _fixedLocationHint(l10n, settings),
+                  ref,
+                  _fixedLocationHint(l10n, settings),
                 ),
         ),
         // 公共目录发布只在 Android 有语义（其余平台的下载根目录本身
@@ -332,7 +328,8 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
     );
   }
 
-  Widget _cacheSection(AppLocalizations l10n) {
+  /// 缓存策略卡：开关与容量 / 保留策略（可调项与只读用量分开成两张卡）。
+  Widget _cachePolicySection(AppLocalizations l10n) {
     return SettingsSectionCard(
       title: l10n.settingsCacheTitle,
       children: [
@@ -438,7 +435,15 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
             },
           ),
         ),
-        // 用量行 + 行尾清理按钮：破坏性动作不占整行，也不夹在普通行中间。
+      ],
+    );
+  }
+
+  /// 缓存用量卡：各分区占用 + 行尾清理按钮（破坏性动作不占整行）。
+  Widget _cacheUsageSection(AppLocalizations l10n) {
+    return SettingsSectionCard(
+      title: l10n.cacheUsageTitle,
+      children: [
         for (final partition in CachePartition.values)
           SettingsInfoTile(
             key: Key('cacheClear${_partitionSuffix(partition)}Item'),

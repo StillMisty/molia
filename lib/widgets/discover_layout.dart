@@ -151,13 +151,3 @@ double discoverLeaderboardTileExtentOf(BuildContext context) {
     padding: 16,
   );
 }
-
-/// 搜索栏约束：取消 M3E 默认 720 上限，让搜索栏铺满可用内容宽。
-BoxConstraints discoverSearchBarConstraints(BuildContext context) {
-  final barTheme = M3ETheme.of(context).searchBarTheme;
-  return BoxConstraints(
-    minWidth: 0,
-    maxWidth: double.infinity,
-    minHeight: barTheme.minHeight,
-  );
-}

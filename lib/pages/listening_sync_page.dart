@@ -61,7 +61,7 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
   ) {
     return [
       SettingsSectionCard(
-        title: l10n.listeningSyncTitle,
+        // 页面标题已说明本页主题，卡内不再重复一层标题。
         footer: SettingsSectionHint(text: l10n.listeningSyncIntro),
         children: [
           SettingsSwitchTile(
@@ -169,6 +169,17 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
         state.activeFor(target) || status == ScrobbleTargetStatus.connected;
     final queued = state.queuedFor(target);
     final statusText = _statusText(l10n, state, target, status, queued);
+    final tone = connected
+        ? (status == ScrobbleTargetStatus.error
+              ? SettingsInfoTone.error
+              : SettingsInfoTone.success)
+        : switch (status) {
+            ScrobbleTargetStatus.error => SettingsInfoTone.error,
+            ScrobbleTargetStatus.needsConsent ||
+            ScrobbleTargetStatus.needsAuthorization ||
+            ScrobbleTargetStatus.retrying => SettingsInfoTone.warning,
+            _ => SettingsInfoTone.muted,
+          };
     return SettingsSectionCard(
       // 卡片标题与行标题去重：卡片内首行已以服务名作标题。
       footer: Align(
@@ -183,12 +194,16 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
           icon: icon,
           title: title,
           subtitle: statusText,
+          tone: tone,
           trailing: connected
-              ? M3EButton.text(
-                  onPressed: _busy
-                      ? null
-                      : () => _disconnect(context, l10n, service, target),
-                  child: Text(l10n.listeningSyncDisconnect),
+              ? settingsDestructiveAction(
+                  context,
+                  key: Key('listeningSyncDisconnect_${target.name}'),
+                  onPressed: () {
+                    if (_busy) return;
+                    _disconnect(context, l10n, service, target);
+                  },
+                  label: l10n.listeningSyncDisconnect,
                 )
               : M3EButton.filled(
                   onPressed: _busy ? null : () => onConnect(service),
@@ -232,18 +247,38 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
     setState(() => _busy = false);
     switch (result) {
       case ScrobbleConnectResult.connected:
-        M3ESnackbar.show(context, message: l10n.listeningSyncConnected);
+        showAppMessage(
+          context,
+          ref,
+          l10n.listeningSyncConnected,
+          success: true,
+        );
       case ScrobbleConnectResult.invalidCredential:
-        M3ESnackbar.show(context, message: l10n.listeningSyncTokenInvalid);
+        showAppMessage(
+          context,
+          ref,
+          l10n.listeningSyncTokenInvalid,
+          error: true,
+        );
       case ScrobbleConnectResult.unreachable:
-        M3ESnackbar.show(context, message: l10n.listeningSyncTokenUnreachable);
+        showAppMessage(
+          context,
+          ref,
+          l10n.listeningSyncTokenUnreachable,
+          error: true,
+        );
     }
   }
 
   Future<void> _connectLastFm(ScrobbleService service) async {
     final l10n = AppLocalizations.of(context)!;
     if (!service.lastFmConfigured) {
-      M3ESnackbar.show(context, message: l10n.listeningSyncLastFmNotConfigured);
+      showAppMessage(
+        context,
+        ref,
+        l10n.listeningSyncLastFmNotConfigured,
+        error: true,
+      );
       return;
     }
     if (!await _ensureConsent(service, ScrobbleTarget.lastFm)) return;
@@ -253,7 +288,7 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (stage != LastFmAuthStage.awaitingUser) {
-      M3ESnackbar.show(context, message: l10n.listeningSyncLastFmFailed);
+      showAppMessage(context, ref, l10n.listeningSyncLastFmFailed, error: true);
       return;
     }
     if (!await _confirmLastFm()) return;
@@ -262,11 +297,14 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
     final completed = await service.completeLastFmAuthorization();
     if (!mounted) return;
     setState(() => _busy = false);
-    M3ESnackbar.show(
+    showAppMessage(
       context,
-      message: completed == LastFmAuthStage.connected
+      ref,
+      completed == LastFmAuthStage.connected
           ? l10n.listeningSyncConnected
           : l10n.listeningSyncLastFmFailed,
+      success: completed == LastFmAuthStage.connected,
+      error: completed != LastFmAuthStage.connected,
     );
   }
 

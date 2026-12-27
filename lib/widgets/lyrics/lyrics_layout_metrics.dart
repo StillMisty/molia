@@ -1,7 +1,7 @@
 /// 歌词页版式度量：字号 / 行内边距 / 列表留白 / 渐隐 / 快捷操作 / 锚点。
 ///
 /// 列表、单行与滚动驱动共用同一份对象，避免各写一套常量后在高窗口、短横屏
-/// 与紧凑矮窗口之间漂移。高窗口默认值保持现状（22/24sp、水平 40/16、
+/// 与紧凑矮窗口之间漂移。高窗口默认值保持现状（22/24sp、水平 40/24、
 /// 当前行 12 / 普通 8、列表顶 80 / 底 40、渐隐 40）。
 library;
 
@@ -60,7 +60,7 @@ class LyricsLayoutMetrics {
   /// `TextStyle.height` 倍数（字阶行高 / 字号）。
   double get height => lineHeight / fontSize;
 
-  /// 歌词行左右内边距：窄版式 40，宽版式 / 紧凑 16。
+  /// 歌词行左右内边距：窄版式 40，宽版式 24，紧凑 / 短横屏 16。
   final double horizontalPadding;
 
   /// 当前行上下内边距。
@@ -146,7 +146,7 @@ class LyricsLayoutMetrics {
     return LyricsLayoutMetrics(
       fontSize: wideLayout ? 24 : 22,
       lineHeight: wideLayout ? 32 : 28,
-      horizontalPadding: wideLayout ? 16 : 40,
+      horizontalPadding: wideLayout ? 24 : 40,
       currentVerticalPadding: 12,
       normalVerticalPadding: 8,
       listTopPadding: 80,

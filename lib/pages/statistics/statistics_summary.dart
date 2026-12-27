@@ -3,12 +3,15 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/play_statistics.dart';
 import '../../l10n/app_localizations.dart';
+import '../../theme/app_spacing.dart';
 import '../../theme/m3e_context.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/app_metric_tile.dart';
+import '../../widgets/app_section_header.dart';
 import '../../widgets/labels/listened_duration.dart';
 import '../../widgets/statistics/statistics_layout.dart';
 import '../../widgets/statistics/statistics_share_bar.dart';
@@ -22,7 +25,6 @@ class StatisticsSummaryBlocks extends StatelessWidget {
     required this.l10n,
     required this.snapshot,
     required this.now,
-    required this.wide,
   });
 
   final AppLocalizations l10n;
@@ -30,7 +32,6 @@ class StatisticsSummaryBlocks extends StatelessWidget {
 
   /// 统计窗口的当前时刻：紧凑日期按它判断是否跨年，不另读墙钟。
   final DateTime now;
-  final bool wide;
 
   @override
   Widget build(BuildContext context) {
@@ -42,25 +43,25 @@ class StatisticsSummaryBlocks extends StatelessWidget {
     // 常规卡片 + 语义图标：不规则形状只留在热力图格子/空态/徽标等
     // 真正需要表现力的地方，汇总统计保持克制。
     final blocks = <Widget>[
-      StatisticsStatBlock(
+      AppMetricTile(
         icon: Icons.headphones_rounded,
         iconColor: scheme.primary,
         value: '${summary.qualifiedPlayCount}',
         label: l10n.statsPlays,
       ),
-      StatisticsStatBlock(
+      AppMetricTile(
         icon: Icons.schedule_rounded,
         iconColor: scheme.secondary,
         value: formatListenedDuration(l10n, summary.totalListenedMs),
         label: l10n.statsListened,
       ),
-      StatisticsStatBlock(
+      AppMetricTile(
         icon: Icons.library_music_rounded,
         iconColor: scheme.tertiary,
         value: '${summary.uniqueTrackCount}',
         label: l10n.statsTracks,
       ),
-      StatisticsStatBlock(
+      AppMetricTile(
         icon: Icons.calendar_month_rounded,
         iconColor: scheme.onSurfaceVariant,
         value: firstPlayedAt == null
@@ -75,16 +76,14 @@ class StatisticsSummaryBlocks extends StatelessWidget {
         final contentWidth = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : double.infinity;
-        final columns = statisticsSummaryGridColumns(
-          wide: wide,
-          contentWidth: contentWidth,
-        );
+        final columns = statisticsSummaryGridColumnsForWidth(contentWidth);
         if (columns == 4) return _row(blocks);
         if (columns == 1) {
           return Column(
             children: [
               for (final block in blocks) ...[
-                if (block != blocks.first) const SizedBox(height: 12),
+                if (block != blocks.first)
+                  const SizedBox(height: AppSpacing.md),
                 block,
               ],
             ],
@@ -93,7 +92,7 @@ class StatisticsSummaryBlocks extends StatelessWidget {
         return Column(
           children: [
             _row(blocks.sublist(0, 2)),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             _row(blocks.sublist(2, 4)),
           ],
         );
@@ -107,7 +106,7 @@ class StatisticsSummaryBlocks extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final block in blocks) ...[
-            if (block != blocks.first) const SizedBox(width: 12),
+            if (block != blocks.first) const SizedBox(width: AppSpacing.md),
             Expanded(child: block),
           ],
         ],
@@ -123,13 +122,11 @@ class StatisticsMetricsSection extends StatelessWidget {
     required this.l10n,
     required this.snapshot,
     required this.sourceName,
-    required this.wide,
   });
 
   final AppLocalizations l10n;
   final ListeningStatisticsSnapshot? snapshot;
   final String Function(String sourceKey) sourceName;
-  final bool wide;
 
   @override
   Widget build(BuildContext context) {
@@ -144,87 +141,31 @@ class StatisticsMetricsSection extends StatelessWidget {
       StatisticsRateCard(title: l10n.statsSkipRate, value: summary.skipRate),
       _SourcesCard(l10n: l10n, sources: data.sources, sourceName: sourceName),
     ];
-    if (wide) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final card in cards) ...[
-            if (card != cards.first) const SizedBox(width: 12),
-            Expanded(child: card),
-          ],
-        ],
-      );
-    }
-    return Column(
-      children: [
-        for (final card in cards) ...[
-          if (card != cards.first) const SizedBox(height: 12),
-          card,
-        ],
-      ],
-    );
-  }
-}
-
-/// 汇总数字卡：常规 M3E 卡片 + 语义图标点缀。
-class StatisticsStatBlock extends StatelessWidget {
-  const StatisticsStatBlock({
-    super.key,
-    required this.icon,
-    required this.iconColor,
-    required this.value,
-    required this.label,
-  });
-
-  final IconData icon;
-  final Color iconColor;
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final type = context.typeScale;
-    final scheme = Theme.of(context).colorScheme;
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        minHeight: statisticsMetricTileMinHeight(context),
-      ),
-      child: M3ECard(
-        variant: M3ECardVariant.filled,
-        color: scheme.surfaceContainerHigh,
-        padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
-        child: Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final contentWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : double.infinity;
+        if (contentWidth >= kStatisticsMetricsWideMinContentWidth) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final card in cards) ...[
+                if (card != cards.first) const SizedBox(width: AppSpacing.md),
+                Expanded(child: card),
+              ],
+            ],
+          );
+        }
+        return Column(
           children: [
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.emphasizedTypeScale.titleLarge.copyWith(
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: type.labelSmall.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Icon(icon, size: 22, color: iconColor),
+            for (final card in cards) ...[
+              if (card != cards.first) const SizedBox(height: AppSpacing.md),
+              card,
+            ],
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -243,20 +184,23 @@ class StatisticsRateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return M3ECard(
-      variant: M3ECardVariant.filled,
-      color: scheme.surfaceContainerHigh,
-      padding: const EdgeInsets.all(16),
+    return AppCard(
+      role: AppCardRole.quiet,
+      padding: AppCardPadding.standard,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: context.typeScale.titleSmall),
-          const SizedBox(height: 8),
+          AppSectionHeader(
+            title: title,
+            role: AppSectionHeaderRole.settings,
+            padding: EdgeInsets.zero,
+          ),
+          const SizedBox(height: AppSpacing.sm),
           Text(
             '${(value * 100).round()}%',
             style: context.typeScale.headlineSmall,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.md),
           StatisticsShareBar(
             share: value.clamp(0, 1),
             background: scheme.surfaceContainerHighest,
@@ -281,22 +225,24 @@ class _SourcesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final maxListened = sources.fold<int>(
       0,
       (max, entry) => math.max(max, entry.listenedMs),
     );
-    return M3ECard(
-      variant: M3ECardVariant.filled,
-      color: scheme.surfaceContainerHigh,
-      padding: const EdgeInsets.all(16),
+    return AppCard(
+      role: AppCardRole.quiet,
+      padding: AppCardPadding.standard,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l10n.statsSources, style: context.typeScale.titleSmall),
-          const SizedBox(height: 12),
+          AppSectionHeader(
+            title: l10n.statsSources,
+            role: AppSectionHeaderRole.settings,
+            padding: EdgeInsets.zero,
+          ),
+          const SizedBox(height: AppSpacing.sm),
           for (var i = 0; i < sources.length; i++) ...[
-            if (i > 0) const SizedBox(height: 10),
+            if (i > 0) const SizedBox(height: AppSpacing.sm),
             StatisticsShareRow(
               label: sourceName(sources[i].sourceKey),
               share: maxListened <= 0 ? 0 : sources[i].listenedMs / maxListened,

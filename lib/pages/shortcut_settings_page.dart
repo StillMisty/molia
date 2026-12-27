@@ -345,7 +345,7 @@ class _ResetScopeTile extends StatelessWidget {
       semanticLabel: l10n.shortcutsResetAll,
       onPressed: enabled ? onPressed : null,
       child: Opacity(
-        opacity: enabled ? 1.0 : 0.45,
+        opacity: enabled ? 1.0 : kSettingsDisabledOpacity,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             minHeight: item.minHeight - kSettingsRowPadding.vertical,

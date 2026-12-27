@@ -17,6 +17,7 @@ import '../providers/app_providers.dart';
 import '../services/haptics.dart';
 import '../theme/m3e_context.dart';
 import 'ai_dj_shared.dart';
+import 'settings/settings_tiles.dart';
 
 /// 打开「发送给 AI 的内容」弹窗。
 Future<void> showAiDjPromptDialog(BuildContext context) {
@@ -75,7 +76,7 @@ class _AiDjPromptDialogState extends ConsumerState<_AiDjPromptDialog> {
       title: l10n.aiDjTransparencyTitle,
       subhead: summary,
       content: SizedBox(
-        width: 520,
+        width: settingsDialogWidth(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -218,6 +219,6 @@ class _AiDjPromptDialogState extends ConsumerState<_AiDjPromptDialog> {
     HapticsService.lightImpact();
     await Clipboard.setData(ClipboardData(text: content));
     if (!mounted) return;
-    M3ESnackbar.show(context, message: l10n.aiDjPromptCopied);
+    showAppMessage(context, ref, l10n.aiDjPromptCopied, success: true);
   }
 }

@@ -15,6 +15,15 @@ const double kStatisticsSummaryMinGridContentWidth = 300;
 /// 指标卡 / 来源分布 / 平台分布单行布局的最小内容宽。
 const double kStatisticsShareRowMinContentWidth = 300;
 
+/// 汇总数字四列的最小内容宽（内容宽 880 弹层 / 平板时仍留出舒适列宽）。
+const double kStatisticsSummaryFourColumnMinContentWidth = 640;
+
+/// 三张指标卡并排的最小内容宽；不足时改为纵向堆叠。
+const double kStatisticsMetricsWideMinContentWidth = 600;
+
+/// Top 曲目 / Top 歌手并排两栏的最小内容宽。
+const double kStatisticsTwoColumnMinContentWidth = 720;
+
 /// 数字卡默认外高与内边距（1× 字号下的视觉基准；大字号按文本行高上推）。
 const double kStatisticsMetricTileMinHeight = 84;
 const double kStatisticsMetricTileVerticalPadding = 24;
@@ -28,6 +37,16 @@ int statisticsSummaryGridColumns({
   if (wide) return 4;
   return contentWidth < kStatisticsSummaryMinGridContentWidth ? 1 : 2;
 }
+
+/// 汇总数字宫格列数（只看局部内容宽，不看整屏 / 平台标记）。
+int statisticsSummaryGridColumnsForWidth(double contentWidth) {
+  if (contentWidth >= kStatisticsSummaryFourColumnMinContentWidth) return 4;
+  return contentWidth < kStatisticsSummaryMinGridContentWidth ? 1 : 2;
+}
+
+/// Top 曲目 / Top 歌手并排两栏判定（只看局部内容宽）。
+bool statisticsRankingsUseTwoColumns(double contentWidth) =>
+    contentWidth >= kStatisticsTwoColumnMinContentWidth;
 
 /// 来源 / 平台分布行是否需要换成两行式布局。
 ///

@@ -319,7 +319,6 @@ void main() {
                       AnnualReportNumbers(
                         l10n: AppLocalizations.of(context)!,
                         report: report,
-                        wide: false,
                       ),
                       const SizedBox(height: 24),
                       AnnualReportPlatforms(

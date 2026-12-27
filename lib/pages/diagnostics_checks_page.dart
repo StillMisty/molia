@@ -9,10 +9,10 @@ import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/diagnostics/diagnostics_view_models.dart';
 import '../providers/diagnostics_provider.dart';
+import '../widgets/app_state_view.dart';
 import '../widgets/card_list_surface.dart';
 import '../widgets/diagnostics/diagnostics_attention_detail.dart';
 import '../widgets/diagnostics/diagnostics_labels.dart';
-import '../widgets/empty_state.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 import 'diagnostics_routes.dart';
@@ -33,24 +33,13 @@ class DiagnosticsChecksPage extends ConsumerWidget {
         return SettingsSubPage.body(
           title: l10n.diagnosticsAllChecksTitle,
           body: groups.isEmpty
-              ? SettingsSubPageList(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 32),
-                      child: EmptyState(
-                        icon: checks.running
-                            ? Icons.hourglass_top_rounded
-                            : Icons.fact_check_rounded,
-                        message: checks.running
-                            ? l10n.diagnosticsSummaryRunning
-                            : l10n.diagnosticsCheckResultsEmpty,
-                        hint: checks.running
-                            ? l10n.diagnosticsCheckingHint
-                            : l10n.diagnosticsCheckResultsEmptyHint,
-                      ),
-                    ),
-                  ],
-                )
+              ? (checks.running
+                    ? AppLoadingView(label: l10n.diagnosticsSummaryRunning)
+                    : AppStateView(
+                        icon: Icons.fact_check_rounded,
+                        message: l10n.diagnosticsCheckResultsEmpty,
+                        hint: l10n.diagnosticsCheckResultsEmptyHint,
+                      ))
               : SettingsSubPageList(
                   children: [
                     for (final (index, group) in groups.indexed) ...[

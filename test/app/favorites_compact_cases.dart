@@ -8,7 +8,7 @@ import 'package:molia/pages/favorites/favorites_page.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/services/notification_service.dart';
-import 'package:molia/widgets/app_search_bar.dart';
+import 'package:molia/widgets/channel_search_bar.dart';
 import 'package:molia/widgets/track_row.dart';
 import 'package:molia/widgets/track_table_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -226,7 +226,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('favoritesSearchButton')));
     await tester.pumpAndSettle();
-    expect(find.byType(AppSearchBar), findsOneWidget);
+    expect(find.byType(ChannelSearchBar), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -4,8 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/diagnostics_provider.dart';
 import '../../theme/app_semantic_colors.dart';
-import '../card_list_surface.dart';
-import '../settings/settings_tiles.dart';
+import '../app_card.dart';
+import '../app_section_header.dart';
 import 'diagnostics_labels.dart';
 
 /// 状态摘要：一句结论 + 最近检查 / 上次异常退出 + 唯一主按钮。
@@ -32,13 +32,16 @@ class DiagnosticsSummaryCard extends StatelessWidget {
         return ValueListenableBuilder<DiagnosticsSummary>(
           valueListenable: provider.summary,
           builder: (context, summary, _) {
-            return SettingsSectionCard(
-              title: l10n.diagnosticsSummarySection,
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                CardListSurface(
-                  position: SettingsRowPosition.of(context),
-                  padding: const EdgeInsets.all(kSettingsElementSpacing),
-                  onPressed: null,
+                AppSectionHeader(
+                  title: l10n.diagnosticsSummarySection,
+                  role: AppSectionHeaderRole.settings,
+                ),
+                AppCard(
+                  role: AppCardRole.primary,
+                  padding: AppCardPadding.standard,
                   child: _content(context, l10n, summary, checks),
                 ),
               ],

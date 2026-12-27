@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/annual_report_entry.dart';
 import '../../l10n/app_localizations.dart';
+import '../../theme/app_spacing.dart';
 import '../../theme/m3e_context.dart';
+import '../app_card.dart';
 
 class AnnualReportEntryCard extends StatelessWidget {
   const AnnualReportEntryCard({
@@ -28,14 +30,16 @@ class AnnualReportEntryCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final prominent = entry.prominent;
     final foreground = prominent ? scheme.onPrimaryContainer : scheme.onSurface;
-    final background = prominent
-        ? scheme.primaryContainer
-        : scheme.surfaceContainerHigh;
-    return M3ECard(
+    return AppCard(
       key: cardKey,
-      variant: M3ECardVariant.filled,
-      color: background,
-      padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+      role: prominent ? AppCardRole.accent : AppCardRole.primary,
+      padding: AppCardPadding.standard,
+      paddingOverride: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        14,
+        AppSpacing.md,
+        14,
+      ),
       onPressed: onTap,
       child: Row(
         children: [
@@ -44,7 +48,7 @@ class AnnualReportEntryCard extends StatelessWidget {
             size: 24,
             color: prominent ? scheme.primary : scheme.onSurfaceVariant,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

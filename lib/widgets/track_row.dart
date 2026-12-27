@@ -56,6 +56,7 @@ class TrackRowModel {
     this.coverKey,
     this.placeholderIcon,
     this.selected = false,
+    this.highlighted = false,
   });
 
   final String title;
@@ -105,6 +106,10 @@ class TrackRowModel {
   final IconData? placeholderIcon;
 
   final bool selected;
+
+  /// 键盘 / 鼠标悬停式的高亮游标（搜索遮罩的键盘预览行）：只高亮行表面，
+  /// 不进入多选视觉（不翻勾选、不改标题色、不隐藏当前播放音柱）。
+  final bool highlighted;
 
   /// 表格歌手列：全部歌手名以「、」连接；没有候选名时回退 [artist]。
   String get tableArtist =>
@@ -263,6 +268,7 @@ class TrackRow extends ConsumerWidget {
         ? TrackRowSurface.denseHorizontalPadding
         : itemTheme.horizontalPadding;
     final bool selected = model.selected;
+    final bool highlighted = model.highlighted;
     final TrackId? trackId = model.trackId;
     // 当前曲目订阅只有这一份实现：行自己的 build 里逐行 select，只重建本行。
     final CurrentTrackState current = trackId == null
@@ -300,7 +306,7 @@ class TrackRow extends ConsumerWidget {
 
     Widget row = CardListSurface(
       position: position,
-      selected: selected,
+      selected: selected || highlighted,
       onPressed: onTap,
       onLongPress: onLongPress,
       semanticLabel: semanticLabel,

@@ -9,6 +9,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import '../widgets/adaptive_layout.dart';
 import '../widgets/lyrics.dart';
 import '../widgets/lyrics_demand_reporter.dart';
 import '../widgets/now_playing_layout_metrics.dart';
@@ -52,13 +53,16 @@ class NowPlayingDesktopLayout extends StatelessWidget {
   /// （与移动版式 PageView 同一语义，由页面 State 提供）。
   final Widget Function(Widget child) wrapLyrics;
 
-  /// 桌面版式右栏内容与 tab 栏之间的间距（M3E：tab 栏与内容同为 16 口径，
-  /// 内容左右边距由各内容组件自持）。
+  /// 桌面版式右栏内容与 tab 栏之间的纵向间距（左右边距由 tab 栏与各内容
+  /// 组件共用播放页阅读轴线：常规 24 / 短横屏 16）。
   static const double contentTopPadding = 16;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final double horizontalPadding = nowPlayingContentHorizontalPadding(
+      layout: AdaptiveLayoutScope.of(context),
+    );
     return Scaffold(
       key: const Key('desktopNowPlayingLayout'),
       // 播放器列宽随可用宽连续变化：在本层按约束算。不要读
@@ -88,9 +92,11 @@ class NowPlayingDesktopLayout extends StatelessWidget {
                   children: [
                     Padding(
                       // 次 tab（图标 + 文案一行）：行高由 M3ETabTheme.height（48）
-                      // 决定，纵向不再叠加自拟内边距；左右 16 与下方内容同一
-                      // 内容边距（M3E 口径）。
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      // 决定，纵向不再叠加自拟内边距；左右与下方队列 / 歌词 /
+                      // 信息同一阅读轴线（常规 24 / 短横屏 16）。
+                      padding: EdgeInsets.symmetric(
+                        horizontal: horizontalPadding,
+                      ),
                       child: M3ETabs(
                         // 次 tab：图标在文案左侧、同一行排布（桌面右栏是内容区里
                         // 的分组切换，不是顶层导航）。
@@ -123,7 +129,7 @@ class NowPlayingDesktopLayout extends StatelessWidget {
                             // （includeCurrent 保持 false，不重复展示）。
                             child: QueueDisplay(
                               controller: queueController,
-                              // tab 栏与内容之间留 16（M3E 口径）。
+                              // tab 栏与内容之间留 16。
                               topPadding: contentTopPadding,
                             ),
                           ),
@@ -143,7 +149,7 @@ class NowPlayingDesktopLayout extends StatelessWidget {
                           ),
                           RepaintBoundary(
                             // 分页左右没有圆点过渡带，顶部留白按 tab 栏下的内容间距；
-                            // 内容左右边距由内容自带（16，与 tab 栏对齐）。
+                            // 内容左右边距由内容自带并与 tab 栏同一阅读轴线。
                             // 信息页展示歌词来源：可见时登记歌词需求。
                             child: LyricsDemandReporter(
                               child: TrackInfoView(

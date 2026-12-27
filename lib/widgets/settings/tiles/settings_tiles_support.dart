@@ -6,13 +6,18 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app_section_header.dart';
+import '../../../theme/app_spacing.dart';
 import '../../responsive.dart';
 import '../../card_list_surface.dart';
 import '../../m3e_page_route.dart';
+import '../../../providers/app_providers.dart';
 import '../../../services/haptics.dart';
+import '../../../services/notification_service.dart';
 import '../../../theme/app_semantic_colors.dart';
 import '../../../theme/motion_policy.dart';
 
@@ -28,6 +33,12 @@ const double kSettingsPadding = 16.0;
 const double kSettingsSectionSpacing = 24.0;
 const double kSettingsElementSpacing = 16.0;
 const double kSettingsSmallSpacing = 8.0;
+
+/// 设置滚动正文底部统一留白（给底部系统手势与卡片投影留空间）。
+const double kSettingsScrollBottomPadding = AppSpacing.xxl;
+
+/// 设置行禁用态统一透明度；不在各 tile 里重复魔法值。
+const double kSettingsDisabledOpacity = 0.45;
 
 /// 设置行统一内边距（标签行 / 复合行同用；行高 token 的计算基准）。
 const EdgeInsets kSettingsRowPadding = EdgeInsets.symmetric(
@@ -85,6 +96,31 @@ double settingsDialogWidth(BuildContext context) {
   );
 }
 
+/// 统一提示出口：优先走注入的 [NotificationService]；独立挂载 / 测试未注入
+/// 时回退到局部 `M3ESnackbar`，避免页面各自散落调用与静默丢失。
+void showAppMessage(
+  BuildContext context,
+  WidgetRef ref,
+  String message, {
+  bool error = false,
+  bool success = false,
+}) {
+  final NotificationService? notifications = ref.read(
+    maybeNotificationServiceProvider,
+  );
+  if (notifications == null) {
+    M3ESnackbar.show(context, message: message);
+    return;
+  }
+  if (error) {
+    notifications.showErrorSnackBar(message);
+  } else if (success) {
+    notifications.showSuccessSnackBar(message);
+  } else {
+    notifications.showSnackBar(message);
+  }
+}
+
 /// 分段行位置：由 [SettingsSectionCard] 按子项下标下发（M3E 列表卡片形状：
 /// 内行 4dp / 首末外侧 16dp）。子项自行构造时缺省为 single。
 class SettingsRowPosition extends InheritedWidget {
@@ -129,7 +165,6 @@ class SettingsSectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (children.isEmpty && footer == null) return const SizedBox.shrink();
-    final theme = Theme.of(context);
     final m3e = M3ETheme.of(context);
     final gap = m3e.listTheme.cardList.gap;
     // 条件行（[SettingsReveal]）隐藏时高度为 0，但仍是树上的一个子项：形状
@@ -145,14 +180,14 @@ class SettingsSectionCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (title != null) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, kSettingsSmallSpacing),
-            child: Text(
-              title!,
-              style: m3e.typeScale.titleSmall.copyWith(
-                // 分组标题是结构标签，不用强调色（强调色只给交互/选中）。
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+          AppSectionHeader(
+            title: title!,
+            role: AppSectionHeaderRole.settings,
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.xs,
+              0,
+              AppSpacing.xs,
+              kSettingsSmallSpacing,
             ),
           ),
         ],
@@ -349,7 +384,7 @@ class SettingsTileRow extends StatelessWidget {
       selected: selected,
       onPressed: enabled ? onPressed : null,
       child: Opacity(
-        opacity: enabled ? 1.0 : 0.45,
+        opacity: enabled ? 1.0 : kSettingsDisabledOpacity,
         child: SettingsRowContent(
           hasSubtitle: subtitle.isNotEmpty,
           child: Row(
@@ -358,8 +393,12 @@ class SettingsTileRow extends StatelessWidget {
                 SettingsTileIcon(
                   icon: icon!,
                   isDestructive: isDestructive,
-                  containerColor: toneColors.container,
-                  foregroundColor: toneColors.foreground,
+                  containerColor:
+                      toneColors.container ??
+                      (selected ? scheme.secondaryContainer : null),
+                  foregroundColor:
+                      toneColors.foreground ??
+                      (selected ? scheme.onSecondaryContainer : null),
                 ),
                 const SizedBox(width: _settingsTileLeadGap),
               ],
@@ -426,10 +465,12 @@ class SettingsTileLead extends StatelessWidget {
   }
 }
 
-/// 设置行统一图标底：40dp 圆角块（危险操作走 error 容器成对色）。
+/// 设置行统一图标底：40dp 圆角块。
 ///
-/// [containerColor] / [foregroundColor] 供页面自绘行覆盖成对色（如音源状态行
-/// 的成功/错误容器）；缺省走 secondaryContainer 或 errorContainer。
+/// 中性设置项使用低强调底（`surfaceContainerHigh` + `onSurfaceVariant`），
+/// 不用整屏实心 `secondaryContainer` 方块抢视线；只有语义状态（[tone]）
+/// 或危险操作用成对状态容器 / 前景色，[containerColor] / [foregroundColor]
+/// 供页面自绘行显式覆盖。
 class SettingsTileIcon extends StatelessWidget {
   const SettingsTileIcon({
     super.key,
@@ -456,16 +497,16 @@ class SettingsTileIcon extends StatelessWidget {
       decoration: BoxDecoration(
         color:
             containerColor ??
-            (isDestructive ? scheme.errorContainer : scheme.secondaryContainer),
+            (isDestructive
+                ? scheme.errorContainer
+                : scheme.surfaceContainerHigh),
         borderRadius: M3EShapes.radiusMedium,
       ),
       child: Icon(
         icon,
         color:
             foregroundColor ??
-            (isDestructive
-                ? scheme.onErrorContainer
-                : scheme.onSecondaryContainer),
+            (isDestructive ? scheme.onErrorContainer : scheme.onSurfaceVariant),
       ),
     );
   }

@@ -127,6 +127,7 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
             icon: Icons.logout_rounded,
             title: l10n.biliAccountLogoutAction,
             subtitle: '',
+            isDestructive: true,
             onTap: _loggingOut ? null : () => unawaited(_confirmLogout(l10n)),
           ),
         ],
@@ -322,9 +323,11 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
             _session = null;
             _qrStatus = BiliQrPollStatus.confirmed;
           });
-          M3ESnackbar.show(
+          showAppMessage(
             context,
-            message: _l10n(context).biliAccountLoginSuccess,
+            ref,
+            _l10n(context).biliAccountLoginSuccess,
+            success: true,
           );
         case BiliQrPollStatus.expired:
         case BiliQrPollStatus.failed:
@@ -367,10 +370,10 @@ class _BiliAccountPageState extends ConsumerState<BiliAccountPage>
     try {
       await _service.logout();
       if (!mounted) return;
-      M3ESnackbar.show(context, message: l10n.biliAccountLoggedOut);
+      showAppMessage(context, ref, l10n.biliAccountLoggedOut, success: true);
     } catch (_) {
       if (!mounted) return;
-      M3ESnackbar.show(context, message: l10n.biliAccountLogoutFailed);
+      showAppMessage(context, ref, l10n.biliAccountLogoutFailed, error: true);
     } finally {
       if (mounted) setState(() => _loggingOut = false);
     }

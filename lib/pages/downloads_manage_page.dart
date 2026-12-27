@@ -176,24 +176,24 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
         SettingsSectionCard(
           title: l10n.downloadsMaintenanceSection,
           children: [
-            SettingsNavTile(
+            SettingsTileRow(
               key: const Key('downloadsCleanupPartsItem'),
               icon: Icons.cleaning_services_rounded,
               title: l10n.downloadsCleanupParts,
               subtitle: l10n.downloadsCleanupPartsSubtitle,
-              onTap: _busy || maintenance == null
+              onPressed: _busy || maintenance == null
                   ? null
                   : () => unawaited(_cleanupParts(maintenance)),
             ),
             // 公共目录补发布只在 Android 有语义（其余平台下载根目录本身
             // 就是公共目录）。
             if (downloads?.publisherSupported ?? false)
-              SettingsNavTile(
+              SettingsTileRow(
                 key: const Key('downloadsPublishPublicItem'),
                 icon: Icons.public_rounded,
                 title: l10n.downloadsPublishPublic,
                 subtitle: l10n.downloadsPublishPublicSubtitle,
-                onTap: _busy || maintenance == null
+                onPressed: _busy || maintenance == null
                     ? null
                     : () => unawaited(_publishPublic(maintenance)),
               ),
@@ -309,12 +309,12 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
           SettingsSectionCard(
             title: l10n.downloadsFailedSection,
             children: [
-              SettingsNavTile(
+              SettingsTileRow(
                 key: const Key('downloadsRetryAllItem'),
                 icon: Icons.refresh_rounded,
                 title: l10n.downloadsRetryAll,
                 subtitle: '',
-                onTap: () => _retryAll(manager, failed),
+                onPressed: () => _retryAll(manager, failed),
               ),
               for (final task in failed) _failedTile(l10n, manager, task),
             ],
@@ -746,13 +746,6 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
   }
 
   void _showMessage(String message) {
-    final NotificationService? notifications = ref.read(
-      maybeNotificationServiceProvider,
-    );
-    if (notifications != null) {
-      notifications.showSnackBar(message);
-    } else {
-      M3ESnackbar.show(context, message: message);
-    }
+    showAppMessage(context, ref, message);
   }
 }

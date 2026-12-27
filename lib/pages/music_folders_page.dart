@@ -239,18 +239,7 @@ class _FolderRow extends ConsumerWidget {
     String message, {
     bool isError = false,
   }) {
-    final NotificationService? notifications = ref.read(
-      maybeNotificationServiceProvider,
-    );
-    if (notifications != null) {
-      if (isError) {
-        notifications.showErrorSnackBar(message);
-      } else {
-        notifications.showSuccessSnackBar(message);
-      }
-      return;
-    }
-    M3ESnackbar.show(context, message: message);
+    showAppMessage(context, ref, message, error: isError, success: !isError);
   }
 
   String _summaryText(AppLocalizations l10n, MusicFolderScanSummary? summary) {

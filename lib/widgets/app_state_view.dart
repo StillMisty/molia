@@ -116,10 +116,17 @@ class AppStateView extends StatelessWidget {
         if (short) {
           return _buildShort(context, resolvedAction, effectivePadding);
         }
-        return Center(
-          child: Padding(
-            padding: effectivePadding,
-            child: _buildFull(context, resolvedIcon, resolvedAction),
+        final body = Padding(
+          padding: effectivePadding,
+          child: _buildFull(context, resolvedIcon, resolvedAction),
+        );
+        // 高度预算只是估算（大字号下文本可能多换行）；装不下时退化为可滚动
+        // 的居中内容，宁可滚动也不触发 RenderFlex 溢出。
+        if (!constraints.maxHeight.isFinite) return Center(child: body);
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(child: body),
           ),
         );
       },

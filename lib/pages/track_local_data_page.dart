@@ -31,7 +31,6 @@ import '../services/download/download_queue.dart';
 import '../services/download/download_records.dart';
 import '../services/download/download_requests.dart';
 import '../services/haptics.dart';
-import '../services/notification_service.dart';
 import '../services/save_as.dart';
 import '../services/track_local_data_controller.dart';
 import '../services/track_local_data_service.dart';
@@ -392,14 +391,7 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
   }
 
   void _showMessage(String message) {
-    final NotificationService? notifications = ref.read(
-      notificationServiceProvider,
-    );
-    if (notifications != null) {
-      notifications.showSnackBar(message);
-    } else {
-      M3ESnackbar.show(context, message: message);
-    }
+    showAppMessage(context, ref, message);
   }
 
   @override

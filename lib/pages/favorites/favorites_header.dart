@@ -15,7 +15,7 @@ import '../../services/haptics.dart';
 import '../../theme/m3e_context.dart';
 import '../../theme/motion_policy.dart';
 import '../../widgets/responsive.dart';
-import '../../widgets/app_search_bar.dart';
+import '../../widgets/channel_search_bar.dart';
 import '../../widgets/collection_spine.dart';
 import '../../widgets/icon_swap.dart';
 import '../../widgets/playlist_cover.dart';
@@ -195,12 +195,13 @@ Widget buildFavoritesSearchHeader(
       horizontalPadding,
       metrics.bottomPadding,
     ),
-    // 不套固定高度：AppSearchBar 会随系统文字缩放长高，父级再钉 56 会把
+    // 不套固定高度：共享搜索胶囊会随系统文字缩放长高，父级再钉 56 会把
     // hint 压回裁切；搜索态头部允许比标题行高。
-    child: AppSearchBar(
+    child: ChannelSearchBar(
       controller: data.searchController,
       focusNode: data.searchFocus,
       hintText: data.l10n.favoritesSearchHint,
+      showChannelChip: false,
       leading: M3EIconButton(
         variant: M3EIconButtonVariant.standard,
         semanticLabel: data.l10n.cancel,

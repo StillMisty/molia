@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:molia/widgets/artist_row.dart';
 import 'package:molia/widgets/card_list_surface.dart';
 import 'package:molia/widgets/collection_track_list.dart';
 import 'package:molia/widgets/desktop_layout.dart';
@@ -41,6 +42,8 @@ void main() {
     String time = '12-31 23:59',
     int? durationMs = 180000,
     String? trailingText,
+    bool selected = false,
+    bool highlighted = false,
   }) => TrackRowModel(
     title: title,
     artist: artist,
@@ -48,6 +51,8 @@ void main() {
     time: time,
     durationMs: durationMs,
     trailingText: trailingText,
+    selected: selected,
+    highlighted: highlighted,
   );
 
   group('TrackRowColumnSpec 档位解析', () {
@@ -156,6 +161,73 @@ void main() {
       expect(make(704).updateShouldNotify(make(705)), isFalse);
       expect(make(812).updateShouldNotify(make(811)), isTrue);
     });
+  });
+
+  testWidgets('highlighted 只高亮行表面：不翻勾选、不改多选标题色', (tester) async {
+    await tester.pumpWidget(
+      host(
+        const SizedBox(
+          width: 320,
+          child: TrackRow(
+            model: TrackRowModel(title: 'Track Title', highlighted: true),
+          ),
+        ),
+      ),
+    );
+    final context = tester.element(find.byType(TrackRow));
+    final scheme = M3ETheme.of(context).colorScheme;
+    final card = tester.widget<CardListSurface>(find.byType(CardListSurface));
+    expect(card.selected, isTrue, reason: '键盘游标与选中共用表面高亮');
+    final title = tester.widget<Text>(find.text('Track Title'));
+    expect(title.style?.color, scheme.onSurface, reason: '键盘高亮不是多选，标题保持普通前景色');
+    final overlay = tester.widget<AnimatedOpacity>(
+      find.descendant(
+        of: find.byType(TrackRow),
+        matching: find.byType(AnimatedOpacity),
+      ),
+    );
+    expect(overlay.opacity, 0, reason: '高亮不显示封面勾选蒙版');
+  });
+
+  testWidgets('selected 保持多选语义：勾选蒙版可见、标题用选中前景色', (tester) async {
+    await tester.pumpWidget(
+      host(
+        const SizedBox(
+          width: 320,
+          child: TrackRow(
+            model: TrackRowModel(title: 'Track Title', selected: true),
+          ),
+        ),
+      ),
+    );
+    final context = tester.element(find.byType(TrackRow));
+    final scheme = M3ETheme.of(context).colorScheme;
+    final title = tester.widget<Text>(find.text('Track Title'));
+    expect(title.style?.color, scheme.onSecondaryContainer);
+    final overlay = tester.widget<AnimatedOpacity>(
+      find.descendant(
+        of: find.byType(TrackRow),
+        matching: find.byType(AnimatedOpacity),
+      ),
+    );
+    expect(overlay.opacity, 1);
+  });
+
+  testWidgets('ArtistRow highlighted 与曲目行使用同一表面高亮', (tester) async {
+    await tester.pumpWidget(
+      host(
+        const SizedBox(
+          width: 320,
+          child: ArtistRow(name: '歌手', highlighted: true),
+        ),
+      ),
+    );
+    final context = tester.element(find.byType(ArtistRow));
+    final scheme = M3ETheme.of(context).colorScheme;
+    final card = tester.widget<CardListSurface>(find.byType(CardListSurface));
+    expect(card.selected, isTrue);
+    final name = tester.widget<Text>(find.text('歌手'));
+    expect(name.style?.color, scheme.onSurface);
   });
 
   testWidgets('TrackRow.extentOf：双行 72 / 紧凑 64 / 表格 56，随字号增长', (tester) async {

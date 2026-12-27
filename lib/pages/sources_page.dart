@@ -16,9 +16,8 @@ import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/sources_provider.dart';
 import '../services/bili_account_service.dart';
-import '../theme/app_semantic_colors.dart';
+import '../widgets/app_inline_notice.dart';
 import '../widgets/clamped_menu.dart';
-import '../widgets/card_list_surface.dart';
 import '../widgets/m3e_page_route.dart';
 import '../widgets/sources/sources_update_section.dart';
 import '../widgets/settings/settings_reorderable_rows.dart';
@@ -133,194 +132,103 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     );
   }
 
-  /// 当前状态：状态图标 + 当前音源/错误/作者 + 源能力 chips；有更新提示时
-  /// 同组追加警告色的提示行（按钮就地处理）。
+  /// 当前状态：共享信息行（成功 / 失败语义）+ 源能力 chips；引擎错误映射为
+  /// 通用文案（不展示原始异常），有更新提示时同组追加警告色的提示行。
   Widget _buildStatusSection(
     BuildContext context,
     AppLocalizations l10n,
     SourcesState state,
     SourcesProvider provider,
   ) {
-    final m3e = M3ETheme.of(context);
-    final scheme = m3e.colorScheme;
-    final semantic = AppSemanticColors.of(context);
     final active = state.activeScript;
     final sources = state.activeSourceEntries;
     final hasActive = state.hasActiveSource;
     final alert = state.lastUpdateAlert;
-
-    final Widget statusRow = Builder(
-      builder: (context) => CardListSurface(
-        position: SettingsRowPosition.of(context),
-        padding: kSettingsRowPadding,
-        onPressed: null,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SettingsTileIcon(
-              icon: hasActive
-                  ? Icons.check_circle_rounded
-                  : Icons.error_outline_rounded,
-              containerColor: hasActive
-                  ? semantic.successContainer
-                  : scheme.errorContainer,
-              foregroundColor: hasActive
-                  ? semantic.onSuccessContainer
-                  : scheme.onErrorContainer,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          active == null
-                              ? l10n.sourcesNoneActive
-                              : l10n.sourcesActiveSource(
-                                  active.name,
-                                  active.version,
-                                ),
-                          style: m3e.typeScale.bodyLarge.copyWith(
-                            color: scheme.onSurface,
-                          ),
-                        ),
-                      ),
-                      if (state.isActivating) ...[
-                        const SizedBox(width: kSettingsSmallSpacing),
-                        const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: M3EProgressIndicator.circular(
-                            size: 18,
-                            strokeWidth: 2,
-                          ),
-                        ),
-                        const SizedBox(width: kSettingsSmallSpacing),
-                        Text(
-                          l10n.sourcesActivating,
-                          style: m3e.typeScale.bodySmall.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  if (state.activeError != null)
-                    Text(
-                      l10n.sourcesActivationFailed(state.activeError!),
-                      style: m3e.typeScale.bodySmall.copyWith(
-                        color: scheme.error,
-                      ),
-                    ),
-                  // 引擎已被熔断（失败后自动停在 failed）时给一个立即重试入口：
-                  // 等自动冷却可能还要几十秒，用户刚换好网络时应当能直接再试。
-                  // 只在有已保存的激活脚本时出现：脚本不存在之类的错误重试无意义。
-                  if (state.activeError != null && state.activeScriptId != null)
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: M3EButton.icon(
-                        key: const Key('sourcesRetryEngine'),
-                        onPressed: _retryingEngine || state.isActivating
-                            ? null
-                            : () => unawaited(_retryEngine(provider)),
-                        style: M3EButtonStyle.text,
-                        icon: _retryingEngine
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: M3EProgressIndicator.circular(
-                                  size: 16,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.refresh_rounded),
-                        label: Text(l10n.retry),
-                      ),
-                    ),
-                  if (active != null && active.author.isNotEmpty)
-                    Text(
-                      l10n.sourcesAuthor(active.author),
-                      style: m3e.typeScale.bodySmall.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  if (sources.isNotEmpty) ...[
-                    const SizedBox(height: kSettingsSmallSpacing),
-                    Wrap(
-                      spacing: kSettingsSmallSpacing,
-                      runSpacing: kSettingsSmallSpacing,
-                      children: [
-                        for (final decl in sources)
-                          M3EChip(
-                            type: M3EChipType.assist,
-                            label: '${decl.name} · ${decl.actions.join('/')}',
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
+    final failed = state.activeError != null;
+    final tone = failed || !hasActive
+        ? SettingsInfoTone.error
+        : SettingsInfoTone.success;
+    final subtitle = state.isActivating
+        ? l10n.sourcesActivating
+        : active != null && active.author.isNotEmpty
+        ? l10n.sourcesAuthor(active.author)
+        : '';
     return SettingsSectionCard(
       title: l10n.sourcesStatusSection,
-      children: [
-        statusRow,
-        if (alert != null)
-          Builder(
-            builder: (context) => CardListSurface(
-              position: SettingsRowPosition.of(context),
-              padding: kSettingsRowPadding,
-              // 「有可用更新」是提醒语义：统一 warning 容器色。
-              color: semantic.warningContainer,
-              onPressed: null,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+      footer: sources.isEmpty
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(top: kSettingsSmallSpacing),
+              child: Wrap(
+                spacing: kSettingsSmallSpacing,
+                runSpacing: kSettingsSmallSpacing,
                 children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        size: 20,
-                        color: semantic.onWarningContainer,
-                      ),
-                      const SizedBox(width: kSettingsSmallSpacing),
-                      Expanded(
-                        child: Text(
-                          l10n.sourcesUpdateAlertTitle,
-                          style: m3e.typeScale.titleSmall.copyWith(
-                            color: semantic.onWarningContainer,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    alert.log,
-                    style: m3e.typeScale.bodySmall.copyWith(
-                      color: semantic.onWarningContainer,
+                  for (final decl in sources)
+                    M3EChip(
+                      type: M3EChipType.assist,
+                      label: '${decl.name} · ${decl.actions.join('/')}',
                     ),
-                  ),
-                  const SizedBox(height: kSettingsSmallSpacing),
-                  _buildUpdateAlertActions(
-                    context,
-                    l10n,
-                    state,
-                    provider,
-                    active,
-                  ),
                 ],
               ),
+            ),
+      children: [
+        SettingsInfoTile(
+          key: const Key('sourcesStatusRow'),
+          icon: hasActive
+              ? Icons.check_circle_rounded
+              : Icons.error_outline_rounded,
+          tone: tone,
+          title: active == null
+              ? l10n.sourcesNoneActive
+              : l10n.sourcesActiveSource(active.name, active.version),
+          subtitle: subtitle,
+          trailing: state.isActivating
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: M3EProgressIndicator.circular(
+                    size: 18,
+                    strokeWidth: 2,
+                  ),
+                )
+              : null,
+        ),
+        if (state.activeError != null)
+          AppInlineNotice(
+            tone: AppInlineNoticeTone.error,
+            message: l10n.sourcesActivationFailed(l10n.operationFailed),
+            action: state.activeScriptId == null
+                ? null
+                : M3EButton.icon(
+                    key: const Key('sourcesRetryEngine'),
+                    onPressed: _retryingEngine || state.isActivating
+                        ? null
+                        : () => unawaited(_retryEngine(provider)),
+                    style: M3EButtonStyle.text,
+                    icon: _retryingEngine
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: M3EProgressIndicator.circular(
+                              size: 16,
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : const Icon(Icons.refresh_rounded),
+                    label: Text(l10n.retry),
+                  ),
+          ),
+        if (alert != null)
+          AppInlineNotice(
+            tone: AppInlineNoticeTone.warning,
+            icon: Icons.warning_amber_rounded,
+            message: '${l10n.sourcesUpdateAlertTitle}\n${alert.log}',
+            action: _buildUpdateAlertActions(
+              context,
+              l10n,
+              state,
+              provider,
+              active,
             ),
           ),
       ],
@@ -422,7 +330,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     final kindLabel = entry.kind == SourceKind.lx
         ? l10n.sourcesKindLx
         : l10n.sourcesKindBuiltin;
-    final supporting = StringBuffer('${index + 1}. ${entry.key} · $kindLabel');
+    final supporting = StringBuffer('${index + 1}. $kindLabel');
     if (!entry.enabled) {
       supporting.write(' · ${l10n.sourcesChannelDisabled}');
     }
@@ -545,11 +453,21 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     try {
       await provider.activate(script.id);
       if (context.mounted) {
-        M3ESnackbar.show(context, message: l10n.sourcesActivated(script.name));
+        showAppMessage(
+          context,
+          ref,
+          l10n.sourcesActivated(script.name),
+          success: true,
+        );
       }
-    } catch (e) {
+    } catch (_) {
       if (context.mounted) {
-        M3ESnackbar.show(context, message: l10n.sourcesActivateFailed('$e'));
+        showAppMessage(
+          context,
+          ref,
+          l10n.sourcesActivateFailed(l10n.operationFailed),
+          error: true,
+        );
       }
     }
   }
@@ -570,26 +488,28 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       final check = await provider.checkScriptUpdate(script.id);
       if (!check.hasUpdate) {
         if (context.mounted) {
-          M3ESnackbar.show(context, message: l10n.sourcesUpdateNoUpdate);
+          showAppMessage(context, ref, l10n.sourcesUpdateNoUpdate);
         }
         return;
       }
       final updated = await provider.applyScriptUpdate(script.id);
       if (context.mounted) {
-        M3ESnackbar.show(
+        showAppMessage(
           context,
-          message: l10n.sourcesUpdateSuccess(
+          ref,
+          l10n.sourcesUpdateSuccess(
             updated.version.isEmpty ? updated.name : updated.version,
           ),
+          success: true,
         );
       }
       if (fromAlert) provider.clearUpdateAlert();
     } catch (e) {
       final message = e is SourceScriptException && e.htmlPage
           ? l10n.sourcesUpdateManualHint
-          : l10n.sourcesUpdateFailed(_readableError(e));
+          : l10n.sourcesUpdateFailed(l10n.operationFailed);
       if (context.mounted) {
-        M3ESnackbar.show(context, message: message);
+        showAppMessage(context, ref, message, error: true);
       }
     } finally {
       if (mounted) setState(() => _updatingScriptId = null);
@@ -746,7 +666,12 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       await provider.importScript(script, activate: true);
     } catch (e) {
       if (context.mounted) {
-        M3ESnackbar.show(context, message: l10n.sourcesImportFailed('$e'));
+        showAppMessage(
+          context,
+          ref,
+          l10n.sourcesImportFailed(l10n.operationFailed),
+          error: true,
+        );
       }
     }
   }
@@ -791,7 +716,12 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       await provider.importScript(script, activate: true);
     } catch (e) {
       if (context.mounted) {
-        M3ESnackbar.show(context, message: l10n.sourcesImportFailed('$e'));
+        showAppMessage(
+          context,
+          ref,
+          l10n.sourcesImportFailed(l10n.operationFailed),
+          error: true,
+        );
       }
     }
   }
@@ -847,9 +777,11 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       await provider.importFromUrl(input);
     } catch (e) {
       if (mounted) {
-        M3ESnackbar.show(
+        showAppMessage(
           this.context,
-          message: l10n.sourcesImportFailed(_readableError(e)),
+          ref,
+          l10n.sourcesImportFailed(l10n.operationFailed),
+          error: true,
         );
       }
     } finally {
@@ -864,12 +796,4 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
       return null;
     }
   }
-}
-
-/// 从异常中提取可读原因（去掉 `Exception: ` 前缀；领域异常直接用 message）。
-String _readableError(Object error) {
-  if (error is SourceScriptException) return error.message;
-  final text = error.toString();
-  const prefix = 'Exception: ';
-  return text.startsWith(prefix) ? text.substring(prefix.length) : text;
 }

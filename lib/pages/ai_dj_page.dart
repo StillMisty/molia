@@ -25,13 +25,13 @@ import '../providers/ai_dj_provider.dart';
 import '../providers/app_providers.dart';
 import '../services/ai/ai_generation_executor.dart';
 import '../services/haptics.dart';
-import '../services/notification_service.dart';
 import '../theme/m3e_context.dart';
+import '../widgets/ai_dj_generation_strip.dart';
 import '../widgets/ai_dj_prompt_dialog.dart';
 import '../widgets/ai_dj_shared.dart';
+import '../widgets/ai_dj_status_section.dart';
 import '../widgets/ai_dj_track_tile.dart';
-import '../widgets/ai_dj_waiting.dart';
-import '../widgets/card_list_surface.dart';
+import '../widgets/app_section_header.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 import '../widgets/track_row.dart';
@@ -155,9 +155,15 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
           final state = ref.watch(aiDjProvider);
           _state = state;
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            padding: settingsPagePadding(context),
             children: [
-              _statusSection(l10n, state),
+              AiDjStatusSection(
+                state: state,
+                busy: _busy,
+                onToggle: (value) => value ? _enable() : _disable(),
+                onRetry: () => unawaited(_controller.refreshRecommendations()),
+                onResumeAutoFeed: _controller.resumeAutoFeed,
+              ),
               if (state.enabled) ...[
                 _preferencesSection(l10n, state),
                 ..._recommendationsSection(context, l10n, state),
@@ -171,204 +177,19 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
     );
   }
 
-  /// 分区标题行：标题 + 可选副标题（上次更新等）+ 可选行尾动作。
-  Widget _sectionHeader(String title, {String? caption, Widget? trailing}) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Row(
-      children: [
-        Text(title, style: context.typeScale.titleMedium),
-        if (caption != null) ...[
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              caption,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.typeScale.labelMedium.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ] else
-          const Spacer(),
-        ?trailing,
-      ],
-    );
-  }
-
-  Widget _statusSection(AppLocalizations l10n, AiDjState state) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final statusText = switch (state.status) {
-      AiDjStatus.off =>
-        state.enabled ? l10n.aiDjStatusIdle : l10n.aiDjStatusOff,
-      AiDjStatus.preparing => l10n.aiDjStatusPreparing,
-      AiDjStatus.playing => l10n.aiDjStatusPlaying,
-      AiDjStatus.error => l10n.aiDjStatusError,
-    };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        CardListSurface(
-          position: M3ECardPosition.single,
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-          // 开关行整体不可点：交互只走右侧 Switch，避免误触开启/关闭。
-          onPressed: null,
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(l10n.aiDjToggle, style: context.typeScale.titleMedium),
-                    const SizedBox(height: 2),
-                    Text(
-                      l10n.aiDjToggleSubtitle,
-                      style: context.typeScale.bodySmall.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                statusText,
-                style: context.typeScale.labelMedium.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(width: 4),
-              M3ESwitch(
-                key: const Key('aiDjModeSwitch'),
-                value: state.enabled,
-                onChanged: _busy
-                    ? null
-                    : (value) {
-                        HapticsService.lightImpact();
-                        value ? _enable() : _disable();
-                      },
-              ),
-            ],
-          ),
-        ),
-        if (state.enabled && state.queuedCount > 0) ...[
-          const SizedBox(height: 8),
-          Text(
-            l10n.aiDjQueued(state.queuedCount),
-            style: context.typeScale.labelSmall.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-        if (state.lastError != null) ...[
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Icon(Icons.error_outline_rounded, size: 18, color: scheme.error),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  aiDjFailureText(l10n, state.lastError!),
-                  style: context.typeScale.bodySmall,
-                ),
-              ),
-              M3EButton.icon(
-                style: M3EButtonStyle.text,
-                onPressed: state.isBusy
-                    ? null
-                    : () {
-                        HapticsService.lightImpact();
-                        unawaited(_controller.refreshRecommendations());
-                      },
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(l10n.aiDjRetry),
-              ),
-            ],
-          ),
-        ],
-        if (state.autoFeedError != null && !state.autoFeedHalted) ...[
-          const SizedBox(height: 8),
-          Row(
-            key: const Key('aiDjAutoFeedError'),
-            children: [
-              Icon(Icons.error_outline_rounded, size: 18, color: scheme.error),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  l10n.aiDjAutoFeedFailed,
-                  style: context.typeScale.bodySmall,
-                ),
-              ),
-            ],
-          ),
-        ],
-        if (state.autoFeedHalted) ...[
-          const SizedBox(height: 8),
-          Row(
-            key: const Key('aiDjAutoFeedHalted'),
-            children: [
-              Icon(Icons.error_outline_rounded, size: 18, color: scheme.error),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  l10n.aiDjAutoFeedHalted(state.autoFeedFailures),
-                  style: context.typeScale.bodySmall,
-                ),
-              ),
-              M3EButton.text(
-                key: const Key('aiDjAutoFeedResumeButton'),
-                onPressed: () {
-                  HapticsService.lightImpact();
-                  _controller.resumeAutoFeed();
-                },
-                child: Text(l10n.aiDjAutoFeedResume),
-              ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-
   Widget _preferencesSection(AppLocalizations l10n, AiDjState state) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: CardListSurface(
-        key: const Key('aiDjPreferencesRow'),
-        position: M3ECardPosition.single,
-        onPressed: () => _openPage(const AiDjPreferencesPage()),
-        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-        child: Row(
-          children: [
-            Icon(Icons.tune_rounded, size: 22, color: scheme.tertiary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.aiDjPreferencesTitle,
-                    style: context.typeScale.titleSmall,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    aiDjPreferencesSummary(l10n, state.preferences),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.typeScale.bodySmall.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
-          ],
-        ),
+      child: SettingsSectionCard(
+        children: [
+          SettingsNavTile(
+            key: const Key('aiDjPreferencesRow'),
+            icon: Icons.tune_rounded,
+            title: l10n.aiDjPreferencesTitle,
+            subtitle: aiDjPreferencesSummary(l10n, state.preferences),
+            onTap: () => _openPage(const AiDjPreferencesPage()),
+          ),
+        ],
       ),
     );
   }
@@ -397,15 +218,15 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
 
     return [
       const SizedBox(height: _sectionGap),
-      _sectionHeader(
-        l10n.aiDjTodayTitle,
+      AppSectionHeader(
+        title: l10n.aiDjTodayTitle,
         caption: batch == null
             ? null
             : l10n.aiDjLastUpdated(aiDjUpdatedText(l10n, batch.generatedAt)),
       ),
       // 按钮排常显：列表为空时「播放全部」置灰，换一批改用「生成推荐」文案，
       // 空态里不再放第二颗同意图按钮。
-      const SizedBox(height: 8),
+      const SizedBox(height: 4),
       Wrap(
         spacing: 8,
         runSpacing: 8,
@@ -461,7 +282,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
         builder: (context, generation, _) {
           final progress = generation.progress;
           if (progress == null) return const SizedBox.shrink();
-          return _GenerationStrip(
+          return AiDjGenerationStrip(
             progress: progress,
             onCancel: () {
               HapticsService.lightImpact();
@@ -547,47 +368,23 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   }
 
   List<Widget> _sendingSection(AppLocalizations l10n) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     return [
       const SizedBox(height: _sectionGap),
-      _sectionHeader(l10n.aiDjTransparencyTitle),
-      const SizedBox(height: 8),
-      CardListSurface(
-        key: const Key('aiDjPromptRow'),
-        position: M3ECardPosition.single,
-        onPressed: () {
-          HapticsService.lightImpact();
-          unawaited(showAiDjPromptDialog(context));
-        },
-        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-        child: Row(
-          children: [
-            Icon(Icons.visibility_rounded, size: 22, color: scheme.tertiary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.aiDjViewPrompt,
-                    style: context.typeScale.titleSmall,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    l10n.aiDjPromptPrivacyHint,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.typeScale.bodySmall.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
-          ],
-        ),
+      AppSectionHeader(title: l10n.aiDjTransparencyTitle),
+      const SizedBox(height: 4),
+      SettingsSectionCard(
+        children: [
+          SettingsNavTile(
+            key: const Key('aiDjPromptRow'),
+            icon: Icons.visibility_rounded,
+            title: l10n.aiDjViewPrompt,
+            subtitle: l10n.aiDjPromptPrivacyHint,
+            onTap: () {
+              HapticsService.lightImpact();
+              unawaited(showAiDjPromptDialog(context));
+            },
+          ),
+        ],
       ),
     ];
   }
@@ -595,8 +392,8 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   List<Widget> _configSection(AppLocalizations l10n, AiDjState state) {
     return [
       const SizedBox(height: _sectionGap),
-      _sectionHeader(
-        l10n.aiDjConfigTitle,
+      AppSectionHeader(
+        title: l10n.aiDjConfigTitle,
         trailing: !_editingConfig && state.hasConfig
             ? M3EButton.text(
                 key: const Key('aiDjManageConfigButton'),
@@ -608,38 +405,39 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
               )
             : null,
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: 4),
       if (_editingConfig) _configForm(l10n) else _configSummary(l10n, state),
       const SizedBox(height: 12),
       const M3EDivider(),
       const SizedBox(height: 4),
-      // 两个配置动作（测试连接 / 清除配置）平级，收进同一组：tonal 统一语气，
-      // 按下即分发命令（selectedIndex 恒空、不留选中态）。
-      M3EButtonGroup(
-        type: M3EButtonGroupType.standard,
-        style: M3EButtonStyle.tonal,
-        actions: [
-          M3EButtonGroupAction(
+      // 测试连接是普通命令；清除配置是不可逆动作，走危险语义（error 文字）
+      // 且仍先弹确认，不和普通动作共用一颗 tonal 按钮。
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          M3EButton.tonal(
+            key: const Key('aiDjTestConnectionButton'),
+            enabled: !_busy,
+            onPressed: () {
+              HapticsService.lightImpact();
+              _testConnection();
+            },
             icon: const Icon(Icons.wifi_tethering_rounded),
             label: Text(l10n.aiDjTestConnection),
-            enabled: !_busy,
           ),
           if (!_editingConfig && state.hasConfig)
-            M3EButtonGroupAction(
-              icon: const Icon(Icons.delete_rounded),
-              label: Text(l10n.aiDjClearConfig),
-              enabled: !_busy,
+            settingsDestructiveAction(
+              context,
+              key: const Key('aiDjClearConfigButton'),
+              onPressed: () {
+                if (_busy) return;
+                _clearConfig();
+              },
+              label: l10n.aiDjClearConfig,
             ),
         ],
-        onSelectedIndexChanged: (index) {
-          if (index == null) return;
-          HapticsService.lightImpact();
-          if (index == 0) {
-            _testConnection();
-          } else if (index == 1) {
-            _clearConfig();
-          }
-        },
       ),
       const SizedBox(height: 8),
       SettingsSectionHint(text: l10n.settingsAutoSaveHint),
@@ -944,66 +742,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   }
 
   void _notify(String message, {bool error = false}) {
-    final NotificationService? notifications = ref.read(
-      notificationServiceProvider,
-    );
-    if (notifications == null) {
-      M3ESnackbar.show(context, message: message);
-      return;
-    }
-    if (error) {
-      notifications.showErrorSnackBar(message);
-    } else {
-      notifications.showSuccessSnackBar(message);
-    }
-  }
-}
-
-/// 显式生成进度带：单行阶段文案 + 细进度条 + 停止。
-///
-/// 只保留一件「正在生成」的说明：不再叠 spinner、阶段步进、等待秒数与
-/// 骨架行。静默自动补歌永远不实例化本组件（provider 不设置 progress）。
-class _GenerationStrip extends ConsumerWidget {
-  const _GenerationStrip({required this.progress, required this.onCancel});
-
-  final AiDjProgress progress;
-  final VoidCallback onCancel;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    final title = aiDjPhaseText(l10n, progress);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: context.typeScale.titleSmall),
-                const SizedBox(height: 6),
-                AiDjThinProgress(
-                  value: progress.fraction,
-                  semanticLabel: l10n.aiDjGenerationStatus,
-                  semanticValue: progress.fraction == null
-                      ? null
-                      : '${progress.done}/${progress.total}',
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          M3EIconButton(
-            key: const Key('aiDjCancelGenerationButton'),
-            variant: M3EIconButtonVariant.standard,
-            icon: const Icon(Icons.stop_rounded),
-            semanticLabel: l10n.aiDjCancelGeneration,
-            onPressed: onCancel,
-          ),
-        ],
-      ),
-    );
+    showAppMessage(context, ref, message, error: error, success: !error);
   }
 }
 

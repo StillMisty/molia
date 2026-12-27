@@ -163,7 +163,7 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(gutter, 4, 8, 0),
+          padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
           child: Row(
             children: [
               Expanded(

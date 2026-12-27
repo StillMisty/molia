@@ -143,7 +143,7 @@ class SettingsSelectRow<T> extends StatelessWidget {
                 }
               : null,
           child: Opacity(
-            opacity: enabled ? 1.0 : 0.45,
+            opacity: enabled ? 1.0 : kSettingsDisabledOpacity,
             child: SettingsRowContent(
               hasSubtitle: subtitleText.isNotEmpty,
               child: content,

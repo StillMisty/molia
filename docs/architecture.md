@@ -1891,7 +1891,7 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   中区封顶 520）· 中：上一首/播放/暂停/下一首 + 可拖波浪进度 + 时间 · 右：收藏 /
   播放模式 / 音量（图标 + 弹出滑杆）/ 队列入口；模式按钮与播放页进度排同源
   `PlaybackModeButton`，见 ADR-0030）；更窄（贴靠区 / 最小 480）换成 64dp 紧凑
-  单行（封面/歌名 + 传输三键 + 收藏 + 队列，模式与音量留在播放页），不再把 720
+  单行（封面/歌名 + 传输三键 + 收藏 + 播放模式 + 队列，音量留在播放页），不再把 720
   内容等比缩成小字：
   播放页是沉浸主场，整条让位（瞬时，不做收起动画——进入方向的共享飞行以底栏
   封面为起点，动画会把起点拖走）。队列是播放页右栏的一栏：底栏队列入口 =
@@ -1903,8 +1903,8 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   `widgets/now_playing_layout_metrics.dart`；封面/歌名·歌手两行/进度/传输控制
   + 音量，不显示专辑行），更窄走单栏播放页（480 窗口下两栏必然挤压）；
   右栏「队列 / 歌词 / 详细」三 tab（**次 tab**：图标 + 文案一行、行高 48、默认歌词，图标走 `M3EIcons`；
-  tab 栏与内容同一内容边距 **16**（队列列表 / 宽版式歌词行 / 歌曲信息页都对齐
-  tab 栏，页面边距 24 只用于浏览 / 详情页），队列列表不再分「正在播放 / 接下来」
+  tab 栏与内容同一阅读轴线：常规档 **24**、紧凑矮窗口 / 短横屏 16（队列列表 /
+  宽版式歌词行 / 歌曲信息页都对齐 tab 栏），队列列表不再分「正在播放 / 接下来」
   小标题（tab 文案已表达分组，只有 `includeCurrent` 面板保留「正在播放」小节）；
   `NowPlaying(desktopLayout: true)`，无圆点手势）。
   最小窗口 480×400：Windows 11 贴靠布局要求最小宽度 ≤500 epx（1080p 四宫格
@@ -1990,7 +1990,8 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   详情紧凑档，不再单独决定播放页是否隐藏内容。普通单栏播放器高度由
   `nowPlayingSinglePaneBudget` 给内容保底（`max(120, 30%)`）；800×360 等短横屏
   右栏圆点改为顶部 28dp 独立条，歌词字号 / 行内边距 / 列表留白 / 渐隐 / 锚点
-  统一由 `LyricsLayoutMetrics` 派生（高窗口默认值不变）。曲目行列表加渐进式
+  统一由 `LyricsLayoutMetrics` 派生（宽版式歌词行水平内边距 24，窄版式 40，
+  紧凑 / 短横屏 16；其余高窗口默认值不变）。曲目行列表加渐进式
   `rowColumnsFor`：完整档 720 / 812 不变，精简档标准 652（标题 + 歌手 + 时长、
   无专辑）/ 历史 700（标题 + 歌手 + 播放时间 + 时长、无专辑）；紧凑矮窗口双行
   行高 64dp / 封面 40dp / 内边距 12dp，时长折进副标题，`itemExtent` / 定位 /
@@ -2131,7 +2132,7 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
 - **二级页详情 chrome**：详细 tab 子页（评论 / 本地数据 / 换源 / 专辑 / 歌手）统一走
   `lib/widgets/detail_page/detail_page_chrome.dart`：detail 页边距 12/16/24/24、40 紧凑曲目头、
   96 hero 头、次 tab 栏、统一空/错/加载态；侧滑二级页默认 720，本地数据不再单独 520；
-  根详细 tab 仍在播放页内容区，保持 16 边距。简单弹层正文统一走
+  根详细 tab 仍在播放页内容区，常规 24 / 紧凑或短横屏 16 边距。简单弹层正文统一走
   `lib/widgets/simple_modal_body.dart`，曲目类弹层（音质 / 来源）顶部带 40 曲目头、
   内容 16 内边距；列表型动作行统一 `M3EListItem`，封面选择保留预览 + 按钮形态。
 - **详情页封面头与播放全部**：专辑 / 歌手 / 发现详情的 96dp 封面头与「播放全部」
@@ -2210,6 +2211,24 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   胶囊写 `const BorderRadius.all(Radius.circular(M3EShapes.full))`（包内没有
   `radiusFull` 常量）。由尺寸推导的圆角（`height / 2` 等）不受限；护栏
   `test/architecture/architecture_guards_test.dart`。
+- 设计统一（批次收敛口径）：页面/子页边距统一走 `lib/widgets/app_page_padding.dart`
+  的 `appPagePadding`；设置域首屏、子页、统计 / 年度报告 / AI 页共用
+  `settingsPagePadding`（modal 响应式 12/16/20/24，顶部 16 / 底部 32）。设置首屏
+  在滚动正文顶部显示轻量 `AppSectionHeader`（桌面弹窗可 pop 时带关闭入口），
+  不改 `ModalPageNavigator` 的返回归属；设置行中性图标用低强调
+  `surfaceContainerHigh + onSurfaceVariant`，语义 tone / 危险 / 选中才用成对容器色；
+  禁用透明度统一 `kSettingsDisabledOpacity`。统计页顺序为「工具区（范围 + 年度
+  入口）→ 汇总指标 → 热力图 → 榜单 → 采集开关设置区」，列数按局部内容宽决定；
+  年度报告与统计共用 `AppSectionHeader` / `AppCard` / `AppMetricTile`。AI 页
+  分区标题走 `AppSectionHeader`，错误合并为单条 `AppInlineNotice`，状态区 / 进度带
+  拆在 `widgets/ai_dj_*`；弹窗宽度走 `settingsDialogWidth`，清空配置 / 记忆走危险
+  语义。音源页错误只展示映射后的用户文案（不展示 `$e` 与内部 source key）。提示
+  统一经 `showAppMessage`（优先 `NotificationService`，独立挂载 / 测试回退）。
+  发现 / 收藏 / 歌单 / 全局搜索共用 `ChannelSearchBar`（无 chip 变体支持
+  `leading` / `trailing`），搜索辅助与 docked 结果面共用 `AppPanel`；键盘游标
+  高亮用独立的 `highlighted` 状态，不复用多选 `selected`。队列空态 / 收藏 / 搜索
+  空错加载统一走 `EmptyState` / `AppStateView` / `AppLoadingView`；歌词取词中
+  使用 `lyrics_loading_skeleton.dart` 的同版式骨架。
 - 设置页（ADR-0027 / ADR-0033 由 ADR-0044 修订）：首屏 9 个语义分区（外观 / 播放 /
   歌词 / 音源与在线服务 / 曲库与存储 / 数据与同步 / 通用 / 桌面〔仅桌面〕/ 关于），
   不设纯目录子页，也没有全局「高级设置」出口；同一域只在一张卡，卡内按「常用 →

@@ -142,7 +142,7 @@ class _AnyListenPageState extends ConsumerState<AnyListenPage> {
     final saved = await _provider.saveAnyListenConfig(_formConfig());
     if (!mounted) return;
     if (!saved) {
-      M3ESnackbar.show(context, message: l10n.anyListenSaveFailed);
+      showAppMessage(context, ref, l10n.anyListenSaveFailed, error: true);
     }
   }
 

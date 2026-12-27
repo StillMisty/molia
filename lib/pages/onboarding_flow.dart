@@ -13,10 +13,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
+import '../theme/app_spacing.dart';
 import '../theme/m3e_context.dart';
 import '../domain/models/source.dart' show SourceKind;
+import '../widgets/adaptive_layout.dart';
+import '../widgets/app_page_padding.dart';
 import '../widgets/cross_fade_swap.dart';
 import '../widgets/labels/source_quality_label.dart';
+import '../widgets/responsive.dart';
 import '../widgets/settings/settings_tiles.dart';
 
 class OnboardingFlow extends ConsumerStatefulWidget {
@@ -58,6 +62,14 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final scheme = Theme.of(context).colorScheme;
+    final layout = AdaptiveLayoutScope.of(context);
+    final short = layout.isShortViewport;
+    final pagePadding = appPagePadding(
+      context,
+      pageType: ResponsivePageType.browse,
+    );
+    final verticalTop = short ? AppSpacing.sm : AppSpacing.md;
+    final verticalBottom = short ? AppSpacing.sm : 20.0;
     return PopScope(
       // 步骤不是路由：系统返回默认会直接退出应用。第一步允许退出（等价
       // 「这次不引导了」）；后续步骤先退回上一步，首次引导不会因误触返回
@@ -70,70 +82,90 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
       child: Scaffold(
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+            padding: EdgeInsets.fromLTRB(
+              pagePadding.left,
+              verticalTop,
+              pagePadding.right,
+              verticalBottom,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              label: l10n.onboardingStep(_step + 1, _stepCount),
+                              child: M3EProgressIndicator.linear(
+                                value: (_step + 1) / _stepCount,
+                                linearSize: M3EProgressIndicatorSize.s,
+                                strokeWidth: 4,
+                              ),
+                            ),
+                          ),
+                          if (constraints.maxWidth >= 320) ...[
+                            const SizedBox(width: AppSpacing.md),
+                            Text(
+                              l10n.onboardingStep(_step + 1, _stepCount),
+                              style: context.typeScale.labelMedium.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(width: AppSpacing.xs),
+                          M3EButton.text(
+                            key: const Key('onboardingSkip'),
+                            onPressed: _finishing ? null : _finish,
+                            child: Text(l10n.onboardingSkip),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
                     Expanded(
-                      child: Semantics(
-                        label: l10n.onboardingStep(_step + 1, _stepCount),
-                        child: M3EProgressIndicator.linear(
-                          value: (_step + 1) / _stepCount,
-                          linearSize: M3EProgressIndicatorSize.s,
-                          strokeWidth: 4,
+                      // 步骤内容换身份统一走共享 CrossFadeSwap（effects 时长 +
+                      // 减弱动效零时长硬切），不手写动画控制器。
+                      child: CrossFadeSwap(
+                        value: _step,
+                        child: SingleChildScrollView(
+                          child: _buildStep(context, ref, l10n, _step),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Text(
-                      l10n.onboardingStep(_step + 1, _stepCount),
-                      style: context.typeScale.labelMedium.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    M3EButton.text(
-                      key: const Key('onboardingSkip'),
-                      onPressed: _finishing ? null : _finish,
-                      child: Text(l10n.onboardingSkip),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  // 步骤内容换身份统一走共享 CrossFadeSwap（effects 时长 +
-                  // 减弱动效零时长硬切），不手写动画控制器。
-                  child: CrossFadeSwap(
-                    value: _step,
-                    child: SingleChildScrollView(
-                      child: _buildStep(context, ref, l10n, _step),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    if (_step > 0)
-                      M3EButton.text(
-                        key: const Key('onboardingBack'),
-                        onPressed: _finishing ? null : _back,
-                        child: Text(l10n.onboardingBack),
-                      ),
-                    const Spacer(),
-                    M3EButton.filled(
-                      key: const Key('onboardingNext'),
-                      onPressed: _finishing ? null : _next,
-                      child: Text(
-                        _step == _stepCount - 1
-                            ? l10n.onboardingStart
-                            : l10n.onboardingNext,
+                    SizedBox(height: short ? AppSpacing.sm : AppSpacing.md),
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          if (_step > 0)
+                            M3EButton.text(
+                              key: const Key('onboardingBack'),
+                              onPressed: _finishing ? null : _back,
+                              child: Text(l10n.onboardingBack),
+                            ),
+                          M3EButton.filled(
+                            key: const Key('onboardingNext'),
+                            onPressed: _finishing ? null : _next,
+                            child: Text(
+                              _step == _stepCount - 1
+                                  ? l10n.onboardingStart
+                                  : l10n.onboardingNext,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
