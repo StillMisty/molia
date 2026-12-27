@@ -53,6 +53,7 @@ import '../../widgets/cover_fallback.dart';
 import '../../widgets/desktop_layout.dart';
 import '../../widgets/global_search_overlay.dart';
 import '../../widgets/m3e_page_route.dart';
+import '../../widgets/molia_mark.dart';
 import '../../widgets/now_playing_controller.dart';
 import '../../widgets/now_playing_summary.dart';
 import '../../widgets/playback_selectors.dart';
@@ -76,6 +77,7 @@ part 'shell_back_intent.dart';
 part 'shell_bar.dart';
 part 'shell_page_layer.dart';
 part 'shell_progress.dart';
+part 'shell_rail.dart';
 part 'player_flight.dart';
 part 'themed_app.dart';
 
@@ -673,46 +675,52 @@ class _MyAppState extends ConsumerState<MyApp>
             builder: (context) {
               final adaptive = AdaptiveLayoutScope.of(context);
               final useRail = adaptive.usesNavigationRail;
+              final bool shortRailChrome = adaptive.usesShortRailChrome;
               final bool showPlayerBar = _presentation.state.showsPlayerBar;
               // 顶栏由 ShellChrome 统一构造（标题 / 动作 / 拖动区装配在
               // ShellAppBar）：整条顶栏是窗口拖动区，高度 = 工具行（默认 56，
               // 紧凑矮窗口 48）+ 10 进度条槽，非桌面平台 WindowDragArea 是透传。
-              final appBar = chrome.appBar(
-                context: context,
-                title: WindowDoubleTapMaximize(
-                  // 双击顶栏标题区（拖动区的非按钮部分）= 最大化 / 还原；
-                  // 按钮区不参与，避免双击按钮顺带改窗口状态。
-                  child: _ShellBarHeader(
-                    key: const Key('shellBarPlayerSummary'),
-                    morph: _morph,
-                    reveal: _barReveal,
-                    onOpenPlayer: _openPlayerFromBar,
-                  ),
-                ),
-                actionsBuilder: (barWidth) => [
-                  // 顶栏右侧：移动端顶栏是唯一迷你播放器 —— 不在播放页、或
-                  // 播放页收起时显示播放 / 下一首；展开后让位给品牌位。
-                  // 极窄可用宽下先省略「下一首」，保住封面 + 标题可读宽。
-                  if (showPlayerBar) ...[
-                    _BarPlayPauseButton(
-                      key: const Key('shellBarPlayPause'),
-                      reveal: _barReveal,
-                    ),
-                    if (ShellChrome.showsMiniBarNext(barWidth))
-                      _BarNextButton(
-                        key: const Key('shellBarNext'),
-                        reveal: _barReveal,
+              // 短横屏导航轨状态撤掉整条顶栏，品牌 / 设置移入导轨。
+              final appBar = shortRailChrome
+                  ? null
+                  : chrome.appBar(
+                      context: context,
+                      title: WindowDoubleTapMaximize(
+                        // 双击顶栏标题区（拖动区的非按钮部分）= 最大化 / 还原；
+                        // 按钮区不参与，避免双击按钮顺带改窗口状态。
+                        child: _ShellBarHeader(
+                          key: const Key('shellBarPlayerSummary'),
+                          morph: _morph,
+                          reveal: _barReveal,
+                          onOpenPlayer: _openPlayerFromBar,
+                        ),
                       ),
-                  ],
-                ],
-                bottom: PreferredSize(
-                  // 顶栏进度条槽高（见 `_shellBarProgressHeight`）。
-                  preferredSize: const Size.fromHeight(_shellBarProgressHeight),
-                  child: _ShellBarProgress(morph: _morph),
-                ),
-                // 移动骨架没有桌面窗口三键。
-                includeWindowControls: false,
-              );
+                      actionsBuilder: (barWidth) => [
+                        // 顶栏右侧：移动端顶栏是唯一迷你播放器 —— 不在播放页、或
+                        // 播放页收起时显示播放 / 下一首；展开后让位给品牌位。
+                        // 极窄可用宽下先省略「下一首」，保住封面 + 标题可读宽。
+                        if (showPlayerBar) ...[
+                          _BarPlayPauseButton(
+                            key: const Key('shellBarPlayPause'),
+                            reveal: _barReveal,
+                          ),
+                          if (ShellChrome.showsMiniBarNext(barWidth))
+                            _BarNextButton(
+                              key: const Key('shellBarNext'),
+                              reveal: _barReveal,
+                            ),
+                        ],
+                      ],
+                      bottom: PreferredSize(
+                        // 顶栏进度条槽高（见 `_shellBarProgressHeight`）。
+                        preferredSize: const Size.fromHeight(
+                          _shellBarProgressHeight,
+                        ),
+                        child: _ShellBarProgress(morph: _morph),
+                      ),
+                      // 移动骨架没有桌面窗口三键。
+                      includeWindowControls: false,
+                    );
               final bool useSmallBar =
                   defaultTargetPlatform == TargetPlatform.iOS ||
                   adaptive.isCompactShort;
@@ -740,13 +748,24 @@ class _MyAppState extends ConsumerState<MyApp>
                           type: M3ENavigationRailType.alwaysCollapse,
                           selectedIndex: selectedIndex,
                           onDestinationSelected: chrome.selectDestinationAt,
+                          leading: shortRailChrome
+                              ? const _ShortRailBrandSlot()
+                              : null,
+                          trailing: shortRailChrome
+                              ? _shortRailTrailing(chrome)
+                              : null,
+                          trailingAtBottom: true,
                           sections: [
                             M3ENavigationRailSection(
                               destinations: chrome.railDestinations(),
                             ),
                           ],
                         ),
-                      Expanded(child: _buildPageStack()),
+                      Expanded(
+                        child: shortRailChrome
+                            ? _shortRailPageBody(_buildPageStack())
+                            : _buildPageStack(),
+                      ),
                     ],
                   ),
                 ),

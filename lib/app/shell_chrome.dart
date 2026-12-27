@@ -148,6 +148,9 @@ class ShellChrome {
   /// 无窗口控件时设置按钮右侧的留白（见 [_trailingActions]）。
   static const double _trailingGap = 8;
 
+  /// 设置按钮的稳定 key（顶栏与短横屏导航轨共用）。
+  static const Key settingsButtonKey = Key('shellSettingsButton');
+
   /// M3E `sm` 图标按钮默认触控格宽（播放 / 下一首 / 设置同档）。
   static final double barActionSlotWidth = M3EIconButtonTheme.defaults
       .target(M3EIconButtonSize.sm, M3EIconButtonWidth.defaultWidth)
@@ -166,6 +169,17 @@ class ShellChrome {
   static bool showsMiniBarNext(double barWidth) =>
       !barWidth.isFinite || barWidth >= miniBarNextMinWidth;
 
+  /// 设置入口按钮：顶栏尾部与短横屏导航轨底部共用同一份构造。
+  Widget settingsButton({Key? key}) => M3EIconButton(
+    key: key,
+    variant: M3EIconButtonVariant.standard,
+    onPressed: onOpenSettings,
+    // 图标按钮统一不做悬浮提示（口径见 docs/architecture.md §6
+    // 「按钮选型」）；无障碍名保留。
+    semanticLabel: l10n.settingsTitle,
+    icon: const Icon(Icons.settings_rounded),
+  );
+
   /// 顶栏尾部动作：设置 + 窗口控件 + 右缘留白（两套骨架同一份）。
   ///
   /// 有自绘窗口控件（Linux / Windows）时最右是关闭键，不再补留白：标题槽
@@ -173,14 +187,7 @@ class ShellChrome {
   /// 8dp 留白对齐。移动骨架 / macOS 没有自绘关闭键，仍补 8 让设置按钮维持
   /// 16dp 动作边距。
   List<Widget> _trailingActions({required bool includeWindowControls}) => [
-    M3EIconButton(
-      variant: M3EIconButtonVariant.standard,
-      onPressed: onOpenSettings,
-      // 图标按钮统一不做悬浮提示（口径见 docs/architecture.md §6
-      // 「按钮选型」）；这一排紧挨窗口控件，提示只会更吵，无障碍名保留。
-      semanticLabel: l10n.settingsTitle,
-      icon: const Icon(Icons.settings_rounded),
-    ),
+    settingsButton(key: settingsButtonKey),
     if (includeWindowControls && WindowChrome.usesCustomTitleBar)
       const WindowControls()
     else

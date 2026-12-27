@@ -84,6 +84,12 @@ class AdaptiveLayout {
   /// 结构导航：medium 起用导航轨；compact 用底栏。
   bool get usesNavigationRail => !isCompact;
 
+  /// 短横屏导航轨：有导航轨且高 < 480（如 800×360 / 915×412）。
+  ///
+  /// 移动壳层据此撤掉顶栏，把品牌与设置移入导航轨 leading / trailing；
+  /// 派生判据，不新增断点，不参与 [==] / [hashCode]。
+  bool get usesShortRailChrome => usesNavigationRail && isShortViewport;
+
   /// 相等的判据只有档位与短横屏。
   ///
   /// [windowWidth] / [windowHeight] 是原始像素，桌面拖拽窗口时每个像素都在

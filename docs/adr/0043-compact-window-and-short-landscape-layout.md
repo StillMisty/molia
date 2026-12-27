@@ -4,6 +4,7 @@
 - 日期：2026-12-19
 - 相关：ADR-0023、ADR-0024、ADR-0028、ADR-0039、`lib/widgets/adaptive_layout.dart`、
   `lib/app/shell/app_shell.dart`、`lib/app/shell/shell_bar.dart`、
+  `lib/app/shell/shell_rail.dart`、`lib/app/shell_chrome.dart`、
   `lib/pages/nowplaying.dart`、`lib/pages/nowplaying_gestures.dart`、
   `lib/widgets/player.dart`、`lib/widgets/player_cover_deck/`、
   `lib/widgets/track_row.dart`、`lib/widgets/desktop_layout.dart`、
@@ -41,6 +42,7 @@
 
 - 紧凑矮窗口底部导航使用 `M3ENavBarSize.small`；短视口顶栏工具行可使用 48dp 基准（字号缩放仍生效）。顶栏进度槽 10dp 不变。
 - 移动端顶栏迷你播放器在可用宽不足时隐藏「下一首」，保留封面、歌名 / 作者、播放暂停与设置；阈值由 40dp 封面 + 12dp 间距 + 96dp 最小可读标题 + 3 个 48dp 动作槽 + 8dp 尾部留白推导（300dp）。标题 / 作者必须受约束省略，360dp 手机宽不能再溢出（360dp 标题槽约 328dp，保留下一首；222dp 约 190dp，省略）。下一首仍由播放页邻封面、横滑与队列承担。移动骨架顶栏不再挂桌面窗口三键。
+- 短横屏导航轨（`usesShortRailChrome = usesNavigationRail && isShortViewport`，如 800×360 / 915×412）：移动骨架撤掉整条顶栏（含顶栏迷你播放器 / 播放·下一首 / 顶栏进度条）；应用 logo（`MoliaMark`，非交互，24dp）放导航轨 `leading`，共享设置按钮放 `trailing`（`trailingAtBottom: true`）。导轨 `leading` 仅在状态栏 top inset 超过主题 `topSpace` 时补差值（不叠在顶部留白上），`trailing` 槽补系统底部 inset，导轨背景仍通顶通底；右侧正文区补顶部 SafeArea。桌面骨架与没有导航轨的紧凑窗（如 222×350、360×640）保持原顶栏。播放入口由导轨「播放」目的地 + 播放页承担，进入 / 离开播放页沿用共享封面飞行锚点缺失的现有兜底，不新增动画系统。
 - 收藏标题行极窄时把随机播放移入 `⋮`；多选栏极窄时常驻关闭、已选计数与 `⋮`，其余批量动作按能力进入溢出菜单并保留原有禁用 / 危险语义。正常宽度按钮排布不变。
 - 发现页顶部渠道选择在放不下名称时收为图标 / 短缩写触发按钮，完整名称留在菜单与读屏语义；tab 不换行。
 - 设置等页面型弹层在矮视口使用接近全屏的高度上限；窄宽度继续走底部弹层与单列设置。

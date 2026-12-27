@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/app/desktop/now_playing_bar.dart';
+import 'package:molia/app/shell_chrome.dart';
 import 'package:molia/l10n/app_localizations.dart';
 import 'package:molia/pages/settings_page.dart';
 import 'package:molia/providers/playback_provider.dart';
@@ -38,6 +39,27 @@ void main() {
       expect(AdaptiveLayout.fromSize(800, 480).isShortViewport, isFalse);
       expect(AdaptiveLayout.fromSize(915, 412).isShortViewport, isTrue);
       expect(AdaptiveLayout.fromSize(915, 900).isShortViewport, isFalse);
+    });
+
+    test('usesShortRailChrome：有导航轨且短视口才为真', () {
+      expect(AdaptiveLayout.fromSize(222, 350).usesShortRailChrome, isFalse);
+      expect(AdaptiveLayout.fromSize(480, 400).usesShortRailChrome, isFalse);
+      expect(AdaptiveLayout.fromSize(599, 479).usesShortRailChrome, isFalse);
+      expect(AdaptiveLayout.fromSize(600, 479).usesShortRailChrome, isTrue);
+      expect(AdaptiveLayout.fromSize(800, 360).usesShortRailChrome, isTrue);
+      expect(AdaptiveLayout.fromSize(915, 412).usesShortRailChrome, isTrue);
+      expect(AdaptiveLayout.fromSize(600, 480).usesShortRailChrome, isFalse);
+      expect(AdaptiveLayout.fromSize(800, 480).usesShortRailChrome, isFalse);
+      expect(AdaptiveLayout.fromSize(915, 900).usesShortRailChrome, isFalse);
+      // 派生判据不改变相等性：只由档位与短视口决定。
+      expect(
+        AdaptiveLayout.fromSize(600, 479),
+        AdaptiveLayout.fromSize(839, 350),
+      );
+      expect(
+        AdaptiveLayout.fromSize(600, 479),
+        isNot(AdaptiveLayout.fromSize(600, 480)),
+      );
     });
 
     test('isCompactShort：compact 且短视口才为真', () {
@@ -239,7 +261,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('左右安全区：导航轨与顶栏内容都让开', (tester) async {
+    testWidgets('左右安全区：短横屏导航轨让开，logo / 设置留在轨内', (tester) async {
       tester.view.padding = const FakeViewPadding(left: 64, right: 64);
       addTearDown(tester.view.resetPadding);
       await pumpPerfApp(
@@ -249,10 +271,25 @@ void main() {
         size: const Size(915, 412),
       );
 
-      expect(tester.getRect(find.byType(M3ENavigationRail)).left, 64);
-      // 品牌文字原本贴着顶栏左缘（16 + 标志宽 + 间距 = 68）；安全区补在
-      // 内容层后整体右移 64。
-      expect(tester.getRect(find.text('Molia').first).left, 132);
+      final rail = find.byType(M3ENavigationRail);
+      final railRect = tester.getRect(rail);
+      expect(railRect.left, 64);
+      final logo = find.descendant(
+        of: rail,
+        matching: find.byKey(const Key('shellRailBrandMark')),
+      );
+      expect(logo, findsOneWidget);
+      expect(tester.getRect(logo).center.dx, closeTo(railRect.center.dx, 0.5));
+      final settings = find.descendant(
+        of: rail,
+        matching: find.byKey(ShellChrome.settingsButtonKey),
+      );
+      expect(settings, findsOneWidget);
+      expect(settings.hitTestable(), findsOneWidget);
+      expect(
+        tester.getRect(settings).center.dx,
+        closeTo(railRect.center.dx, 0.5),
+      );
       expect(tester.takeException(), isNull);
     });
 

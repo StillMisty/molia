@@ -62,7 +62,7 @@
    顺序与前向引用关在 builder 内，main() 不再持有子系统细节；应用壳的对外入口是
    `lib/app/app_shell.dart`（barrel：MyApp / MyThemedApp / 全局 key 等公开
    类型），实现按职责拆在 `lib/app/shell/`（app_shell / shell_presentation /
-   shell_bar / shell_page_layer / shell_progress / pairing_queue /
+   shell_bar / shell_rail / shell_page_layer / shell_progress / pairing_queue /
    themed_app / app_keys），桌面骨架（顶栏工具条 / 恒折叠侧栏 / 常驻底栏播放条）在
    `lib/app/desktop/**`，测试可直接挂载
    （`MyApp(desktopShell: true/false)` 可强制骨架，默认按平台判定）；
@@ -1965,7 +1965,11 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   横屏安全区：应用开了 `drawUnderSystemBars`，Android 又是 `shortEdges`，
   移动骨架正文用 `SafeArea(left/right)` 让开刘海与侧边系统栏，顶栏只在
   标题内容层补左右留白（背景仍满宽，不出现色带）；底部导航沿用自身
-  `SafeArea`。矮窗口内容退化：`EmptyState` 在可用高装不下图标 + 两行文案时
+  `SafeArea`。短横屏导航轨状态（`usesShortRailChrome`）撤掉顶栏后，导轨
+  leading 槽仅在状态栏 top inset 超过主题 `topSpace` 时补差值（不双重占高），
+  trailing 槽补系统底部 inset，右侧正文区补顶部 SafeArea；导轨背景仍通顶
+  通底，左右安全区仍由外层 body SafeArea 承担。
+  矮窗口内容退化：`EmptyState` 在可用高装不下图标 + 两行文案时
   退化为无图标、可滚动的短文案（横屏 + 键盘 / 200% 字号）；发现页搜索 tab
   在短横屏不渲染固定 198 高的 AI 推歌轮播，AI 内容仍从 AI 推歌页进入；
   发现页短横屏也不随键盘缩正文（搜索框在顶部始终可见，结果列表让键盘覆盖
@@ -1983,7 +1987,14 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   迷你播放器 / 返回回到只显示播放器。共享封面飞行在途也不锁底栏 / 顶栏切换：
   `ShellExpansionVerdict` 不再因飞行拒绝请求，壳层按最近一次展开目标
   （`_expansionTarget`）取反，取消旧飞行并反向起新飞行（同向重复不重起飞；
-  页面弹簧从当前进度续跑）。普通全屏竖屏（如 360×800 剩余约
+  页面弹簧从当前进度续跑）。短横屏导航轨（`usesShortRailChrome =
+  usesNavigationRail && isShortViewport`，如 800×360 / 915×412）撤掉整条
+  顶栏（无迷你播放器 / 播放·下一首 / 顶栏进度条）：`MoliaMark` 放导航轨
+  `leading`（非交互，24dp），共享设置按钮放 `trailing`（`trailingAtBottom`）；
+  桌面骨架与无导航轨的紧凑 / 窄屏（222×350、
+  360×640 等）保持原顶栏。短横屏播放入口由导轨「播放」目的地与播放页承担，
+  进入 / 离开播放页沿用 `player_flight.dart` 锚点缺失的现有兜底。
+  普通全屏竖屏（如 360×800 剩余约
   302dp）保持播放器 + 下方歌词；窗口拉高到剩余充足后恢复常规单栏（桌面单栏
   无顶栏迷你条承接，不进入该模式）。该模式展开出的内容强制使用紧凑歌词度量
   （`LyricsWidget.compact`）；`isCompactShort` 仍用于壳层底栏 / 工具行与收藏 /
@@ -2029,7 +2040,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   `player_flight.dart`、`lib/pages/nowplaying.dart` + `nowplaying_gestures.dart`、
   `lib/widgets/player.dart`、`lib/widgets/now_playing_controller.dart`，ADR-0039）：
   移动端顶栏播放条是**唯一**迷你播放器（封面 + 歌名/作者 + 播放/暂停 + 下一首 +
-  平直进度线）。不在播放页恒显示；播放页展开后让位为品牌位，收起后再回来。
+  平直进度线；短横屏导航轨 `usesShortRailChrome` 状态例外：整条顶栏撤掉，
+  没有顶栏迷你播放器，入口由导轨目的地与播放页承担，见 ADR-0043 / ADR-0039
+  追加）。不在播放页恒显示；播放页展开后让位为品牌位，收起后再回来。
   播放页收起高度为 **0**，没有页内迷你条（完整层按最终高度布局、顶部裁剪，
   透明度随同一弹簧进度）；进入播放页（其它一级页 / 底栏 / 顶栏曲目区）总是
   展开（`NowPlayingController.expand()`），收起态只能在页内主动收起后到达。
