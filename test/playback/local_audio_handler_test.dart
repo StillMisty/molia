@@ -383,11 +383,11 @@ void main() {
       expect(backend.playModeAction?.customLabel, 'Sequential');
     });
 
-    test('位置 tick 只更新状态，不重发元数据（非 Android 平台）', () async {
+    test('位置 tick 只更新状态，不重发元数据（手动开启周期判定）', () async {
       final service = FakeMediaSessionReadModel()..currentTrack = _track();
       addTearDown(service.dispose);
-      // Linux MPRIS 的 GetPosition 不插值，非 Android 平台保留按位置差的
-      // 周期 state 判定；Android 关闭（见下方「媒体会话更新节流」组）。
+      // iOS / macOS / Windows 默认保留按位置差的周期 state 判定；Android /
+      // Linux 关闭（见下方「媒体会话更新节流」组）。
       final (_, backend) = await _handler(
         service,
         periodicPositionStateUpdates: true,
@@ -469,32 +469,35 @@ void main() {
       expect(backend.lastState?.position, const Duration(seconds: 42));
     });
 
-    test('平台默认：Android 关闭周期 state，Linux 保留', () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final androidService = FakeMediaSessionReadModel()
-        ..currentTrack = _track();
-      addTearDown(androidService.dispose);
-      final (_, androidBackend) = await _handler(androidService);
-      final androidStateCount = androidBackend.stateUpdates.length;
-      androidService.emitPosition(const Duration(seconds: 2));
-      await pumpEventQueue();
-      expect(
-        androidBackend.stateUpdates.length,
-        androidStateCount,
-        reason: 'Android 的媒体会话按 lastPositionMs + elapsed 自行插值',
-      );
+    test('平台默认：Android / Linux 关闭周期 state，Windows 保留', () async {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      for (final platform in [TargetPlatform.android, TargetPlatform.linux]) {
+        debugDefaultTargetPlatformOverride = platform;
+        final service = FakeMediaSessionReadModel()..currentTrack = _track();
+        addTearDown(service.dispose);
+        final (_, backend) = await _handler(service);
+        final stateCount = backend.stateUpdates.length;
+        service.emitPosition(const Duration(seconds: 2));
+        await pumpEventQueue();
+        expect(
+          backend.stateUpdates.length,
+          stateCount,
+          reason: '$platform 媒体会话自行插值位置，无需周期补发 state',
+        );
+      }
 
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      final linuxService = FakeMediaSessionReadModel()..currentTrack = _track();
-      addTearDown(linuxService.dispose);
-      final (_, linuxBackend) = await _handler(linuxService);
-      final linuxStateCount = linuxBackend.stateUpdates.length;
-      linuxService.emitPosition(const Duration(seconds: 2));
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final windowsService = FakeMediaSessionReadModel()
+        ..currentTrack = _track();
+      addTearDown(windowsService.dispose);
+      final (_, windowsBackend) = await _handler(windowsService);
+      final windowsStateCount = windowsBackend.stateUpdates.length;
+      windowsService.emitPosition(const Duration(seconds: 2));
       await pumpEventQueue();
       expect(
-        linuxBackend.stateUpdates.length,
-        linuxStateCount + 1,
-        reason: 'MPRIS 的 GetPosition 不插值，需保持周期更新',
+        windowsBackend.stateUpdates.length,
+        windowsStateCount + 1,
+        reason: 'Windows SMTC 保持周期位置更新',
       );
     });
   });

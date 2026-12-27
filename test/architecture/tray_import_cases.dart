@@ -2,9 +2,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// 托盘 / 显示器 / 窗口 chrome / 全局热键原生依赖的隔离（与 `window_chrome`
-/// 的约束同源，见 docs/pitfalls.md #30）：`tray_manager` / `nativeapi` 的 Dart
-/// 代码 import `dart:io` 与 `dart:ffi`，全仓只允许在桌面 IO 实现里出现。
+/// 托盘 / 显示器 / 窗口 chrome / 全局热键 / 系统字体 / 文件定位原生依赖的隔离
+/// （与 `window_chrome` 的约束同源，见 docs/pitfalls.md #30）：`tray_manager` /
+/// `nativeapi` 的 Dart 代码 import `dart:io` 与 `dart:ffi`，全仓只允许在桌面 IO
+/// 实现里出现。
 ///
 /// UI / 组合根一律经 `lib/services/window/app_tray.dart` 入口（直接导出 io 实现）。
 void main() {
@@ -15,6 +16,8 @@ void main() {
     'lib/services/window/taskbar_thumb_bar_io.dart',
     'lib/services/window/window_chrome_io.dart',
     'lib/services/global_hotkeys_io.dart',
+    'lib/services/save_as_io.dart',
+    'lib/services/system_fonts_service_io.dart',
   };
   const packagePrefixes = <String>[
     'package:tray_manager/',

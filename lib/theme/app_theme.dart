@@ -19,7 +19,7 @@ const Color kQrBackgroundColor = Color(0xFFFFFFFF);
 /// 只做与配色契约相关的全局配置；具体组件的颜色覆写应优先靠 M3E 默认值。
 ///
 /// [fontFamily] 为设置页「应用字体」选中的设备字体族名；为 null 时使用
-/// [platformDefaultFontFamily]（Windows 启动时从系统 `MessageFont` 解析，
+/// [platformDefaultFontFamily]（Windows 启动时从系统 `MessageFont` 读取，
 /// 中文系统即微软雅黑 UI），再没有才走 ThemeData 的平台默认排版。
 ///
 /// 不能依赖 ThemeData 在 Windows 上的默认排版当作「系统字体」：它硬编码

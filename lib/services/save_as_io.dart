@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:logging/logging.dart';
+import 'package:nativeapi/nativeapi.dart' show FileManager;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -263,20 +264,9 @@ class IoSaveAs implements SaveAs {
   Future<bool> reveal(String path) async {
     if (_isAndroid || _isIos) return false;
     try {
-      if (Platform.isLinux) {
-        final dir = File(path).parent.path;
-        final result = await Process.run('xdg-open', [dir]);
-        return result.exitCode == 0;
-      }
-      if (Platform.isWindows) {
-        final result = await Process.run('explorer.exe', ['/select,', path]);
-        return result.exitCode == 0;
-      }
-      if (Platform.isMacOS) {
-        final result = await Process.run('open', ['-R', path]);
-        return result.exitCode == 0;
-      }
-      return false;
+      final fileManager = FileManager.instance;
+      if (!fileManager.isSupported()) return false;
+      return fileManager.reveal(path);
     } catch (_) {
       return false;
     }

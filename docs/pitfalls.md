@@ -53,14 +53,14 @@
     会报「Error waiting for a debug connection」；要肉眼观察用 `dart run tool/agent/cli.dart test linux --window`。
 12. **不内置字体资产**：界面与海报统一使用设备字体，用户可在设置中切换「应用字体」
     （枚举实现见 `lib/services/system_fonts_service*.dart`：Android 解析系统
-    `fonts.xml`、iOS 走 `UIFont.familyNames` 通道、Linux 调 `fc-list`、Windows
-    扫系统/用户字体目录 + 注册表后解析字体 `name` 表取家族名——注册表值名带样式
-    后缀（`Arial Bold`），不能直接当家族名），海报页可
+    `fonts.xml`、iOS/macOS 走平台 `system_fonts` 通道、Linux/Windows 走
+    nativeapi `FontManager`（Pango / DirectWrite 系统字体集合，与渲染同源；
+    不再调用 `fc-list` 或扫描注册表 / 解析 sfnt 文件）），海报页可
     独立覆盖（`PosterFontStore`）。不要再向 `pubspec.yaml` 的 `fonts:` 或
     `assets/fonts/` 添加字体，保持包体精简。
-    未自定义「应用字体」时 Windows 读取系统 UI 字体
-    （`HKCU\Control Panel\Desktop\WindowMetrics\MessageFont` 的 LOGFONTW
-    face name，中文系统通常是 `Microsoft YaHei UI`；失败才回退引擎默认）。
+    未自定义「应用字体」时 Windows 读取系统 UI 字体（nativeapi
+    `SystemTypography` 的 `MessageFont` face name，中文系统通常是
+    `Microsoft YaHei UI`；失败才回退引擎默认）。
     **不能**把 Flutter ThemeData 的 Windows 默认排版当作系统字体：它硬编码
     Segoe UI（Material Redmond 排版），中文靠 DirectWrite 逐字回退，Flutter
     官方明确不保证回退结果（flutter/flutter#103811），实测可能不是系统 UI
@@ -185,13 +185,15 @@
     集成测试先构建应用，bundle 内原生库自然可用。若未来单测要真跑引擎，先构建一次
     （如 `flutter build linux --debug`）再以
     `LIBQUICKJSC_TEST_PATH=<abs>/libquickjs_c_bridge_plugin.so flutter test ...` 运行。
-30. **桌面窗口 chrome 只在 `lib/services/window/` 里碰窗口原生 API**：
+30. **桌面原生能力只在桌面 IO 实现里碰 nativeapi**：
     `nativeapi` / `nativeapi_flutter` 的 Dart 代码 import `dart:io` / `dart:ffi`，
     散布进 UI 会把平台实现拖进其它平台的构建/测试；统一经 `window_chrome.dart`
-    / `global_hotkeys.dart` 收口（原生包只允许出现在四个桌面 IO 实现里：
-    `app_tray_io` / `display_areas_io` / `window_chrome_io` /
-    `global_hotkeys_io`，见 `test/architecture/architecture_guards_test.dart`），同
-    `system_fonts_service.dart` 模式。全局热键的 Wayland 门户身份来自 GTK
+    / `global_hotkeys.dart` / `save_as.dart` / `system_fonts_service.dart` 收口
+    （原生包只允许出现在 `app_tray_io` / `display_areas_io` /
+    `single_instance_io` / `taskbar_thumb_bar_io` / `window_chrome_io` /
+    `global_hotkeys_io` / `save_as_io` / `system_fonts_service_io` 这些桌面 IO
+    实现里，见 `test/architecture/architecture_guards_test.dart`）。
+    全局热键的 Wayland 门户身份来自 GTK
     `application-id`（`linux/runner/my_application.cc`），必须与安装的
     `.desktop` 文件名一致；不要在 Dart 侧另写一套应用 id。
     `TitleBarStyle.hidden` 之后系统标题栏与系统按钮都不复存在，窗口拖动只能靠
@@ -1058,18 +1060,22 @@
     （每次冷启动仍是新的一轮随机顺序）。回归用例见
     `test/playback_session_test.dart` 的「恢复态 shuffle → 恢复播放」。
 
-102. **Linux MPRIS（`flutter_media_session` 3.2.1）的能力位与播放模式写入**：
+102. **Linux MPRIS（`flutter_media_session` 3.3.2）的能力位与播放模式写入**：
     插件 Linux 实现的 `CanPlay` / `CanPause` / `CanSeek` / `CanGoNext` /
-    `CanGoPrevious` 只在 `updateAvailableActions` 后按动作名刷新（`seekTo` /
-    `rewind` / `fastForward` 才算 `CanSeek`），且 `CanGoNext` / `CanGoPrevious`
-    默认 false——handler 的 action 集合必须包含对应名字，否则 KDE / GNOME 的
-    媒体控件会变灰。`LoopStatus` / `Shuffle` 的写入会被插件转成不带目标值的
-    `repeat` / `shuffle` 媒体动作，应用分不清目标模式，因此**不**把它当 toggle
-    猜测（也不能绕过 `PlaybackCommandPort`）：MPRIS 上的这两个属性只是应用侧
-    模式的只读镜像，切换仍走应用内 / Android 通知动作。
-    3.2.0 的 Linux `Seek` / `SetPosition` 曾丢位置（插件发顶层 `positionMs`，
-    Dart 通道只读 `args`，handler 收到 null 忽略）；3.2.1 已修：Linux
-    改发 `args`，Dart 同时兜底读 `positionMs`。验证证据见 Molia #58 与上游
+    `CanGoPrevious` 只在 `updateAvailableActions` 后按动作名刷新（3.3.2 起
+    `CanPlay` / `CanPause` 成对，`CanSeek` 只认 `seekTo`），且 `CanGoNext` /
+    `CanGoPrevious` 默认 false——handler 的 action 集合必须包含对应名字，否则
+    KDE / GNOME 的媒体控件会变灰。`LoopStatus` / `Shuffle` 只在 action 集合含
+    `repeat` / `shuffle` 时可写；Molia 不下发这两个名字，因此它们是应用侧模式
+    的只读镜像（写入被插件回弹）。即使收到不带目标值的 `repeat` / `shuffle`
+    动作也**不**当 toggle 猜测（也不能绕过 `PlaybackCommandPort`），切换仍走
+    应用内 / Android 通知动作。
+    3.3.2 起 Linux `GetPosition` 按单调时钟与播放速率插值，位置跳变 >1.5s 发
+    `Seeked`；handler 因此与 Android 一样关闭 Linux 周期 state 更新，只在真实
+    seek / 切歌 / 状态变化时下发。3.2.0 的 Linux `Seek` / `SetPosition` 曾丢位置
+    （插件发顶层 `positionMs`，Dart 通道只读 `args`，handler 收到 null 忽略）；
+    3.2.1 已修：Linux 改发 `args`，Dart 同时兜底读 `positionMs`。验证证据见
+    Molia #58 与上游
     [wyrindev/flutter-media-session#62](https://github.com/wyrindev/flutter-media-session/issues/62)。
     身份：`FlutterMediaSessionBackend` 在 Linux 激活前
     `setAppId('top.stillmisty.molia', displayName: 'Molia')`，与已安装

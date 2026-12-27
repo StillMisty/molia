@@ -99,8 +99,7 @@ class LocalAudioHandler {
        _artworkUriResolver =
            artworkUriResolver ?? artworkUriResolverFor(artworkCache),
        _periodicPositionStateUpdates =
-           periodicPositionStateUpdates ??
-           defaultTargetPlatform != TargetPlatform.android,
+           periodicPositionStateUpdates ?? !_platformInterpolatesPosition,
        _activationGate = activationGate,
        _platformReady = activationGate == null {
     _carBridge = CarMediaSessionBridge(
@@ -137,12 +136,16 @@ class LocalAudioHandler {
   /// 封面本地化（返回平台可用的本地地址；失败 / 未命中返回 null）。
   final Future<String?> Function(String url) _artworkUriResolver;
 
-  /// 正常进度推进时是否周期补发播放态（Android 关闭，其余平台开启）。
+  /// 正常进度推进时是否需要周期补发播放态（Android / Linux 关闭，其余平台开启）。
   ///
-  /// Android 的 `flutter_media_session` 按 `lastPositionMs + elapsed × speed`
-  /// 自行插值，每秒一次 state 更新只是多余 IPC；Linux MPRIS 的 `GetPosition`
-  /// 不插值，需要周期更新。可注入：常规用例可显式注入，平台默认值另有用例覆盖。
+  /// 平台自行插值播放位置时无需周期更新，真实 seek 由 [seekRevision] 触发。
+  /// 可注入：常规用例可显式注入，平台默认值另有用例覆盖。
   final bool _periodicPositionStateUpdates;
+
+  /// 平台媒体会话是否自行插值播放位置。
+  static bool get _platformInterpolatesPosition =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.linux;
 
   StreamSubscription<MediaAction>? _actionSubscription;
 
@@ -426,10 +429,9 @@ class LocalAudioHandler {
   }
 
   void _onBackendAction(MediaAction action) {
-    // Linux MPRIS 对 LoopStatus / Shuffle 的写入只发出不带目标值的
-    // `repeat` / `shuffle` 动作，分不清要切到哪个模式；这里不把它当 toggle
-    // 猜测（也不能绕过命令面），播放模式仍只由应用内 / Android 通知动作经
-    // `PlaybackCommandPort` 切换。差异见已知坑。
+    // Linux MPRIS 的 `repeat` / `shuffle` 是只读镜像；即使收到不带目标值的
+    // 动作也不能当 toggle 猜测（不能绕过命令面），播放模式仍只由应用内 /
+    // Android 通知动作经 `PlaybackCommandPort` 切换。差异见已知坑。
     switch (action.name) {
       case 'play':
         unawaited(

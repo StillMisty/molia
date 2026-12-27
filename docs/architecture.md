@@ -290,11 +290,11 @@
   - 会话落盘（`PlaybackSessionCoordinator`）：不做周期写；进入后台 / 息屏
     时提交一次（`flushSession` → cursor 单行），播放 / 暂停 / seek / 切歌 /
     曲末等动作各自提交。桌面隐藏到托盘 / 最小化走同一提交入口。
-  - 系统媒体会话（`LocalAudioHandler`）：仅 Android 取消「位置差 > 1s 就补发
-    state」的周期更新（平台按 `lastPositionMs + elapsed × speed` 插值），改由
-    `LocalPlaybackService.seekRevision` 识别显式 seek / 内部回跳；歌词覆盖与
-    封面本地化补发只发 metadata。Linux MPRIS（`GetPosition` 不插值）与
-    iOS / macOS / Windows 保持原周期判定。
+  - 系统媒体会话（`LocalAudioHandler`）：Android 与 Linux 取消「位置差 > 1s 就
+    补发 state」的周期更新（Android Media3 按 `lastPositionMs + elapsed × speed`
+    插值；Linux MPRIS 3.3.2 起 `GetPosition` 按单调时钟插值并在跳变时发 `Seeked`），
+    改由 `LocalPlaybackService.seekRevision` 识别显式 seek / 内部回跳；歌词覆盖与
+    封面本地化补发只发 metadata。iOS / macOS / Windows 保持原周期判定。
   - 后台工作门控（观察者 / 取色 / 歌词 / 预载各自消费同一实例）：
     封面预取只在应用内可见（前台）执行；封面取色在前台或桌面歌词可能展示时
     执行（悬浮窗可跟随封面配色，通知锁屏不消费主题色）；当前歌词只在有真实
