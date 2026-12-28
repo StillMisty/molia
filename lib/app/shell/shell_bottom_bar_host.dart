@@ -1,119 +1,61 @@
-/// 壳层底栏宿主：按实测高度 + 系统安全区占位，滑动隐藏只在落定后释放占位。
+/// 壳层底栏宿主：按实测高度 + 系统安全区占位，随滚动进度连续收缩高度。
 ///
-/// 不放在 `Scaffold.bottomNavigationBar` 里逐帧动画高度：正文的可用高度只在
-/// 隐藏落定 / 显示开始这两个时刻改变一次；滑动过程中底栏在自身保留的槽内
-/// 位移，不把页面逐帧重排。隐藏态保留系统底部安全区，同时退出点击、焦点与
-/// 语义树。
+/// 隐藏像素直接映射为槽位减少与底栏下移：正文每帧按已收起高度获得空间，
+/// 不再等动画落定才跳一次。完全隐藏时只保留底部安全区，同时退出布局、点击、
+/// 焦点与语义树。宿主只监听控制器，不触发壳层重建。
 library;
+
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme/motion_policy.dart';
 import 'layout_skipping_offstage.dart';
 import 'shell_scroll_hide.dart';
 
 class ShellBottomBarHost extends StatefulWidget {
   const ShellBottomBarHost({
     super.key,
+    required this.controller,
     required this.bar,
-    required this.visible,
+    this.enabled = true,
   });
+
+  /// 滚动隐藏的连续进度控制器（滚动、收口动画与交互恢复都由它驱动）。
+  final ShellBottomBarController controller;
 
   /// 底栏本体（`M3ENavigationBar`）；高度随字号 / 紧凑档 / 安全区变化。
   final Widget bar;
 
-  /// 是否希望显示（滚动隐藏状态机 / 设置 / 切页恢复的期望值）。
-  final bool visible;
+  /// 设置 / 骨架是否启用滚动隐藏；关闭时立即按完整显示渲染。
+  final bool enabled;
 
   @override
   State<ShellBottomBarHost> createState() => _ShellBottomBarHostState();
 }
 
-class _ShellBottomBarHostState extends State<ShellBottomBarHost>
-    with SingleTickerProviderStateMixin {
-  /// 0 = 完全显示，1 = 完全滑出（隐藏）。
-  late final AnimationController _slide;
-
-  ShellBottomBarLayout _layout = ShellBottomBarLayout.visible;
+class _ShellBottomBarHostState extends State<ShellBottomBarHost> {
   double _barHeight = 0;
-  bool _syncing = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _slide = AnimationController(
-      vsync: this,
-      duration: M3EMotion.medium2,
-      value: widget.visible ? 0 : 1,
-    )..addStatusListener(_onSlideStatus);
-    _layout = const ShellBottomBarLayout(ShellBottomBarPhase.visible)
-        .desired(widget.visible);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncDesired();
-  }
+  final GlobalKey _barKey = GlobalKey(debugLabel: 'shellBottomBarMeasure');
 
   @override
   void didUpdateWidget(covariant ShellBottomBarHost oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncDesired();
-  }
-
-  void _syncDesired() {
-    if (_syncing) return;
-    final reduceMotion = reduceMotionOf(context);
-    final ShellBottomBarLayout next = _layout.desired(
-      widget.visible,
-      reduceMotion: reduceMotion,
-    );
-    if (next.phase == _layout.phase) return;
-    // 隐藏前先抓当前实测高度：自然布局下 Scaffold 刚测过底栏高度。
-    if (next.phase == ShellBottomBarPhase.hiding && _barHeight <= 0) {
-      _barHeight = _measuredHeightNow() ?? 0;
-    }
-    _syncing = true;
-    setState(() => _layout = next);
-    _syncing = false;
-    if (next.phase == ShellBottomBarPhase.hiding) {
-      _slide.forward();
-    } else if (next.phase == ShellBottomBarPhase.showing) {
-      _slide.reverse();
-    } else if (next.phase == ShellBottomBarPhase.hidden) {
-      _slide.value = 1;
-    } else if (next.phase == ShellBottomBarPhase.visible) {
-      _slide.value = 0;
+    if (oldWidget.controller != widget.controller && _barHeight > 0) {
+      widget.controller.setBarHeight(_barHeight);
     }
   }
-
-  void _onSlideStatus(AnimationStatus status) {
-    if (!mounted) return;
-    if (status == AnimationStatus.completed &&
-        _layout.phase == ShellBottomBarPhase.hiding) {
-      setState(() => _layout = _layout.animationCompleted());
-    } else if (status == AnimationStatus.dismissed &&
-        _layout.phase == ShellBottomBarPhase.showing) {
-      setState(() => _layout = _layout.animationCompleted());
-    }
-  }
-
-  double? _measuredHeightNow() => _barKey.currentContext?.size?.height;
-
-  final GlobalKey _barKey = GlobalKey(debugLabel: 'shellBottomBarMeasure');
 
   void _onBarMeasured(Size size) {
-    // 只在稳态测量：过渡中换字号不改变占位，落定后自然布局再更新。
-    if (_layout.phase != ShellBottomBarPhase.visible || _slide.value != 0) {
-      return;
-    }
-    if ((size.height - _barHeight).abs() <= 0.5) return;
     if (!mounted) return;
-    setState(() => _barHeight = size.height);
+    final double height = size.height;
+    if (height <= 0) return;
+    if ((height - _barHeight).abs() <= 0.5) return;
+    setState(() => _barHeight = height);
+    widget.controller.setBarHeight(height);
   }
 
   Widget _measured(Widget bar) =>
@@ -127,46 +69,21 @@ class _ShellBottomBarHostState extends State<ShellBottomBarHost>
     ),
   );
 
-  @override
-  void dispose() {
-    _slide
-      ..removeStatusListener(_onSlideStatus)
-      ..dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildBar(BuildContext context) {
     final double safeBottom = M3ESafeArea.bottomOf(context);
-    // 推出 / 滑入动画：底栏槽高度保持实测值（隐藏落定才收缩）。
-    if (_layout.phase == ShellBottomBarPhase.hiding ||
-        _layout.phase == ShellBottomBarPhase.showing) {
-      final double height = _barHeight > 0 ? _barHeight : safeBottom;
-      final double offset = _slide.value * height;
-      return SizedBox(
-        height: height,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: height,
-              child: Transform.translate(
-                offset: Offset(0, offset),
-                child: _gated(
-                  _measured(widget.bar),
-                  interactive: _layout.interactive,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
+    final double fullHeight = _barHeight;
+    if (fullHeight <= 0) {
+      // 首帧自然测量：底栏自身高度决定槽位，下一帧起按进度布局。
+      return _measured(widget.bar);
     }
-    if (_layout.phase == ShellBottomBarPhase.hidden) {
-      // 隐藏落定：只保留系统底部安全区；底栏退出命中 / 焦点 / 语义且不布局。
+    final double hidden = widget.enabled
+        ? widget.controller.hiddenPixels.clamp(0.0, fullHeight)
+        : 0.0;
+    if (hidden <= 0.5) {
+      return _measured(widget.bar);
+    }
+    if (hidden >= fullHeight - 0.5) {
+      // 完全收起：只保留系统底部安全区；底栏退出布局 / 命中 / 焦点 / 语义。
       return SizedBox(
         height: safeBottom,
         child: LayoutSkippingOffstage(
@@ -175,8 +92,33 @@ class _ShellBottomBarHostState extends State<ShellBottomBarHost>
         ),
       );
     }
-    // 稳态：底栏自然高度决定占位（首帧无需预估，实际测得多少占多少）。
-    return _measured(widget.bar);
+    // 连续收起中：槽位随已隐藏高度收缩；底栏在槽内下移，超出部分裁掉。
+    // 安全区高度是槽位下限，最后一段只把底栏退出安全区，不再压缩正文。
+    final double slotHeight = math.max(safeBottom, fullHeight - hidden);
+    final double barTop = slotHeight - fullHeight + hidden;
+    return SizedBox(
+      height: slotHeight,
+      child: Stack(
+        clipBehavior: Clip.hardEdge,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: barTop,
+            height: fullHeight,
+            child: _gated(_measured(widget.bar), interactive: false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) => _buildBar(context),
+    );
   }
 }
 

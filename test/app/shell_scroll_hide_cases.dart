@@ -58,7 +58,7 @@ void main() {
     fail('收藏页没有可滚动的主纵向列表');
   }
 
-  testWidgets('隐藏先滑出再释放占位；显示先恢复占位再滑入；停止滚动不自动弹出', (tester) async {
+  testWidgets('滚动位移 1:1 连续收起正文占位，反向立即回露，松手按方向收口', (tester) async {
     await pumpWithSetting(tester);
     final list = verticalList(tester);
     final initialPageHeight = tester.getSize(find.byType(FavoritesPage)).height;
@@ -68,17 +68,23 @@ void main() {
     final hide = await tester.startGesture(
       tester.getCenter(find.byWidget(list.widget)),
     );
+    // 先越过触摸 slop 并起滚，再按纯滚动增量断言 1:1 映射。
     await hide.moveBy(const Offset(0, -30));
     await tester.pump();
-    await hide.moveBy(const Offset(0, -80));
+    await hide.moveBy(const Offset(0, -1));
     await tester.pump();
-
-    // 滑出动画中：底栏已退出交互 / 语义，但正文占位不变（不逐帧重排）。
-    expect(find.byType(M3ENavigationBar), findsOneWidget);
+    final baselinePageHeight = tester
+        .getSize(find.byType(FavoritesPage))
+        .height;
+    await hide.moveBy(const Offset(0, -30));
+    await tester.pump();
+    final partialPageHeight = tester.getSize(find.byType(FavoritesPage)).height;
     expect(
-      tester.getSize(find.byType(FavoritesPage)).height,
-      closeTo(initialPageHeight, 0.5),
+      partialPageHeight,
+      closeTo(baselinePageHeight + 30, 2),
+      reason: '每向下滚 1px 正文同步获得 1px',
     );
+    expect(find.byType(M3ENavigationBar), findsOneWidget);
     final barIgnore = tester.widget<IgnorePointer>(
       find
           .ancestor(
@@ -87,7 +93,7 @@ void main() {
           )
           .first,
     );
-    expect(barIgnore.ignoring, isTrue);
+    expect(barIgnore.ignoring, isTrue, reason: '半露态不接受点击');
     final barSemantics = tester.widget<ExcludeSemantics>(
       find
           .ancestor(
@@ -98,58 +104,63 @@ void main() {
     );
     expect(barSemantics.excluding, isTrue);
 
-    await hide.up();
-    await pumpFrames(tester, frames: 60);
+    // 反向滚动立即回露，无需过阈值或等待动画。
+    await hide.moveBy(const Offset(0, 10));
+    await tester.pump();
+    final revealedPageHeight = tester
+        .getSize(find.byType(FavoritesPage))
+        .height;
+    expect(
+      revealedPageHeight,
+      closeTo(partialPageHeight - 10, 2),
+      reason: '反向 10px 立即回露 10px',
+    );
+
+    await hide.moveBy(Offset(0, -barHeight));
+    await tester.pump();
     expect(
       find.byType(M3ENavigationBar),
       findsNothing,
-      reason: '隐藏落定后底栏退出 onstage / 语义树',
+      reason: '完全收起后底栏退出 onstage / 语义树',
     );
     final hiddenPageHeight = tester.getSize(find.byType(FavoritesPage)).height;
     expect(
       hiddenPageHeight,
       closeTo(initialPageHeight + barHeight, 1),
-      reason: '隐藏落定后把底栏空间还给正文',
+      reason: '完全收起把底栏高度全部还给正文',
     );
-
-    // 停止滚动不自动弹出。
-    await pumpFrames(tester, frames: 60);
+    await hide.up();
+    await pumpFrames(tester, frames: 30);
     expect(find.byType(M3ENavigationBar), findsNothing);
 
-    // 向上滚动：先恢复占位，再滑入。
+    // 向上滚停在半露，松手按最后方向（显示）收口到完整显示。
     final show = await tester.startGesture(
       tester.getCenter(find.byWidget(list.widget)),
     );
-    await show.moveBy(const Offset(0, 40));
+    await show.moveBy(const Offset(0, 30));
     await tester.pump();
-    await show.moveBy(const Offset(0, 60));
+    await show.moveBy(const Offset(0, 1));
+    await tester.pump();
+    final beforeShow = tester.getSize(find.byType(FavoritesPage)).height;
+    expect(beforeShow, lessThan(hiddenPageHeight));
+    await show.moveBy(const Offset(0, 30));
     await tester.pump();
     expect(
       tester.getSize(find.byType(FavoritesPage)).height,
-      closeTo(initialPageHeight, 1),
-      reason: '显示一开始就恢复占位，正文只在这一帧重排',
+      closeTo(beforeShow - 30, 2),
     );
     expect(find.byType(M3ENavigationBar), findsOneWidget);
-    final showingIgnore = tester.widget<IgnorePointer>(
-      find
-          .ancestor(
-            of: find.byType(M3ENavigationBar),
-            matching: find.byType(IgnorePointer),
-          )
-          .first,
-    );
-    expect(showingIgnore.ignoring, isTrue, reason: '滑入落定前仍不接受点击');
     await show.up();
     await pumpFrames(tester, frames: 60);
     expect(
       tester.getSize(find.byType(FavoritesPage)).height,
-      closeTo(initialPageHeight, 0.5),
+      closeTo(initialPageHeight, 1),
     );
     expect(find.byType(M3ENavigationBar).hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('程序滚动 / 惯性 / 横向滚动忽略：不触发隐藏', (tester) async {
+  testWidgets('程序滚动与横向滚动忽略；松手停在半露时继续收口', (tester) async {
     await pumpWithSetting(tester);
     final list = verticalList(tester);
 
@@ -196,6 +207,11 @@ void main() {
         reason: '横向滚动不隐藏底栏',
       );
     }
+
+    // 向下拖一段停在半露后松手：方向是收起，继续补完隐藏（惯性同样推动）。
+    await tester.drag(find.byWidget(list.widget), const Offset(0, -40));
+    await pumpFrames(tester, frames: 60);
+    expect(find.byType(M3ENavigationBar), findsNothing);
   });
 
   testWidgets('嵌套纵向列表滚动被忽略；主纵向列表（即使位于横向分页内）仍生效', (tester) async {

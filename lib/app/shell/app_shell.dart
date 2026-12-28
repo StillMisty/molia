@@ -170,9 +170,11 @@ class _MyAppState extends ConsumerState<MyApp>
   /// 页面栈可用宽（横滑进度换算基准）；由 LayoutBuilder 在布局期写入。
   double _transitionExtent = 1;
 
-  /// 底栏随滚动隐藏：期望显隐（临时 UI 状态，不持久化）与防抖门。
-  bool _bottomBarVisible = true;
-  final ShellScrollHideGate _scrollHideGate = ShellScrollHideGate();
+  /// 底栏随滚动连续收起：像素级进度控制器（临时 UI 状态，不持久化）。
+  late final ShellBottomBarController _bottomBarController;
+
+  /// 当前是否处于「拖动打开、含后续惯性」的滚动会话；程序滚动不置位。
+  bool _scrollHideSession = false;
 
   /// 交给资料库 / 播放页嵌套分页的交接桥（仅移动底栏骨架挂载作用域）。
   late final _ShellSwipeHandoffBridge _swipeHandoff = _ShellSwipeHandoffBridge(
@@ -253,6 +255,7 @@ class _MyAppState extends ConsumerState<MyApp>
   @override
   void initState() {
     super.initState();
+    _bottomBarController = ShellBottomBarController(vsync: this);
     // 托盘休眠会卸载并重建整棵界面，重建时拿到的仍是启动时的
     // `showOnboarding`；本次进程已完成 / 跳过时不能再引导一次。
     _showOnboarding =
@@ -322,13 +325,13 @@ class _MyAppState extends ConsumerState<MyApp>
     _expansionTarget = null;
     _morph.setPageHeaderHidden(false);
     _morph.setBarHeaderHidden(!_presentation.state.showsPlayerBar);
-    _bottomBarVisible = true;
-    _scrollHideGate.reset();
+    _resetBottomBar();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _bottomBarController.dispose();
     _morphAnimation.removeListener(_onMorphTick);
     _morphAnimation.dispose();
     _tabTransition.removeListener(_onTabTransitionTick);
@@ -609,8 +612,7 @@ class _MyAppState extends ConsumerState<MyApp>
     // 桌面布局值在这里解析一次（窗口宽 / 平台位），页面与骨架只消费
     // （见 `widgets/desktop_layout.dart`）。
     if (_desktopShell) {
-      _bottomBarVisible = true;
-      _scrollHideGate.reset();
+      _scheduleBottomBarReset();
       return _withBackScope(
         AdaptiveLayoutScope.host(
           child: DesktopLayout.host(
@@ -647,10 +649,7 @@ class _MyAppState extends ConsumerState<MyApp>
               final bool shortRailChrome = adaptive.usesShortRailChrome;
               final bool showPlayerBar = _presentation.state.showsPlayerBar;
               final bool hideOnScroll = navState.hideBottomBarOnScroll;
-              if (useRail || !hideOnScroll) {
-                _bottomBarVisible = true;
-                _scrollHideGate.reset();
-              }
+              if (useRail || !hideOnScroll) _scheduleBottomBarReset();
               // 顶栏由 ShellChrome 统一构造（标题 / 动作 / 拖动区装配在
               // ShellAppBar）：整条顶栏是窗口拖动区，高度 = 工具行（默认 56，
               // 紧凑矮窗口 48）+ 10 进度条槽，非桌面平台 WindowDragArea 是透传。
@@ -749,7 +748,8 @@ class _MyAppState extends ConsumerState<MyApp>
                     ? null
                     : ShellBottomBarHost(
                         key: const Key('shellBottomBarHost'),
-                        visible: !hideOnScroll || _bottomBarVisible,
+                        controller: _bottomBarController,
+                        enabled: hideOnScroll,
                         bar: M3ENavigationBar(
                           // iOS / 紧凑矮窗口使用紧凑高度（M3E 最小档 64）。
                           size: useSmallBar

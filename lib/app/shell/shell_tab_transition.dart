@@ -257,8 +257,7 @@ extension _ShellTabTransition on _MyAppState {
     } else if (leavingPlayer) {
       _expansionTarget = null;
     }
-    _bottomBarVisible = true;
-    _scrollHideGate.reset();
+    _showBottomBar();
     _rebuildShell();
     return true;
   }
@@ -329,7 +328,7 @@ extension _ShellTabTransition on _MyAppState {
     }
     _transition = null;
     _tabTransition.stop(canceled: true);
-    _scrollHideGate.reset();
+    _scrollHideSession = false;
     _rebuildShell();
   }
 

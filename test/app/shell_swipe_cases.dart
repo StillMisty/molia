@@ -1,6 +1,7 @@
 /// 底栏 tab 交互式横滑、共享轴过渡与嵌套分页交接的壳层用例。
 library;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +24,11 @@ import 'package:molia/widgets/shell_page_visibility.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/perf_app_harness.dart';
+
+class _TestVSync implements TickerProvider {
+  @override
+  Ticker createTicker(TickerCallback onTick) => Ticker(onTick);
+}
 
 class _FakeDiscoverSource extends DiscoverSource {
   @override
@@ -595,81 +601,48 @@ void main() {
     });
   });
 
-  group('底栏滚动隐藏纯状态机', () {
-    test('门限防抖：小幅反向不切换，累计过阈值才隐藏 / 显示，回顶立即显示', () {
-      final gate = ShellScrollHideGate();
-      expect(
-        gate.onUserScroll(
-          downwardPixels: 10,
-          atTop: false,
-          currentlyHidden: false,
-        ),
-        ShellScrollHideDirective.none,
-      );
-      // 反向先清零累计，不因抖动弹回。
-      expect(
-        gate.onUserScroll(
-          downwardPixels: -12,
-          atTop: false,
-          currentlyHidden: false,
-        ),
-        ShellScrollHideDirective.none,
-      );
-      expect(
-        gate.onUserScroll(
-          downwardPixels: 30,
-          atTop: false,
-          currentlyHidden: false,
-        ),
-        ShellScrollHideDirective.hide,
-      );
-      gate.reset();
-      expect(
-        gate.onUserScroll(
-          downwardPixels: -5,
-          atTop: true,
-          currentlyHidden: true,
-        ),
-        ShellScrollHideDirective.show,
-      );
-      expect(
-        gate.onUserScroll(
-          downwardPixels: -30,
-          atTop: false,
-          currentlyHidden: false,
-        ),
-        ShellScrollHideDirective.show,
-      );
+  group('底栏滚动收起连续控制器', () {
+    test('滚动像素 1:1 推进 / 回露，夹在端点内且反向立即生效', () {
+      final controller = ShellBottomBarController(vsync: _TestVSync());
+      addTearDown(controller.dispose);
+      controller.setBarHeight(80);
+
+      expect(controller.hiddenPixels, 0);
+      controller.onScrollPixels(30);
+      expect(controller.hiddenPixels, closeTo(30, 0.01));
+      expect(controller.progress, closeTo(30 / 80, 0.001));
+
+      // 反向立刻回收，无需阈值或等待动画完成。
+      controller.onScrollPixels(-12);
+      expect(controller.hiddenPixels, closeTo(18, 0.01));
+
+      controller.onScrollPixels(200);
+      expect(controller.hiddenPixels, closeTo(80, 0.01));
+      controller.onScrollPixels(-30);
+      expect(controller.hiddenPixels, closeTo(50, 0.01));
     });
 
-    test('宿主阶段：隐藏先保留占位再释放，显示先恢复占位再滑入', () {
-      var layout = ShellBottomBarLayout.visible;
-      expect(layout.reservesBarSpace, isTrue);
-      expect(layout.interactive, isTrue);
+    test('滚动结束按最后方向收口；减弱动效直达端点；reveal / reset 清空', () {
+      final controller = ShellBottomBarController(vsync: _TestVSync());
+      addTearDown(controller.dispose);
+      controller.setBarHeight(80);
 
-      layout = layout.desired(false);
-      expect(layout.phase, ShellBottomBarPhase.hiding);
-      expect(layout.reservesBarSpace, isTrue, reason: '滑出过程中正文不重排');
-      expect(layout.interactive, isFalse);
-      layout = layout.animationCompleted();
-      expect(layout.phase, ShellBottomBarPhase.hidden);
-      expect(layout.reservesBarSpace, isFalse, reason: '隐藏落定才把空间还给正文');
+      controller.onScrollPixels(25);
+      controller.endScroll(reduceMotion: true);
+      expect(controller.hiddenPixels, closeTo(80, 0.01));
 
-      layout = layout.desired(true);
-      expect(layout.phase, ShellBottomBarPhase.showing);
-      expect(layout.reservesBarSpace, isTrue, reason: '显示先恢复占位再滑入');
-      layout = layout.animationCompleted();
-      expect(layout.phase, ShellBottomBarPhase.visible);
+      controller.onScrollPixels(-40);
+      expect(controller.hiddenPixels, closeTo(40, 0.01));
+      controller.endScroll(reduceMotion: true);
+      expect(controller.hiddenPixels, closeTo(0, 0.01));
 
-      // 减弱动效直接切换相位。
-      expect(
-        ShellBottomBarLayout.visible.desired(false, reduceMotion: true).phase,
-        ShellBottomBarPhase.hidden,
-      );
-      expect(
-        ShellBottomBarLayout.hidden.desired(true, reduceMotion: true).phase,
-        ShellBottomBarPhase.visible,
-      );
+      controller.onScrollPixels(30);
+      controller.reveal(reduceMotion: true);
+      expect(controller.hiddenPixels, closeTo(0, 0.01));
+
+      controller.onScrollPixels(50);
+      controller.reset();
+      expect(controller.hiddenPixels, closeTo(0, 0.01));
     });
   });
 
