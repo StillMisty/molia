@@ -42,6 +42,32 @@ Rect? anchorRectOf(GlobalKey key) {
   );
 }
 
+/// 读取 [key] 在页面稳态坐标系中的矩形，剥离页面层的过渡变换。
+///
+/// [slotKey] 挂在未参与过渡变换的页面槽位上，[contentKey] 挂在过渡变换内的
+/// 页面根上（两者同尺寸、同原点）。先把锚点映回 [contentKey] 的本地坐标
+/// （祖先的共享轴位移在此抵消），再经未变换的 [slotKey] 还原到全局坐标。
+///
+/// 页内封面锚点不能直接做 `localToGlobal`：横滑过渡期间整页带共享轴位移，
+/// 位移会混进飞行落点，落定帧真身会被拉回稳态位置（封面先错位再跳回）。
+Rect? steadyAnchorRectOf(
+  GlobalKey key, {
+  required GlobalKey slotKey,
+  required GlobalKey contentKey,
+}) {
+  final box = key.currentContext?.findRenderObject() as RenderBox?;
+  final content = contentKey.currentContext?.findRenderObject() as RenderBox?;
+  final slot = slotKey.currentContext?.findRenderObject() as RenderBox?;
+  if (box == null || content == null || slot == null) return null;
+  if (!box.hasSize || !content.hasSize || !slot.hasSize) return null;
+  Offset inContent(Offset local) =>
+      content.globalToLocal(box.localToGlobal(local));
+  return Rect.fromPoints(
+    slot.localToGlobal(inContent(Offset.zero)),
+    slot.localToGlobal(inContent(box.size.bottomRight(Offset.zero))),
+  );
+}
+
 /// 共享封面飞行的不可变快照：两端真身的隐藏状态。
 ///
 /// 侧邻位展开进度（[PlayerMorphController.pageDeckReveal]）是逐帧驱动 deck
@@ -133,17 +159,18 @@ class PlayerMorphController implements SnapshotSource<PlayerMorphState> {
   /// 读取锚点当前屏幕矩形（含祖先变换）；元素未挂载/未布局时返回 null。
   Rect? rectOf(GlobalKey key) => anchorRectOf(key);
 
-  /// 两端封面锚点齐备时的飞行几何；任一缺失返回 null（跳过 morph）。
-  PlayerMorphGeometry? captureGeometry({required bool toPage}) {
-    final barCover = rectOf(barCoverKey);
-    final pageCover = rectOf(pageCoverKey);
-    if (barCover == null || pageCover == null) return null;
-    return PlayerMorphGeometry(
-      barCover: barCover,
-      pageCover: pageCover,
-      toPage: toPage,
-    );
-  }
+  /// 页内封面在页面稳态坐标系中的矩形；元素未挂载/未布局时返回 null。
+  ///
+  /// 不能直接用 [rectOf]：页面层过渡会平移整页，锚点必须经 [steadyAnchorRectOf]
+  /// 剥离过渡变换，否则飞行落点会带上共享轴位移。
+  Rect? pageCoverRectOf({
+    required GlobalKey slotKey,
+    required GlobalKey contentKey,
+  }) => steadyAnchorRectOf(
+    pageCoverKey,
+    slotKey: slotKey,
+    contentKey: contentKey,
+  );
 
   void dispose() {
     _pageDeckReveal.dispose();

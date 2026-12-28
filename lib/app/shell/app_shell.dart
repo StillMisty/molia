@@ -222,6 +222,12 @@ class _MyAppState extends ConsumerState<MyApp>
   /// 按这个目标值取反，壳层取消当前飞行并反向起新飞行；同向重复请求不重飞。
   bool? _expansionTarget;
 
+  /// 页面层的锚点参考盒（未变换槽位 + 变换内页面根），每个目的地一份。
+  late final Map<ShellDestination, _ShellPageFrame> _pageFrames = {
+    for (final destination in ShellDestination.values)
+      destination: _ShellPageFrame(destination),
+  };
+
   /// 页面实例固定（key 稳定），顺序/显隐只影响底栏映射与分层透明度，
   /// 页面状态（滚动/搜索词等）天然保持。
   late final Map<ShellDestination, Widget> _pages = {

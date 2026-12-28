@@ -364,6 +364,121 @@ void main() {
       expect(tester.getSize(find.byType(Player)).height, greaterThan(0));
     });
 
+    testWidgets('横滑进入播放页：共享封面落点取稳态页坐标，不含共享轴位移', (tester) async {
+      await pumpShell(
+        tester,
+        order: const ['favorites', 'nowPlaying'],
+        home: 'favorites',
+      );
+
+      final gesture = await tester.startGesture(const Offset(350, 450));
+      await gesture.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-220, 0));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byType(PlayerMorphFlight), findsOneWidget);
+      final flight = tester.widget<PlayerMorphFlight>(
+        find.byType(PlayerMorphFlight),
+      );
+      expect(
+        _pageAncestor<Transform>(
+          tester,
+          NowPlaying,
+        ).transform.getTranslation().x.abs(),
+        greaterThan(1),
+        reason: '抓取时目标页仍带共享轴位移，才能验证落点已剔除它',
+      );
+      final captured = flight.geometry.pageCover;
+
+      await gesture.up();
+      await pumpFrames(tester, frames: 180);
+      expect(find.byType(PlayerMorphFlight), findsNothing);
+
+      final morph = tester.widget<NowPlaying>(find.byType(NowPlaying)).morph!;
+      final settled = tester.getRect(find.byKey(morph.pageCoverKey));
+      expect(captured.center.dx, closeTo(settled.center.dx, 0.5));
+      expect(captured.center.dy, closeTo(settled.center.dy, 0.5));
+    });
+
+    testWidgets('点击进入播放页：共享封面落点同样不含共享轴位移', (tester) async {
+      await pumpShell(
+        tester,
+        order: const ['favorites', 'nowPlaying'],
+        home: 'favorites',
+      );
+
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(M3ENavigationBar),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Icon &&
+                    (widget.icon == Icons.music_note_rounded ||
+                        widget.icon == Icons.music_note_outlined),
+              ),
+            )
+            .first,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+
+      expect(find.byType(PlayerMorphFlight), findsOneWidget);
+      final flight = tester.widget<PlayerMorphFlight>(
+        find.byType(PlayerMorphFlight),
+      );
+      final captured = flight.geometry.pageCover;
+
+      await pumpFrames(tester, frames: 180);
+      expect(find.byType(PlayerMorphFlight), findsNothing);
+
+      final morph = tester.widget<NowPlaying>(find.byType(NowPlaying)).morph!;
+      final settled = tester.getRect(find.byKey(morph.pageCoverKey));
+      expect(captured.center.dx, closeTo(settled.center.dx, 0.5));
+      expect(captured.center.dy, closeTo(settled.center.dy, 0.5));
+    });
+
+    testWidgets('播放页收起态切换 tab：不触发共享封面飞行', (tester) async {
+      await pumpShell(
+        tester,
+        order: const ['favorites', 'nowPlaying'],
+        home: 'favorites',
+      );
+      Finder navIcon(IconData icon) => find
+          .descendant(
+            of: find.byType(M3ENavigationBar),
+            matching: find.byIcon(icon),
+          )
+          .first;
+      final nowPlayingNav = find
+          .descendant(
+            of: find.byType(M3ENavigationBar),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Icon &&
+                  (widget.icon == Icons.music_note_rounded ||
+                      widget.icon == Icons.music_note_outlined),
+            ),
+          )
+          .first;
+
+      await tester.tap(nowPlayingNav);
+      await pumpFrames(tester, frames: 150);
+      expect(find.byType(NowPlaying), findsOneWidget);
+      await tester.tap(nowPlayingNav);
+      await pumpFrames(tester, frames: 180);
+      expect(tester.getSize(find.byType(Player)).height, closeTo(0, 1));
+
+      await tester.tap(navIcon(Icons.favorite_border_rounded));
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.byType(PlayerMorphFlight), findsNothing);
+      }
+      expect(find.byType(FavoritesPage), findsOneWidget);
+    });
+
     testWidgets('减弱动效：拖动不位移、不插封面飞行副本', (tester) async {
       await pumpShell(
         tester,

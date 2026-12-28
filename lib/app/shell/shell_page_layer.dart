@@ -46,6 +46,7 @@ extension _ShellPageStackBuild on _MyAppState {
         for (final destination in ordered)
           _ShellPageLayer(
             key: ValueKey(destination),
+            frame: _pageFrames[destination]!,
             role: roleOf(destination),
             selected: destination == selected,
             travelSign: travelSign,
@@ -58,6 +59,19 @@ extension _ShellPageStackBuild on _MyAppState {
   }
 }
 
+/// 页面层的锚点抓取参考：未变换的页面槽位 + 过渡变换内的页面根。
+///
+/// 共享封面读取页内锚点时须经这两个参考盒剥离页面层的共享轴位移
+/// （见 `steadyAnchorRectOf`）。
+class _ShellPageFrame {
+  _ShellPageFrame(ShellDestination destination)
+    : slotKey = GlobalKey(debugLabel: 'shellPageSlot:$destination'),
+      contentKey = GlobalKey(debugLabel: 'shellPageContent:$destination');
+
+  final GlobalKey slotKey;
+  final GlobalKey contentKey;
+}
+
 /// 单个 tab 页的分层包装：共享轴 X 过渡（轻位移 + 轻淡化，不缩放）。
 ///
 /// `child` 为稳定实例：动画每帧只重建包装层，页面子树不重建（状态保持）。
@@ -67,6 +81,7 @@ extension _ShellPageStackBuild on _MyAppState {
 class _ShellPageLayer extends StatelessWidget {
   const _ShellPageLayer({
     super.key,
+    required this.frame,
     required this.role,
     required this.selected,
     required this.travelSign,
@@ -75,6 +90,7 @@ class _ShellPageLayer extends StatelessWidget {
     required this.child,
   });
 
+  final _ShellPageFrame frame;
   final ShellPageLayerRole role;
   final bool selected;
   final double travelSign;
@@ -84,9 +100,11 @@ class _ShellPageLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 过渡变换内的页面根：锚点映射回这里即可剥掉共享轴位移。
+    final Widget content = SizedBox.expand(key: frame.contentKey, child: child);
     return AnimatedBuilder(
       animation: animation,
-      child: child,
+      child: content,
       builder: (context, child) {
         final presentation = shellPageLayerPresentation(
           role: role,
@@ -98,6 +116,7 @@ class _ShellPageLayer extends StatelessWidget {
         // 恒撑满 Stack：给页面层一个 tight 约束，让内部
         // LayoutSkippingOffstage 成为 relayout boundary。
         return SizedBox.expand(
+          key: frame.slotKey,
           child: ShellPageVisibility(
             visible: selected,
             child: _PageSizeInputs(

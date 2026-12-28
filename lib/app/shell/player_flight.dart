@@ -8,6 +8,15 @@ part of 'app_shell.dart';
 /// part 共享 library 私有状态，行为与内联完全一致。
 
 extension _ShellPlayerFlight on _MyAppState {
+  /// 读取指定目的地页内封面的稳态全局矩形（剥离页面层共享轴位移）。
+  Rect? _steadyPageCoverOf(ShellDestination destination) {
+    final frame = _pageFrames[destination]!;
+    return _morph.pageCoverRectOf(
+      slotKey: frame.slotKey,
+      contentKey: frame.contentKey,
+    );
+  }
+
   /// 顶栏 → 播放页的飞行：起点与终点分两帧抓。
   ///
   /// 起点（顶栏封面）只在点击这一帧存在——顶栏播放条在进入播放页后让位，
@@ -40,7 +49,7 @@ extension _ShellPlayerFlight on _MyAppState {
         _alignMorphEnds(onPlayerPage: false);
         return;
       }
-      final pageCover = _morph.rectOf(_morph.pageCoverKey);
+      final pageCover = _steadyPageCoverOf(ShellDestination.nowPlaying);
       if (pageCover == null) {
         // 终点不可用：不飞，页内封面与侧槽直接亮出（顶栏/底栏这一端不在场，
         // 无重影）。
@@ -85,13 +94,16 @@ extension _ShellPlayerFlight on _MyAppState {
         return;
       }
       _completeMorph();
-      final geometry = _morph.captureGeometry(toPage: false);
-      if (geometry == null) {
+      final bar = _morph.rectOf(_morph.barCoverKey);
+      final page = _steadyPageCoverOf(ShellDestination.nowPlaying);
+      if (bar == null || page == null) {
         // 锚点缺失（收起态/首帧）：跳过飞行，两端真身可见。
         _alignMorphEnds(onPlayerPage: false);
         return;
       }
-      _flyMorph(geometry);
+      _flyMorph(
+        PlayerMorphGeometry(barCover: bar, pageCover: page, toPage: false),
+      );
     });
   }
 
@@ -183,9 +195,16 @@ extension _ShellPlayerFlight on _MyAppState {
         tr.from == ShellDestination.nowPlaying &&
         tr.to != ShellDestination.nowPlaying;
     if (!entering && !leaving) return;
+    // 收起态（歌词整页）：可见封面已经在顶栏播放条上，页内封面被高度 0
+    // 裁掉，没有可起飞的页内真身；切页直接对齐稳态，不再触发一次飞行。
+    if (leaving &&
+        _presentation.state.miniCapable &&
+        !_presentation.state.expanded) {
+      return;
+    }
     if (leaving) {
       final bar = _morph.rectOf(_morph.barCoverKey);
-      final page = _morph.rectOf(_morph.pageCoverKey);
+      final page = _steadyPageCoverOf(tr.from);
       if (bar != null && page != null) {
         _mountTransitionMorph(
           tr,
@@ -198,7 +217,7 @@ extension _ShellPlayerFlight on _MyAppState {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _transition != tr || tr.morphPrepared) return;
         final barAfter = _morph.rectOf(_morph.barCoverKey);
-        final pageAfter = _morph.rectOf(_morph.pageCoverKey);
+        final pageAfter = _steadyPageCoverOf(tr.from);
         if (barAfter == null || pageAfter == null) return;
         _mountTransitionMorph(
           tr,
@@ -214,7 +233,7 @@ extension _ShellPlayerFlight on _MyAppState {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _transition != tr || tr.morphPrepared) return;
       final bar = _morph.rectOf(_morph.barCoverKey);
-      final page = _morph.rectOf(_morph.pageCoverKey);
+      final page = _steadyPageCoverOf(tr.to);
       if (bar == null || page == null) return;
       _mountTransitionMorph(
         tr,
