@@ -62,22 +62,28 @@ import '../../widgets/player_morph.dart';
 import '../../widgets/settings/settings_sheet.dart';
 import '../../widgets/shell_reselect.dart';
 import '../../widgets/shell_page_visibility.dart';
+import '../../widgets/shell_swipe_handoff.dart';
+import '../../utils/shell_swipe_model.dart';
 import '../../widgets/update_available_dialog.dart';
 import '../app_presence_ticker_mode.dart';
 import '../desktop/desktop_shell.dart';
 import '../shell_chrome.dart';
 import '../tray_dormant_gate.dart';
 import 'layout_skipping_offstage.dart';
+import 'shell_bottom_bar_host.dart';
 import 'shell_page_layer_presentation.dart';
 import 'shell_presentation.dart';
+import 'shell_scroll_hide.dart';
 
 part 'app_keys.dart';
 part 'pairing_queue.dart';
 part 'shell_back_intent.dart';
 part 'shell_bar.dart';
+part 'shell_bottom_bar.dart';
 part 'shell_page_layer.dart';
 part 'shell_progress.dart';
 part 'shell_rail.dart';
+part 'shell_tab_transition.dart';
 part 'player_flight.dart';
 part 'themed_app.dart';
 
@@ -143,12 +149,11 @@ class _MyAppState extends ConsumerState<MyApp>
         upperBound: 1,
       );
 
-  /// 共享元素飞行控制器。
+  /// 共享元素飞行控制器（仅就地展开 / 收起使用；tab 页面切换由
+  /// [_tabTransition] 统一驱动）。
   ///
-  /// M3E no-overshoot spatial 弹簧（`aospSpatial` 380/1.0，对齐 Android 共享
-  /// 元素默认 `spring(StiffnessMediumLow=400, noBouncy)`）：副本在弹簧落定帧
-  /// 零速度精确交接。每次飞行的起点用新抓取的锚点几何（`from: 0`），中途被
-  /// 打断则直接换新飞。
+  /// M3E no-overshoot spatial 弹簧（`aospSpatial` 380/1.0）：副本在弹簧
+  /// 落定帧零速度精确交接。页面滑动过渡不再另起这条弹簧。
   late final SingleMotionController _morphAnimation = SingleMotionController(
     motion: SpringMotion(M3EMotion.aospSpatial.toDescription()),
     vsync: this,
@@ -158,6 +163,21 @@ class _MyAppState extends ConsumerState<MyApp>
   OverlayEntry? _morphEntry;
   PlayerMorphGeometry? _morphGeometry;
   int _morphToken = 0;
+
+  /// 当前 tab 过渡会话（底栏点击 / 页身横滑 / 嵌套分页交接共用）。
+  _ShellTransition? _transition;
+
+  /// 页面栈可用宽（横滑进度换算基准）；由 LayoutBuilder 在布局期写入。
+  double _transitionExtent = 1;
+
+  /// 底栏随滚动隐藏：期望显隐（临时 UI 状态，不持久化）与防抖门。
+  bool _bottomBarVisible = true;
+  final ShellScrollHideGate _scrollHideGate = ShellScrollHideGate();
+
+  /// 交给资料库 / 播放页嵌套分页的交接桥（仅移动底栏骨架挂载作用域）。
+  late final _ShellSwipeHandoffBridge _swipeHandoff = _ShellSwipeHandoffBridge(
+    this,
+  );
 
   /// 顶栏搜索「查看全部结果 / 窄窗搜索入口」的一次性意图：资料库页切到
   /// 搜索 tab 并回顶（用户刚搜过，落点是搜索 tab 而不是上次停留的 tab）。
@@ -239,6 +259,7 @@ class _MyAppState extends ConsumerState<MyApp>
         widget.showOnboarding && !OnboardingStore.completedInSession;
     WidgetsBinding.instance.addObserver(this);
     _morphAnimation.addListener(_onMorphTick);
+    _tabTransition.addListener(_onTabTransitionTick);
     // 启动首页：导航偏好在首帧前已就绪（组合根 await 过 preferencesReady），
     // 这里同步读取即可。开启「恢复上次页面」时回到上次停留的一级页，否则
     // 用存储的启动页；记录 / 启动页不可见时都已回退到可见目的地。目的地 /
@@ -296,10 +317,13 @@ class _MyAppState extends ConsumerState<MyApp>
       ref.read(navProvider).visibleDestinations,
     );
     if (!effectiveChanged) return;
+    _abortTransitionForRebuild();
     _completeMorph();
     _expansionTarget = null;
     _morph.setPageHeaderHidden(false);
     _morph.setBarHeaderHidden(!_presentation.state.showsPlayerBar);
+    _bottomBarVisible = true;
+    _scrollHideGate.reset();
   }
 
   @override
@@ -307,6 +331,7 @@ class _MyAppState extends ConsumerState<MyApp>
     WidgetsBinding.instance.removeObserver(this);
     _morphAnimation.removeListener(_onMorphTick);
     _morphAnimation.dispose();
+    _tabTransition.removeListener(_onTabTransitionTick);
     _tabTransition.dispose();
     _morph.changes.removeListener(_syncBarReveal);
     _barReveal.dispose();
@@ -347,6 +372,7 @@ class _MyAppState extends ConsumerState<MyApp>
       _selectDestination(destination);
       return;
     }
+    _showBottomBar();
     if (destination == ShellDestination.nowPlaying) {
       if (_presentation.state.expansionVerdict !=
           ShellExpansionVerdict.accepted) {
@@ -371,6 +397,7 @@ class _MyAppState extends ConsumerState<MyApp>
   /// （见 `FavoritesPage.locatePlaying`）。触感只给一次：从别的目的地过来
   /// 由 [_selectDestination] 给，已经在本页时由这里补上。
   void _onFavoritesLongPress() {
+    _showBottomBar();
     const favorites = ShellDestination.favorites;
     if (!ref.read(navProvider).isVisible(favorites)) return;
     if (_presentation.state.effectiveDestination != favorites) {
@@ -392,58 +419,7 @@ class _MyAppState extends ConsumerState<MyApp>
     // 过渡的起点必须是当前真正显示的页，而不是被隐藏的 raw 选中项。
     final current = _presentation.state.effectiveDestination;
     if (destination == current) return;
-    if (!_presentation.select(destination)) return;
-    // 切页后释放旧页面的输入焦点：常驻页面里的搜索框不该把键盘带到新页。
-    FocusManager.instance.primaryFocus?.unfocus();
-    HapticsService.lightImpact();
-    // 记录切页，供下次启动恢复；开关关闭时 provider 自己跳过。
-    unawaited(
-      ref.read(navProvider.notifier).recordLastDestination(destination),
-    );
-    final bool enteringPlayer = destination == ShellDestination.nowPlaying;
-    final bool leavingPlayer = current == ShellDestination.nowPlaying;
-    if (enteringPlayer) {
-      _expansionTarget = true;
-    } else if (leavingPlayer) {
-      _expansionTarget = null;
-    }
-    // 从其它一级页进入播放页：总是展开完整播放页。播放页可能停在收起态
-    // （上一轮手动收起后离开），直接切过去会让用户落在一个「空的播放页」
-    // 上。歌词请求先发；展开请求要等飞行起点抓好之后再发。
-    if (enteringPlayer && nav.showLyricsOnEnter) {
-      _nowPlaying.showLyricsTab();
-    }
-    // 目的地不是通知型状态（见 ShellPresentation 类注释）：切页这一帧由
-    // 壳层自己推进，与下一行的封面飞行共用同一帧。
-    setState(() {});
-    if (reduceMotionOf(context)) {
-      // 减弱动效：tab 淡入淡出与封面飞行都直达终态（不 forward(from: 0)、
-      // 不插 Overlay 飞行副本）；两端状态仍按「谁在播放页」对齐。
-      if (enteringPlayer) _nowPlaying.expand();
-      _tabTransition.value = 1;
-      _completeMorph();
-      _alignMorphEnds(onPlayerPage: enteringPlayer);
-      return;
-    }
-    _tabTransition.forward(from: 0);
-    if (enteringPlayer) {
-      // 先抓顶栏封面再发展开请求：expand 会立刻让顶栏隐藏，顺序反过来会
-      // 先淡出再起飞（锚点还在，但观感上是两段）。
-      _startMorphToPage();
-      _nowPlaying.expand();
-    } else if (leavingPlayer) {
-      // 宽版式 / 桌面两栏没有收起态、expanded 恒为 false，但播放页是完整
-      // 可见的，离开时同样要从页内封面飞回顶栏（否则共享飞行直接消失）。
-      // 只有窄版式且已收起（高度 0）才没有可起飞的页内封面。
-      if (!_presentation.state.miniCapable || _presentation.state.expanded) {
-        _startMorphBackToBar();
-      } else {
-        _alignMorphEnds(onPlayerPage: false);
-      }
-    } else {
-      // 两端都不是播放页：不涉及共享元素，确保两端真身可见、侧槽落位。
-      _alignMorphEnds(onPlayerPage: false);
-    }
+    _startClickTransition(destination);
   }
 
   /// 两端封面状态对齐到「不在飞行中」的稳态：真身可见、侧槽落位。
@@ -486,6 +462,16 @@ class _MyAppState extends ConsumerState<MyApp>
   void _requestPlayerExpansion(bool expand) {
     final state = _presentation.state;
     if (state.expansionVerdict != ShellExpansionVerdict.accepted) {
+      return;
+    }
+    _showBottomBar();
+    if (_transition != null) {
+      // 页面过渡中不叠加第二套共享飞行/展开弹簧：只把页面高度对齐目标。
+      if (expand) {
+        _nowPlaying.expand();
+      } else {
+        _nowPlaying.collapse();
+      }
       return;
     }
     final bool flying = state.flightInProgress;
@@ -548,6 +534,7 @@ class _MyAppState extends ConsumerState<MyApp>
 
   /// 打开设置弹层（顶栏入口，三个目的地共用）；返回处理见 [showSettingsSheet]。
   void _openSettings(BuildContext context) {
+    _showBottomBar();
     HapticsService.lightImpact();
     showSettingsSheet(context);
   }
@@ -556,13 +543,17 @@ class _MyAppState extends ConsumerState<MyApp>
   ///
   /// 遮罩自体全屏呈现、搜索条居中，任何窗口宽下都是同一个落点
   /// （宽度判定只服务遮罩内的布局，不决定入口形态）。
-  void _openGlobalSearch() => _globalSearch.focus();
+  void _openGlobalSearch() {
+    _showBottomBar();
+    _globalSearch.focus();
+  }
 
   /// 打开资料库搜索：发一次「显示搜索 tab」意图再切目的地。
   ///
   /// 资料库页三个 tab 共用一页，只切目的地会停在用户上次停留的 tab
   /// （搜过却在看热榜时，点「查看全部结果」看不到结果）。
   void _openLibrarySearch() {
+    _showBottomBar();
     _showSearchRequest.trigger();
     _onDestinationSelected(ShellDestination.library);
   }
@@ -577,30 +568,6 @@ class _MyAppState extends ConsumerState<MyApp>
     _selectDestination(visible[index]);
   }
 
-  /// 页面分层：选中页在最上层淡入，上一页快速淡出（fade-through）。
-  Widget _buildPageStack() {
-    final selectedDestination = _presentation.state.effectiveDestination;
-    final ordered = <ShellDestination>[
-      for (final destination in ShellDestination.values)
-        if (destination != selectedDestination) destination,
-      selectedDestination,
-    ];
-    return Stack(
-      children: [
-        for (final destination in ordered)
-          _ShellPageLayer(
-            key: ValueKey(destination),
-            selected: destination == selectedDestination,
-            outgoing:
-                destination == _presentation.state.previousDestination &&
-                destination != selectedDestination,
-            animation: _tabTransition,
-            child: _pages[destination]!,
-          ),
-      ],
-    );
-  }
-
   /// 引导完成 / 跳过：先写设备本地标记（失败下次仍会显示），再切回壳层。
   Future<void> _finishOnboarding() async {
     await (widget.onboardingStore ?? OnboardingStore()).markCompleted();
@@ -613,9 +580,9 @@ class _MyAppState extends ConsumerState<MyApp>
       return OnboardingFlow(onFinished: _finishOnboarding);
     }
     final l10n = AppLocalizations.of(context)!;
-    // 订阅导航偏好：可见集合变化要重建；渲染列表从展示模块取，与
-    // selectedIndex 同一权威（didChangeDependencies 已同步）。
-    ref.watch(navProvider);
+    // 订阅导航偏好：可见集合 / 底栏滚动隐藏开关变化要重建；渲染列表从
+    // 展示模块取，与 selectedIndex 同一权威（didChangeDependencies 已同步）。
+    final navState = ref.watch(navProvider);
     final visibleDestinations = _presentation.state.visibleDestinations;
     // 选中项被隐藏时回退到第一个可见目的地（重新显示后自动恢复）；
     // chrome、页面栈与点击判定共用同一 resolver。
@@ -642,6 +609,8 @@ class _MyAppState extends ConsumerState<MyApp>
     // 桌面布局值在这里解析一次（窗口宽 / 平台位），页面与骨架只消费
     // （见 `widgets/desktop_layout.dart`）。
     if (_desktopShell) {
+      _bottomBarVisible = true;
+      _scrollHideGate.reset();
       return _withBackScope(
         AdaptiveLayoutScope.host(
           child: DesktopLayout.host(
@@ -677,6 +646,11 @@ class _MyAppState extends ConsumerState<MyApp>
               final useRail = adaptive.usesNavigationRail;
               final bool shortRailChrome = adaptive.usesShortRailChrome;
               final bool showPlayerBar = _presentation.state.showsPlayerBar;
+              final bool hideOnScroll = navState.hideBottomBarOnScroll;
+              if (useRail || !hideOnScroll) {
+                _bottomBarVisible = true;
+                _scrollHideGate.reset();
+              }
               // 顶栏由 ShellChrome 统一构造（标题 / 动作 / 拖动区装配在
               // ShellAppBar）：整条顶栏是窗口拖动区，高度 = 工具行（默认 56，
               // 紧凑矮窗口 48）+ 10 进度条槽，非桌面平台 WindowDragArea 是透传。
@@ -763,17 +737,20 @@ class _MyAppState extends ConsumerState<MyApp>
                         ),
                       Expanded(
                         child: shortRailChrome
-                            ? _shortRailPageBody(_buildPageStack())
-                            : _buildPageStack(),
+                            ? _shortRailPageBody(
+                                _buildSwipeablePageStack(enableSwipe: false),
+                              )
+                            : _buildSwipeablePageStack(enableSwipe: !useRail),
                       ),
                     ],
                   ),
                 ),
                 bottomNavigationBar: useRail
                     ? null
-                    : SafeArea(
-                        bottom: false,
-                        child: M3ENavigationBar(
+                    : ShellBottomBarHost(
+                        key: const Key('shellBottomBarHost'),
+                        visible: !hideOnScroll || _bottomBarVisible,
+                        bar: M3ENavigationBar(
                           // iOS / 紧凑矮窗口使用紧凑高度（M3E 最小档 64）。
                           size: useSmallBar
                               ? M3ENavBarSize.small

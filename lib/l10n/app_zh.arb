@@ -154,6 +154,8 @@
   "settingsBottomNavHint": "拖拽排序；开关控制显示，至少保留 1 个标签",
   "settingsBottomNavKeepOne": "至少保留 1 个标签",
   "settingsBottomNavKeepHome": "该页正在作为启动首页，请先在「启动时打开」中更改",
+  "settingsBottomNavHideOnScrollTitle": "滚动时隐藏底栏",
+  "settingsBottomNavHideOnScrollSubtitle": "向下滚动收起，向上滚动或切换页面时显示",
   "settingsStartupPageTitle": "启动时打开",
   "settingsStartupPageSubtitle": "打开应用时默认进入的页面",
   "settingsStartupPageHidden": "「{page}」已隐藏，启动时实际打开「{effective}」",

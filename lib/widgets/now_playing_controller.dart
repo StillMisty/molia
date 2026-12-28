@@ -21,6 +21,25 @@ const int nowPlayingQueueTabIndex = 0;
 const int nowPlayingLyricsTabIndex = 1;
 const int nowPlayingInfoTabIndex = 2;
 
+/// 一次壳层进入播放页提交前的控制器快照：取消该次提交时原样回滚
+/// 未消费的 tab / 展开请求、当前 tab 与展开状态。
+@immutable
+class NowPlayingControllerSnapshot {
+  const NowPlayingControllerSnapshot({
+    required this.requestedTab,
+    required this.tabRequestVersion,
+    required this.requestedExpansion,
+    required this.activeTab,
+    required this.pageExpanded,
+  });
+
+  final int? requestedTab;
+  final int tabRequestVersion;
+  final bool? requestedExpansion;
+  final int activeTab;
+  final bool pageExpanded;
+}
+
 /// 播放页外部请求的不可变快照。
 @immutable
 class NowPlayingControllerState {
@@ -57,6 +76,7 @@ class NowPlayingController
   int? _requestedTab;
   int _tabRequestVersion = 0;
   bool? _requestedExpansion;
+  NowPlayingControllerSnapshot? _pendingRestore;
 
   final SnapshotSignal _changes = SnapshotSignal();
 
@@ -64,6 +84,9 @@ class NowPlayingController
   final ValueNotifier<int> activeTab = ValueNotifier<int>(
     nowPlayingLyricsTabIndex,
   );
+
+  /// 播放页内部实际展开态（不受隐藏页壳层可见性压回 false 影响）。
+  final ValueNotifier<bool> pageExpanded = ValueNotifier<bool>(true);
 
   @override
   NowPlayingControllerState get state => NowPlayingControllerState(
@@ -84,6 +107,9 @@ class NowPlayingController
   /// 请求切到歌曲信息页。
   void showInfoTab() => _request(nowPlayingInfoTabIndex);
 
+  /// 按页下标请求内容 tab（壳层过渡取消时恢复进入前的停留页）。
+  void showTab(int index) => _request(index);
+
   /// 请求展开播放页（窄版式）；无迷你态的版式由页面忽略并回写
   /// 展开态 = false。
   void expand() => _requestExpansion(true);
@@ -96,6 +122,35 @@ class NowPlayingController
     final value = _requestedExpansion;
     if (value == null) return null;
     _requestedExpansion = null;
+    return value;
+  }
+
+  /// 捕获可回滚的控制器快照（壳层提交进入播放页前调用）。
+  NowPlayingControllerSnapshot captureSnapshot() =>
+      NowPlayingControllerSnapshot(
+        requestedTab: _requestedTab,
+        tabRequestVersion: _tabRequestVersion,
+        requestedExpansion: _requestedExpansion,
+        activeTab: activeTab.value,
+        pageExpanded: pageExpanded.value,
+      );
+
+  /// 取消进入播放页的提交：恢复待处理请求与控制器状态，并通知页面把
+  /// 实际 tab / 展开状态也回滚到快照（不留下迟到的切 tab / 展开）。
+  void restoreSnapshot(NowPlayingControllerSnapshot snapshot) {
+    _requestedTab = snapshot.requestedTab;
+    _tabRequestVersion = snapshot.tabRequestVersion;
+    _requestedExpansion = snapshot.requestedExpansion;
+    activeTab.value = snapshot.activeTab;
+    pageExpanded.value = snapshot.pageExpanded;
+    _pendingRestore = snapshot;
+    _changes.notify();
+  }
+
+  /// 页面消费一次回滚快照；没有待恢复时返回 null。
+  NowPlayingControllerSnapshot? takeRestoreRequest() {
+    final value = _pendingRestore;
+    _pendingRestore = null;
     return value;
   }
 
@@ -116,5 +171,6 @@ class NowPlayingController
 
   void dispose() {
     activeTab.dispose();
+    pageExpanded.dispose();
   }
 }

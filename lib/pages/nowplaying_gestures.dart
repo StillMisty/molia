@@ -72,6 +72,14 @@ extension _NowPlayingGestures on _NowPlayingState {
     final controller = widget.controller;
     if (controller == null || !mounted) return;
 
+    // 壳层取消进入播放页的提交：按快照回滚实际 tab / 展开状态，不留下
+    // 迟到的切 tab / 展开（旧请求版本一并恢复到已消费位置）。
+    final restore = controller.takeRestoreRequest();
+    if (restore != null) {
+      _applyControllerRestore(restore);
+      _handledTabRequest = restore.tabRequestVersion;
+    }
+
     // 展开 / 收起意图优先：进入播放页时它常与「切歌词」同一次通知发出，
     // 页面应当先按展开态落位再切 tab。
     final bool? expansion = controller.takeExpansionRequest();
@@ -159,7 +167,35 @@ extension _NowPlayingGestures on _NowPlayingState {
   /// 立即回写展开态（动画落定 / 展开请求同步路径）：不走帧末排队。
   void _writeExpansion(bool value) {
     _reportedExpansion = value;
+    widget.controller?.pageExpanded.value = value;
     widget.onExpansionChanged?.call(value);
+  }
+
+  /// 取消进入播放页提交：直接回滚内容页、圆点与播放器高度到拍下的快照，
+  /// 不播放返回动画，也不触发任何壳层副作用。
+  void _applyControllerRestore(NowPlayingControllerSnapshot snapshot) {
+    final controller = widget.controller;
+    _pendingPageJump = null;
+    _pageJumpScheduled = false;
+    _pageJumpAttempts = 0;
+    _visibleTab.value = snapshot.activeTab;
+    controller?.activeTab.value = snapshot.activeTab;
+    _desktopTab = snapshot.activeTab;
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(snapshot.activeTab);
+    }
+    _pendingExpansionVelocity = 0;
+    _expandController.stop(canceled: true);
+    final bool expanded = snapshot.pageExpanded;
+    controller?.pageExpanded.value = expanded;
+    _expandController.value = expanded ? 1.0 : 0.0;
+    if (_miniCapable) {
+      final bool mini = !expanded;
+      if (_isMini != mini) {
+        _applyMiniState(mini);
+      }
+    }
+    _reportedExpansion = expanded && _shellVisible && _miniCapable;
   }
 
   /// 展开进度跨过阈值即同步展开态（视觉落定口径，不等弹簧容差拖尾）。

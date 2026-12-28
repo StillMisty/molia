@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/settings/device_settings_keys.dart';
 import 'package:molia/data/settings/settings_keys.dart';
+import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/providers/nav_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -124,6 +125,22 @@ void main() {
     expect(reloaded.showLyricsOnEnter, isFalse);
     // 两项偏好各自一个键，互不覆盖。
     expect(prefs.getString(kShellNavLayout.name), isNull);
+  });
+
+  test('滚动隐藏底栏：默认关闭，开启后持久化并重建读回', () async {
+    final nav = await buildProvider();
+    expect(nav.hideBottomBarOnScroll, isFalse);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(kShellHideBottomBarOnScroll.name), isNull);
+
+    await nav.setHideBottomBarOnScroll(true);
+    expect(nav.hideBottomBarOnScroll, isTrue);
+    expect(prefs.getBool(kShellHideBottomBarOnScroll.name), isTrue);
+
+    final reloaded = await buildProvider();
+    expect(reloaded.hideBottomBarOnScroll, isTrue);
+    expect(kAllSettingsKeys, contains(kShellHideBottomBarOnScroll));
+    expect(kShellHideBottomBarOnScroll.category, SyncCategory.settings);
   });
 
   test('恢复上次页面：默认开启，没有记录时按启动页落点', () async {

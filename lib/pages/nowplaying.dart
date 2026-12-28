@@ -15,6 +15,7 @@ import 'package:molia/widgets/now_playing_layout_metrics.dart';
 import 'package:molia/widgets/player_morph.dart';
 import 'package:molia/widgets/scroll_edge_fade.dart';
 import 'package:molia/widgets/shell_page_visibility.dart';
+import 'package:molia/widgets/shell_swipe_handoff.dart';
 import 'package:molia/widgets/track_info_view.dart';
 
 import '../l10n/app_localizations.dart';
@@ -515,14 +516,17 @@ class _NowPlayingState extends State<NowPlaying>
         valueListenable: _visibleTab,
         builder: (context, visibleTab, _) {
           if (_pendingPageJump != null) _schedulePendingPageJump();
-          return PageView(
-            controller: _pageController,
-            onPageChanged: _handleVisiblePageChanged,
-            children: _buildTabPages(
-              context,
-              shellVisible: shellVisible,
-              visibleTab: visibleTab,
-              wide: true,
+          return ShellHandoffRegion(
+            child: PageView(
+              controller: _pageController,
+              physics: ShellHandoffScrollPhysics.maybeFor(context),
+              onPageChanged: _handleVisiblePageChanged,
+              children: _buildTabPages(
+                context,
+                shellVisible: shellVisible,
+                visibleTab: visibleTab,
+                wide: true,
+              ),
             ),
           );
         },

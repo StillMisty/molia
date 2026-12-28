@@ -40,6 +40,18 @@ class BottomNavSettingsPage extends ConsumerWidget {
             ),
           ],
         ),
+        SettingsSectionCard(
+          children: [
+            SettingsSwitchTile(
+              switchKey: const Key('settingsBottomNavHideOnScroll'),
+              icon: Icons.swipe_vertical_rounded,
+              title: l10n.settingsBottomNavHideOnScrollTitle,
+              subtitle: l10n.settingsBottomNavHideOnScrollSubtitle,
+              value: navState.hideBottomBarOnScroll,
+              onChanged: (value) => nav.setHideBottomBarOnScroll(value),
+            ),
+          ],
+        ),
       ],
     );
   }

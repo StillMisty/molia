@@ -437,6 +437,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'This page is the startup page — change “Startup page” first';
 
   @override
+  String get settingsBottomNavHideOnScrollTitle => 'Hide while scrolling';
+
+  @override
+  String get settingsBottomNavHideOnScrollSubtitle =>
+      'Hides on scroll down; returns on scroll up or page change';
+
+  @override
   String get settingsStartupPageTitle => 'Startup page';
 
   @override

@@ -93,14 +93,19 @@ extension _NowPlayingCompactLayout on _NowPlayingState {
                           if (_pendingPageJump != null) {
                             _schedulePendingPageJump();
                           }
-                          return PageView(
-                            controller: _pageController,
-                            onPageChanged: _handleVisiblePageChanged,
-                            children: _buildTabPages(
-                              context,
-                              shellVisible: shellVisible,
-                              visibleTab: visibleTab,
-                              wide: false,
+                          return ShellHandoffRegion(
+                            child: PageView(
+                              controller: _pageController,
+                              physics: ShellHandoffScrollPhysics.maybeFor(
+                                context,
+                              ),
+                              onPageChanged: _handleVisiblePageChanged,
+                              children: _buildTabPages(
+                                context,
+                                shellVisible: shellVisible,
+                                visibleTab: visibleTab,
+                                wide: false,
+                              ),
                             ),
                           );
                         },
@@ -210,14 +215,17 @@ extension _NowPlayingCompactLayout on _NowPlayingState {
             if (_pendingPageJump != null) {
               _schedulePendingPageJump();
             }
-            return PageView(
-              controller: _pageController,
-              onPageChanged: _handleVisiblePageChanged,
-              children: _buildTabPages(
-                context,
-                shellVisible: shellVisible,
-                visibleTab: visibleTab,
-                wide: false,
+            return ShellHandoffRegion(
+              child: PageView(
+                controller: _pageController,
+                physics: ShellHandoffScrollPhysics.maybeFor(context),
+                onPageChanged: _handleVisiblePageChanged,
+                children: _buildTabPages(
+                  context,
+                  shellVisible: shellVisible,
+                  visibleTab: visibleTab,
+                  wide: false,
+                ),
               ),
             );
           },

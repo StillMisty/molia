@@ -32,6 +32,7 @@ extension _ShellPlayerFlight on _MyAppState {
     _morph.setPageDeckReveal(0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (_transition != null) return;
       if (_presentation.state.effectiveDestination !=
           ShellDestination.nowPlaying) {
         // 一帧之内又离开了播放页：这次进入被撤销，两端状态按「不在播放页」
@@ -74,6 +75,7 @@ extension _ShellPlayerFlight on _MyAppState {
     _morph.setPageDeckReveal(1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (_transition != null) return;
       if (destinationChanged &&
           _presentation.state.effectiveDestination ==
               ShellDestination.nowPlaying) {
@@ -164,5 +166,117 @@ extension _ShellPlayerFlight on _MyAppState {
     _morph.setPageHeaderHidden(false);
     _morph.setBarHeaderHidden(geometry.toPage);
     _removeMorphOverlay();
+  }
+
+  /// 页面切换（进入 / 离开播放页）的统一共享封面准备。
+  ///
+  /// 与旧的就地展开 / 收起飞行共用同一 Overlay 副本与端点真身，但进度由
+  /// `_tabTransition` 唯一驱动：手指拖动 / 松手弹簧同一条曲线，页面过渡不会
+  /// 再另跑一套独立弹簧。离开方向可立即抓两端锚点；进入方向的页内端点要等
+  /// 目标页首次布局后用帧末再抓。
+  void _prepareTransitionMorph(_ShellTransition tr) {
+    if (reduceMotionOf(context)) return;
+    final entering =
+        tr.to == ShellDestination.nowPlaying &&
+        tr.from != ShellDestination.nowPlaying;
+    final leaving =
+        tr.from == ShellDestination.nowPlaying &&
+        tr.to != ShellDestination.nowPlaying;
+    if (!entering && !leaving) return;
+    if (leaving) {
+      final bar = _morph.rectOf(_morph.barCoverKey);
+      final page = _morph.rectOf(_morph.pageCoverKey);
+      if (bar != null && page != null) {
+        _mountTransitionMorph(
+          tr,
+          PlayerMorphGeometry(barCover: bar, pageCover: page, toPage: false),
+        );
+        return;
+      }
+      // 桌面骨架的底栏播放条在播放页整条让位：等目标页重建出 bar 封面锚点
+      // 后（帧末）再补抓两端几何，与原有「回飞晚一帧」语义一致。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _transition != tr || tr.morphPrepared) return;
+        final barAfter = _morph.rectOf(_morph.barCoverKey);
+        final pageAfter = _morph.rectOf(_morph.pageCoverKey);
+        if (barAfter == null || pageAfter == null) return;
+        _mountTransitionMorph(
+          tr,
+          PlayerMorphGeometry(
+            barCover: barAfter,
+            pageCover: pageAfter,
+            toPage: false,
+          ),
+        );
+      });
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _transition != tr || tr.morphPrepared) return;
+      final bar = _morph.rectOf(_morph.barCoverKey);
+      final page = _morph.rectOf(_morph.pageCoverKey);
+      if (bar == null || page == null) return;
+      _mountTransitionMorph(
+        tr,
+        PlayerMorphGeometry(barCover: bar, pageCover: page, toPage: true),
+      );
+    });
+  }
+
+  void _mountTransitionMorph(
+    _ShellTransition tr,
+    PlayerMorphGeometry geometry,
+  ) {
+    _removeMorphOverlay();
+    _morphGeometry = null;
+    _morph.setBarHeaderHidden(true);
+    _morph.setPageHeaderHidden(true);
+    tr.morphGeometry = geometry;
+    tr.morphPrepared = true;
+    _presentation.setFlightInProgress(true);
+    final url = nowPlayingCoverUrl(
+      context,
+      ref.read(playbackControllerProvider),
+    );
+    final entry = OverlayEntry(
+      builder: (context) => PlayerMorphFlight(
+        animation: _tabTransition,
+        geometry: geometry,
+        url: url,
+        fallback: (context, iconSize) =>
+            buildFallbackArtwork(context, iconSize: iconSize),
+      ),
+    );
+    _morphEntry = entry;
+    Overlay.of(context, rootOverlay: true).insert(entry);
+    _onTabTransitionTick();
+  }
+
+  /// `_tabTransition` 进度变化：共享封面副本直接监听同一动画；这里只把
+  /// 侧邻位展开进度同步到同一进度（不另建 ticker）。
+  void _onTabTransitionTick() {
+    final tr = _transition;
+    final geometry = tr?.morphGeometry;
+    if (tr == null || geometry == null || !tr.morphPrepared) return;
+    final progress = _tabTransition.value.clamp(0.0, 1.0);
+    _morph.setPageDeckReveal(
+      PlayerMorphController.pageDeckRevealAt(progress, toPage: geometry.toPage),
+    );
+  }
+
+  /// 页面切换落定 / 取消：移除副本并把两端真身对齐到稳态。
+  void _completeTransitionMorph(
+    _ShellTransition tr, {
+    required bool confirmed,
+  }) {
+    final hadMorph = tr.morphPrepared;
+    tr.morphPrepared = false;
+    tr.morphGeometry = null;
+    if (hadMorph) _removeMorphOverlay();
+    _presentation.setFlightInProgress(false);
+    _morph.setPageDeckReveal(1);
+    _morph.setPageHeaderHidden(false);
+    // 展开的播放页让位品牌位；其它目的地与收起态播放页显示顶栏播放条。
+    _morph.setBarHeaderHidden(!_presentation.state.showsPlayerBar);
   }
 }

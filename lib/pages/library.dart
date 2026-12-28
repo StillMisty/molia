@@ -18,6 +18,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/library_channel_selector.dart';
 import '../widgets/library_search_tab.dart';
 import '../widgets/shell_page_visibility.dart';
+import '../widgets/shell_handoff_tabs_view.dart';
 import '../widgets/settings/settings_sheet.dart';
 import '../widgets/shell_reselect.dart';
 
@@ -386,7 +387,7 @@ class _LibraryState extends ConsumerState<Library> {
             ),
             Expanded(
               child: showTabBar
-                  ? M3ETabsView(
+                  ? ShellHandoffTabsView(
                       selectedIndex: selectedIndex,
                       onTabSelected: (index) => _selectTab(visibleTabs[index]),
                       children: [
