@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/theme/app_theme.dart';
+import 'package:molia/widgets/app_sheet.dart';
 import 'package:molia/widgets/m3e_page_route.dart';
 import 'package:molia/widgets/modal_page_navigator.dart';
 
@@ -167,6 +168,93 @@ void main() {
     expect(find.text('sheet first'), findsOneWidget);
     expect(rootNavigator.currentState!.canPop(), isTrue, reason: '弹层本身保留');
   });
+
+  for (final (width, wide) in const [(390.0, false), (1000.0, true)]) {
+    testWidgets('子页过渡底色跟随弹层 / 卡片表面（${wide ? '宽屏' : '移动'}）', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = Size(width, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final theme = buildAppThemeData(
+        ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
+      );
+      final rootNavigator = GlobalKey<NavigatorState>();
+      final innerNavigator = GlobalKey<NavigatorState>();
+      final coordinator = ModalNavigatorBackCoordinator();
+
+      await tester.pumpWidget(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: rootNavigator,
+          home: const Scaffold(body: Text('home')),
+        ),
+      );
+      final m3e = M3ETheme.of(tester.element(find.text('home')));
+      final expected = wide
+          ? m3e.colorScheme.surface
+          : m3e.bottomSheetTheme.containerColor(m3e.colorScheme);
+      if (!wide) {
+        expect(
+          expected,
+          isNot(m3e.colorScheme.surface),
+          reason: '移动端弹层底色必须与过渡默认 surface 不同，测试才有区分力',
+        );
+      }
+
+      rootNavigator.currentState!.push(
+        _TestSheetRoute(
+          child: ModalPageNavigatorShell(
+            navigatorKey: innerNavigator,
+            backCoordinator: coordinator,
+            initialPageBuilder: (context, _) => const AppSheetPage(
+              title: '设置',
+              child: Center(child: Text('设置正文')),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      innerNavigator.currentState!.push(
+        M3EPageRoute<void>(
+          builder: (_) => const AppSheetPage(
+            title: '外观',
+            child: Center(child: Text('子页正文')),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final colors = tester
+          .widgetList<ColoredBox>(
+            find.ancestor(
+              of: find.text('设置正文'),
+              matching: find.byType(ColoredBox),
+            ),
+          )
+          .map((box) => box.color)
+          .toList();
+      expect(
+        colors,
+        contains(expected),
+        reason: '子页切换的过渡背景必须等于宿主表面色，不能闪出主题默认 surface',
+      );
+      if (!wide) {
+        expect(
+          colors,
+          isNot(contains(m3e.colorScheme.surface)),
+          reason: '移动端底部弹层不能出现 surface 过渡底',
+        );
+      }
+      await tester.pumpAndSettle();
+    });
+  }
 }
 
 Future<void> _sendBackGesture(
