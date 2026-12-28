@@ -85,6 +85,7 @@ class _PredictiveBackRegionState extends State<PredictiveBackRegion>
     onUpdate: _handleUpdate,
     onCommit: _handleCommit,
     onCancel: _handleCancel,
+    onInterrupted: _handleInterrupted,
     priority: widget.priority,
   );
 
@@ -110,6 +111,9 @@ class _PredictiveBackRegionState extends State<PredictiveBackRegion>
   @override
   void didUpdateWidget(covariant PredictiveBackRegion oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.priority != widget.priority) {
+      _claim.priority = widget.priority;
+    }
     if (oldWidget.progress != widget.progress) {
       // 外部进度通道换了：停掉旧通道上的回弹，新进度只写入新通道。
       _stopRebound();
@@ -185,6 +189,15 @@ class _PredictiveBackRegionState extends State<PredictiveBackRegion>
   void _handleReboundStatus(AnimationStatus status) {
     if (!_rebounding || status != AnimationStatus.completed) return;
     _rebounding = false;
+    _cancelRebound.value = 0;
+    _setProgress(0);
+    widget.onCancel?.call();
+  }
+
+  void _handleInterrupted() {
+    if (!_rebounding) return;
+    _rebounding = false;
+    _cancelRebound.stop();
     _cancelRebound.value = 0;
     _setProgress(0);
     widget.onCancel?.call();

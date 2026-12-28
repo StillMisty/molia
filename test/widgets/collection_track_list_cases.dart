@@ -165,6 +165,132 @@ void main() {
     expect(cleared, 1);
   });
 
+  testWidgets('排序态滚动同步 base controller，退出排序首帧不跳位置', (tester) async {
+    final base = ScrollController();
+    final reordering = ValueNotifier<bool>(false);
+    addTearDown(base.dispose);
+    addTearDown(reordering.dispose);
+
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: themeData,
+        theme: theme,
+        home: Scaffold(
+          body: SizedBox(
+            height: 400,
+            width: 320,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: reordering,
+              builder: (context, reorder, _) => CollectionTrackList<String>(
+                controller: base,
+                rows: rows,
+                keyOf: (row) => ValueKey<String>(row),
+                itemBuilder: (context, row, index) =>
+                    SizedBox(height: 72, child: Text(row)),
+                empty: const SizedBox.shrink(),
+                onReorder: reorder ? (_, _) {} : null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    var notifications = 0;
+    base.addListener(() => notifications++);
+
+    reordering.value = true;
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(base.hasClients, isTrue, reason: '排序态也要把位置同步给父页面 controller');
+    final reorderController = tester
+        .widget<ReorderableListView>(find.byType(ReorderableListView))
+        .scrollController!;
+    reorderController.jumpTo(320);
+    await tester.pump();
+    expect(base.offset, closeTo(320, 0.01));
+    expect(notifications, greaterThan(0), reason: '排序态滚动要触发 base 监听');
+
+    base.jumpTo(160);
+    await tester.pump();
+    expect(reorderController.offset, closeTo(160, 0.01));
+
+    reorderController.jumpTo(320);
+    await tester.pump();
+    double? firstFrameOffset;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (base.hasClients) firstFrameOffset = base.offset;
+    });
+    reordering.value = false;
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(
+      firstFrameOffset,
+      closeTo(320, 0.01),
+      reason: '退出排序首帧就停在当前偏移，不能先画旧位置再在帧后跳转',
+    );
+    expect(base.offset, closeTo(320, 0.01));
+    expect(find.byType(ListView), findsOneWidget);
+  });
+
+  testWidgets('排序态替换 controller 不抛异常并同步偏移', (tester) async {
+    final first = ScrollController();
+    final second = ScrollController();
+    final current = ValueNotifier<ScrollController>(first);
+    final reordering = ValueNotifier<bool>(false);
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    addTearDown(current.dispose);
+    addTearDown(reordering.dispose);
+
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: themeData,
+        theme: theme,
+        home: Scaffold(
+          body: SizedBox(
+            height: 400,
+            width: 320,
+            child: ValueListenableBuilder<ScrollController>(
+              valueListenable: current,
+              builder: (context, controller, _) => ValueListenableBuilder<bool>(
+                valueListenable: reordering,
+                builder: (context, reorder, _) => CollectionTrackList<String>(
+                  controller: controller,
+                  rows: rows,
+                  keyOf: (row) => ValueKey<String>(row),
+                  itemBuilder: (context, row, index) =>
+                      SizedBox(height: 72, child: Text(row)),
+                  empty: const SizedBox.shrink(),
+                  onReorder: reorder ? (_, _) {} : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    reordering.value = true;
+    await tester.pump();
+    final reorderController = tester
+        .widget<ReorderableListView>(find.byType(ReorderableListView))
+        .scrollController!;
+    reorderController.jumpTo(240);
+    await tester.pump();
+    expect(first.offset, closeTo(240, 0.01));
+
+    current.value = second;
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(first.hasClients, isFalse);
+    expect(second.hasClients, isTrue);
+    expect(second.offset, closeTo(240, 0.01));
+    reorderController.jumpTo(360);
+    await tester.pump();
+    expect(second.offset, closeTo(360, 0.01));
+  });
+
   testWidgets('桌面平台只保留 M3E 一根滚动条', (tester) async {
     final scrollController = ScrollController();
     addTearDown(scrollController.dispose);

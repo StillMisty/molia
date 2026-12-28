@@ -31,6 +31,7 @@ class PredictiveBackClaim {
     required this.onUpdate,
     required this.onCommit,
     required this.onCancel,
+    required this.onInterrupted,
     this.priority = 0,
   });
 
@@ -40,8 +41,14 @@ class PredictiveBackClaim {
   final void Function() onCommit;
   final void Function() onCancel;
 
+  /// 另一登记项在取消回弹期间接管新手势时调用：立即结束回弹并完成收尾，
+  /// 避免旧回弹与新预览同时运行（同登记项重新 start 不走这里）。
+  final void Function() onInterrupted;
+
   /// 多个登记方同时可达时的层级优先级（越大越靠上）。
-  final int priority;
+  ///
+  /// 就地可变：组件更新优先级时只改这个值，不重新登记，归属顺序不漂移。
+  int priority;
 }
 
 class PredictiveBackArbiter extends WidgetsBindingObserver {
@@ -99,6 +106,11 @@ class PredictiveBackArbiter extends WidgetsBindingObserver {
           (claim.priority == winner.priority && claimOrder > winnerOrder)) {
         winner = claim;
       }
+    }
+    // 新手势开始即结束非拥有者的取消回弹；若拥有者正是同一登记项，
+    // 交给它的 onStart 直接接管，不重复触发取消收尾。
+    for (final claim in List<PredictiveBackClaim>.of(_claims)) {
+      if (!identical(claim, winner)) claim.onInterrupted();
     }
     if (winner == null) return false;
     _active = winner;

@@ -105,49 +105,126 @@ class _CollectionTrackListState<T> extends State<CollectionTrackList<T>> {
   /// 在同一帧短暂挂到两个 ScrollView 上（M3E 滚动条读 position 会断言）。
   ScrollController? _reorderController;
 
+  /// 排序滚动期间共享给父页面 base controller 的同一个 ScrollPosition：
+  /// 父页面挂在 base 上的监听、偏移读取与落盘照常生效。
+  ScrollController? _bridgedBase;
+  ScrollPosition? _bridgedPosition;
+  bool _bridgeScheduled = false;
+
+  /// 两种滚动视图共用的 PageStorage 标识：切换时新列表在首帧布局前就恢复
+  /// 到最新偏移，不先画旧位置再在帧后跳转。
+  final PageStorageKey<Object> _storageKey = PageStorageKey<Object>(Object());
+
+  /// 位于 [_storageKey] 之下的构建上下文，供退出排序瞬间同步写入最新偏移。
+  BuildContext? _storageContext;
+
   @override
   void didUpdateWidget(covariant CollectionTrackList<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.onReorder != null && widget.onReorder == null) {
       final reorder = _reorderController;
       _reorderController = null;
+      final double? offset = reorder != null && reorder.hasClients
+          ? reorder.offset
+          : _bridgedPosition?.pixels;
+      _unbridgeBase();
+      if (offset != null) _writeStoredOffset(offset);
       if (reorder != null) {
-        final offset = reorder.hasClients ? reorder.offset : null;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && widget.onReorder == null && offset != null) {
-            final base = widget.controller;
-            if (base.hasClients) {
-              base.jumpTo(
-                offset.clamp(
-                  base.position.minScrollExtent,
-                  base.position.maxScrollExtent,
-                ),
-              );
-            }
-          }
           reorder.dispose();
         });
+      }
+      return;
+    }
+    if (oldWidget.controller != widget.controller &&
+        _reorderController != null) {
+      _unbridgeBase();
+      if (widget.onReorder != null && widget.rows.isNotEmpty) {
+        _bridgeBase(widget.controller);
       }
     }
   }
 
   @override
   void dispose() {
-    _reorderController?.dispose();
+    _unbridgeBase();
+    final reorder = _reorderController;
+    _reorderController = null;
+    reorder?.dispose();
     super.dispose();
   }
 
   ScrollController _reorderControllerFor(ScrollController base) {
     final existing = _reorderController;
     if (existing != null) return existing;
-    final offset = base.hasClients ? base.offset : 0.0;
+    final offset = base.positions.length == 1 ? base.offset : 0.0;
     return _reorderController = ScrollController(initialScrollOffset: offset);
+  }
+
+  void _writeStoredOffset(double offset) {
+    final context = _storageContext;
+    if (context == null || !offset.isFinite) return;
+    final normalized = offset < 0 ? 0.0 : offset;
+    PageStorage.maybeOf(context)?.writeState(context, normalized);
+  }
+
+  void _scheduleBridge() {
+    if (_bridgeScheduled) return;
+    _bridgeScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _bridgeScheduled = false;
+      if (!mounted || widget.onReorder == null || widget.rows.isEmpty) return;
+      _bridgeBase(widget.controller);
+    });
+  }
+
+  void _bridgeBase(ScrollController base) {
+    final reorder = _reorderController;
+    if (reorder == null || reorder.positions.length != 1) return;
+    final position = reorder.position;
+    if (identical(_bridgedBase, base) &&
+        identical(_bridgedPosition, position)) {
+      return;
+    }
+    _unbridgeBase();
+    // 切换帧里 base 可能还挂着上一个列表的 position；等它在帧末销毁后
+    // 由 post-frame 再借接，避免同一帧同一 controller 出现两个 position。
+    if (base.positions.isNotEmpty) return;
+    base.attach(position);
+    _bridgedBase = base;
+    _bridgedPosition = position;
+  }
+
+  void _unbridgeBase() {
+    final base = _bridgedBase;
+    final position = _bridgedPosition;
+    _bridgedBase = null;
+    _bridgedPosition = null;
+    if (base == null || position == null) return;
+    if (base.positions.contains(position)) {
+      base.detach(position);
+    }
+  }
+
+  Widget _withStorage(Widget child) {
+    return KeyedSubtree(
+      key: _storageKey,
+      child: Builder(
+        builder: (context) {
+          _storageContext = context;
+          return child;
+        },
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final rows = widget.rows;
-    if (rows.isEmpty) return widget.empty;
+    if (rows.isEmpty) {
+      _unbridgeBase();
+      return widget.empty;
+    }
     final horizontalPadding = context
         .layoutType(ResponsivePageType.browse)
         .horizontalPadding;
@@ -162,36 +239,41 @@ class _CollectionTrackListState<T> extends State<CollectionTrackList<T>> {
     );
     final onReorder = widget.onReorder;
     if (onReorder == null) {
-      return AppScrollbar(
-        controller: widget.controller,
-        child: ListView.builder(
+      return _withStorage(
+        AppScrollbar(
           controller: widget.controller,
-          padding: padding,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          itemExtent: itemExtent,
-          itemCount: rows.length,
-          itemBuilder: (context, index) => KeyedSubtree(
-            key: widget.keyOf(rows[index]),
-            child: _buildRow(context, index, gap),
+          child: ListView.builder(
+            controller: widget.controller,
+            padding: padding,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            itemExtent: itemExtent,
+            itemCount: rows.length,
+            itemBuilder: (context, index) => KeyedSubtree(
+              key: widget.keyOf(rows[index]),
+              child: _buildRow(context, index, gap),
+            ),
           ),
         ),
       );
     }
     final reorderController = _reorderControllerFor(widget.controller);
-    return AppScrollbar(
-      controller: reorderController,
-      child: ReorderableListView.builder(
-        scrollController: reorderController,
-        padding: padding,
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        itemExtent: itemExtent,
-        buildDefaultDragHandles: false,
-        itemCount: rows.length,
-        onReorderItem: onReorder,
-        itemBuilder: (context, index) => ReorderableDelayedDragStartListener(
-          key: widget.keyOf(rows[index]),
-          index: index,
-          child: _buildRow(context, index, gap),
+    _scheduleBridge();
+    return _withStorage(
+      AppScrollbar(
+        controller: reorderController,
+        child: ReorderableListView.builder(
+          scrollController: reorderController,
+          padding: padding,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          itemExtent: itemExtent,
+          buildDefaultDragHandles: false,
+          itemCount: rows.length,
+          onReorderItem: onReorder,
+          itemBuilder: (context, index) => ReorderableDelayedDragStartListener(
+            key: widget.keyOf(rows[index]),
+            index: index,
+            child: _buildRow(context, index, gap),
+          ),
         ),
       ),
     );

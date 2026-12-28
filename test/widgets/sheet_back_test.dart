@@ -1492,6 +1492,149 @@ void main() {
     expect(cancels, 1);
   });
 
+  testWidgets('预测返回双 claim：取消回弹中另一 claim 接管立即完成旧收尾', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(BackClaims.reset);
+    final aProgress = ValueNotifier<double>(0);
+    final bProgress = ValueNotifier<double>(0);
+    addTearDown(aProgress.dispose);
+    addTearDown(bProgress.dispose);
+    var aCanHandle = true;
+    var bCanHandle = false;
+    var aCancels = 0;
+    var bStarts = 0;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: const [Locale('zh')],
+        home: Stack(
+          children: [
+            PredictiveBackRegion(
+              canHandle: () => aCanHandle,
+              progress: aProgress,
+              onCommit: () {},
+              onCancel: () => aCancels++,
+              child: const SizedBox.expand(),
+            ),
+            PredictiveBackRegion(
+              canHandle: () => bCanHandle,
+              progress: bProgress,
+              onCommit: () {},
+              onStart: () => bStarts++,
+              child: const SizedBox.expand(),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.7);
+    await _gestureCancel(tester);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(aProgress.value, greaterThan(0));
+    expect(aProgress.value, lessThan(0.7));
+    expect(aCancels, 0);
+
+    aCanHandle = false;
+    bCanHandle = true;
+    await _gestureStart(tester);
+    expect(aProgress.value, 0, reason: '新拥有者接管时旧回弹立即归零');
+    expect(aCancels, 1, reason: '旧回弹被接管时立即完成取消收尾');
+    expect(bStarts, 1);
+    await _gestureUpdate(tester, 0.4);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(bProgress.value, closeTo(0.4, 0.001));
+    expect(aProgress.value, 0);
+    expect(aCancels, 1, reason: '旧取消收尾只执行一次');
+    await _gestureCommit(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('预测返回优先级切换立即生效且不漂移登记顺序', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(BackClaims.reset);
+    final aProgress = ValueNotifier<double>(0);
+    final bProgress = ValueNotifier<double>(0);
+    final aPriority = ValueNotifier<int>(0);
+    final bPriority = ValueNotifier<int>(0);
+    addTearDown(aProgress.dispose);
+    addTearDown(bProgress.dispose);
+    addTearDown(aPriority.dispose);
+    addTearDown(bPriority.dispose);
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: const [Locale('zh')],
+        home: ValueListenableBuilder<int>(
+          valueListenable: aPriority,
+          builder: (context, priorityA, _) => ValueListenableBuilder<int>(
+            valueListenable: bPriority,
+            builder: (context, priorityB, _) => Stack(
+              children: [
+                PredictiveBackRegion(
+                  canHandle: () => true,
+                  priority: priorityA,
+                  progress: aProgress,
+                  onCommit: () {},
+                  child: const SizedBox.expand(),
+                ),
+                PredictiveBackRegion(
+                  canHandle: () => true,
+                  priority: priorityB,
+                  progress: bProgress,
+                  onCommit: () {},
+                  child: const SizedBox.expand(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.5);
+    expect(bProgress.value, closeTo(0.5, 0.001), reason: '同优先级由后登记项胜出');
+    expect(aProgress.value, 0);
+    await _gestureCommit(tester);
+
+    aPriority.value = 1;
+    await tester.pump();
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.4);
+    expect(
+      aProgress.value,
+      closeTo(0.4, 0.001),
+      reason: 'priority 更新后立即由 A 胜出',
+    );
+    expect(bProgress.value, 0);
+    await _gestureCommit(tester);
+
+    bPriority.value = 2;
+    await tester.pump();
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.3);
+    expect(bProgress.value, closeTo(0.3, 0.001));
+    expect(aProgress.value, 0);
+    await _gestureCommit(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('弹层子页：顶栏返回 / 系统返回 / 预测提交只退子页', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
