@@ -1147,7 +1147,13 @@
     这种事件 touchOffset 非零，于是被当成真手势 seek 到 1，视觉上就是「有箭头、
     不动」。上游同源问题 flutter/flutter#185257（OnePlus，closed 未修，社区结论是
     OEM 派发畸形 / 重复 back 事件），三键导航的 progress=0 序列见 #183635。
-    这类机型只能退化成「松手返回」：不要去改主题 / 弹层宿主，也不要自己造进度。
+    Android 15+ 还有另一条 progress=0 路径：系统给 DecorView 窗口加上
+    `PRIVATE_FLAG_APP_PROGRESS_GENERATION_ALLOWED` 后就不再用回调下发进度，
+    默认以为应用会从收到的触摸事件自行计算；ColorOS 17 拦走触摸事件，应用
+    永远收不到进度。`MainActivity.restoreSystemBackProgress` 在窗口 attach 后把
+    `window.attributes` 原样写回一次，让 `ViewRootImpl` 覆盖掉这个私有标记，
+    系统恢复用自己的 `BackTouchTracker` 下发进度（COUI 在 Android 17/ColorOS 17
+    上验证过同一做法）。不要用修改主题 / 弹层宿主或伪造 progress 的方式规避。
 
 109. **隐藏标题栏后必须把最大化键矩形报给原生，否则 Win11 贴靠布局消失**：
     自绘标题栏（`TitleBarStyle.hidden`）把系统最大化键一起隐藏，Windows 只在
