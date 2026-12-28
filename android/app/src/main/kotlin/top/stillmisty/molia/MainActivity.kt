@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
+import android.view.Window
 import androidx.annotation.NonNull
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.FileProvider
@@ -43,10 +45,42 @@ class MainActivity : FlutterMediaSessionActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
+        restoreSystemBackProgress(window)
         // 通知权限不在启动时请求：权限时机由 Dart 侧业务决定（首次真正播放 /
         // 首次开启歌词输出，见 services/notification_permission.dart），
         // 避免冷启动就弹窗、用户还没听到歌就先被问权限。
         handleIntent(intent)
+    }
+
+    /// 让系统重新下发返回手势进度。
+    ///
+    /// Android 15+ 会给 DecorView 窗口加上“应用自己按触摸算返回进度”的标记，
+    /// 系统随后不再通过回调下发进度；ColorOS 17 仍会拦走边缘手势的触摸事件，
+    /// 结果应用算不了、系统也不发，预测返回停在 progress=0。窗口 attach 后把
+    /// 公开的 window attributes 原样写回，会让 ViewRootImpl 的私有标记被覆盖掉，
+    /// 系统恢复用自己的 BackTouchTracker 下发进度。只在窗口 attach 前挂一次
+    /// 监听，避免在 ViewRootImpl 建立之前写回被后续 setView 重新加上标记。
+    private fun restoreSystemBackProgress(window: Window) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val decor = window.decorView
+        var applied = false
+        fun applyIfAttached() {
+            if (applied || !decor.isAttachedToWindow) return
+            applied = true
+            window.attributes = window.attributes
+        }
+        if (decor.isAttachedToWindow) {
+            applyIfAttached()
+        } else {
+            decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    applyIfAttached()
+                }
+
+                override fun onViewDetachedFromWindow(v: View) = Unit
+            })
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
