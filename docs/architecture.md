@@ -2397,7 +2397,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   弹簧 / 键盘 inset / 关闭手势都由 M3E 宿主处理；自建 route 只剩全局搜索遮罩。
   嵌套 Navigator（设置 / AI 页弹层内层）由
   `modal_page_navigator.dart` 的 `ModalPageNavigatorTransitionsBuilder` 做**手势归属**判定：内层 Android
-  过渡保持 fade-forwards 并附一个预测返回 detector，只在
+  过渡保持 fade-forwards 并附一个预测返回 detector，过渡底色取承载表面
+  （移动端底部弹层 `containerColor` / 宽屏卡片 `surface`），不落回默认
+  `ColorScheme.surface`，只在
   `内层路由 isCurrent && popGestureEnabled && 内层 Navigator 还能 pop &&
   弹层路由仍是顶层` 时接管。框架会把一次手势派发给**所有**返回 true 的观察者，
   不做归属判定就会和内层子页 / 最上层 dialog 各退一级。归属结果经

@@ -169,6 +169,16 @@ class _ModalPageNavigatorShellState extends State<ModalPageNavigatorShell> {
   /// detector 只看 `route.isCurrent`（内层 Navigator 自己的 current），根导航器
   /// 开着 dialog / 弹层时仍会接管手势，和上层表面抢同一次返回。这里把
   /// 「弹层路由是否仍是顶层」也纳入判定，并让首屏手势留给 M3E 弹层宿主。
+  /// 内层页面过渡的底色：与承载它的弹层 / 卡片表面一致。
+  ///
+  /// FadeForwardsPageTransitionsBuilder 在不指定背景色时会铺 ColorScheme.surface，
+  /// 移动端底部弹层底色却是 surfaceContainerLow，子页切换时会闪出一层浅色底。
+  Color _modalSurfaceColor(BuildContext context) {
+    final theme = M3ETheme.of(context);
+    if (context.isLargeScreen) return theme.colorScheme.surface;
+    return theme.bottomSheetTheme.containerColor(theme.colorScheme);
+  }
+
   ThemeData _innerTransitionTheme(
     BuildContext context,
     ModalRoute<dynamic>? sheetRoute,
@@ -182,6 +192,7 @@ class _ModalPageNavigatorShellState extends State<ModalPageNavigatorShell> {
             backCoordinator: widget.backCoordinator,
             navigatorKey: widget.navigatorKey,
             sheetRoute: sheetRoute,
+            backgroundColor: _modalSurfaceColor(context),
           ),
         },
       ),
@@ -239,6 +250,7 @@ class ModalPageNavigatorTransitionsBuilder extends PageTransitionsBuilder {
     required this.backCoordinator,
     required this.navigatorKey,
     required this.sheetRoute,
+    required this.backgroundColor,
   });
 
   final ModalNavigatorBackCoordinator backCoordinator;
@@ -246,6 +258,9 @@ class ModalPageNavigatorTransitionsBuilder extends PageTransitionsBuilder {
 
   /// 承载页面内容的弹层/对话框路由；根导航器上再压表面时 isCurrent 为 false。
   final ModalRoute<dynamic>? sheetRoute;
+
+  /// 过渡期间遮住两层页面的底色，必须等于弹层 / 卡片容器色。
+  final Color backgroundColor;
 
   @override
   Duration get transitionDuration =>
@@ -264,13 +279,15 @@ class ModalPageNavigatorTransitionsBuilder extends PageTransitionsBuilder {
       backCoordinator: backCoordinator,
       navigatorKey: navigatorKey,
       sheetRoute: sheetRoute,
-      child: FadeForwardsPageTransitionsBuilder().buildTransitions<T>(
-        route,
-        context,
-        animation,
-        secondaryAnimation,
-        child,
-      ),
+      child:
+          FadeForwardsPageTransitionsBuilder(backgroundColor: backgroundColor)
+              .buildTransitions<T>(
+                route,
+                context,
+                animation,
+                secondaryAnimation,
+                child,
+              ),
     );
   }
 }
