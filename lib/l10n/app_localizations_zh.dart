@@ -419,6 +419,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsBottomNavKeepHome => '该页正在作为启动首页，请先在「启动时打开」中更改';
 
   @override
+  String get settingsBottomNavHideOnScrollTitle => '滚动时隐藏底栏';
+
+  @override
+  String get settingsBottomNavHideOnScrollSubtitle => '向下滚动收起，向上滚动或切换页面时显示';
+
+  @override
   String get settingsStartupPageTitle => '启动时打开';
 
   @override

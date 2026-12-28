@@ -1,22 +1,85 @@
 part of 'app_shell.dart';
 
-/// 单个 tab 页的分层包装：fade-through（出场快速淡出微缩，入场淡入回落）。
+extension _ShellPageStackBuild on _MyAppState {
+  /// 页面分层：共享轴 X 过渡（出发页轻移淡出，目标页从相反一侧入场）。
+  ///
+  /// 过渡中只布局当前页与目标页；目标页在确认前 `selected == false`，
+  /// 不接收点击 / 焦点 / 语义，也停止对 provider 的订阅。
+  Widget _buildPageStack() {
+    final selected = _currentDestination;
+    final tr = _transition;
+    ShellPageLayerRole roleOf(ShellDestination destination) {
+      if (tr != null) {
+        if (destination == tr.to) return ShellPageLayerRole.incoming;
+        if (destination == tr.from) return ShellPageLayerRole.outgoing;
+        return ShellPageLayerRole.hidden;
+      }
+      return destination == selected
+          ? ShellPageLayerRole.current
+          : ShellPageLayerRole.hidden;
+    }
+
+    final double travelSign = tr == null
+        ? 1
+        : shellSharedAxisTravelSign(direction: tr.direction, isRtl: _isRtl);
+    final bool reduceMotion = reduceMotionOf(context);
+    final ordered = <ShellDestination>[];
+    void add(ShellDestination destination) {
+      if (!ordered.contains(destination)) ordered.add(destination);
+    }
+
+    for (final destination in ShellDestination.values) {
+      if (destination != selected &&
+          destination != tr?.from &&
+          destination != tr?.to) {
+        add(destination);
+      }
+    }
+    if (tr != null) {
+      add(tr.from);
+      add(tr.to);
+    } else {
+      add(selected);
+    }
+    return Stack(
+      children: [
+        for (final destination in ordered)
+          _ShellPageLayer(
+            key: ValueKey(destination),
+            role: roleOf(destination),
+            selected: destination == selected,
+            travelSign: travelSign,
+            animation: _tabTransition,
+            reduceMotion: reduceMotion,
+            child: _pages[destination]!,
+          ),
+      ],
+    );
+  }
+}
+
+/// 单个 tab 页的分层包装：共享轴 X 过渡（轻位移 + 轻淡化，不缩放）。
 ///
 /// `child` 为稳定实例：动画每帧只重建包装层，页面子树不重建（状态保持）。
-/// 透明度/缩放由 [shellPageLayerPresentation] 唯一计算（含「隐藏页必须
-/// scale==1」约束）。
+/// 透明度 / 位移由 [shellPageLayerPresentation] 唯一计算。目标页在确认
+/// 之前 `selected == false`：不接收点击 / 焦点 / 语义，也不订阅 provider；
+/// 只有布局与 Ticker 参与预览。取消后角色回到 hidden，布局跳过并静音。
 class _ShellPageLayer extends StatelessWidget {
   const _ShellPageLayer({
     super.key,
+    required this.role,
     required this.selected,
-    required this.outgoing,
+    required this.travelSign,
     required this.animation,
+    required this.reduceMotion,
     required this.child,
   });
 
+  final ShellPageLayerRole role;
   final bool selected;
-  final bool outgoing;
+  final double travelSign;
   final Animation<double> animation;
+  final bool reduceMotion;
   final Widget child;
 
   @override
@@ -26,31 +89,14 @@ class _ShellPageLayer extends StatelessWidget {
       child: child,
       builder: (context, child) {
         final presentation = shellPageLayerPresentation(
-          selected: selected,
-          outgoing: outgoing,
-          // expressive spatial 弹簧阻尼 0.8 会轻微过冲（bounded 只夹显式设值，
-          // 模拟器逐帧输出不夹）；Curves 断言输入在 0..1，且过冲对透明度 /
-          // 缩放没有意义，先夹住再交给形状函数。
-          progress: animation.value.clamp(0.0, 1.0),
+          role: role,
+          progress: animation.value,
+          travelSign: travelSign,
+          reduceMotion: reduceMotion,
         );
-        // 可见性门控：隐藏页面的组件放弃 provider 订阅（见 ShellPageVisibility），
-        // TickerMode 只静音动画，挡不住 ChangeNotifier 触发的整页重建。
-        //
-        // 淡出进行中（opacity 仍在变）页面必须继续布局；淡完之后才是真正的
-        // 隐藏页。注意 `outgoing` 是上一目的地的长期标记（切页后一直保留到
-        // 下一次切页），不能单独用它判可见：否则上一页淡完后仍会每帧参与
-        // layout，窗口 resize 时这笔开销就是每像素一次整页重排。
-        //
-        // 隐藏用 LayoutSkippingOffstage 而不是 Offstage：后者隐藏时仍会
-        // 布局子级（见该文件注释）。隐藏子树也不接收尺寸 / DPR / padding /
-        // 布局档位的变化，重新可见时在同一次 build 里换回当前值。
-        final bool fadingOut = outgoing && presentation.opacity > 0;
-        final bool active = selected || fadingOut;
+        final active = role != ShellPageLayerRole.hidden;
         // 恒撑满 Stack：给页面层一个 tight 约束，让内部
-        // LayoutSkippingOffstage 成为 relayout boundary。隐藏页里的
-        // LayoutBuilder / Focus 依赖变化会 scheduleLayoutCallback，若祖先链
-        // 已被隐藏标脏、又没有边界可停，框架会触发
-        // `_debugRelayoutBoundaryAlreadyMarkedNeedsLayout` 断言。
+        // LayoutSkippingOffstage 成为 relayout boundary。
         return SizedBox.expand(
           child: ShellPageVisibility(
             visible: selected,
@@ -60,13 +106,19 @@ class _ShellPageLayer extends StatelessWidget {
                 hidden: !active,
                 child: IgnorePointer(
                   ignoring: !selected,
-                  child: TickerMode(
-                    enabled: active,
-                    child: Opacity(
-                      opacity: presentation.opacity,
-                      child: Transform.scale(
-                        scale: presentation.scale,
-                        child: child,
+                  child: ExcludeFocus(
+                    excluding: !selected,
+                    child: ExcludeSemantics(
+                      excluding: !selected,
+                      child: TickerMode(
+                        enabled: active,
+                        child: Opacity(
+                          opacity: presentation.opacity,
+                          child: Transform.translate(
+                            offset: Offset(presentation.offsetX, 0),
+                            child: child,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -86,7 +138,7 @@ class _ShellPageLayer extends StatelessWidget {
 /// 隐藏页（`active == false`）继续收到最后一次可见时的尺寸输入，窗口 resize
 /// 不会让它的 MediaQuery / 布局档位通知页面重建；重新可见时在本次 build 里
 /// 换回当前值，并靠 `visible` 翻转通知一次。`active` 与 TickerMode 同源
-/// （选中或淡出中），淡出期间仍需按当前尺寸布局。
+/// （参与过渡的页面），过渡期间仍需按当前尺寸布局。
 class _PageSizeInputs extends StatefulWidget {
   const _PageSizeInputs({required this.active, required this.child});
 

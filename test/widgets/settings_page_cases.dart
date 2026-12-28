@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:molia/data/play_statistics_repository.dart';
 import 'package:molia/data/settings/device_settings.dart';
+import 'package:molia/data/settings/settings_keys.dart';
 import 'package:molia/domain/models/app_release.dart';
 import 'package:molia/domain/models/play_mode.dart';
 import 'package:molia/l10n/app_localizations.dart';
@@ -649,6 +650,16 @@ void main() {
       findsNWidgets(nav.order.length),
     );
     expect(find.text(l10n.settingsBottomNavHint), findsOneWidget);
+    final hideSwitch = find.byKey(const Key('settingsBottomNavHideOnScroll'));
+    expect(hideSwitch, findsOneWidget);
+    await tester.ensureVisible(hideSwitch);
+    await tester.pumpAndSettle();
+    expect(nav.hideBottomBarOnScroll, isFalse);
+    await tester.tap(hideSwitch);
+    await tester.pumpAndSettle();
+    expect(nav.hideBottomBarOnScroll, isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(kShellHideBottomBarOnScroll.name), isTrue);
   });
 
   testWidgets('启动选择上次停留页面时，底栏不锁定首页', (tester) async {

@@ -893,6 +893,18 @@ abstract class AppLocalizations {
   /// **'This page is the startup page — change “Startup page” first'**
   String get settingsBottomNavKeepHome;
 
+  /// No description provided for @settingsBottomNavHideOnScrollTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide while scrolling'**
+  String get settingsBottomNavHideOnScrollTitle;
+
+  /// No description provided for @settingsBottomNavHideOnScrollSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hides on scroll down; returns on scroll up or page change'**
+  String get settingsBottomNavHideOnScrollSubtitle;
+
   /// No description provided for @settingsStartupPageTitle.
   ///
   /// In en, this message translates to:

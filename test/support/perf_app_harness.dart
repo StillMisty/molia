@@ -21,6 +21,7 @@ import 'package:molia/data/molia_database.dart';
 import 'package:molia/data/play_statistics_repository.dart';
 import 'package:molia/domain/models/library.dart';
 import 'package:molia/domain/models/library_browse.dart';
+import 'package:molia/sources/builtin/discover_source.dart';
 import 'package:molia/domain/models/playback.dart';
 import 'package:molia/domain/models/track.dart';
 import 'package:molia/l10n/app_localizations.dart';
@@ -114,6 +115,9 @@ Future<FakePlaybackFacade> pumpPerfApp(
 
   /// 额外 provider overrides（预览 / 特定状态场景注入用）。
   List<Override> extraOverrides = const [],
+
+  /// 发现源替身（资料库多子 tab / 嵌套分页交接等场景）。
+  Map<String, DiscoverSource> discoverSources = const {},
 
   /// 在 MaterialApp 外再包一层（UI 预览用 RepaintBoundary 截图）；null = 原样。
   Widget Function(Widget child)? wrap,
@@ -270,7 +274,7 @@ Future<FakePlaybackFacade> pumpPerfApp(
     overrides: [
       appRuntimeProvider.overrideWithValue(runtime),
       settingsRegistryProvider.overrideWithValue(testSettingsRegistry()),
-      discoverSourcesProvider.overrideWithValue(const {}),
+      discoverSourcesProvider.overrideWithValue(discoverSources),
       ...realLibraryOverrides,
       ...extraOverrides,
     ],

@@ -34,6 +34,7 @@ class NavState {
     required this.homeDestination,
     required this.showLyricsOnEnter,
     required this.restoreLastDestination,
+    required this.hideBottomBarOnScroll,
     required this.lastDestination,
   }) : order = List.unmodifiable(order),
        hidden = Set.unmodifiable(hidden);
@@ -51,6 +52,9 @@ class NavState {
 
   /// 启动时是否恢复到上次停留的一级页。
   final bool restoreLastDestination;
+
+  /// 底栏是否随主纵向滚动隐藏。
+  final bool hideBottomBarOnScroll;
 
   /// 上次停留的一级页；null = 没有记录。
   final ShellDestination? lastDestination;
@@ -81,6 +85,7 @@ class NavState {
     ShellDestination? homeDestination,
     bool? showLyricsOnEnter,
     bool? restoreLastDestination,
+    bool? hideBottomBarOnScroll,
     ShellDestination? lastDestination,
     bool clearLastDestination = false,
   }) => NavState(
@@ -90,6 +95,7 @@ class NavState {
     showLyricsOnEnter: showLyricsOnEnter ?? this.showLyricsOnEnter,
     restoreLastDestination:
         restoreLastDestination ?? this.restoreLastDestination,
+    hideBottomBarOnScroll: hideBottomBarOnScroll ?? this.hideBottomBarOnScroll,
     lastDestination: clearLastDestination
         ? null
         : (lastDestination ?? this.lastDestination),
@@ -116,6 +122,7 @@ class NavProvider extends _$NavProvider {
     // 进入播放页的歌词偏好与导航布局同属壳层导航偏好，共用一次重载。
     kShellNowPlayingLyricsOnEnter,
     kShellRestoreLastDestination,
+    kShellHideBottomBarOnScroll,
   ];
 
   late final SettingsAccess _settings;
@@ -138,6 +145,7 @@ class NavProvider extends _$NavProvider {
       homeDestination: _homeOf(kShellHomeDestination.defaultValue),
       showLyricsOnEnter: kShellNowPlayingLyricsOnEnter.defaultValue,
       restoreLastDestination: kShellRestoreLastDestination.defaultValue,
+      hideBottomBarOnScroll: kShellHideBottomBarOnScroll.defaultValue,
       lastDestination: null,
     );
   }
@@ -156,6 +164,7 @@ class NavProvider extends _$NavProvider {
   ShellDestination get startupDestination => state.startupDestination;
   bool get showLyricsOnEnter => state.showLyricsOnEnter;
   bool get restoreLastDestination => state.restoreLastDestination;
+  bool get hideBottomBarOnScroll => state.hideBottomBarOnScroll;
 
   Future<void> setHomeDestination(ShellDestination destination) async {
     if (state.homeDestination == destination) return;
@@ -244,6 +253,34 @@ class NavProvider extends _$NavProvider {
     }
   }
 
+  Future<void> setHideBottomBarOnScroll(bool value) async {
+    if (state.hideBottomBarOnScroll == value) return;
+    state = state.copyWith(hideBottomBarOnScroll: value);
+    try {
+      await _settings.write(kShellHideBottomBarOnScroll, value);
+    } catch (e) {
+      logger.severe('保存「滚动时隐藏底栏」偏好失败: $e');
+    }
+  }
+
+  /// 回滚「上次停留页面」到记录侧（只给壳层过渡取消时恢复设备本地事实）。
+  ///
+  /// 不写登记键：这项事实本来就只存设备本地。
+  Future<void> restoreLastDestinationRecord(
+    ShellDestination? destination,
+  ) async {
+    if (state.lastDestination == destination) return;
+    state = state.copyWith(
+      lastDestination: destination,
+      clearLastDestination: destination == null,
+    );
+    if (destination == null) {
+      await _deviceSettings.remove(kShellLastDestinationKey);
+    } else {
+      await _deviceSettings.write(kShellLastDestinationKey, destination.name);
+    }
+  }
+
   Future<bool> setVisible(ShellDestination destination, bool visible) async {
     final hidden = Set<ShellDestination>.of(state.hidden);
     if (visible) {
@@ -278,6 +315,7 @@ class NavProvider extends _$NavProvider {
     try {
       final showLyrics = await _settings.read(kShellNowPlayingLyricsOnEnter);
       final restore = await _settings.read(kShellRestoreLastDestination);
+      final hideOnScroll = await _settings.read(kShellHideBottomBarOnScroll);
       final last = _destinationOf(
         await _deviceSettings.read(kShellLastDestinationKey),
       );
@@ -292,6 +330,7 @@ class NavProvider extends _$NavProvider {
           homeDestination: layout.home,
           showLyricsOnEnter: showLyrics,
           restoreLastDestination: restore,
+          hideBottomBarOnScroll: hideOnScroll,
           lastDestination: last,
         );
         return;
@@ -311,6 +350,7 @@ class NavProvider extends _$NavProvider {
         homeDestination: _homeOf(homeName),
         showLyricsOnEnter: showLyrics,
         restoreLastDestination: restore,
+        hideBottomBarOnScroll: hideOnScroll,
         lastDestination: last,
       );
     } catch (e) {

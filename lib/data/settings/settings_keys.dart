@@ -105,6 +105,15 @@ const kShellRestoreLastDestination = SettingsKey<bool>(
   category: SyncCategory.settings,
 );
 
+/// 移动底栏随主纵向滚动隐藏（跟人走，默认关）。
+///
+/// 只影响使用底栏的窄骨架；隐藏状态是临时 UI 状态，不落盘。
+const kShellHideBottomBarOnScroll = SettingsKey<bool>(
+  'shell_hide_bottom_bar_on_scroll',
+  false,
+  category: SyncCategory.settings,
+);
+
 /// 发现页当前渠道（跟人走）：`''` = 使用内置默认渠道。
 ///
 /// 全局唯一的渠道偏好：同时决定热榜 / 歌单与搜索（搜索 tab / Ctrl+F 都只
@@ -333,6 +342,7 @@ const List<SettingsKey<Object?>> kAllSettingsKeys = [
   kShellHomeDestination,
   kShellNowPlayingLyricsOnEnter,
   kShellRestoreLastDestination,
+  kShellHideBottomBarOnScroll,
   kDiscoverChannelKey,
   kShortcutsEnabled,
   kGlobalShortcutsEnabled,

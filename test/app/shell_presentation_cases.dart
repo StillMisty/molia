@@ -257,62 +257,90 @@ void main() {
     });
   });
 
-  group('页面分层纯函数', () {
-    test('选中页淡入不做缩放', () {
+  group('共享轴 X 页面呈现纯函数', () {
+    test('稳态与隐藏页：不位移、只有选中页可见', () {
       expect(
         shellPageLayerPresentation(
-          selected: true,
-          outgoing: false,
-          progress: 1,
-        ),
-        (opacity: 1.0, scale: 1.0),
-      );
-      expect(
-        shellPageLayerPresentation(
-          selected: true,
-          outgoing: false,
-          progress: 0,
-        ),
-        (opacity: 0.0, scale: 1.0),
-      );
-
-      final midway = shellPageLayerPresentation(
-        selected: true,
-        outgoing: false,
-        progress: 0.5,
-      );
-      expect(midway.opacity, inExclusiveRange(0.0, 1.0));
-      expect(midway.scale, 1.0, reason: '入场微缩会让共享飞行锚点落错位置');
-    });
-
-    test('出场页过渡中淡出微缩，落定后缩放必须回到 1', () {
-      final fading = shellPageLayerPresentation(
-        selected: false,
-        outgoing: true,
-        progress: 0.1,
-      );
-      expect(fading.opacity, inExclusiveRange(0.0, 1.0));
-      expect(fading.scale, lessThan(1.0));
-
-      expect(
-        shellPageLayerPresentation(
-          selected: false,
-          outgoing: true,
-          progress: 1,
-        ),
-        (opacity: 0.0, scale: 1.0),
-      );
-    });
-
-    test('隐藏页不绘制、不缩放', () {
-      expect(
-        shellPageLayerPresentation(
-          selected: false,
-          outgoing: false,
+          role: ShellPageLayerRole.current,
           progress: 0.5,
+          travelSign: -1,
         ),
-        (opacity: 0.0, scale: 1.0),
+        (opacity: 1.0, offsetX: 0.0),
       );
+      expect(
+        shellPageLayerPresentation(
+          role: ShellPageLayerRole.hidden,
+          progress: 0.5,
+          travelSign: -1,
+        ),
+        (opacity: 0.0, offsetX: 0.0),
+      );
+    });
+
+    test('出发 / 目标页同向轻移视差，两端淡入淡出且不缩放', () {
+      final startOut = shellPageLayerPresentation(
+        role: ShellPageLayerRole.outgoing,
+        progress: 0,
+        travelSign: -1,
+      );
+      final startIn = shellPageLayerPresentation(
+        role: ShellPageLayerRole.incoming,
+        progress: 0,
+        travelSign: -1,
+      );
+      expect(startOut, (opacity: 1.0, offsetX: 0.0));
+      expect(startIn.opacity, 0.0);
+      expect(startIn.offsetX, greaterThan(0), reason: '目标页从相反一侧入场');
+
+      final midOut = shellPageLayerPresentation(
+        role: ShellPageLayerRole.outgoing,
+        progress: 0.4,
+        travelSign: -1,
+      );
+      final midIn = shellPageLayerPresentation(
+        role: ShellPageLayerRole.incoming,
+        progress: 0.6,
+        travelSign: -1,
+      );
+      expect(midOut.offsetX, lessThan(0), reason: '出发页沿运动方向左移');
+      expect(
+        midIn.offsetX,
+        inExclusiveRange(0, startIn.offsetX),
+        reason: '目标页从右侧同向（向左）靠近落点',
+      );
+      expect(midOut.opacity, inExclusiveRange(0.0, 1.0));
+      expect(midIn.opacity, inExclusiveRange(0.0, 1.0));
+
+      final endOut = shellPageLayerPresentation(
+        role: ShellPageLayerRole.outgoing,
+        progress: 1,
+        travelSign: -1,
+      );
+      final endIn = shellPageLayerPresentation(
+        role: ShellPageLayerRole.incoming,
+        progress: 1,
+        travelSign: -1,
+      );
+      expect(endOut, (opacity: 0.0, offsetX: -shellSharedAxisOffset));
+      expect(endIn, (opacity: 1.0, offsetX: 0.0));
+    });
+
+    test('RTL 镜像方向；减弱动效只淡化不位移', () {
+      final rtlNext = shellPageLayerPresentation(
+        role: ShellPageLayerRole.outgoing,
+        progress: 0.5,
+        travelSign: 1,
+      );
+      expect(rtlNext.offsetX, greaterThan(0));
+
+      final reduced = shellPageLayerPresentation(
+        role: ShellPageLayerRole.incoming,
+        progress: 0.5,
+        travelSign: -1,
+        reduceMotion: true,
+      );
+      expect(reduced.offsetX, 0.0);
+      expect(reduced.opacity, 0.5);
     });
   });
 }

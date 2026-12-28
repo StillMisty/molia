@@ -190,6 +190,18 @@ class ShellPresentation implements SnapshotSource<ShellPresentationState> {
     return true;
   }
 
+  /// 从 [from] 沿可见顺序 [direction]（+1 下一个 / -1 上一个）取相邻可见项。
+  ///
+  /// 顺序来自 [ShellPresentationState.visibleDestinations]（已跳过隐藏项），
+  /// 首尾返回 null（不回绕）。
+  ShellDestination? adjacentDestination(ShellDestination from, int direction) {
+    final index = _visible.indexOf(from);
+    if (index < 0) return null;
+    final next = index + direction;
+    if (next < 0 || next >= _visible.length) return null;
+    return _visible[next];
+  }
+
   /// 切到 [destination]；返回是否真的切换。
   ///
   /// 隐藏目的地与「已经在当前有效目的地」都返回 false（调用方据此跳过
@@ -202,6 +214,19 @@ class ShellPresentation implements SnapshotSource<ShellPresentationState> {
     _selected = destination;
     _rendered = destination;
     return true;
+  }
+
+  /// 取消一次尚未落定的切页选中：把有效目的地与上一页恢复到提交前的值。
+  ///
+  /// 只供交互式过渡反向取消使用；存储的原始选中项同样还原。
+  void restoreSelection({
+    required ShellDestination selected,
+    required ShellDestination previous,
+  }) {
+    if (!_visible.contains(selected)) return;
+    _selected = selected;
+    _rendered = selected;
+    _previous = previous;
   }
 
   /// 壳层级返回的裁决（实现见 [ShellPresentationState.handleBack]）。

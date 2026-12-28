@@ -62,8 +62,9 @@
    顺序与前向引用关在 builder 内，main() 不再持有子系统细节；应用壳的对外入口是
    `lib/app/app_shell.dart`（barrel：MyApp / MyThemedApp / 全局 key 等公开
    类型），实现按职责拆在 `lib/app/shell/`（app_shell / shell_presentation /
-   shell_bar / shell_rail / shell_page_layer / shell_progress / pairing_queue /
-   themed_app / app_keys），桌面骨架（顶栏工具条 / 恒折叠侧栏 / 常驻底栏播放条）在
+   shell_tab_transition / shell_page_layer / shell_page_layer_presentation /
+   shell_bottom_bar / shell_bottom_bar_host / shell_scroll_hide / shell_bar /
+   shell_rail / shell_progress / pairing_queue / themed_app / app_keys），桌面骨架（顶栏工具条 / 恒折叠侧栏 / 常驻底栏播放条）在
    `lib/app/desktop/**`，测试可直接挂载
    （`MyApp(desktopShell: true/false)` 可强制骨架，默认按平台判定）；
 5. UI 禁止 import `lib/sources/**`（白名单已清空，新增违规必须修复）；
@@ -1966,8 +1967,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   桌面骨架结构不变。
   横屏安全区：应用开了 `drawUnderSystemBars`，Android 又是 `shortEdges`，
   移动骨架正文用 `SafeArea(left/right)` 让开刘海与侧边系统栏，顶栏只在
-  标题内容层补左右留白（背景仍满宽，不出现色带）；底部导航沿用自身
-  `SafeArea`。短横屏导航轨状态（`usesShortRailChrome`）撤掉顶栏后，导轨
+  标题内容层补左右留白（背景仍满宽，不出现色带）；底部导航由壳层底栏宿主
+  `ShellBottomBarHost` 按实测高度 + 自身 `M3ESafeArea` 底部安全区占位。
+  短横屏导航轨状态（`usesShortRailChrome`）撤掉顶栏后，导轨
   leading 槽仅在状态栏 top inset 超过主题 `topSpace` 时补差值（不双重占高），
   trailing 槽补系统底部 inset，右侧正文区补顶部 SafeArea；导轨背景仍通顶
   通底，左右安全区仍由外层 body SafeArea 承担。
@@ -2072,6 +2074,44 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   裁定在 `ShellPresentation.handleBack` 里让位——`ModalRoute.onPopInvokedWithResult`
   会把一次返回广播给路由上所有 `PopScope`，没有这层仲裁会同时退页面状态与
   目的地。
+- **移动底栏横滑切页与滚动隐藏**（`lib/app/shell/shell_tab_transition.dart`、
+  `lib/utils/shell_swipe_model.dart`、`shell_bottom_bar_host.dart`、
+  `shell_scroll_hide.dart`、`lib/widgets/shell_swipe_handoff.dart` /
+  `shell_handoff_tabs_view.dart`，ADR-0046）：
+  只在使用底栏的移动 / 平板骨架（非桌面、非导航轨）接入。页身横滑与底栏 /
+  快捷键点击共用同一个过渡会话与 `_tabTransition` 弹簧：按当前可见顺序取相邻
+  目的地（跳过隐藏项、首尾不回绕、尊重 RTL 方向），拖动直接写进度、松手按位移
+  （页宽 35%）+ 速度（700px/s）确认或返回，动画中可再次触摸接管反向；动画中点击
+  第三个目的地沿当前过渡进度连续改道，不先跳到旧目标满进度；视觉是共享轴 X
+  （同向 30dp 视差 + 轻度淡入淡出，无缩放 / 旋转 / 阴影，形状配方在
+  `shellPageLayerPresentation`），只移动正文。拖动中只布局当前页与目标页；
+  目标页在确认前 `selected=false`（`ShellPageVisibility` 停止订阅、不接收点击 /
+  焦点 / 无障碍语义），确认时选中与副作用（切页记录、进入播放页展开）各执行
+  一次、取消按 `NowPlayingController` 快照回滚待处理请求 / tab / 展开态与切页
+  记录（写盘经 `DeviceSettings` 串行链）不产生副作用；减弱动效取消位移与封面飞行
+  （点击直达终态）。
+  顶栏 ⇄ 播放页共享封面飞行直接复用 `_tabTransition` 为动画进度，拖动控制副本
+  进度、取消回退、确认自然接续；仅播放页内部就地展开 / 收起保留独立
+  `_morphAnimation`，不叠加第二套页面过渡弹簧。
+  嵌套整页横向分页在边界把同一次手势的剩余位移交接给外层：只有资料库可见子
+  tab（`ShellHandoffTabsView`，按当前可见子 tab 判断首尾）与播放页内容区
+  `PageView` 接入 `ShellHandoffRegion` + `ShellHandoffScrollPhysics`；物理层
+  按滚动坐标方向路由用户拖动：内层先滚到边界，剩余位移推进外层；外层进度 > 0
+  时反向位移只回收外层、内层钉在边界，只有外层完全收回后的剩余位移才带动内层
+  离开边界（此时就地取消外层接管，松手不会凭向外速度误确认外层）；外层首尾无
+  相邻可见目的地不交接，内层保留平台边界反馈；可交接边缘不橡皮筋回弹；普通
+  轮播 / 横向卡片 / 滑块 / 播放器封面切歌手势不接入。
+  设置 › 通用 › 底部导航新增「滚动时隐藏底栏」（`kShellHideBottomBarOnScroll`，
+  默认关，`SyncCategory.settings`，经 `NavProvider` 同步 / 重载）；临时显隐
+  状态不持久化。`ShellBottomBarHost` 替换底栏直接钉在 Scaffold 里的做法：按
+  实测高度 + 安全区占位，隐藏先滑出再释放占位（只保留底部安全区）、显示先
+  恢复占位再滑入，动画中正文不逐帧重排；隐藏态退出点击 / 焦点 / 语义并跳过
+  布局；减弱动效直接切换。滚动监听只接受当前页主纵向滚动的用户拖动
+  （`dragDetails != null`、非 `outOfRange`，跳过自身 Scrollable 后不得再有纵向
+  Scrollable 祖先），忽略惯性 / 程序滚动 / 下拉刷新 / 边缘回弹 / 横向滚动 /
+  嵌套内层列表，并用 `ShellScrollHideGate` 24dp 方向累计防抖；向下隐藏，向上
+  或回到顶部显示，停止滚动不自动弹出；切页确认、重复点击回顶、打开设置 / 搜索、
+  播放页展开等交互恢复显示；设置关闭、切到导航轨 / 桌面骨架立即清理隐藏状态。
 - 取色模型（唯一优先级，见 ADR-0001）：**基础配色**（壁纸 / 自定义，单选）+
   **封面覆盖**（当前曲目已有封面取色结果时用封面 seed 覆盖基础配色，包括
   盖过莫奈；启动恢复态在首帧前用本地缓存预解析；无封面回退）+
@@ -2194,10 +2234,11 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   从同一份弹簧进度派生并截断 0..1（effects 不过冲）。共享元素飞行（顶栏⇄播放页）
   用 `aospSpatial` 无过冲弹簧并在落定帧零速度交接；不要再用
   `AnimationController` + `Curves`/`SpringSimulation` 手搓 spatial 运动
-  （交互细节见 `docs/pitfalls.md` #21）。壳层 tab fade-through 的控制器是
+  （交互细节见 `docs/pitfalls.md` #21）。壳层 tab 过渡的控制器是
   `BoundedSingleMotionController` + `M3EMotion.expressiveSpatialDefault`
-  （`snapToEnd`；`shellPageLayerPresentation` 消费处 clamp 0..1），形状配方仍在
-  `shellPageLayerPresentation` 的 Curves 里。歌词页行高亮 / 翻译展开是 effects
+  （`snapToEnd`；`shellPageLayerPresentation` 消费处 clamp 0..1），形状配方（共享轴
+  X 位移 + 淡入淡出，无缩放）仍在 `shellPageLayerPresentation` 的 Curves 里；
+  页面过渡与播放页共享封面飞行共用同一进度，不另起第二套弹簧。歌词页行高亮 / 翻译展开是 effects
   （`medium1` / `short4` + emphasized 曲线），自动滚动用 `long4` +
   `emphasizedDecelerate`；effects 时长 / 减弱动效统一经
   `lib/theme/motion_policy.dart`（`reduceMotionOf` / `effectDurationOf`）收口

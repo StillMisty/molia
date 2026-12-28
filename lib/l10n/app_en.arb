@@ -168,6 +168,8 @@
   "settingsBottomNavHint": "Drag to reorder; toggle to show or hide a tab (at least one stays visible)",
   "settingsBottomNavKeepOne": "Keep at least one tab visible",
   "settingsBottomNavKeepHome": "This page is the startup page — change “Startup page” first",
+  "settingsBottomNavHideOnScrollTitle": "Hide while scrolling",
+  "settingsBottomNavHideOnScrollSubtitle": "Hides on scroll down; returns on scroll up or page change",
   "settingsStartupPageTitle": "Startup page",
   "settingsStartupPageSubtitle": "Page opened when the app starts",
   "settingsStartupPageHidden": "“{page}” is hidden; the app opens “{effective}” instead",
