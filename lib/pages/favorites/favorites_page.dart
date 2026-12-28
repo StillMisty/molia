@@ -35,17 +35,19 @@ import '../../widgets/app_state_view.dart';
 import '../../widgets/collection_handoff.dart';
 import '../../widgets/cross_fade_swap.dart';
 import '../../widgets/local_audio_import.dart' show importLocalAudioFilesFlow;
+import '../../widgets/predictive_back.dart';
 import '../../widgets/shell_page_visibility.dart';
 import '../../widgets/shell_reselect.dart';
 import '../../widgets/track_row.dart';
 import 'favorites_actions.dart';
 import 'favorites_body.dart';
+import 'favorites_collection_tab.dart';
 import 'favorites_escape.dart';
-import 'favorites_header.dart';
 import 'favorites_import.dart';
 import 'favorites_local_actions.dart';
 import 'favorites_models.dart';
 import 'favorites_page_data.dart';
+import 'favorites_page_header.dart';
 import 'favorites_picker.dart';
 
 /// AppLocalizations 查找：测试等场景可能直接挂载本页而不注册 delegate，
@@ -111,6 +113,25 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
     searching: _vm.state.searching,
     reordering: _vm.session.reordering,
   );
+
+  /// 预测返回跟手进度（0 = 模式原状，1 = 完全退出到正常态）。
+  final ValueNotifier<double> _backProgress = ValueNotifier<double>(0);
+
+  /// build 期记录「排序态是否真的生效」，与 PopScope.canPop 同源。
+  bool _lastReorderActive = false;
+
+  /// 系统返回 / 顶栏按钮 / 预测返回提交共用的当前层动作（只执行一次）。
+  void _handleBackAction() {
+    if (_selecting) {
+      _vm.clearSelection();
+      return;
+    }
+    if (_lastReorderActive) {
+      _exitReorder();
+      return;
+    }
+    if (_vm.state.searching) _exitSearch();
+  }
 
   /// 合集会话 / 服务订阅 / 智能列表展开 / 定位都在 ViewModel。
   late final FavoritesViewModel _vm = FavoritesViewModel(
@@ -187,6 +208,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
     _listController.dispose();
     _historyScrollController.dispose();
     _localSongsScrollController.dispose();
+    _backProgress.dispose();
     super.dispose();
   }
 
@@ -410,6 +432,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
     );
     final view = sessionView.view;
     final reorderActive = sessionView.reorderActive;
+    _lastReorderActive = reorderActive;
 
     // 正文四态：加载骨架 / 读取失败 / 曲库浏览 / 合集正文。骨架 / 失败 /
     // 正文统一走同一套 effects 时长交叉淡化。
@@ -625,36 +648,21 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
       children: [
         // 标题行 / 搜索行 / 多选栏同高：两态交叉淡入淡出，头部不跳高，
         // 离场层不吃点击（多选栏入场 / 退场不误触下面的按钮）。
-        FavoritesHeaderCrossFade(
-          selecting: _selecting,
-          idle: buildFavoritesIdleHeader(
-            context,
-            buildFavoritesHeaderData(
-              context: context,
-              ref: ref,
-              l10n: l10n,
-              viewModel: _vm,
-              searchController: _searchController,
-              searchFocus: _searchFocus,
-              view: view,
-              playlists: playlists,
-              favoritesId: favoritesId,
-              frame: sessionView.frame,
-              reorderActive: reorderActive,
-              callbacks: headerCallbacks,
-            ),
-          ),
-          selection: _selecting
-              ? buildFavoritesSelectionBar(
-                  context,
-                  buildFavoritesSelectionHeaderData(
-                    l10n: l10n,
-                    viewModel: _vm,
-                    view: view,
-                    callbacks: selectionCallbacks,
-                  ),
-                )
-              : null,
+        buildFavoritesPageHeader(
+          context: context,
+          ref: ref,
+          l10n: l10n,
+          viewModel: _vm,
+          searchController: _searchController,
+          searchFocus: _searchFocus,
+          view: view,
+          playlists: playlists,
+          favoritesId: favoritesId,
+          frame: sessionView.frame,
+          reorderActive: reorderActive,
+          headerCallbacks: headerCallbacks,
+          selectionCallbacks: selectionCallbacks,
+          backProgress: _backProgress,
         ),
         Expanded(
           // 状态标识只看「哪一态」：同一态内的刷新不换 key、不重播过渡。
@@ -719,6 +727,10 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
                         isActive: () => mounted,
                         onClearSearch: _clearSearchQuery,
                         onRowsReady: _applyLocateResult,
+                        backProgress: _backProgress,
+                        previewView: staleView == null
+                            ? sessionView.viewWithoutQuery
+                            : null,
                       ),
                   },
                 ),
@@ -728,24 +740,26 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
         ),
       ],
     );
-    return PopScope(
-      canPop: !_selecting && !_vm.state.searching && !reorderActive,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (_selecting) {
-          _vm.clearSelection();
-          return;
-        }
-        if (reorderActive) {
-          _exitReorder();
-          return;
-        }
-        if (_vm.state.searching) _exitSearch();
-      },
-      child: ResponsivePageContainer(
-        pageType: ResponsivePageType.browse,
-        alignment: Alignment.topCenter,
-        child: content,
+    return PredictiveBackRegion(
+      canHandle: () => favoritesBackClaim(
+        context: context,
+        selecting: _selecting,
+        searching: _vm.state.searching,
+        reordering: _lastReorderActive,
+      ),
+      progress: _backProgress,
+      onCommit: _handleBackAction,
+      child: PopScope(
+        canPop: !_selecting && !_vm.state.searching && !reorderActive,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          _handleBackAction();
+        },
+        child: ResponsivePageContainer(
+          pageType: ResponsivePageType.browse,
+          alignment: Alignment.topCenter,
+          child: content,
+        ),
       ),
     );
   }

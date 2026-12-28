@@ -1,7 +1,7 @@
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_page_padding.dart';
+import '../app_sheet.dart';
 import '../responsive.dart';
 import 'settings_tiles.dart';
 
@@ -19,33 +19,33 @@ EdgeInsets settingsPagePadding(
   return EdgeInsets.fromLTRB(base.left, top, base.right, bottom);
 }
 
-/// 设置子页的统一 chrome：M3E 顶栏 + 统一内边距的滚动正文。
+/// 设置子页的统一 chrome：固定共享顶栏 + `Expanded` 滚动正文。
 ///
 /// 设置子页活在设置弹层壳的内层 Navigator 里（见 `settings_sheet.dart` 与
-/// `modal_page_navigator.dart`），
-/// 不能像根导航器上的二级页那样交给 `ResponsiveNavigation.showSecondaryPage`：
-/// 预测返回要按「子页 / 弹层首屏」分派手势归属（子页手势只退子页，首屏手势才
-/// 让弹层收缩），普通返回也必须先退子页、再关弹层。这套所有权在设置弹层，
-/// 所以设置域的 chrome 收在本模块；`showSecondaryPage` 继续负责设置域之外的
-/// 窄屏全屏 / 宽屏侧滑二级页。
+/// `modal_page_navigator.dart`），不能像根导航器上的二级页那样交给
+/// `ResponsiveNavigation.showSecondaryPage`；弹层内页面使用共享骨架，不叠
+/// 整页 `Scaffold + M3EAppBar.top`，避免出现双层顶栏。顶栏、左侧返回与预测
+/// 返回归属都由共享弹层骨架统一提供。
 class SettingsSubPage extends StatelessWidget {
   /// 常规设置页：正文按顺序排进统一 padding 的 [ListView]。
   const SettingsSubPage({
     super.key,
     required this.title,
-    this.leading,
+    this.leading = AppSheetLeading.auto,
+    this.leadingKey,
     this.actions,
     required this.children,
     this.safeArea = false,
   }) : body = null;
 
-  /// 自定义正文：加载 / 错误状态等由调用方决定，[body] 原样作为 Scaffold body。
+  /// 自定义正文：加载 / 错误状态等由调用方决定，[body] 原样作为页面正文。
   ///
   /// 仍需要标准滚动正文时用 [SettingsSubPageList] 复用同一份 padding / ListView。
   const SettingsSubPage.body({
     super.key,
     required this.title,
-    this.leading,
+    this.leading = AppSheetLeading.auto,
+    this.leadingKey,
     this.actions,
     required this.body,
     this.safeArea = false,
@@ -53,8 +53,11 @@ class SettingsSubPage extends StatelessWidget {
 
   final String title;
 
-  /// 自定义返回/关闭按钮；缺省由 [M3EAppBar] 按当前 Navigator 栈自动推断。
-  final Widget? leading;
+  /// 共享顶栏左侧按钮类型（缺省按当前层级解析）。
+  final AppSheetLeading leading;
+
+  /// 共享顶栏左侧按钮的稳定 Key（设置 / AI 首屏沿用既有定位）。
+  final Key? leadingKey;
   final List<Widget>? actions;
   final List<Widget>? children;
   final Widget? body;
@@ -65,14 +68,15 @@ class SettingsSubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final content = body ?? SettingsSubPageList(children: children!);
-    return Scaffold(
-      appBar: M3EAppBar.top(
-        title: Text(title),
-        leading: leading,
-        automaticallyImplyLeading: true,
-        actions: actions,
-      ),
-      body: safeArea ? SafeArea(child: content) : content,
+    final safeContent = safeArea
+        ? SafeArea(top: false, left: false, right: false, child: content)
+        : content;
+    return AppSheetPage(
+      title: title,
+      leading: leading,
+      actions: actions ?? const <Widget>[],
+      leadingKey: leadingKey,
+      child: safeContent,
     );
   }
 }

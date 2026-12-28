@@ -153,12 +153,10 @@ class StatisticsWeekdayHourCard extends StatelessWidget {
 class StatisticsDayDetailSheet extends StatelessWidget {
   const StatisticsDayDetailSheet({
     super.key,
-    required this.day,
     required this.detail,
     required this.onPlay,
   });
 
-  final DateTime day;
   final DayPlayEvents detail;
   final void Function(int index) onPlay;
 
@@ -167,65 +165,56 @@ class StatisticsDayDetailSheet extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final scheme = Theme.of(context).colorScheme;
     final localizations = MaterialLocalizations.of(context);
-    return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-            child: Text(
-              localizations.formatFullDate(day),
-              style: context.typeScale.titleMedium,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+          child: Text(
+            l10n.statsDaySummary(
+              detail.playCount,
+              formatListenedDuration(l10n, detail.listenedMs),
+            ),
+            style: context.typeScale.bodySmall.copyWith(
+              color: scheme.onSurfaceVariant,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
-            child: Text(
-              l10n.statsDaySummary(
-                detail.playCount,
-                formatListenedDuration(l10n, detail.listenedMs),
-              ),
-              style: context.typeScale.bodySmall.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+        ),
+        Flexible(
+          child: ListView.separated(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            itemCount: detail.events.length,
+            separatorBuilder: (context, _) =>
+                SizedBox(height: TrackRow.gapOf(context)),
+            itemBuilder: (context, index) {
+              final event = detail.events[index];
+              final time = localizations.formatTimeOfDay(
+                TimeOfDay.fromDateTime(
+                  DateTime.fromMillisecondsSinceEpoch(event.startedAt),
+                ),
+                alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
+                  context,
+                ),
+              );
+              return TrackRow(
+                model: TrackRowModel(
+                  title: event.title,
+                  artist: event.artist,
+                  coverUrl: event.coverUrl,
+                  durationMs: event.durationMs,
+                  trackId: TrackId(event.sourceKey, event.songId),
+                  trailingText:
+                      '$time · ${formatListenedDuration(l10n, event.listenedMs)}',
+                ),
+                position: calculateCardPosition(index, detail.events.length),
+                onTap: () => onPlay(index),
+              );
+            },
           ),
-          Flexible(
-            child: ListView.separated(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              itemCount: detail.events.length,
-              separatorBuilder: (context, _) =>
-                  SizedBox(height: TrackRow.gapOf(context)),
-              itemBuilder: (context, index) {
-                final event = detail.events[index];
-                final time = localizations.formatTimeOfDay(
-                  TimeOfDay.fromDateTime(
-                    DateTime.fromMillisecondsSinceEpoch(event.startedAt),
-                  ),
-                  alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
-                    context,
-                  ),
-                );
-                return TrackRow(
-                  model: TrackRowModel(
-                    title: event.title,
-                    artist: event.artist,
-                    coverUrl: event.coverUrl,
-                    durationMs: event.durationMs,
-                    trackId: TrackId(event.sourceKey, event.songId),
-                    trailingText:
-                        '$time · ${formatListenedDuration(l10n, event.listenedMs)}',
-                  ),
-                  position: calculateCardPosition(index, detail.events.length),
-                  onTap: () => onPlay(index),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

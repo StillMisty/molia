@@ -483,7 +483,9 @@
 
 - **Now-playing lyrics on enter（回到播放页时显示歌词）** — `kShellNowPlayingLyricsOnEnter`（默认开，`SyncCategory.settings` 跟人走），由 `NavProvider.showLyricsOnEnter` 持有；只在「从其它一级页进入播放页」时切到歌词 tab，播放页内部打开的二级页返回不重置当前 tab。设置入口在 设置 › 播放 › 播放细节。见 ADR-0039 / ADR-0044。
 
-- **Root destination back（一级页返回）** — 移动端三个一级目的地（资料 / 发现、收藏、播放）是平级根页面：系统返回直接退出应用，不再「回上一目的地」。唯一页内展开态是播放页的歌词整页（播放器高度 0）：第一次返回恢复成正常播放页（封面 + 控制、歌词回到下方），正常播放页再返回才退出应用。页面级 `BackClaims`（多选 / 搜索 / 排序 / 弹层）优先，壳层让位（判定收在 **Shell presentation** 的 `handleBack`）。桌面 Esc 复用「展开态先收起」的判定，但先处理播放页队列（先收队列）；其它一级页保持原命令落点。见 ADR-0039。
+- **Root destination back（一级页返回）** — 移动端三个一级目的地（资料 / 发现、收藏、播放）是平级根页面：系统返回直接退出应用，不再「回上一目的地」。唯一页内展开态是播放页的歌词整页（播放器高度 0）：第一次返回恢复成正常播放页（封面 + 控制、歌词回到下方），正常播放页再返回才退出应用。页面级 `BackClaims`（多选 / 搜索 / 排序 / 弹层）优先，壳层让位（判定收在 **Shell presentation** 的 `handleBack`）。桌面 Esc 复用「展开态先收起」的判定，但先处理播放页队列（先收队列）；其它一级页保持原命令落点。页面内状态与自建路由预览的预测返回由 **Predictive back arbiter** 统一归属。见 ADR-0039 / ADR-0047。
+- **Sheet chrome（弹层顶栏与页面骨架）** — `lib/widgets/app_sheet.dart` 的 `AppSheetHeader` / `AppSheetPage` 与 `ModalChromeScope`：所有共享弹层入口（`showAppSheet` / `showSimpleModal` / `showPageModal`）和弹层内页面共用的一套固定 64dp 顶栏 + `Expanded` 正文骨架。首屏左侧关闭（X），弹层内子页与从弹层内再打开的弹层左侧返回；按钮经 `ModalChromeScope.popCurrentLayer` 与系统返回 / 预测返回提交执行同一个当前层动作。弹层内页面不得使用整页 `Scaffold + M3EAppBar`；宽屏对话框分支使用同一顶栏。见 ADR-0047。
+- **Predictive back arbiter（预测返回归属裁决器）** — `lib/services/predictive_back_arbiter.dart::PredictiveBackArbiter` + `lib/widgets/predictive_back.dart::PredictiveBackRegion` / `PredictiveBackRoutePreview`：页面内状态（资料库搜索、收藏多选 / 搜索 / 排序、播放页歌词整页、引导步骤）与自建路由预览共享同一个 `WidgetsBindingObserver`，一次手势开始时固定唯一拥有者；只有最上层、最当前的动作接收进度，提交只执行一次、取消完全恢复、提交前无数据副作用。页面 / 弹层不得直接实现预测返回手势观察者；弹层原生预览仍由 M3E 宿主 / 框架 detector 与 `ModalNavigatorBackCoordinator` 处理。见 ADR-0047。
 
 - **VolumeControl（音量入口组件）** — `lib/widgets/volume_control.dart`：音量图标按钮 + 弹出面板（静音开关 / 滑杆 / 百分比读数，面板夹取进宿主可绘制区）的唯一实现，底栏与播放页共用；锚点 key 由宿主给出，Esc 经 `EscapeClaims` 登记自收。
 

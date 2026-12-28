@@ -65,12 +65,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('无顶栏勾选/关闭按钮，正文为滑杆和两个默认勾选', (tester) async {
+  testWidgets('固定顶栏有关闭按钮，正文为滑杆和两个默认勾选', (tester) async {
     setScreenSize(tester, const Size(390, 844));
     final host = await pumpHost(tester);
     await openSheet(tester, host);
 
-    expect(find.byIcon(Icons.close_rounded), findsNothing);
+    expect(find.byIcon(Icons.close_rounded), findsOneWidget);
     expect(find.byKey(const Key('sleepTimerDurationSlider')), findsOneWidget);
     expect(find.byKey(const Key('sleepTimerStatusText')), findsOneWidget);
     expect(find.byKey(const Key('sleepTimerCustomItem')), findsNothing);

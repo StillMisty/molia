@@ -56,6 +56,7 @@ import '../theme/m3e_context.dart';
 import '../theme/motion_policy.dart';
 import 'app_search_bar.dart';
 import 'channel_search_bar.dart';
+import 'predictive_back.dart';
 import 'search_assist_panel.dart';
 import 'search_results_view.dart';
 
@@ -221,10 +222,15 @@ class _GlobalSearchOverlayState extends ConsumerState<GlobalSearchOverlay> {
       barrierColor: _scrimColor(context),
       transitionDuration: effectDurationOf(context, _openDuration),
       pageBuilder: (context, animation, secondaryAnimation) =>
-          _GlobalSearchView(
-            key: _viewKey,
-            restingRect: _restingRect(context),
-            onViewAllResults: widget.onViewAllResults,
+          PredictiveBackRoutePreview(
+            alignment: Alignment.topCenter,
+            scale: 0.96,
+            minOpacity: 0.85,
+            child: _GlobalSearchView(
+              key: _viewKey,
+              restingRect: _restingRect(context),
+              onViewAllResults: widget.onViewAllResults,
+            ),
           ),
       transitionBuilder: _buildTransition,
     );

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'color_usage_cases.dart' as architecture_color_usage;
 import 'design_usage_cases.dart' as architecture_design_usage;
+import 'sheet_back_guard_cases.dart' as architecture_sheet_back_guard;
 import 'icon_usage_cases.dart' as architecture_icon_usage;
 import 'm3e_button_cases.dart' as architecture_m3e_button;
 import 'm3e_component_usage_cases.dart' as architecture_m3e_component_usage;
@@ -29,6 +30,7 @@ void main() {
   group('settings registry usage', architecture_settings_registry_usage.main);
   group('snapshot state', architecture_snapshot_state.main);
   group('shape usage', architecture_shape_usage.main);
+  group('sheet back guard', architecture_sheet_back_guard.main);
   group('tooltip usage', architecture_tooltip_usage.main);
   group('tray import', architecture_tray_import.main);
 }

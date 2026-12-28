@@ -28,6 +28,7 @@ class CardListSurface extends StatefulWidget {
     required this.onPressed,
     required this.child,
     this.selected = false,
+    this.selectedOpacity = 1,
     this.color,
     this.onLongPress,
     this.semanticLabel,
@@ -42,6 +43,11 @@ class CardListSurface extends StatefulWidget {
 
   /// 选中态：底色取主题 selectedColor，形状取 16dp。
   final bool selected;
+
+  /// 选中态底色强度（0..1）：预测返回预览退出多选时随进度插值底色，不改
+  /// 业务选择集。形状只按 `selected && selectedOpacity > 0` 在静止档与选中
+  /// 圆角之间切换，不随强度连续插值。
+  final double selectedOpacity;
 
   /// 静止底色；缺省取 `surfaceContainerHighest`。
   final Color? color;
@@ -86,19 +92,23 @@ class _CardListSurfaceState extends State<CardListSurface> {
       outerRadius: cardList.outerRadius,
       innerRadius: cardList.innerRadius,
     );
+    final double selection = widget.selected
+        ? widget.selectedOpacity.clamp(0.0, 1.0)
+        : 0.0;
+    final Color restingFill = widget.color ?? scheme.surfaceContainerHighest;
+    final Color selectedFill = itemTheme.selectedColor(scheme);
     // press / focus / 选中 = shape large（16dp）；hover = shape medium（12dp）。
+    // 选中圆角只看 selection 是否 > 0，底色才随 selection 强度插值。
     final BorderRadius active = BorderRadius.circular(itemTheme.selectedRadius);
     final BorderRadius target;
-    if (widget.selected || _interaction.pressed || _interaction.focused) {
+    if (selection > 0 || _interaction.pressed || _interaction.focused) {
       target = active;
     } else if (_interaction.hovered) {
       target = _hoverRadius;
     } else {
       target = resting;
     }
-    final Color fill = widget.selected
-        ? itemTheme.selectedColor(scheme)
-        : (widget.color ?? scheme.surfaceContainerHighest);
+    final Color fill = Color.lerp(restingFill, selectedFill, selection)!;
 
     return _RadiusMorph(
       radius: target,

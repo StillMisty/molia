@@ -136,10 +136,40 @@ Future<CollectionPickerOutcome?> showCollectionPicker(
   Future<LibraryMutationOutcome> Function(String folder)? onFolderDelete,
   PlaylistFolderCollapseController? folderCollapse,
 }) {
+  final sheetKey = GlobalKey<_CollectionPickerSheetState>();
+  final l10n = _l10n(context);
   return showAppSheet<CollectionPickerOutcome>(
     context,
+    title: title,
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 两个工具动作（新建 / 导入）：纯图标语义走 semanticLabel，key 保留稳定定位。
+        M3EIconButton(
+          key: const Key('favoritesCreatePlaylist'),
+          variant: M3EIconButtonVariant.standard,
+          size: M3EIconButtonSize.sm,
+          semanticLabel: l10n.playlistCreate,
+          icon: const Icon(Icons.add_rounded),
+          onPressed: () => sheetKey.currentState?._createPlaylist(),
+        ),
+        M3EIconButton(
+          key: const Key('favoritesImportCollection'),
+          variant: M3EIconButtonVariant.standard,
+          size: M3EIconButtonSize.sm,
+          semanticLabel: l10n.libraryImportFavorites,
+          icon: const Icon(Icons.library_add_rounded),
+          onPressed: () {
+            final navigator = Navigator.of(context, rootNavigator: true);
+            if (navigator.canPop()) {
+              navigator.pop(const CollectionPickerOutcome.importRequested());
+            }
+          },
+        ),
+      ],
+    ),
     child: _CollectionPickerSheet(
-      title: title,
+      key: sheetKey,
       entries: entries,
       smartEntries: smartEntries,
       onOrderChanged: onOrderChanged,
@@ -155,7 +185,7 @@ Future<CollectionPickerOutcome?> showCollectionPicker(
 
 class _CollectionPickerSheet extends StatefulWidget {
   const _CollectionPickerSheet({
-    required this.title,
+    super.key,
     required this.entries,
     required this.smartEntries,
     required this.onOrderChanged,
@@ -167,7 +197,6 @@ class _CollectionPickerSheet extends StatefulWidget {
     this.folderCollapse,
   });
 
-  final String title;
   final List<CollectionPickerEntry> entries;
   final List<CollectionPickerEntry> smartEntries;
   final ValueChanged<List<String>> onOrderChanged;
@@ -487,107 +516,184 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
   Widget build(BuildContext context) {
     final l10n = _l10n(context);
     final visible = _visibleEntries;
-    return AppSheet(
-      title: widget.title,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 两个工具动作（新建 / 导入）：纯图标语义走 semanticLabel，key 保留稳定定位。
-          M3EIconButton(
-            key: const Key('favoritesCreatePlaylist'),
-            variant: M3EIconButtonVariant.standard,
-            size: M3EIconButtonSize.sm,
-            semanticLabel: l10n.playlistCreate,
-            icon: const Icon(Icons.add_rounded),
-            onPressed: _createPlaylist,
-          ),
-          M3EIconButton(
-            key: const Key('favoritesImportCollection'),
-            variant: M3EIconButtonVariant.standard,
-            size: M3EIconButtonSize.sm,
-            semanticLabel: l10n.libraryImportFavorites,
-            icon: const Icon(Icons.library_add_rounded),
-            onPressed: () =>
-                Navigator.of(context)
-                    .pop(const CollectionPickerOutcome.importRequested()),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Flexible(
-            child: ReorderableListView.builder(
-              shrinkWrap: true,
-              buildDefaultDragHandles: false,
-              onReorderItem: _onReorder,
-              itemCount: visible.length,
-              itemBuilder: (context, index) {
-                final entry = visible[index];
-                if (entry.isFolderHeader) {
-                  final collapsed = _collapse.isCollapsed(entry.folder);
-                  return Padding(
-                    key: ValueKey<String>(entry.key),
-                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: AppTapSurface(
-                            onPressed: () => _toggleFolder(entry.folder),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 6,
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    collapsed
-                                        ? Icons.chevron_right_rounded
-                                        : Icons.expand_more_rounded,
-                                    size: 20,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Flexible(
+          child: ReorderableListView.builder(
+            shrinkWrap: true,
+            buildDefaultDragHandles: false,
+            onReorderItem: _onReorder,
+            itemCount: visible.length,
+            itemBuilder: (context, index) {
+              final entry = visible[index];
+              if (entry.isFolderHeader) {
+                final collapsed = _collapse.isCollapsed(entry.folder);
+                return Padding(
+                  key: ValueKey<String>(entry.key),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: AppTapSurface(
+                          onPressed: () => _toggleFolder(entry.folder),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  collapsed
+                                      ? Icons.chevron_right_rounded
+                                      : Icons.expand_more_rounded,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    entry.folder,
+                                    style: context.typeScale.labelLarge,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      entry.folder,
-                                      style: context.typeScale.labelLarge,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        if (widget.onFolderRename != null ||
-                            widget.onFolderDelete != null)
-                          ClampedMenuButton(
-                            position: M3EMenuAnchorPosition.bottomEnd,
-                            size: M3EIconButtonSize.sm,
-                            semanticLabel: l10n.playlistFolder,
-                            onSelected: (value) {
-                              if (value == 'rename') {
-                                _renameFolder(entry);
-                              } else if (value == 'delete') {
-                                _deleteFolder(entry);
-                              }
-                            },
-                            entries: [
-                              if (widget.onFolderRename != null)
+                      ),
+                      if (widget.onFolderRename != null ||
+                          widget.onFolderDelete != null)
+                        ClampedMenuButton(
+                          position: M3EMenuAnchorPosition.bottomEnd,
+                          size: M3EIconButtonSize.sm,
+                          semanticLabel: l10n.playlistFolder,
+                          onSelected: (value) {
+                            if (value == 'rename') {
+                              _renameFolder(entry);
+                            } else if (value == 'delete') {
+                              _deleteFolder(entry);
+                            }
+                          },
+                          entries: [
+                            if (widget.onFolderRename != null)
+                              M3EMenuEntry(
+                                label: l10n.playlistFolderRename,
+                                value: 'rename',
+                                leading: const Icon(
+                                  Icons.edit_rounded,
+                                  size: 20,
+                                ),
+                              ),
+                            if (widget.onFolderDelete != null)
+                              M3EMenuEntry(
+                                label: l10n.playlistFolderDelete,
+                                value: 'delete',
+                                isDestructive: true,
+                                leading: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 20,
+                                ),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
+                );
+              }
+              if (entry.isCollapsibleHeader) {
+                // 智能列表只有一行组标题：默认收起，不显示数量，保持克制。
+                return KeyedSubtree(
+                  key: ValueKey<String>(entry.key),
+                  child: AppTapSurface(
+                    onPressed: _toggleSmartGroup,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 10, 24, 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _smartCollapsed
+                                ? Icons.chevron_right_rounded
+                                : Icons.expand_more_rounded,
+                            size: 20,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            entry.name,
+                            style: context.typeScale.labelLarge.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }
+              if (entry.isHeader) {
+                return KeyedSubtree(
+                  key: ValueKey<String>(entry.key),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+                    child: Text(
+                      entry.name,
+                      style: context.typeScale.labelMedium.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                );
+              }
+              return M3EListItem(
+                key: ValueKey<String>(entry.key),
+                leading: Icon(entry.icon),
+                headline: entry.name,
+                supportingText: entry.supportingText,
+                // 数量走 M3E 元文本槽（选中态自带配色）；当前合集只靠
+                // selected 高亮（选中容器），不叠对号图标。曲库用第二行
+                // 只说明专辑 / 歌手数量，曲目数由曲目列表本身表达。
+                trailingText: entry.supportingText != null
+                    ? null
+                    : l10n.playlistTrackCount(entry.trackCount),
+                selected: entry.selected,
+                onTap: () =>
+                    Navigator.of(context)
+                        .pop(CollectionPickerOutcome.select(entry.id)),
+                trailing: entry.isSmart || entry.pinned
+                    ? null
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (entry.playlistId != null)
+                            ClampedMenuButton(
+                              position: M3EMenuAnchorPosition.bottomEnd,
+                              semanticLabel: l10n.playlistRename,
+                              onSelected: (value) {
+                                if (value == 'rename') {
+                                  _rename(entry);
+                                } else if (value == 'delete') {
+                                  _confirmDelete(context, entry);
+                                }
+                              },
+                              entries: [
                                 M3EMenuEntry(
-                                  label: l10n.playlistFolderRename,
+                                  label: l10n.playlistRename,
                                   value: 'rename',
                                   leading: const Icon(
                                     Icons.edit_rounded,
                                     size: 20,
                                   ),
                                 ),
-                              if (widget.onFolderDelete != null)
                                 M3EMenuEntry(
-                                  label: l10n.playlistFolderDelete,
+                                  label: l10n.playlistDelete,
                                   value: 'delete',
                                   isDestructive: true,
                                   leading: const Icon(
@@ -595,128 +701,24 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
                                     size: 20,
                                   ),
                                 ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  );
-                }
-                if (entry.isCollapsibleHeader) {
-                  // 智能列表只有一行组标题：默认收起，不显示数量，保持克制。
-                  return KeyedSubtree(
-                    key: ValueKey<String>(entry.key),
-                    child: AppTapSurface(
-                      onPressed: _toggleSmartGroup,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 10, 24, 6),
-                        child: Row(
-                          children: [
-                            Icon(
-                              _smartCollapsed
-                                  ? Icons.chevron_right_rounded
-                                  : Icons.expand_more_rounded,
-                              size: 20,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
+                              ],
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              entry.name,
-                              style: context.typeScale.labelLarge.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
+                          if (!_hasFolders)
+                            ReorderableDragStartListener(
+                              index: index,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 8),
+                                child: Icon(Icons.drag_handle_rounded),
                               ),
                             ),
-                          ],
-                        ),
+                        ],
                       ),
-                    ),
-                  );
-                }
-                if (entry.isHeader) {
-                  return KeyedSubtree(
-                    key: ValueKey<String>(entry.key),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
-                      child: Text(
-                        entry.name,
-                        style: context.typeScale.labelMedium.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  );
-                }
-                return M3EListItem(
-                  key: ValueKey<String>(entry.key),
-                  leading: Icon(entry.icon),
-                  headline: entry.name,
-                  supportingText: entry.supportingText,
-                  // 数量走 M3E 元文本槽（选中态自带配色）；当前合集只靠
-                  // selected 高亮（选中容器），不叠对号图标。曲库用第二行
-                  // 说明专辑 / 歌手数量，不再重复显示曲目数。
-                  trailingText: entry.supportingText != null
-                      ? null
-                      : l10n.playlistTrackCount(entry.trackCount),
-                  selected: entry.selected,
-                  onTap: () =>
-                      Navigator.of(context)
-                          .pop(CollectionPickerOutcome.select(entry.id)),
-                  trailing: entry.isSmart || entry.pinned
-                      ? null
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (entry.playlistId != null)
-                              ClampedMenuButton(
-                                position: M3EMenuAnchorPosition.bottomEnd,
-                                semanticLabel: l10n.playlistRename,
-                                onSelected: (value) {
-                                  if (value == 'rename') {
-                                    _rename(entry);
-                                  } else if (value == 'delete') {
-                                    _confirmDelete(context, entry);
-                                  }
-                                },
-                                entries: [
-                                  M3EMenuEntry(
-                                    label: l10n.playlistRename,
-                                    value: 'rename',
-                                    leading: const Icon(
-                                      Icons.edit_rounded,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  M3EMenuEntry(
-                                    label: l10n.playlistDelete,
-                                    value: 'delete',
-                                    isDestructive: true,
-                                    leading: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 20,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            if (!_hasFolders)
-                              ReorderableDragStartListener(
-                                index: index,
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 8),
-                                  child: Icon(Icons.drag_handle_rounded),
-                                ),
-                              ),
-                          ],
-                        ),
-                );
-              },
-            ),
+              );
+            },
           ),
-          const SizedBox(height: 8),
-        ],
-      ),
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }

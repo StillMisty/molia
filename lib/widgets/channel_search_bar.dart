@@ -36,6 +36,7 @@ class ChannelSearchBar extends StatelessWidget {
     this.onEscape,
     this.autofocus = false,
     this.enabled = true,
+    this.readOnly = false,
     this.showChannelChip = true,
     this.channelFocusNode,
     this.leading,
@@ -63,6 +64,9 @@ class ChannelSearchBar extends StatelessWidget {
   final VoidCallback? onEscape;
   final bool autofocus;
   final bool enabled;
+
+  /// 只读输入：预测返回预览期间禁止编辑但不改文本样式与查询内容。
+  final bool readOnly;
 
   /// 是否在胶囊左侧渲染渠道 chip（≥2 个启用渠道时才真正出现）。
   ///
@@ -96,6 +100,7 @@ class ChannelSearchBar extends StatelessWidget {
         hintText: hintText,
         autofocus: autofocus,
         enabled: enabled,
+        readOnly: readOnly,
         margin: 0,
         expandOnFocus: false,
         constraints: BoxConstraints(
@@ -205,6 +210,7 @@ class ChannelSearchBar extends StatelessWidget {
                             hintText: hintText,
                             autofocus: autofocus,
                             enabled: enabled,
+                            readOnly: readOnly,
                             inputStyle: layout.inputStyle,
                             hintStyle: layout.hintStyle,
                             cursorColor: cursorColor,
@@ -264,6 +270,7 @@ class _ChannelSearchField extends StatelessWidget {
     required this.selectionColor,
     required this.autofocus,
     required this.enabled,
+    required this.readOnly,
     this.onChanged,
     this.onSubmitted,
     this.onEscape,
@@ -278,6 +285,7 @@ class _ChannelSearchField extends StatelessWidget {
   final Color selectionColor;
   final bool autofocus;
   final bool enabled;
+  final bool readOnly;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
   final VoidCallback? onEscape;
@@ -289,7 +297,7 @@ class _ChannelSearchField extends StatelessWidget {
       focusNode: focusNode,
       hintText: hintText,
       enabled: enabled,
-      readOnly: false,
+      readOnly: readOnly,
       autoFocus: autofocus,
       textStyle: inputStyle,
       hintStyle: hintStyle,

@@ -21,6 +21,7 @@ import '../widgets/ai_dj_scope_sheet.dart';
 import '../widgets/ai_dj_shared.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/app_section_header.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
 
@@ -118,6 +119,7 @@ class _AiDjPreferencesPageState extends ConsumerState<AiDjPreferencesPage> {
     final prefs = state.preferences;
     return SettingsSubPage(
       title: l10n.aiDjPreferencesTitle,
+      leading: AppSheetLeading.back,
       safeArea: true,
       children: [
         SettingsSectionCard(

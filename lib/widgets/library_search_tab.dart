@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
@@ -26,7 +27,12 @@ AppLocalizations _l10n(BuildContext context) =>
 
 /// 发现页「搜索」tab：搜索框 + 搜索结果。
 class LibrarySearchTab extends ConsumerStatefulWidget {
-  const LibrarySearchTab({super.key, this.controller, this.focusNode});
+  const LibrarySearchTab({
+    super.key,
+    this.controller,
+    this.focusNode,
+    this.backPreview,
+  });
 
   /// 结果列表滚动控制器（宿主页面注入：重复点击底栏资料库时回顶）；
   /// 为空时由 [SearchSection] 自建。
@@ -36,6 +42,9 @@ class LibrarySearchTab extends ConsumerStatefulWidget {
   ///
   /// 为空时自建；注入时生命周期归宿主，本组件只负责监听焦点。
   final FocusNode? focusNode;
+
+  /// 预测返回退出搜索的跟手进度（0 = 搜索态，1 = 浏览态）。
+  final ValueListenable<double>? backPreview;
 
   @override
   ConsumerState<LibrarySearchTab> createState() => _LibrarySearchTabState();
@@ -88,6 +97,8 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
+    // 预测返回预览期间输入框只读：连键盘辅助选择一并挡住，提交前不改查询。
+    if ((widget.backPreview?.value ?? 0) > 0) return KeyEventResult.handled;
     if (!_assist.value.showSuggestions) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowDown) {
@@ -131,34 +142,9 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
         final shortViewport = AdaptiveLayoutScope.of(context).isShortViewport;
         final gutter = discoverGutterOf(context);
 
-        return Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: _handleKey,
-          child: Column(
+        Widget buildContent(double preview) {
+          final Widget normal = Column(
             children: [
-              Padding(
-                // 与内容栏同一 gutter；条内不再放渠道控件（页面顶部已有
-                // 唯一渠道选择），搜索 tab 与 Ctrl+F 共用同一条胶囊。
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  discoverPageTopPadding,
-                  gutter,
-                  discoverSectionGap,
-                ),
-                child: ChannelSearchBar(
-                  controller: _searchController,
-                  focusNode: _searchFocusNode,
-                  hintText: _l10n(context).searchHint,
-                  // 无 chip 变体：胶囊 / 高度 / 清除键 / 焦点环与 Ctrl+F 同源，
-                  // 渠道控件留在页面顶部，搜索 tab 切来切去不会多出一个入口。
-                  showChannelChip: false,
-                  onSubmitted: (value) {
-                    _searchProvider.submitSearch(value);
-                    _searchFocusNode.unfocus();
-                  },
-                ),
-              ),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: gutter),
                 child: SearchAssistPanel(controller: _assist),
@@ -197,7 +183,91 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
                 ),
               ),
             ],
-          ),
+          );
+          final Widget browse = Column(
+            children: [
+              if (!shortViewport)
+                ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: preview,
+                    child: const AiDjCarousel(),
+                  ),
+                ),
+              Expanded(
+                child: RepaintBoundary(
+                  child: aiDjEnabled && !shortViewport
+                      ? const SizedBox.shrink()
+                      : _buildIdle(context),
+                ),
+              ),
+            ],
+          );
+          // 结构恒定：预览层只在 progress > 0 时追加，正常内容始终位于同一
+          // 条路径上（搜索列表的滚动控制器不会在子树搬家的一帧里挂到两个
+          // scroll view 上）。
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Opacity(opacity: 1 - preview, child: normal),
+              if (preview > 0)
+                IgnorePointer(
+                  ignoring: true,
+                  child: Opacity(opacity: preview, child: browse),
+                ),
+            ],
+          );
+        }
+
+        Widget buildWithPreview(double rawPreview) {
+          final double preview = rawPreview.clamp(0.0, 1.0);
+          final bool previewing = preview > 0;
+          // 预测预览期间搜索框与结果 / 浏览层都不可交互：不聚焦、不编辑、
+          // 不点播；提交前不改查询或会话状态。
+          return IgnorePointer(
+            ignoring: previewing,
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: _handleKey,
+              child: Column(
+                children: [
+                  Padding(
+                    // 与内容栏同一 gutter；条内只放搜索输入，渠道控件由页面顶部
+                    // 唯一选择入口承担；搜索 tab 与 Ctrl+F 共用同一条胶囊。
+                    padding: EdgeInsets.fromLTRB(
+                      gutter,
+                      discoverPageTopPadding,
+                      gutter,
+                      discoverSectionGap,
+                    ),
+                    child: ChannelSearchBar(
+                      controller: _searchController,
+                      focusNode: _searchFocusNode,
+                      hintText: _l10n(context).searchHint,
+                      readOnly: previewing,
+                      // 无 chip 变体：胶囊 / 高度 / 清除键 / 焦点环与 Ctrl+F 同源，
+                      // 渠道控件留在页面顶部，搜索 tab 切来切去不会多出一个入口。
+                      showChannelChip: false,
+                      onSubmitted: (value) {
+                        if (previewing) return;
+                        _searchProvider.submitSearch(value);
+                        _searchFocusNode.unfocus();
+                      },
+                    ),
+                  ),
+                  Expanded(child: buildContent(preview)),
+                ],
+              ),
+            ),
+          );
+        }
+
+        final backPreview = widget.backPreview;
+        if (backPreview == null) return buildWithPreview(0);
+        return ValueListenableBuilder<double>(
+          valueListenable: backPreview,
+          builder: (context, preview, _) => buildWithPreview(preview),
         );
       },
     );

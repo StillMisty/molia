@@ -129,17 +129,9 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
     return SettingsSubPage.body(
       title: l10n.aiDjTitle,
       safeArea: true,
-      // 从发现页进入时 AI 页是弹层内层 Navigator 的首屏，没有可 pop 的内层
-      // 路由；补一个关闭按钮，否则桌面端只剩遮罩/Esc 可退。
-      leading: Navigator.of(context).canPop()
-          ? null
-          : M3EIconButton(
-              key: const Key('aiDjCloseButton'),
-              variant: M3EIconButtonVariant.standard,
-              icon: const Icon(Icons.close_rounded),
-              semanticLabel: l10n.close,
-              onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-            ),
+      // 共享顶栏按层级自动给关闭（发现页弹层首屏）或返回（设置子页 / 嵌套
+      // 弹层）；按钮与系统返回共用当前层动作，页面只声明层级关系。
+      leadingKey: const Key('aiDjCloseButton'),
       actions: [
         // 历史入口取代原「更多」溢出菜单：换一批 / 补一批已回到页内按钮排，
         // 顶栏只留一个稳定性入口；功能关闭时历史仍可查看。

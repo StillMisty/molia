@@ -56,6 +56,7 @@ class TrackRowModel {
     this.coverKey,
     this.placeholderIcon,
     this.selected = false,
+    this.selectionRetreat = 0,
     this.highlighted = false,
   });
 
@@ -106,6 +107,15 @@ class TrackRowModel {
   final IconData? placeholderIcon;
 
   final bool selected;
+
+  /// 预测返回预览退出多选时选择态 / 勾选界面的退场进度（0 = 多选原状，
+  /// 1 = 完全回到普通行）；只驱动展示，不改真实选择集。
+  final double selectionRetreat;
+
+  /// 选择态混合强度（1 = 完整选中，0 = 普通行）：底色 / 文字色 / 勾选 /
+  /// 封面蒙版共用这一份，不随 `selectionRetreat` 改真实选择集。
+  double get selectionMix =>
+      selected ? 1 - selectionRetreat.clamp(0.0, 1.0) : 0.0;
 
   /// 键盘 / 鼠标悬停式的高亮游标（搜索遮罩的键盘预览行）：只高亮行表面，
   /// 不进入多选视觉（不翻勾选、不改标题色、不隐藏当前播放音柱）。
@@ -268,6 +278,7 @@ class TrackRow extends ConsumerWidget {
         ? TrackRowSurface.denseHorizontalPadding
         : itemTheme.horizontalPadding;
     final bool selected = model.selected;
+    final double selectionMix = model.selectionMix;
     final bool highlighted = model.highlighted;
     final TrackId? trackId = model.trackId;
     // 当前曲目订阅只有这一份实现：行自己的 build 里逐行 select，只重建本行。
@@ -276,15 +287,21 @@ class TrackRow extends ConsumerWidget {
         : selectCurrentTrackState(ref, trackId);
     final bool isCurrent = current.isCurrent;
     final bool isPlaying = current.isPlaying;
-    final Color baseTitleColor = selected
-        ? scheme.onSecondaryContainer
-        : scheme.onSurface;
-    final Color currentTitleColor = selected
-        ? scheme.onSecondaryContainer
-        : scheme.primary;
-    final Color supportingColor = selected
-        ? scheme.onSecondaryContainer
-        : scheme.onSurfaceVariant;
+    final Color baseTitleColor = Color.lerp(
+      scheme.onSurface,
+      scheme.onSecondaryContainer,
+      selectionMix,
+    )!;
+    final Color currentTitleColor = Color.lerp(
+      scheme.primary,
+      scheme.onSecondaryContainer,
+      selectionMix,
+    )!;
+    final Color supportingColor = Color.lerp(
+      scheme.onSurfaceVariant,
+      scheme.onSecondaryContainer,
+      selectionMix,
+    )!;
     // 当前曲目的状态进整行语义：角标图形本身被排除语义，读屏仍能听到
     // 「正在播放 / 已暂停」。没有 l10n delegate 的组件测试省略状态词。
     final l10n = AppLocalizations.of(context);
@@ -307,6 +324,7 @@ class TrackRow extends ConsumerWidget {
     Widget row = CardListSurface(
       position: position,
       selected: selected || highlighted,
+      selectedOpacity: selected ? selectionMix : 1,
       onPressed: onTap,
       onLongPress: onLongPress,
       semanticLabel: semanticLabel,
@@ -510,7 +528,8 @@ class TrackRow extends ConsumerWidget {
     required bool isCurrent,
     required bool isPlaying,
   }) {
-    final showsCheck = model.selected && surface.showCheckWhenSelected;
+    final double selectionMix = model.selectionMix;
+    final showsCheck = surface.showCheckWhenSelected && selectionMix > 0.5;
     return InlinePlayingTitle(
       identity: (model.trackId, model.title, model.artist, model.coverKey),
       title: model.title,
@@ -562,6 +581,7 @@ class TrackRow extends ConsumerWidget {
   /// 自定义封面 / 默认封面订阅收在 [TrackArtwork] 内：行内不再自己听
   /// revision，选择 / 恢复封面后不换行也会立即换图。
   Widget _buildLeading(BuildContext context, M3EColorScheme scheme) {
+    final double selectionMix = model.selectionMix;
     final double coverSize = surface.resolvedCoverSize;
     final bool hasCover =
         (model.coverUrl?.isNotEmpty ?? false) ||
@@ -592,8 +612,11 @@ class TrackRow extends ConsumerWidget {
           IgnorePointer(
             child: AnimatedOpacity(
               // 选中 = 在封面上淡入同色蒙版 + 勾选；取消选中淡出回原封面。
-              opacity: model.selected ? 1 : 0,
-              duration: effectDurationOf(context, M3EMotion.short4),
+              // 预测返回预览时由手势进度直接驱动，避免隐式动画延迟。
+              opacity: selectionMix,
+              duration: model.selectionRetreat > 0
+                  ? Duration.zero
+                  : effectDurationOf(context, M3EMotion.short4),
               curve: M3EMotion.emphasizedDecelerate,
               child: DecoratedBox(
                 decoration: BoxDecoration(

@@ -10,6 +10,7 @@
 /// 可能显示为方块：这张图看比例 / 溢出 / 密度，不用于校对文案。
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -20,14 +21,25 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:molia/app/bootstrap/app_runtime.dart';
 import 'package:molia/app/desktop/desktop_shell.dart';
-import 'package:molia/services/window/window_chrome.dart';
+import 'package:molia/domain/models/ai_dj.dart';
 import 'package:molia/domain/models/lyric_line.dart';
+import 'package:molia/pages/ai_dj_page.dart';
+import 'package:molia/providers/ai_dj_provider.dart';
+import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/lyrics_provider.dart';
+import 'package:molia/providers/playback_provider.dart';
+import 'package:molia/services/ai/ai_settings_store.dart';
+import 'package:molia/services/window/window_chrome.dart';
+import 'package:molia/widgets/modal_page_navigator.dart';
 import 'package:molia/widgets/mdtab.dart';
 
+import '../support/ai_dj_test_support.dart';
+import '../support/fake_ai_generator.dart';
 import '../support/lyrics_test_support.dart';
 import '../support/perf_app_harness.dart';
+import '../support/settings_test_support.dart';
 
 const Key _previewKey = Key('uiPreviewBoundary');
 
@@ -133,6 +145,95 @@ void main() {
       await tester.binding.handlePopRoute();
       await _pumpFrames(tester, frames: 150);
       await _capture(tester, 'player-collapsed-${width.toInt()}');
+    });
+  }
+
+  // 弹层顶栏与预测返回视觉：AI 首屏 / 滚动后 / 设置内嵌套弹层。
+  for (final width in const [360.0, 640.0]) {
+    testWidgets('UI 预览弹层 ${width.toInt()} 宽', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      WindowChrome.debugUsesCustomTitleBarOverride = false;
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        WindowChrome.debugUsesCustomTitleBarOverride = null;
+      });
+      late AppRuntime runtime;
+      await pumpPerfApp(
+        tester,
+        desktopShell: false,
+        favoritesCount: 4,
+        size: Size(width, 900),
+        wrap: (child) => RepaintBoundary(key: _previewKey, child: child),
+        configureRuntime: (value) => runtime = value,
+      );
+      await _pumpFrames(tester, frames: 30);
+
+      final registry = testSettingsRegistry();
+      await AiSettingsStore(settings: registry).saveConfig(
+        const LlmConfig(
+          baseUrl: 'https://api.example.com/v1',
+          apiKey: 'sk-preview',
+          model: 'preview-model',
+        ),
+      );
+      final ai = AiDjProvider(
+        playbackProvider: runtime.maybe<PlaybackProvider>()!,
+        libraryProvider: runtime.maybe<LibraryProvider>()!,
+        recommendationService: FakeAiDjGenerator(),
+        settingsStore: AiSettingsStore(settings: registry),
+        recommendationStore: testAiRecommendationStore(),
+      );
+      await ai.init();
+      await ai.grantConsent();
+      await ai.setEnabled(true);
+      runtime.put<AiDjProvider>(ai);
+      addTearDown(ai.dispose);
+      await tester.pump();
+
+      final sheetContext = tester.element(find.byType(Scaffold).first);
+      unawaited(
+        showPageModalWithNavigator<void>(
+          context: sheetContext,
+          initialPageBuilder: (_, _) => const AiDjPage(),
+        ),
+      );
+      await _pumpFrames(tester, frames: 80);
+      await _capture(tester, 'ai-sheet-${width.toInt()}');
+
+      final aiScroll = find
+          .descendant(
+            of: find.byType(AiDjPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.drag(aiScroll, const Offset(0, -260));
+      await _pumpFrames(tester, frames: 40);
+      await _capture(tester, 'ai-sheet-scrolled-${width.toInt()}');
+      await tester.binding.handlePopRoute();
+      await _pumpFrames(tester, frames: 60);
+
+      await tester.tap(find.byIcon(Icons.settings_rounded));
+      await _pumpFrames(tester, frames: 60);
+      final settingsScroll = find.byType(Scrollable).last;
+      final fontCover = find.byKey(const Key('settingsFontCoverItem'));
+      await tester.scrollUntilVisible(
+        fontCover,
+        180,
+        scrollable: settingsScroll,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(fontCover);
+      await _pumpFrames(tester, frames: 60);
+      final defaultCover = find.byKey(const Key('settingsDefaultCoverItem'));
+      await tester.scrollUntilVisible(
+        defaultCover,
+        120,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(defaultCover);
+      await _pumpFrames(tester, frames: 60);
+      await _capture(tester, 'nested-sheet-${width.toInt()}');
     });
   }
 

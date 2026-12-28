@@ -13,6 +13,7 @@ import 'package:molia/widgets/mdtab.dart';
 import 'package:molia/widgets/now_playing_controller.dart';
 import 'package:molia/widgets/now_playing_layout_metrics.dart';
 import 'package:molia/widgets/player_morph.dart';
+import 'package:molia/widgets/predictive_back.dart';
 import 'package:molia/widgets/scroll_edge_fade.dart';
 import 'package:molia/widgets/shell_page_visibility.dart';
 import 'package:molia/widgets/shell_swipe_handoff.dart';
@@ -113,6 +114,10 @@ class _NowPlayingState extends State<NowPlaying>
   /// 返回层级要据此决定「歌词整页先恢复播放页」还是交给系统退出，壳层也据此
   /// 决定顶栏显示播放条还是品牌位。
   bool _miniCapable = true;
+
+  /// 预测返回手势正在跟手或回弹预览「歌词整页 → 正常播放页」：此时高度
+  /// 控制器由预览进度驱动，中间值不能当成真实展开态回写壳层。
+  bool _backPreviewing = false;
 
   /// 壳层是否把本页放在前台（布局期写入，不触发重建）。隐藏页的展开态
   /// 不能拦返回：从资料库按返回应先回目的地，而不是收起后台的播放器。
@@ -356,6 +361,39 @@ class _NowPlayingState extends State<NowPlaying>
   }) {
     return ShellPageVisibility(
       visible: shellVisible && tabIndex == visibleTab,
+      child: child,
+    );
+  }
+
+  /// 把播放页接入全应用预测返回：只有「播放页歌词整页」（窄单栏、已收起、
+  /// 壳层可见且当前顶层）接管；进度直接驱动高度控制器，不写壳层展开态。
+  Widget _withBackPrediction(Widget child) {
+    return PredictiveBackRegion(
+      canHandle: () => _shellVisible && _miniCapable && _isMini,
+      onStart: () {
+        _backPreviewing = true;
+      },
+      onProgress: (progress) {
+        if (!mounted) return;
+        _backPreviewing = true;
+        _expandController.stop();
+        _expandController.value = progress.clamp(0.0, 1.0);
+      },
+      onCancel: () {
+        if (!mounted) return;
+        _backPreviewing = false;
+        _expandController.value = 0;
+      },
+      onCommit: () {
+        if (!mounted) return;
+        _backPreviewing = false;
+        final notify = widget.onRequestExpansion;
+        if (notify != null) {
+          notify(true);
+        } else {
+          _animateExpansion(true);
+        }
+      },
       child: child,
     );
   }
@@ -643,7 +681,9 @@ class _NowPlayingState extends State<NowPlaying>
       _currentCompactContent = false;
       _syncExpanded();
       _syncMiniCapable();
-      return _buildDesktopLayout(context, shellVisible: shellVisible);
+      return _withBackPrediction(
+        _buildDesktopLayout(context, shellVisible: shellVisible),
+      );
     }
     _desktopTabs = false;
 
@@ -662,12 +702,16 @@ class _NowPlayingState extends State<NowPlaying>
     _syncMiniCapable();
 
     if (usesWideLayout) {
-      return _buildCollapsedLargeLayout(
-        context,
-        shellVisible: shellVisible,
-        shortViewport: layout.isShortViewport,
+      return _withBackPrediction(
+        _buildCollapsedLargeLayout(
+          context,
+          shellVisible: shellVisible,
+          shortViewport: layout.isShortViewport,
+        ),
       );
     }
-    return _buildSinglePane(context, shellVisible: shellVisible);
+    return _withBackPrediction(
+      _buildSinglePane(context, shellVisible: shellVisible),
+    );
   }
 }

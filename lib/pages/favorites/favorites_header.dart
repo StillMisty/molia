@@ -196,6 +196,7 @@ Widget buildFavoritesSearchHeader(
       controller: data.searchController,
       focusNode: data.searchFocus,
       hintText: data.l10n.favoritesSearchHint,
+      readOnly: data.previewing,
       showChannelChip: false,
       leading: M3EIconButton(
         variant: M3EIconButtonVariant.standard,
@@ -429,6 +430,39 @@ List<Widget> _buildSelectionActions(FavoritesSelectionHeaderData data) {
   ];
 }
 
+/// 预测返回预览中的模式头部交叉淡化（搜索 / 排序 -> 正常标题行）。
+class FavoritesHeaderBlend extends StatelessWidget {
+  const FavoritesHeaderBlend({
+    super.key,
+    required this.progress,
+    required this.current,
+    required this.target,
+  });
+
+  final double progress;
+  final Widget current;
+  final Widget target;
+
+  @override
+  Widget build(BuildContext context) {
+    if (progress <= 0) return current;
+    if (progress >= 1) {
+      return IgnorePointer(child: target);
+    }
+    return Stack(
+      alignment: Alignment.topCenter,
+      children: [
+        IgnorePointer(
+          child: Opacity(opacity: 1 - progress, child: current),
+        ),
+        IgnorePointer(
+          child: Opacity(opacity: progress, child: target),
+        ),
+      ],
+    );
+  }
+}
+
 /// 页头两态（常规 / 多选）交叉淡入淡出。
 ///
 /// 两态高度相同（同一套 [FavoritesHeaderMetrics] 的上下留白 + 行高），避免
@@ -441,6 +475,7 @@ class FavoritesHeaderCrossFade extends StatefulWidget {
     required this.selecting,
     required this.idle,
     this.selection,
+    this.previewRetreat = 0,
     super.key,
   }) : assert(!selecting || selection != null);
 
@@ -450,6 +485,9 @@ class FavoritesHeaderCrossFade extends StatefulWidget {
   /// 多选栏；非多选态可不传（页面因此不必每帧计算多选表头数据）。
   /// 退场过渡沿用最近一次传入的多选栏，落定后释放。
   final Widget? selection;
+
+  /// 预测返回跟手退出多选的进度（0 = 多选态，1 = 完全回到 idle）。
+  final double previewRetreat;
 
   @override
   State<FavoritesHeaderCrossFade> createState() =>
@@ -507,37 +545,47 @@ class _FavoritesHeaderCrossFadeState extends State<FavoritesHeaderCrossFade>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _progress,
-      builder: (context, _) {
-        final double t = _progress.value;
-        // 落定后只保留当前态：隐藏层不再构建（finder / 键盘焦点 / 语义都
-        // 不会命中已经离开的页头）。
-        if (t <= 0) {
-          return IgnorePointer(ignoring: widget.selecting, child: widget.idle);
-        }
-        final selection = widget.selection ?? _lastSelection;
-        if (t >= 1) {
-          return IgnorePointer(
-            ignoring: !widget.selecting,
-            child: selection ?? widget.idle,
-          );
-        }
-        return Stack(
-          alignment: Alignment.topCenter,
-          children: [
-            IgnorePointer(
-              ignoring: widget.selecting,
-              child: Opacity(opacity: 1 - t, child: widget.idle),
-            ),
-            if (selection != null)
+    final double retreat = widget.previewRetreat.clamp(0.0, 1.0);
+    return IgnorePointer(
+      ignoring: retreat > 0,
+      child: AnimatedBuilder(
+        animation: _progress,
+        builder: (context, _) {
+          final double raw = _progress.value;
+          final double t = widget.selecting && retreat > 0
+              ? (1 - retreat)
+              : raw;
+          // 落定后只保留当前态：隐藏层不再构建（finder / 键盘焦点 / 语义都
+          // 不会命中已经离开的页头）。
+          if (t <= 0) {
+            return IgnorePointer(
+              ignoring: widget.selecting || retreat > 0,
+              child: widget.idle,
+            );
+          }
+          final selection = widget.selection ?? _lastSelection;
+          if (t >= 1) {
+            return IgnorePointer(
+              ignoring: !widget.selecting || retreat > 0,
+              child: selection ?? widget.idle,
+            );
+          }
+          return Stack(
+            alignment: Alignment.topCenter,
+            children: [
               IgnorePointer(
-                ignoring: !widget.selecting,
-                child: Opacity(opacity: t, child: selection),
+                ignoring: widget.selecting || retreat > 0,
+                child: Opacity(opacity: 1 - t, child: widget.idle),
               ),
-          ],
-        );
-      },
+              if (selection != null)
+                IgnorePointer(
+                  ignoring: !widget.selecting || retreat > 0,
+                  child: Opacity(opacity: t, child: selection),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

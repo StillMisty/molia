@@ -12,28 +12,24 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/library_browse.dart';
-import '../../domain/models/smart_lists.dart';
 import '../../domain/models/track.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/local_library_provider.dart';
 import '../../providers/collection_actions.dart';
 import '../../providers/collection_mode.dart';
 import '../../providers/collection_presenter.dart';
-import '../../providers/favorites_view_model.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/lyrics_provider.dart';
 import '../../services/download/download_records.dart';
 import '../../widgets/responsive.dart';
 import '../../utils/sync_format.dart';
 import '../../widgets/adaptive_layout.dart';
-import '../../widgets/app_message.dart';
 import '../../widgets/app_state_view.dart';
 import '../../widgets/collection_mode_switch.dart';
 import '../../widgets/collection_track_list.dart';
 import '../../widgets/desktop_layout.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/library_browse_view.dart';
-import '../../widgets/local_audio_import.dart' show importLocalAudioFilesFlow;
 import '../../widgets/row_actions.dart';
 import '../../widgets/track_row.dart';
 import 'favorites_actions.dart';
@@ -59,6 +55,7 @@ class FavoritesBodyData {
     required this.rowActionsFor,
     required this.onImportLocal,
     required this.onClearSearch,
+    this.previewRetreat = 0,
   });
 
   final AppLocalizations l10n;
@@ -93,6 +90,9 @@ class FavoritesBodyData {
 
   /// 清除合集内搜索过滤（搜索无结果空态的主要脱困动作）。
   final VoidCallback onClearSearch;
+
+  /// 预测返回预览退出当前模式的进度（0 = 模式原状，1 = 正常列表）。
+  final double previewRetreat;
 }
 
 /// 列表 / 表格正文。表格列只在内容宽足够时出现（[columnSpec] 非空）。
@@ -119,6 +119,7 @@ Widget buildFavoritesCollectionBody(
   required VoidCallback onClearSearch,
   required void Function(List<CollectionRow> rows, TrackRowSurface surface)
   onRowsReady,
+  double previewRetreat = 0,
 }) {
   // 渐进式列档位：完整（720 / 812）→ 精简（652 / 700，隐藏专辑）→ 双行。
   // 收藏页仍不渲染表头（ADR-0028），行内列与行高只消费同一份解析结果。
@@ -127,7 +128,8 @@ Widget buildFavoritesCollectionBody(
       : TrackRowColumnSpec.standard;
   final columnSpec = DesktopLayout.of(context).rowColumnsFor(spec);
   final rowSurface = favoritesRowSurface(context, columnSpec);
-  onRowsReady(rows, rowSurface);
+  // 预测返回预览期间不触发行就绪后的页面定位消费。
+  if (previewRetreat <= 0) onRowsReady(rows, rowSurface);
   return buildFavoritesBody(
     context,
     FavoritesBodyData(
@@ -149,6 +151,7 @@ Widget buildFavoritesCollectionBody(
       rowActionsFor: rowActionsFor,
       onImportLocal: onImportLocal,
       onClearSearch: onClearSearch,
+      previewRetreat: previewRetreat,
     ),
   );
 }
@@ -211,6 +214,8 @@ Widget buildFavoritesRow(
   TrackRowSurface rowSurface,
 ) {
   final l10n = data.l10n;
+  final double retreat = data.previewRetreat.clamp(0.0, 1.0);
+  final bool previewing = retreat > 0;
   final hasTimeColumn = data.columnSpec?.hasTimeColumn ?? false;
   final playedAtText = row is HistoryCollectionRow
       ? syncTimeText(row.playedAt)
@@ -225,7 +230,8 @@ Widget buildFavoritesRow(
         );
   return RowActionsBuilder(
     // Sliver itemBuilder 里不能直接 select：动作构造放进独立 build。
-    actions: (rowContext) => (data.reorderActive || data.selecting)
+    actions: (rowContext) =>
+        (data.reorderActive || (data.selecting && !previewing))
         ? const <RowAction>[]
         : data.rowActionsFor(rowContext, row),
     builder: (rowContext, actions) => CollectionTrackRow(
@@ -253,13 +259,19 @@ Widget buildFavoritesRow(
         // local 源键，缓存行 / 历史行保留原曲键。
         trackId: TrackId(row.favoriteKey.sourceKey, row.favoriteKey.songId),
         selected: data.isSelected(row.key),
+        selectionRetreat: retreat,
       ),
       surface: rowSurface,
       trailing: data.reorderActive
-          ? Icon(
-              Icons.drag_handle_rounded,
-              color: Theme.of(rowContext).colorScheme.onSurfaceVariant,
-            )
+          ? (retreat >= 1
+                ? null
+                : Opacity(
+                    opacity: 1 - retreat,
+                    child: Icon(
+                      Icons.drag_handle_rounded,
+                      color: Theme.of(rowContext).colorScheme.onSurfaceVariant,
+                    ),
+                  ))
           : versionTrailing,
       position: calculateCardPosition(index, data.rows.length),
       onTap: data.reorderActive || data.isMissingRow(row)
@@ -274,7 +286,9 @@ Widget buildFavoritesRow(
           : () => data.onRowLongPress(row.key),
       // 多选时长按 = 选中锚点到这一行的区间；读屏通过自定义动作拿到同一
       // 语义（普通长按进入多选时不给这个动作，避免两种含义混在一起）。
-      longPressSemanticLabel: data.selecting ? l10n.selectionRangeToHere : null,
+      longPressSemanticLabel: data.selecting && !previewing
+          ? l10n.selectionRangeToHere
+          : null,
       actions: actions.isEmpty ? null : actions,
     ),
   );
@@ -580,119 +594,4 @@ int visibleRowIndexOf(List<CollectionRow> visibleRows, CollectionRow row) {
   final visibleIndex = visibleRowIndexOf(visibleRows, row);
   if (visibleIndex < 0) return null;
   return (row: row, visibleIndex: visibleIndex);
-}
-
-/// 合集正文（智能列表展开 / 表格列 / 行点击与批量动作接线）。
-///
-/// 页面只给 ViewModel、当前合集与滚动控制器；行回调与定位结果都从这里
-/// 组装，避免页面为了一个 `buildFavoritesCollectionBody` 再铺三十行。
-Widget buildFavoritesCollectionTab(
-  BuildContext context,
-  WidgetRef ref, {
-  required AppLocalizations l10n,
-  required FavoritesViewModel viewModel,
-  required CollectionView view,
-  required bool reorderActive,
-  required bool selecting,
-  required String query,
-  required ScrollController controller,
-  required CollectionActions actions,
-  required bool Function() isActive,
-  required VoidCallback onClearSearch,
-  required void Function(
-    AppLocalizations l10n,
-    CollectionView view,
-    List<CollectionRow> rows,
-    TrackRowSurface surface,
-  )
-  onRowsReady,
-}) {
-  final rows = view.isSmartList
-      ? viewModel.displayRows(view: view, query: query)
-      : view.visibleRows;
-  ({CollectionRow row, int visibleIndex})? tapTarget(int index) =>
-      favoritesRowTapTarget(
-        displayRows: rows,
-        visibleRows: view.visibleRows,
-        index: index,
-      );
-  return buildFavoritesCollectionBody(
-    context,
-    l10n: l10n,
-    view: view,
-    rows: rows,
-    reorderActive: reorderActive,
-    selecting: selecting,
-    controller: controller,
-    smartVersionCounts: viewModel.smartVersionCounts,
-    isSelected: viewModel.isSelected,
-    isMissingRow: (row) =>
-        view.isSmartList &&
-        view.identity.smartListId == SmartListIds.missingFiles &&
-        row is LocalSongCollectionRow &&
-        row.song.isMissing,
-    onToggleSmartVersions: viewModel.toggleSmartVersions,
-    onRowTap: (index) {
-      final target = tapTarget(index);
-      if (target == null) return;
-      if (viewModel.handleRowTap(target.row.key, view)) return;
-      unawaited(
-        playFavoritesView(
-          actions: actions,
-          view: view,
-          index: target.visibleIndex,
-        ),
-      );
-    },
-    onRowTapWithModifiers: (index, {required ctrl, required shift}) {
-      final target = tapTarget(index);
-      if (target == null) return;
-      if (viewModel.handleRowTap(
-        target.row.key,
-        view,
-        ctrl: ctrl,
-        shift: shift,
-      )) {
-        return;
-      }
-      unawaited(
-        playFavoritesView(
-          actions: actions,
-          view: view,
-          index: target.visibleIndex,
-        ),
-      );
-    },
-    onRowLongPress: (key) {
-      if (viewModel.state.selecting && viewModel.selectionAnchorKey != null) {
-        viewModel.selectRangeTo(view, key);
-        return;
-      }
-      viewModel.selectRow(key);
-    },
-    onReorder: (from, to) => reorderFavoritesTracks(
-      actions: actions,
-      view: view,
-      from: from,
-      to: to,
-      reportMutation: (outcome) {
-        if (outcome.isFailure && context.mounted) {
-          showAppMessageFor(context, l10n.operationFailed, error: true);
-        }
-      },
-    ),
-    rowActionsFor: (rowContext, row) => buildFavoritesRowActions(
-      context: rowContext,
-      ref: ref,
-      l10n: l10n,
-      session: viewModel.session,
-      view: view,
-      row: row,
-      actions: actions,
-      isActive: isActive,
-    ),
-    onImportLocal: () => unawaited(importLocalAudioFilesFlow(context)),
-    onClearSearch: onClearSearch,
-    onRowsReady: (rows, surface) => onRowsReady(l10n, view, rows, surface),
-  );
 }
