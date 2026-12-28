@@ -20,7 +20,7 @@ import 'track_row.dart';
 /// 收藏 / 自建列表 / 播放历史 / 本地歌曲四种合集的列表体共用这一份实现：
 /// 滚动条参数、列表内边距、`itemExtent`（行高 + 行距）与行距补白只有这里
 /// 一份；调用方只提供可见行、行 key、行内容与空态形状。
-class CollectionTrackList<T> extends StatelessWidget {
+class CollectionTrackList<T> extends StatefulWidget {
   const CollectionTrackList({
     super.key,
     required this.controller,
@@ -62,59 +62,7 @@ class CollectionTrackList<T> extends StatelessWidget {
   final TrackRowSurface surface;
 
   @override
-  Widget build(BuildContext context) {
-    if (rows.isEmpty) return empty;
-    final horizontalPadding = context
-        .layoutType(ResponsivePageType.browse)
-        .horizontalPadding;
-    final gap = TrackRow.gapOf(context);
-    final itemExtent = TrackRow.extentOf(context, surface: surface) + gap;
-    final padding = EdgeInsets.fromLTRB(
-      horizontalPadding,
-      verticalPadding,
-      horizontalPadding,
-      verticalPadding,
-    );
-    final onReorder = this.onReorder;
-    return AppScrollbar(
-      controller: controller,
-      child: onReorder == null
-          ? ListView.builder(
-              controller: controller,
-              padding: padding,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              itemExtent: itemExtent,
-              itemCount: rows.length,
-              itemBuilder: (context, index) => KeyedSubtree(
-                key: keyOf(rows[index]),
-                child: _buildRow(context, index, gap),
-              ),
-            )
-          : ReorderableListView.builder(
-              scrollController: controller,
-              padding: padding,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              itemExtent: itemExtent,
-              buildDefaultDragHandles: false,
-              itemCount: rows.length,
-              onReorderItem: onReorder,
-              itemBuilder: (context, index) =>
-                  ReorderableDelayedDragStartListener(
-                    key: keyOf(rows[index]),
-                    index: index,
-                    child: _buildRow(context, index, gap),
-                  ),
-            ),
-    );
-  }
-
-  /// 行内容 + 行距补白（M3E 卡片列表的内行间距）。
-  Widget _buildRow(BuildContext context, int index, double gap) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: gap),
-      child: itemBuilder(context, rows[index], index),
-    );
-  }
+  State<CollectionTrackList<T>> createState() => _CollectionTrackListState<T>();
 
   /// 把第 [index] 行滚到视口中央（长按底栏收藏定位当前播放曲目）。
   ///
@@ -148,6 +96,111 @@ class CollectionTrackList<T> extends StatelessWidget {
       target,
       duration: effectDurationOf(context, M3EMotion.medium2),
       curve: M3EMotion.emphasizedDecelerate,
+    );
+  }
+}
+
+class _CollectionTrackListState<T> extends State<CollectionTrackList<T>> {
+  /// 排序列表单独用一根控制器：普通列表 ↔ 排序列表切换时，同一控制器不会
+  /// 在同一帧短暂挂到两个 ScrollView 上（M3E 滚动条读 position 会断言）。
+  ScrollController? _reorderController;
+
+  @override
+  void didUpdateWidget(covariant CollectionTrackList<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onReorder != null && widget.onReorder == null) {
+      final reorder = _reorderController;
+      _reorderController = null;
+      if (reorder != null) {
+        final offset = reorder.hasClients ? reorder.offset : null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.onReorder == null && offset != null) {
+            final base = widget.controller;
+            if (base.hasClients) {
+              base.jumpTo(
+                offset.clamp(
+                  base.position.minScrollExtent,
+                  base.position.maxScrollExtent,
+                ),
+              );
+            }
+          }
+          reorder.dispose();
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _reorderController?.dispose();
+    super.dispose();
+  }
+
+  ScrollController _reorderControllerFor(ScrollController base) {
+    final existing = _reorderController;
+    if (existing != null) return existing;
+    final offset = base.hasClients ? base.offset : 0.0;
+    return _reorderController = ScrollController(initialScrollOffset: offset);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = widget.rows;
+    if (rows.isEmpty) return widget.empty;
+    final horizontalPadding = context
+        .layoutType(ResponsivePageType.browse)
+        .horizontalPadding;
+    final gap = TrackRow.gapOf(context);
+    final itemExtent =
+        TrackRow.extentOf(context, surface: widget.surface) + gap;
+    final padding = EdgeInsets.fromLTRB(
+      horizontalPadding,
+      CollectionTrackList.verticalPadding,
+      horizontalPadding,
+      CollectionTrackList.verticalPadding,
+    );
+    final onReorder = widget.onReorder;
+    if (onReorder == null) {
+      return AppScrollbar(
+        controller: widget.controller,
+        child: ListView.builder(
+          controller: widget.controller,
+          padding: padding,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          itemExtent: itemExtent,
+          itemCount: rows.length,
+          itemBuilder: (context, index) => KeyedSubtree(
+            key: widget.keyOf(rows[index]),
+            child: _buildRow(context, index, gap),
+          ),
+        ),
+      );
+    }
+    final reorderController = _reorderControllerFor(widget.controller);
+    return AppScrollbar(
+      controller: reorderController,
+      child: ReorderableListView.builder(
+        scrollController: reorderController,
+        padding: padding,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        itemExtent: itemExtent,
+        buildDefaultDragHandles: false,
+        itemCount: rows.length,
+        onReorderItem: onReorder,
+        itemBuilder: (context, index) => ReorderableDelayedDragStartListener(
+          key: widget.keyOf(rows[index]),
+          index: index,
+          child: _buildRow(context, index, gap),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(BuildContext context, int index, double gap) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: gap),
+      child: widget.itemBuilder(context, widget.rows[index], index),
     );
   }
 }

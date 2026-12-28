@@ -390,7 +390,6 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
         context,
         title: localizations.formatFullDate(day),
         child: StatisticsDayDetailSheet(
-          day: day,
           detail: detail,
           onPlay: (index) => unawaited(_playDayEvents(events, index)),
         ),

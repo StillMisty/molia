@@ -307,6 +307,7 @@ enum CollectionViewPhase { loading, ready, failed }
 class CollectionSessionView {
   const CollectionSessionView({
     required this.view,
+    required this.viewWithoutQuery,
     required this.frame,
     required this.phase,
     required this.reorderActive,
@@ -314,6 +315,9 @@ class CollectionSessionView {
   });
 
   final CollectionView view;
+
+  /// 同合集去掉搜索过滤后的视图：预测返回退出搜索时只用于展示，不改查询词。
+  final CollectionView viewWithoutQuery;
 
   /// 本帧输入；页面把它交回 `ensureLocalSongsReady` / `retry`，命令不读
   /// 会话缓存的上一帧。
@@ -546,6 +550,17 @@ class CollectionSession implements SnapshotSource<CollectionSessionState> {
       query: input.query,
       sort: _sort,
     );
+    final viewWithoutQuery = input.query.trim().isEmpty
+        ? view
+        : _presenter.viewFor(
+            identity: identity,
+            tracks: tracks,
+            history: snapshot.history,
+            localSongs: localSongs,
+            smartRows: input.smartRows,
+            query: '',
+            sort: _sort,
+          );
 
     // 视图落定即校准选择集：被删除 / 被过滤掉的行不再计数，仍在可见列表
     // 里的行（例如历史前插后的旧行）保持选中。
@@ -601,6 +616,7 @@ class CollectionSession implements SnapshotSource<CollectionSessionState> {
 
     return CollectionSessionView(
       view: view,
+      viewWithoutQuery: viewWithoutQuery,
       frame: frame,
       phase: phase,
       reorderActive: reorderActive,

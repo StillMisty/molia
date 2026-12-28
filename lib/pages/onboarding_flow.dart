@@ -81,10 +81,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     final verticalTop = short ? AppSpacing.sm : AppSpacing.md;
     final verticalBottom = short ? AppSpacing.sm : 20.0;
     return PredictiveBackRegion(
-      canHandle: () =>
-          _step > 0 &&
-          !_finishing &&
-          (ModalRoute.of(context)?.isCurrent ?? true),
+      canHandle: () => _step > 0 && !_finishing,
       progress: _backPreview,
       onCommit: () {
         if (_step > 0 && !_finishing) _back();

@@ -153,12 +153,10 @@ class StatisticsWeekdayHourCard extends StatelessWidget {
 class StatisticsDayDetailSheet extends StatelessWidget {
   const StatisticsDayDetailSheet({
     super.key,
-    required this.day,
     required this.detail,
     required this.onPlay,
   });
 
-  final DateTime day;
   final DayPlayEvents detail;
   final void Function(int index) onPlay;
 

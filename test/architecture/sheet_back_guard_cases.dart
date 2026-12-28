@@ -58,7 +58,7 @@ void main() {
       isEmpty,
       reason:
           '弹层内页面应使用共享固定顶栏页面骨架（AppSheetPage / SettingsSubPage），'
-          '不再使用整页 M3EAppBar / Scaffold：\n  ${offenders.join('\n  ')}',
+          '不叠整页 M3EAppBar / Scaffold：\n  ${offenders.join('\n  ')}',
     );
   });
 

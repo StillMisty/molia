@@ -423,8 +423,8 @@ class ResponsiveNavigation {
 
   /// 页面型弹层：窄屏 M3E 底部弹层，宽屏 M3EDialog 路由 + [PageModalCard]。
   ///
-  /// 页面自身使用共享的固定顶栏 + 正文骨架（不再自建整页 Scaffold /
-  /// AppBar），所以卡片只提供容器；宽屏分支也用同一份 [AppSheetHeader]。
+  /// 页面使用共享的固定顶栏 + 正文骨架，卡片只提供容器；宽屏分支也用同一
+  /// 份 [AppSheetHeader]，避免页面与弹层宿主各画一套顶栏。
   ///
   /// [onDismissRequest] 只在窄屏底部弹层分支生效。宽屏居中弹窗由弹层壳
   /// 自己的 `NavigatorPopHandler` 先退子页、回到首屏后再关闭弹层。
@@ -492,7 +492,6 @@ class ResponsiveNavigation {
     required BuildContext context,
     required String title,
     required Widget child,
-    bool showCloseButton = true,
     bool barrierDismissible = true,
   }) {
     final nested = isNestedModalContext(context);
@@ -542,7 +541,6 @@ class ResponsiveNavigation {
         context: context,
         child: child,
         title: title,
-        showCloseButton: showCloseButton,
         // 正文自带滚动：按内容展开（页面型弹层才用 fillHeight），不要撑满整屏。
         contentLayout: AdaptiveModalContentLayout.wrapContent,
         pageType: ResponsivePageType.modal,
@@ -628,7 +626,6 @@ class ResponsiveNavigation {
     required Widget child,
     required ResponsivePageType pageType,
     String? title,
-    bool showCloseButton = true,
     bool showHeader = true,
     bool showDragHandle = true,
     bool barrierDismissible = true,
@@ -651,7 +648,6 @@ class ResponsiveNavigation {
     return showAppSheet<T>(
       context,
       title: title,
-      showCloseButton: showCloseButton,
       showHeader: showHeader,
       showDragHandle: showDragHandle,
       isDismissible: barrierDismissible,

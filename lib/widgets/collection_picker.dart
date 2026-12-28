@@ -659,7 +659,7 @@ class _CollectionPickerSheetState extends State<_CollectionPickerSheet> {
                 supportingText: entry.supportingText,
                 // 数量走 M3E 元文本槽（选中态自带配色）；当前合集只靠
                 // selected 高亮（选中容器），不叠对号图标。曲库用第二行
-                // 说明专辑 / 歌手数量，不再重复显示曲目数。
+                // 只说明专辑 / 歌手数量，曲目数由曲目列表本身表达。
                 trailingText: entry.supportingText != null
                     ? null
                     : l10n.playlistTrackCount(entry.trackCount),

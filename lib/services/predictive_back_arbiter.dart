@@ -74,7 +74,7 @@ class PredictiveBackArbiter extends WidgetsBindingObserver {
     _order.remove(claim);
     if (identical(_active, claim)) {
       // 登记方在交互中销毁（路由被外部关闭）：清掉本轮拥有者，后续更新
-      // 不再落到已卸载对象上。
+      // 只发给仍挂载的登记方。
       _active = null;
     }
     if (_claims.isEmpty && _observing) {

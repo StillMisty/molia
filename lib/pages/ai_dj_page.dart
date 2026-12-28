@@ -130,7 +130,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
       title: l10n.aiDjTitle,
       safeArea: true,
       // 共享顶栏按层级自动给关闭（发现页弹层首屏）或返回（设置子页 / 嵌套
-      // 弹层）；按钮执行当前层动作，不再硬编码 rootNavigator.pop。
+      // 弹层）；按钮与系统返回共用当前层动作，页面只声明层级关系。
       leadingKey: const Key('aiDjCloseButton'),
       actions: [
         // 历史入口取代原「更多」溢出菜单：换一批 / 补一批已回到页内按钮排，

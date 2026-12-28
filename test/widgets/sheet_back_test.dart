@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/domain/models/ai_dj.dart';
+import 'package:molia/domain/models/library.dart';
 import 'package:molia/domain/models/source.dart';
 import 'package:molia/domain/models/track.dart';
 import 'package:molia/l10n/app_localizations.dart';
@@ -15,9 +17,11 @@ import 'package:molia/pages/ai_dj_preferences_page.dart';
 import 'package:molia/pages/favorites/favorites_page.dart';
 import 'package:molia/pages/font_cover_settings_page.dart';
 import 'package:molia/pages/library.dart';
+import 'package:molia/pages/nowplaying.dart';
 import 'package:molia/pages/onboarding_flow.dart';
 import 'package:molia/pages/settings_page.dart';
 import 'package:molia/providers/ai_dj_provider.dart';
+import 'package:molia/providers/app_providers.dart';
 import 'package:molia/providers/channel_selection.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
@@ -28,9 +32,13 @@ import 'package:molia/services/back_claims.dart';
 import 'package:molia/widgets/adaptive_layout.dart';
 import 'package:molia/widgets/app_dialogs.dart';
 import 'package:molia/widgets/app_sheet.dart';
+import 'package:molia/widgets/card_list_surface.dart';
 import 'package:molia/widgets/cover_picker_sheet.dart';
 import 'package:molia/widgets/modal_page_navigator.dart';
 import 'package:molia/widgets/player.dart';
+import 'package:molia/widgets/predictive_back.dart';
+import 'package:molia/widgets/settings/settings_subpage.dart';
+import 'package:molia/widgets/settings/tiles/settings_tiles_support.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/ai_dj_test_support.dart';
@@ -114,6 +122,33 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
 
+    final selectedRow = find.byKey(const ValueKey<String>('perf:song-1'));
+    AnimatedOpacity checkFade() => tester.widget<AnimatedOpacity>(
+      find
+          .ancestor(
+            of: find.descendant(
+              of: selectedRow,
+              matching: find.byIcon(Icons.check_rounded),
+            ),
+            matching: find.byType(AnimatedOpacity),
+          )
+          .first,
+    );
+    expect(checkFade().opacity, 1);
+    expect(
+      tester
+          .widget<CardListSurface>(
+            find
+                .ancestor(
+                  of: find.text('Performance Track 1'),
+                  matching: find.byType(CardListSurface),
+                )
+                .first,
+          )
+          .selectedOpacity,
+      1,
+    );
+
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.4);
     expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
@@ -122,11 +157,29 @@ void main() {
       findsOneWidget,
       reason: '多选栏跟手退场时正常标题行应随进度露出',
     );
+    expect(checkFade().opacity, closeTo(0.6, 0.01), reason: '正文勾选界面随进度退场');
+    expect(
+      tester
+          .widget<CardListSurface>(
+            find
+                .ancestor(
+                  of: find.text('Performance Track 1'),
+                  matching: find.byType(CardListSurface),
+                )
+                .first,
+          )
+          .selectedOpacity,
+      closeTo(0.6, 0.01),
+      reason: '选中行底色随进度退场，不改真实选择集',
+    );
+    expect(find.text(l10n.selectionCountSelected(1)), findsOneWidget);
 
     await _gestureCancel(tester);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
     expect(find.byKey(const Key('favoritesTitleSwitcher')), findsNothing);
     expect(find.text(l10n.selectionCountSelected(1)), findsOneWidget);
+    expect(checkFade().opacity, 1, reason: '取消后选择态完整恢复');
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.6);
@@ -221,6 +274,7 @@ void main() {
     expect(find.text(l10n.searchIdleHint), findsOneWidget);
 
     await _gestureCancel(tester);
+    await tester.pumpAndSettle();
     expect(search.isSearchActive, isTrue);
     expect(
       tester.widget<EditableText>(find.byType(EditableText)).controller.text,
@@ -277,6 +331,7 @@ void main() {
     expect(find.text('选择音源渠道'), findsOneWidget);
 
     await _gestureCancel(tester);
+    await _pumpFrames(tester, frames: 40);
     expect(find.text('选择音源渠道'), findsOneWidget);
     expect(find.text('音乐留在本机'), findsNothing);
 
@@ -313,8 +368,16 @@ void main() {
     expect(previewHeight, lessThan(300));
 
     await _gestureCancel(tester);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    final reboundHeight = tester.getSize(find.byType(Player)).height;
+    expect(reboundHeight, lessThan(previewHeight));
+    await _pumpFrames(tester, frames: 40);
     expect(tester.getSize(find.byType(Player)).height, closeTo(0, 0.5));
+    expect(
+      tester.widget<NowPlaying>(find.byType(NowPlaying)),
+      isNotNull,
+      reason: '回弹收敛后仍停在歌词整页',
+    );
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.6);
@@ -424,8 +487,16 @@ void main() {
     expect(find.text('第二层正文'), findsOneWidget);
     expect(find.text('第一层'), findsOneWidget);
     await _gestureCancel(tester);
+    await tester.pumpAndSettle();
     expect(find.text('第二层正文'), findsOneWidget);
     expect(find.text('第一层'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('第二层正文'), findsNothing);
+    expect(find.text('第一层'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('openNestedSheet')));
+    await tester.pumpAndSettle();
+    expect(find.text('第二层正文'), findsOneWidget);
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.6);
@@ -528,6 +599,7 @@ void main() {
     expect(find.byType(CoverPickerSheet), findsOneWidget);
     expect(find.byType(FontCoverSettingsPage), findsOneWidget);
     await _gestureCancel(tester);
+    await tester.pumpAndSettle();
     expect(find.byType(CoverPickerSheet), findsOneWidget);
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.6);
@@ -636,11 +708,22 @@ void main() {
       '不存在的歌',
     );
     expect(find.byKey(const Key('favoritesTitleSwitcher')), findsOneWidget);
+    expect(
+      find.text('Performance Track 0'),
+      findsOneWidget,
+      reason: '搜索正文随进度退回未过滤列表，查询词本身未变',
+    );
+    expect(find.text(l10n.favoritesSearchEmpty), findsNothing);
 
     await _gestureCancel(tester);
+    await tester.pumpAndSettle();
     expect(find.byType(EditableText), findsOneWidget);
     expect(find.byKey(const Key('favoritesTitleSwitcher')), findsNothing);
     expect(find.text(l10n.favoritesSearchEmpty), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+      '不存在的歌',
+    );
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.7);
@@ -704,6 +787,7 @@ void main() {
         .map((widget) => widget.transform.storage[0]);
     expect(scales.any((scale) => scale < 0.99), isTrue);
     await _gestureCancel(tester);
+    await tester.pumpAndSettle();
     expect(find.text('确认标题'), findsOneWidget);
     final restoredScales = tester
         .widgetList<Transform>(
@@ -959,5 +1043,252 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(l10n.aiDjPrefsDataScope), findsOneWidget);
     expect(find.byType(AiDjPreferencesPage), findsOneWidget);
+  });
+
+  testWidgets('收藏排序态预测返回：拖拽柄退场、取消恢复、提交退出排序', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(BackClaims.reset);
+    await pumpPerfApp(
+      tester,
+      desktopShell: false,
+      favoritesCount: 3,
+      size: const Size(500, 900),
+      disableAnimations: true,
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(FavoritesPage)),
+    );
+    final controller = container.read(libraryControllerProvider);
+    final playlistId = await controller.createPlaylist('Sort List');
+    await controller.addTracksToPlaylist(playlistId, [
+      for (var i = 0; i < 4; i++)
+        PlaylistTrack(
+          playlistId: playlistId,
+          sourceKey: 'perf',
+          songId: 'sort-$i',
+          title: 'Sort Track $i',
+          artist: 'Sort Artist',
+          durationMs: 180000,
+          addedAt: DateTime.now().millisecondsSinceEpoch + i,
+          sortOrder: i,
+        ),
+    ]);
+    await controller.refreshPlaylists(force: true);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('favoritesTitleSwitcher')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sort List'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sort Track 0'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('favoritesHeaderOverflow')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.playlistReorder));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.playlistReorderHint), findsOneWidget);
+    expect(find.byIcon(Icons.done_rounded), findsOneWidget);
+
+    Opacity dragHandleFade() => tester.widget<Opacity>(
+      find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is Opacity &&
+                widget.child is Icon &&
+                (widget.child! as Icon).icon == Icons.drag_handle_rounded,
+          )
+          .first,
+    );
+    expect(dragHandleFade().opacity, 1);
+
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.5);
+    expect(
+      dragHandleFade().opacity,
+      closeTo(0.5, 0.01),
+      reason: '排序行尾拖拽柄随返回进度退场',
+    );
+    expect(find.text(l10n.playlistReorderHint), findsOneWidget);
+
+    await _gestureCancel(tester);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.playlistReorderHint), findsOneWidget);
+    expect(find.byIcon(Icons.done_rounded), findsOneWidget);
+    expect(dragHandleFade().opacity, 1, reason: '取消后排序态完整恢复');
+
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.6);
+    await _gestureCommit(tester);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.playlistReorderHint), findsNothing);
+    expect(find.byIcon(Icons.done_rounded), findsNothing);
+    expect(find.byIcon(Icons.drag_handle_rounded), findsNothing);
+    expect(find.text('Sort Track 0'), findsOneWidget);
+    expect(find.text('Sort Track 3'), findsOneWidget);
+  });
+
+  testWidgets('预测返回取消：回弹逐步收敛到 0，新 start / dispose 清理回弹', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(BackClaims.reset);
+    final progress = ValueNotifier<double>(0);
+    addTearDown(progress.dispose);
+    final seen = <double>[];
+    var cancels = 0;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: const [Locale('zh')],
+        home: PredictiveBackRegion(
+          canHandle: () => true,
+          progress: progress,
+          onProgress: seen.add,
+          onCommit: () {},
+          onCancel: () => cancels++,
+          child: const Scaffold(body: Text('预览正文')),
+        ),
+      ),
+    );
+
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.8);
+    expect(progress.value, 0.8);
+
+    await _gestureCancel(tester);
+    expect(progress.value, greaterThan(0), reason: '取消先开始回弹而不是瞬跳归零');
+    expect(cancels, 0);
+    await tester.pump(const Duration(milliseconds: 16));
+    final mid = progress.value;
+    expect(mid, lessThan(0.8));
+    expect(mid, greaterThan(0));
+    expect(seen.last, closeTo(mid, 0.001));
+    await tester.pumpAndSettle();
+    expect(progress.value, 0);
+    expect(cancels, 1);
+    expect(seen.last, 0);
+
+    // 回弹途中开始新手势：旧回弹停止，进度保持在新手势的跟手值。
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.6);
+    await _gestureCancel(tester);
+    await tester.pump(const Duration(milliseconds: 16));
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.25);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(progress.value, closeTo(0.25, 0.001));
+    expect(cancels, 1, reason: '被打断的取消不执行收尾回调');
+
+    // 回弹途中销毁组件：ticker 停止且不触发已卸载回调。
+    await _gestureCancel(tester);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    expect(cancels, 1);
+  });
+
+  testWidgets('弹层子页：顶栏返回 / 系统返回 / 预测提交只退子页', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(BackClaims.reset);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    late BuildContext host;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: const [Locale('zh')],
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              host = context;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+    unawaited(
+      showPageModalWithNavigator<void>(
+        context: host,
+        initialPageBuilder: (context, _) => SettingsSubPage(
+          title: '首屏',
+          children: [
+            Builder(
+              builder: (pageContext) => M3EButton.filled(
+                key: const Key('openSubPage'),
+                onPressed: () {
+                  unawaited(
+                    openSettingsSubPage<void>(
+                      pageContext,
+                      const SettingsSubPage(
+                        title: '子页',
+                        children: [Text('子页正文')],
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('进入子页'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> openSubPage() async {
+      await tester.tap(find.byKey(const Key('openSubPage')));
+      await tester.pumpAndSettle();
+      expect(find.text('子页正文'), findsOneWidget);
+    }
+
+    Future<void> expectBackToFirst() async {
+      expect(find.text('子页正文'), findsNothing);
+      expect(find.text('首屏'), findsOneWidget);
+      expect(find.byKey(const Key('openSubPage')), findsOneWidget);
+    }
+
+    await openSubPage();
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.5);
+    expect(find.text('子页正文'), findsOneWidget);
+    await _gestureCommit(tester);
+    await tester.pumpAndSettle();
+    await expectBackToFirst();
+
+    await openSubPage();
+    final subHeader = find.ancestor(
+      of: find.text('子页'),
+      matching: find.byType(AppSheetHeader),
+    );
+    await tester.tap(
+      find.descendant(
+        of: subHeader,
+        matching: find.byIcon(Icons.arrow_back_rounded),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await expectBackToFirst();
+
+    await openSubPage();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await expectBackToFirst();
   });
 }

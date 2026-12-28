@@ -1,8 +1,8 @@
 /// 收藏页头部与预测返回预览的组合装配。
 ///
-/// 从 `favorites_page.dart` 拆出：页面只传入当前状态与回调，头部在
-/// [ValueListenableBuilder] 中按返回进度把多选 / 搜索 / 排序界面交叉退场
-/// 到正常标题行，不修改选择集、查询词或排序结果。
+/// 页面只传入当前状态与回调；头部在 [ValueListenableBuilder] 中按返回进度
+/// 把多选 / 搜索 / 排序界面交叉退场到正常标题行，不修改选择集、查询词或
+/// 排序结果。
 library;
 
 import 'package:flutter/foundation.dart' show ValueListenable;

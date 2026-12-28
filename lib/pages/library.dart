@@ -105,8 +105,6 @@ class _LibraryState extends ConsumerState<Library> {
   /// 只驱动展示，不修改搜索词 / 会话；提交才走 [_exitSearch]。
   final ValueNotifier<double> _backPreview = ValueNotifier<double>(0);
 
-  bool _isTopRoute() => ModalRoute.of(context)?.isCurrent ?? true;
-
   /// 返回占用判定：壳层 PopScope 收到系统返回时据此让位（搜索态由本页
   /// 自己的 PopScope 处理）。
   bool _backClaim() => libraryBackClaim(
@@ -181,13 +179,11 @@ class _LibraryState extends ConsumerState<Library> {
       searchTabRendered: _searchTabRendered,
     );
     return PredictiveBackRegion(
-      canHandle: () =>
-          libraryBackClaim(
-            context: context,
-            searching: ref.read(searchProvider).isSearchActive,
-            searchTabRendered: _searchTabRendered,
-          ) &&
-          _isTopRoute(),
+      canHandle: () => libraryBackClaim(
+        context: context,
+        searching: ref.read(searchProvider).isSearchActive,
+        searchTabRendered: _searchTabRendered,
+      ),
       progress: _backPreview,
       onCommit: () {
         if (!_backClaim()) return;

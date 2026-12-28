@@ -7,8 +7,7 @@
 ///
 /// 左侧按钮由当前弹层层级自动决定：弹层首屏关闭（X），弹层内子页与从已有
 /// 弹层打开的弹层返回（箭头）。按钮与系统返回 / 预测返回共用
-/// [ModalChromeScope.popCurrentLayer] 解析的当前层动作，不在页面里硬编码
-/// `rootNavigator.pop()`。
+/// [ModalChromeScope.popCurrentLayer] 解析的当前层动作，页面只声明层级关系。
 library;
 
 import 'dart:async';
@@ -28,11 +27,8 @@ enum AppSheetLeading {
   auto,
   close,
   back,
-  none,
 }
 
-/// 当前弹层层级的上下文：嵌套标记、内层导航栈能否退子页，以及顶栏返回
-/// 按钮与系统返回共用的当前层动作。
 /// 调用方当前是否已在一个弹层 / 弹窗路由里（用于嵌套弹层左侧返回判定）。
 ///
 /// 共享弹层作用域覆盖页面型弹层的内部 Navigator；直接位于弹层 / 对话框
@@ -42,6 +38,8 @@ bool isNestedModalContext(BuildContext context) {
   return ModalRoute.of(context) is PopupRoute;
 }
 
+/// 当前弹层层级的上下文：嵌套标记、内层导航栈能否退子页，以及顶栏返回
+/// 按钮与系统返回共用的当前层动作。
 class ModalChromeScope extends InheritedWidget {
   const ModalChromeScope({
     super.key,
@@ -82,20 +80,15 @@ class AppSheetHeader extends StatelessWidget {
     super.key,
     this.title,
     this.leading = AppSheetLeading.auto,
-    this.showCloseButton = true,
     this.trailing,
     this.onLeading,
     this.leadingKey,
-    this.onClose,
   });
 
   final String? title;
 
   /// 左侧按钮；缺省按 [ModalChromeScope] 自动解析。
   final AppSheetLeading leading;
-
-  /// 兼容旧参数：左侧按钮不再允许隐藏（先后台自动解析仍会显示按钮）。
-  final bool showCloseButton;
 
   final Widget? trailing;
 
@@ -104,9 +97,6 @@ class AppSheetHeader extends StatelessWidget {
 
   /// 左侧按钮稳定 Key（设置 / AI 首屏沿用既有测试定位）。
   final Key? leadingKey;
-
-  /// 旧参数名，等价 [onLeading]。
-  final VoidCallback? onClose;
 
   bool _useBackButton(BuildContext context) {
     if (leading == AppSheetLeading.back) return true;
@@ -121,7 +111,7 @@ class AppSheetHeader extends StatelessWidget {
   }
 
   void _handleLeading(BuildContext context) {
-    final override = onLeading ?? onClose;
+    final override = onLeading;
     if (override != null) {
       override();
       return;
@@ -141,12 +131,10 @@ class AppSheetHeader extends StatelessWidget {
     final l10n =
         AppLocalizations.of(context) ??
         lookupAppLocalizations(const Locale('zh'));
-    final resolvedLeading = leading == AppSheetLeading.none
-        ? AppSheetLeading.none
-        : (_useBackButton(context)
-              ? AppSheetLeading.back
-              : AppSheetLeading.close);
-    final Widget? leadingButton = switch (resolvedLeading) {
+    final resolvedLeading = _useBackButton(context)
+        ? AppSheetLeading.back
+        : AppSheetLeading.close;
+    final Widget leadingButton = switch (resolvedLeading) {
       AppSheetLeading.close => M3EIconButton(
         key: leadingKey ?? const Key('appSheetCloseButton'),
         variant: M3EIconButtonVariant.standard,
@@ -161,7 +149,7 @@ class AppSheetHeader extends StatelessWidget {
         semanticLabel: l10n.backButton,
         onPressed: () => _handleLeading(context),
       ),
-      _ => null,
+      AppSheetLeading.auto => throw StateError('左侧按钮必须解析为关闭或返回'),
     };
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -175,14 +163,12 @@ class AppSheetHeader extends StatelessWidget {
               height: theme.bottomSheetTheme.fullScreenHeaderHeight,
               child: Padding(
                 padding: EdgeInsetsDirectional.only(
-                  start: leadingButton != null
-                      ? 8
-                      : _kSheetHeaderHorizontalPadding,
+                  start: 8,
                   end: trailing != null ? 8 : _kSheetHeaderHorizontalPadding,
                 ),
                 child: Row(
                   children: [
-                    ?leadingButton,
+                    leadingButton,
                     if (title != null)
                       Expanded(
                         child: Text(
@@ -198,8 +184,7 @@ class AppSheetHeader extends StatelessWidget {
                     else
                       const Spacer(),
                     if (trailing != null) ...[
-                      if (title != null || leadingButton != null)
-                        const SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       trailing!,
                     ],
                   ],
@@ -216,8 +201,9 @@ class AppSheetHeader extends StatelessWidget {
 
 /// 页面型弹层的共享页面骨架：固定顶栏 + `Expanded` 可滚动正文。
 ///
-/// 设置、AI 推歌及其子页、统计日明细等弹层内页面统一使用它，不再用整页
-/// `Scaffold + M3EAppBar.top`；顶栏与正文各自独立，正文不会从标题下透出。
+/// 设置、AI 推歌及其子页、统计日明细等弹层内页面使用它，顶栏与正文各自
+/// 独立：正文不会从标题下透出，也不会与整页 `Scaffold + M3EAppBar.top`
+/// 叠出双层顶栏。
 class AppSheetPage extends StatelessWidget {
   const AppSheetPage({
     super.key,
@@ -270,11 +256,9 @@ class AppSheet extends StatelessWidget {
     super.key,
     this.title,
     this.leading = AppSheetLeading.auto,
-    this.showCloseButton = true,
     this.trailing,
     this.onLeading,
     this.leadingKey,
-    this.onClose,
     this.showHeader = true,
     this.fillHeight = false,
     required this.child,
@@ -282,11 +266,9 @@ class AppSheet extends StatelessWidget {
 
   final String? title;
   final AppSheetLeading leading;
-  final bool showCloseButton;
   final Widget? trailing;
   final VoidCallback? onLeading;
   final Key? leadingKey;
-  final VoidCallback? onClose;
   final bool showHeader;
   final bool fillHeight;
   final Widget child;
@@ -303,9 +285,8 @@ class AppSheet extends StatelessWidget {
         AppSheetHeader(
           title: title,
           leading: leading,
-          showCloseButton: showCloseButton,
           trailing: trailing,
-          onLeading: onLeading ?? onClose,
+          onLeading: onLeading,
           leadingKey: leadingKey,
         ),
         if (fillHeight)
@@ -327,10 +308,8 @@ Future<T?> showAppSheet<T>(
   required Widget child,
   String? title,
   AppSheetLeading leading = AppSheetLeading.auto,
-  bool showCloseButton = true,
   Widget? trailing,
   VoidCallback? onLeading,
-  VoidCallback? onClose,
   Key? leadingKey,
   bool showHeader = true,
   bool fillHeight = false,
@@ -365,10 +344,8 @@ Future<T?> showAppSheet<T>(
           child: AppSheet(
             title: title,
             leading: leading,
-            showCloseButton: showCloseButton,
             trailing: trailing,
             onLeading: onLeading,
-            onClose: onClose,
             leadingKey: leadingKey,
             showHeader: showHeader,
             fillHeight: fillHeight,

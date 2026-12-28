@@ -6,8 +6,10 @@ library;
 
 import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:flutter/widgets.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 
 import '../services/predictive_back_arbiter.dart';
+import '../theme/motion_policy.dart';
 
 /// 预测返回进度：0 = 原位，1 = 完全退回目标状态。
 typedef PredictiveBackProgressBuilder = Widget Function(
@@ -20,7 +22,8 @@ typedef PredictiveBackProgressBuilder = Widget Function(
 ///
 /// - 手势开始 / 更新：只更新预览进度，不修改业务状态；
 /// - 提交：调用 [onCommit]，业务动作与系统返回 / 顶栏按钮走同一方法；
-/// - 取消：进度归零并调用 [onCancel]，预览完全撤销。
+/// - 取消：进度用共享 ticker 动画回弹到 0 后调用 [onCancel]，预览完全撤销；
+/// - 只有当前顶层路由的登记方可以接管手势，被弹层或压栈页面盖住时让位。
 class PredictiveBackRegion extends StatefulWidget {
   const PredictiveBackRegion({
     super.key,
@@ -41,13 +44,13 @@ class PredictiveBackRegion extends StatefulWidget {
   /// 提交时执行的动作（只执行一次）。
   final VoidCallback onCommit;
 
-  /// 取消时的收尾（进度归零后再调用）。
+  /// 取消回弹到 0 后的收尾；回弹中途开始新手势或组件销毁时不调用。
   final VoidCallback? onCancel;
 
   /// 手势开始（尚未改业务状态）时回调。
   final VoidCallback? onStart;
 
-  /// 进度变化回调。
+  /// 进度变化回调（手势跟手与取消回弹的每一帧都会触发）。
   final ValueChanged<double>? onProgress;
 
   /// 可选外部持有的进度通道；不传时内部自持。
@@ -66,12 +69,17 @@ class PredictiveBackRegion extends StatefulWidget {
   State<PredictiveBackRegion> createState() => _PredictiveBackRegionState();
 }
 
-class _PredictiveBackRegionState extends State<PredictiveBackRegion> {
+class _PredictiveBackRegionState extends State<PredictiveBackRegion>
+    with SingleTickerProviderStateMixin {
   late ValueNotifier<double> _progress =
       widget.progress ?? ValueNotifier<double>(0);
   late bool _ownsProgress = widget.progress == null;
+  late final AnimationController _cancelRebound;
+  double _reboundFrom = 0;
+  bool _rebounding = false;
+
   late final PredictiveBackClaim _claim = PredictiveBackClaim(
-    canHandle: () => widget.canHandle(),
+    canHandle: _canHandle,
     onStart: _handleStart,
     onUpdate: _handleUpdate,
     onCommit: _handleCommit,
@@ -82,14 +90,28 @@ class _PredictiveBackRegionState extends State<PredictiveBackRegion> {
   @override
   void initState() {
     super.initState();
+    _cancelRebound =
+        AnimationController(
+            vsync: this,
+            duration: const Duration(milliseconds: 220),
+          )
+          ..addListener(_handleReboundTick)
+          ..addStatusListener(_handleReboundStatus);
     PredictiveBackArbiter.instance.register(_claim);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _cancelRebound.duration = effectDurationOf(context, M3EMotion.medium2);
   }
 
   @override
   void didUpdateWidget(covariant PredictiveBackRegion oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.progress != widget.progress) {
-      // 外部进度通道换了：旧内部通道不再写入，避免进度落到旧 notifier。
+      // 外部进度通道换了：停掉旧通道上的回弹，新进度只写入新通道。
+      _stopRebound();
       if (_ownsProgress) {
         _progress.dispose();
       }
@@ -101,8 +123,17 @@ class _PredictiveBackRegionState extends State<PredictiveBackRegion> {
   @override
   void dispose() {
     PredictiveBackArbiter.instance.unregister(_claim);
+    _rebounding = false;
+    _cancelRebound
+      ..stop()
+      ..dispose();
     if (_ownsProgress) _progress.dispose();
     super.dispose();
+  }
+
+  bool _canHandle() {
+    final route = ModalRoute.of(context);
+    return (route == null || route.isCurrent) && widget.canHandle();
   }
 
   void _setProgress(double value) {
@@ -113,24 +144,56 @@ class _PredictiveBackRegionState extends State<PredictiveBackRegion> {
     widget.onProgress?.call(clamped);
   }
 
+  void _stopRebound() {
+    if (!_rebounding) return;
+    _rebounding = false;
+    _cancelRebound.stop();
+    _cancelRebound.value = 0;
+  }
+
   void _handleStart(PredictiveBackEvent event) {
+    _stopRebound();
     widget.onStart?.call();
     _setProgress(event.progress);
   }
 
   void _handleUpdate(PredictiveBackEvent event) {
+    _stopRebound();
     _setProgress(event.progress);
   }
 
   void _handleCancel() {
+    final double from = (_progress.value).clamp(0.0, 1.0);
+    _stopRebound();
+    if (from <= 0 || _cancelRebound.duration == Duration.zero) {
+      _setProgress(0);
+      widget.onCancel?.call();
+      return;
+    }
+    _reboundFrom = from;
+    _rebounding = true;
+    _cancelRebound.forward(from: 0);
+  }
+
+  void _handleReboundTick() {
+    if (!_rebounding) return;
+    final double eased = Curves.easeOutCubic.transform(_cancelRebound.value);
+    _setProgress(_reboundFrom * (1 - eased));
+  }
+
+  void _handleReboundStatus(AnimationStatus status) {
+    if (!_rebounding || status != AnimationStatus.completed) return;
+    _rebounding = false;
+    _cancelRebound.value = 0;
     _setProgress(0);
     widget.onCancel?.call();
   }
 
   void _handleCommit() {
+    _stopRebound();
     widget.onCommit();
     if (mounted) {
-      // 提交后页面状态已经切换，进度归零但不再回调 onProgress，避免把
+      // 提交后页面状态已经切换，进度直接归零且不回调 onProgress，避免把
       // 提交动作触发的展开 / 恢复动画又推回预览起点。
       _progress.value = 0;
     }
@@ -152,7 +215,7 @@ class _PredictiveBackRegionState extends State<PredictiveBackRegion> {
 ///
 /// 未设置 guard 的对话框随进度轻微缩放 / 淡出，提交只关当前路由；带确认
 /// 或未保存拦截的路由把 [previewEnabled] 置 false，不伪造退场动画，仍走
-/// 原来的提交后确认流程。
+/// 提交后的确认流程。
 class PredictiveBackRoutePreview extends StatefulWidget {
   const PredictiveBackRoutePreview({
     super.key,
@@ -195,8 +258,7 @@ class _PredictiveBackRoutePreviewState
 
   bool _canHandle() {
     if (!widget.previewEnabled) return false;
-    if (!(widget.canPreview?.call() ?? true)) return false;
-    return ModalRoute.of(context)?.isCurrent ?? false;
+    return widget.canPreview?.call() ?? true;
   }
 
   void _commit() {

@@ -23,9 +23,9 @@ EdgeInsets settingsPagePadding(
 ///
 /// 设置子页活在设置弹层壳的内层 Navigator 里（见 `settings_sheet.dart` 与
 /// `modal_page_navigator.dart`），不能像根导航器上的二级页那样交给
-/// `ResponsiveNavigation.showSecondaryPage`；弹层内也不得再用整页
-/// `Scaffold + M3EAppBar.top` 充当顶栏。顶栏、左侧返回与预测返回归属都由
-/// 共享弹层骨架统一提供。
+/// `ResponsiveNavigation.showSecondaryPage`；弹层内页面使用共享骨架，不叠
+/// 整页 `Scaffold + M3EAppBar.top`，避免出现双层顶栏。顶栏、左侧返回与预测
+/// 返回归属都由共享弹层骨架统一提供。
 class SettingsSubPage extends StatelessWidget {
   /// 常规设置页：正文按顺序排进统一 padding 的 [ListView]。
   const SettingsSubPage({

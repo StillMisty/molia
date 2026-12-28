@@ -119,8 +119,6 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
   /// build 期记录「排序态是否真的生效」，与 PopScope.canPop 同源。
   bool _lastReorderActive = false;
 
-  bool _isTopRoute() => ModalRoute.of(context)?.isCurrent ?? true;
-
   /// 系统返回 / 顶栏按钮 / 预测返回提交共用的当前层动作（只执行一次）。
   void _handleBackAction() {
     if (_selecting) {
@@ -728,6 +726,10 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
                         isActive: () => mounted,
                         onClearSearch: _clearSearchQuery,
                         onRowsReady: _applyLocateResult,
+                        backProgress: _backProgress,
+                        previewView: staleView == null
+                            ? sessionView.viewWithoutQuery
+                            : null,
                       ),
                   },
                 ),
@@ -738,14 +740,12 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
       ],
     );
     return PredictiveBackRegion(
-      canHandle: () =>
-          favoritesBackClaim(
-            context: context,
-            selecting: _selecting,
-            searching: _vm.state.searching,
-            reordering: _lastReorderActive,
-          ) &&
-          _isTopRoute(),
+      canHandle: () => favoritesBackClaim(
+        context: context,
+        selecting: _selecting,
+        searching: _vm.state.searching,
+        reordering: _lastReorderActive,
+      ),
       progress: _backProgress,
       onCommit: _handleBackAction,
       child: PopScope(

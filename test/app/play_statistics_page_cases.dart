@@ -13,6 +13,8 @@ import 'package:molia/pages/statistics/play_statistics_page.dart'
     show playStatisticsPosterFileName;
 import 'package:molia/pages/statistics/statistics_summary.dart';
 import 'package:molia/widgets/app_metric_tile.dart';
+import 'package:molia/widgets/app_sheet.dart';
+import 'package:molia/widgets/statistics/listening_heatmap.dart';
 import 'package:molia/widgets/statistics/statistics_layout.dart';
 import 'package:molia/providers/app_providers.dart';
 import 'package:molia/providers/play_statistics_provider.dart';
@@ -20,6 +22,7 @@ import 'package:molia/services/notification_service.dart';
 import 'package:molia/services/save_as.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/cover_test_support.dart';
 import '../support/fake_save_as.dart';
 import '../support/memory_database.dart';
 import '../support/notification_recorder.dart';
@@ -167,6 +170,43 @@ void main() {
     expect(find.text('分享'), findsOneWidget);
     expect(find.text('保存图片'), findsOneWidget);
     expect(find.text('导出数据'), findsNothing);
+  });
+
+  testWidgets('统计日明细弹层：日期作为顶栏标题 + 关闭按钮', (tester) async {
+    putCoverStore(providerScope);
+    await pumpPage(tester);
+    final view = provider.view!;
+    final day = view.today.subtract(const Duration(days: 1));
+    final heatmap = find.byType(CalendarHeatmap);
+    await tester.scrollUntilVisible(
+      heatmap,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    tester.widget<CalendarHeatmap>(heatmap).onDayTap!(day);
+    await tester.pump();
+
+    final localizations = MaterialLocalizations.of(
+      tester.element(find.byType(PlayStatisticsPage)),
+    );
+    final title = localizations.formatFullDate(day);
+    await waitFor(tester, () => find.text(title).evaluate().isNotEmpty);
+    final header = find.ancestor(
+      of: find.text(title),
+      matching: find.byType(AppSheetHeader),
+    );
+    expect(header, findsOneWidget);
+    expect(find.text('晴天'), findsWidgets);
+    final close = find.descendant(
+      of: header,
+      matching: find.byIcon(Icons.close_rounded),
+    );
+    expect(close, findsOneWidget);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(header, findsNothing);
+    expect(find.byType(PlayStatisticsPage), findsOneWidget);
   });
 
   testWidgets('没有数据时分享弹层给出友好空态', (tester) async {

@@ -225,8 +225,8 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
           child: Column(
             children: [
               Padding(
-                // 与内容栏同一 gutter；条内不再放渠道控件（页面顶部已有
-                // 唯一渠道选择），搜索 tab 与 Ctrl+F 共用同一条胶囊。
+                // 与内容栏同一 gutter；条内只放搜索输入，渠道控件由页面顶部
+                // 唯一选择入口承担；搜索 tab 与 Ctrl+F 共用同一条胶囊。
                 padding: EdgeInsets.fromLTRB(
                   gutter,
                   discoverPageTopPadding,

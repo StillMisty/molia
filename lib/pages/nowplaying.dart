@@ -115,8 +115,8 @@ class _NowPlayingState extends State<NowPlaying>
   /// 决定顶栏显示播放条还是品牌位。
   bool _miniCapable = true;
 
-  /// 预测返回手势正在跟手预览「歌词整页 → 正常播放页」：此时高度控制器
-  /// 由手势驱动，不能把中间进度当成真实展开态回写壳层。
+  /// 预测返回手势正在跟手或回弹预览「歌词整页 → 正常播放页」：此时高度
+  /// 控制器由预览进度驱动，中间值不能当成真实展开态回写壳层。
   bool _backPreviewing = false;
 
   /// 壳层是否把本页放在前台（布局期写入，不触发重建）。隐藏页的展开态
@@ -369,11 +369,7 @@ class _NowPlayingState extends State<NowPlaying>
   /// 壳层可见且当前顶层）接管；进度直接驱动高度控制器，不写壳层展开态。
   Widget _withBackPrediction(Widget child) {
     return PredictiveBackRegion(
-      canHandle: () =>
-          _shellVisible &&
-          _miniCapable &&
-          _isMini &&
-          (ModalRoute.of(context)?.isCurrent ?? true),
+      canHandle: () => _shellVisible && _miniCapable && _isMini,
       onStart: () {
         _backPreviewing = true;
       },
