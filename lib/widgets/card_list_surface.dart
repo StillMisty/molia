@@ -44,8 +44,9 @@ class CardListSurface extends StatefulWidget {
   /// 选中态：底色取主题 selectedColor，形状取 16dp。
   final bool selected;
 
-  /// 选中态呈现强度（0..1）：预测返回预览退出多选时随进度压低底色与形状，
-  /// 不改业务选择集。
+  /// 选中态底色强度（0..1）：预测返回预览退出多选时随进度插值底色，不改
+  /// 业务选择集。形状只按 `selected && selectedOpacity > 0` 在静止档与选中
+  /// 圆角之间切换，不随强度连续插值。
   final double selectedOpacity;
 
   /// 静止底色；缺省取 `surfaceContainerHighest`。
@@ -97,6 +98,7 @@ class _CardListSurfaceState extends State<CardListSurface> {
     final Color restingFill = widget.color ?? scheme.surfaceContainerHighest;
     final Color selectedFill = itemTheme.selectedColor(scheme);
     // press / focus / 选中 = shape large（16dp）；hover = shape medium（12dp）。
+    // 选中圆角只看 selection 是否 > 0，底色才随 selection 强度插值。
     final BorderRadius active = BorderRadius.circular(itemTheme.selectedRadius);
     final BorderRadius target;
     if (selection > 0 || _interaction.pressed || _interaction.focused) {

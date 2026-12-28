@@ -2208,13 +2208,15 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
 - **页面型弹层与简单弹层**：所有共享弹层（`showAppSheet` / `showSimpleModal` /
   `showPageModal`）与弹层内页面共用 `lib/widgets/app_sheet.dart` 的
   `AppSheetHeader`（`fullScreenHeaderHeight` 64dp / `titleLarge` 单行省略 /
-  `M3EDivider` / 不透明表面）与 `AppSheetPage` 骨架：固定顶栏 + `Expanded` 正文，
-  不叠加页面级状态栏 inset；左侧首屏关闭（X），弹层内子页与从弹层内再开的弹层为
+  `M3EDivider` / 不透明表面）；页面型弹层（设置、AI 推歌及其子页）再套
+  `AppSheetPage` 骨架：固定顶栏 + `Expanded` 正文，不叠加页面级状态栏 inset；
+  左侧首屏关闭（X），弹层内子页与从弹层内再开的弹层为
   返回箭头，点击只退当前层。`showPageModal` 窄屏 `M3EBottomSheet`、宽屏
   `M3EDialog.show` + `PageModalCard`（`M3ECard` 取 `M3EDialogTheme` 的圆角 /
   elevation / scrim；容器色取 `surface`）；宽屏与窄屏使用同一顶栏，不按平台分别决定
   关闭入口。简单弹层（含定时关闭 / 来源分享）窄屏底部弹层、宽屏 `PageModalCard`，
-  同样带固定顶栏。菜单 / 选择器 / 来源分享仍走 `showSimpleModal`；统计日明细用日期
+  同样带固定顶栏。菜单 / 选择器 / 来源分享仍走 `showSimpleModal`；统计日明细走
+  `showAppSheet` + `AppSheetHeader`（`AppSheet` 正文，不是 `AppSheetPage`），以日期
   作为顶栏标题；弹层内页面不得再用整页 AppBar（守卫见
   `test/architecture/sheet_back_guard_cases.dart`，ADR-0047）。
 - **排序**：三处 `ReorderableListView`（`lib/widgets/settings/settings_reorderable_rows.dart`、

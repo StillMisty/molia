@@ -97,6 +97,8 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
+    // 预测返回预览期间输入框只读：连键盘辅助选择一并挡住，提交前不改查询。
+    if ((widget.backPreview?.value ?? 0) > 0) return KeyEventResult.handled;
     if (!_assist.value.showSuggestions) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowDown) {
@@ -217,46 +219,55 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
           );
         }
 
+        Widget buildWithPreview(double rawPreview) {
+          final double preview = rawPreview.clamp(0.0, 1.0);
+          final bool previewing = preview > 0;
+          // 预测预览期间搜索框与结果 / 浏览层都不可交互：不聚焦、不编辑、
+          // 不点播；提交前不改查询或会话状态。
+          return IgnorePointer(
+            ignoring: previewing,
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: _handleKey,
+              child: Column(
+                children: [
+                  Padding(
+                    // 与内容栏同一 gutter；条内只放搜索输入，渠道控件由页面顶部
+                    // 唯一选择入口承担；搜索 tab 与 Ctrl+F 共用同一条胶囊。
+                    padding: EdgeInsets.fromLTRB(
+                      gutter,
+                      discoverPageTopPadding,
+                      gutter,
+                      discoverSectionGap,
+                    ),
+                    child: ChannelSearchBar(
+                      controller: _searchController,
+                      focusNode: _searchFocusNode,
+                      hintText: _l10n(context).searchHint,
+                      readOnly: previewing,
+                      // 无 chip 变体：胶囊 / 高度 / 清除键 / 焦点环与 Ctrl+F 同源，
+                      // 渠道控件留在页面顶部，搜索 tab 切来切去不会多出一个入口。
+                      showChannelChip: false,
+                      onSubmitted: (value) {
+                        if (previewing) return;
+                        _searchProvider.submitSearch(value);
+                        _searchFocusNode.unfocus();
+                      },
+                    ),
+                  ),
+                  Expanded(child: buildContent(preview)),
+                ],
+              ),
+            ),
+          );
+        }
+
         final backPreview = widget.backPreview;
-        return Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: _handleKey,
-          child: Column(
-            children: [
-              Padding(
-                // 与内容栏同一 gutter；条内只放搜索输入，渠道控件由页面顶部
-                // 唯一选择入口承担；搜索 tab 与 Ctrl+F 共用同一条胶囊。
-                padding: EdgeInsets.fromLTRB(
-                  gutter,
-                  discoverPageTopPadding,
-                  gutter,
-                  discoverSectionGap,
-                ),
-                child: ChannelSearchBar(
-                  controller: _searchController,
-                  focusNode: _searchFocusNode,
-                  hintText: _l10n(context).searchHint,
-                  // 无 chip 变体：胶囊 / 高度 / 清除键 / 焦点环与 Ctrl+F 同源，
-                  // 渠道控件留在页面顶部，搜索 tab 切来切去不会多出一个入口。
-                  showChannelChip: false,
-                  onSubmitted: (value) {
-                    _searchProvider.submitSearch(value);
-                    _searchFocusNode.unfocus();
-                  },
-                ),
-              ),
-              Expanded(
-                child: backPreview == null
-                    ? buildContent(0)
-                    : ValueListenableBuilder<double>(
-                        valueListenable: backPreview,
-                        builder: (context, preview, _) =>
-                            buildContent(preview.clamp(0, 1)),
-                      ),
-              ),
-            ],
-          ),
+        if (backPreview == null) return buildWithPreview(0);
+        return ValueListenableBuilder<double>(
+          valueListenable: backPreview,
+          builder: (context, preview, _) => buildWithPreview(preview),
         );
       },
     );

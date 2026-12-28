@@ -50,9 +50,11 @@ Widget buildFavoritesPageHeader({
         reorderActive: reorderActive,
         callbacks: headerCallbacks,
       );
-      final idle = buildFavoritesIdleHeader(context, data);
-      if (preview > 0 && !viewModel.state.selecting) {
-        final normalData = data.copyWith(
+      final clamped = preview.clamp(0.0, 1.0);
+      final previewData = clamped > 0 ? data.copyWith(previewing: true) : data;
+      final idle = buildFavoritesIdleHeader(context, previewData);
+      if (clamped > 0 && !viewModel.state.selecting) {
+        final normalData = previewData.copyWith(
           searching: false,
           reorderActive: false,
         );
@@ -65,7 +67,7 @@ Widget buildFavoritesPageHeader({
       }
       return FavoritesHeaderCrossFade(
         selecting: viewModel.state.selecting,
-        previewRetreat: preview.clamp(0.0, 1.0),
+        previewRetreat: clamped,
         idle: idle,
         selection: viewModel.state.selecting
             ? buildFavoritesSelectionBar(

@@ -42,6 +42,7 @@ class FavoritesHeaderData {
     required this.onExport,
     required this.onDownloadPlaylist,
     required this.onClearHistory,
+    this.previewing = false,
   });
 
   final AppLocalizations l10n;
@@ -85,37 +86,44 @@ class FavoritesHeaderData {
   final VoidCallback onDownloadPlaylist;
   final VoidCallback onClearHistory;
 
+  /// 预测返回预览期间为 true：搜索输入只读，且头部控件整体不可交互。
+  final bool previewing;
+
   /// 预测返回预览用的正常标题行数据：只改展示态，不改真实状态。
-  FavoritesHeaderData copyWith({bool? searching, bool? reorderActive}) =>
-      FavoritesHeaderData(
-        l10n: l10n,
-        view: view,
-        currentPlaylist: currentPlaylist,
-        searching: searching ?? this.searching,
-        reorderActive: reorderActive ?? this.reorderActive,
-        sort: sort,
-        libraryIndex: libraryIndex,
-        mostPlayedByTime: mostPlayedByTime,
-        canDownloadPlaylist: canDownloadPlaylist,
-        searchController: searchController,
-        searchFocus: searchFocus,
-        onOpenPicker: onOpenPicker,
-        onPlayShuffled: onPlayShuffled,
-        onOpenSearch: onOpenSearch,
-        onExitSearch: onExitSearch,
-        onQueryChanged: onQueryChanged,
-        onExitReorder: onExitReorder,
-        onEnterReorder: onEnterReorder,
-        onSortChanged: onSortChanged,
-        onToggleMostPlayedMetric: onToggleMostPlayedMetric,
-        onImportLocal: onImportLocal,
-        onCheckLocalCache: onCheckLocalCache,
-        onEditDetails: onEditDetails,
-        onChangeCover: onChangeCover,
-        onExport: onExport,
-        onDownloadPlaylist: onDownloadPlaylist,
-        onClearHistory: onClearHistory,
-      );
+  FavoritesHeaderData copyWith({
+    bool? searching,
+    bool? reorderActive,
+    bool? previewing,
+  }) => FavoritesHeaderData(
+    l10n: l10n,
+    view: view,
+    currentPlaylist: currentPlaylist,
+    searching: searching ?? this.searching,
+    reorderActive: reorderActive ?? this.reorderActive,
+    sort: sort,
+    libraryIndex: libraryIndex,
+    mostPlayedByTime: mostPlayedByTime,
+    canDownloadPlaylist: canDownloadPlaylist,
+    searchController: searchController,
+    searchFocus: searchFocus,
+    onOpenPicker: onOpenPicker,
+    onPlayShuffled: onPlayShuffled,
+    onOpenSearch: onOpenSearch,
+    onExitSearch: onExitSearch,
+    onQueryChanged: onQueryChanged,
+    onExitReorder: onExitReorder,
+    onEnterReorder: onEnterReorder,
+    onSortChanged: onSortChanged,
+    onToggleMostPlayedMetric: onToggleMostPlayedMetric,
+    onImportLocal: onImportLocal,
+    onCheckLocalCache: onCheckLocalCache,
+    onEditDetails: onEditDetails,
+    onChangeCover: onChangeCover,
+    onExport: onExport,
+    onDownloadPlaylist: onDownloadPlaylist,
+    onClearHistory: onClearHistory,
+    previewing: previewing ?? this.previewing,
+  );
 }
 
 /// 多选栏需要的值 + 回调。

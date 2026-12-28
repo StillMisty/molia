@@ -112,6 +112,11 @@ class TrackRowModel {
   /// 1 = 完全回到普通行）；只驱动展示，不改真实选择集。
   final double selectionRetreat;
 
+  /// 选择态混合强度（1 = 完整选中，0 = 普通行）：底色 / 文字色 / 勾选 /
+  /// 封面蒙版共用这一份，不随 `selectionRetreat` 改真实选择集。
+  double get selectionMix =>
+      selected ? 1 - selectionRetreat.clamp(0.0, 1.0) : 0.0;
+
   /// 键盘 / 鼠标悬停式的高亮游标（搜索遮罩的键盘预览行）：只高亮行表面，
   /// 不进入多选视觉（不翻勾选、不改标题色、不隐藏当前播放音柱）。
   final bool highlighted;
@@ -273,8 +278,7 @@ class TrackRow extends ConsumerWidget {
         ? TrackRowSurface.denseHorizontalPadding
         : itemTheme.horizontalPadding;
     final bool selected = model.selected;
-    final double selectionRetreat = model.selectionRetreat.clamp(0.0, 1.0);
-    final double selectionMix = selected ? 1 - selectionRetreat : 0.0;
+    final double selectionMix = model.selectionMix;
     final bool highlighted = model.highlighted;
     final TrackId? trackId = model.trackId;
     // 当前曲目订阅只有这一份实现：行自己的 build 里逐行 select，只重建本行。
@@ -524,9 +528,7 @@ class TrackRow extends ConsumerWidget {
     required bool isCurrent,
     required bool isPlaying,
   }) {
-    final double selectionMix = model.selected
-        ? 1 - model.selectionRetreat.clamp(0.0, 1.0)
-        : 0.0;
+    final double selectionMix = model.selectionMix;
     final showsCheck = surface.showCheckWhenSelected && selectionMix > 0.5;
     return InlinePlayingTitle(
       identity: (model.trackId, model.title, model.artist, model.coverKey),
@@ -579,9 +581,7 @@ class TrackRow extends ConsumerWidget {
   /// 自定义封面 / 默认封面订阅收在 [TrackArtwork] 内：行内不再自己听
   /// revision，选择 / 恢复封面后不换行也会立即换图。
   Widget _buildLeading(BuildContext context, M3EColorScheme scheme) {
-    final double selectionMix = model.selected
-        ? 1 - model.selectionRetreat.clamp(0.0, 1.0)
-        : 0.0;
+    final double selectionMix = model.selectionMix;
     final double coverSize = surface.resolvedCoverSize;
     final bool hasCover =
         (model.coverUrl?.isNotEmpty ?? false) ||

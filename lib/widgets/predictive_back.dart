@@ -22,7 +22,8 @@ typedef PredictiveBackProgressBuilder = Widget Function(
 ///
 /// - 手势开始 / 更新：只更新预览进度，不修改业务状态；
 /// - 提交：调用 [onCommit]，业务动作与系统返回 / 顶栏按钮走同一方法；
-/// - 取消：进度用共享 ticker 动画回弹到 0 后调用 [onCancel]，预览完全撤销；
+/// - 取消：每个 region 用自身的 `SingleTickerProviderStateMixin`
+///   [AnimationController] 动画回弹到 0 后调用 [onCancel]，预览完全撤销；
 /// - 只有当前顶层路由的登记方可以接管手势，被弹层或压栈页面盖住时让位。
 class PredictiveBackRegion extends StatefulWidget {
   const PredictiveBackRegion({

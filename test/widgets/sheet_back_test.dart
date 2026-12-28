@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:molia/data/catalog/catalog_service.dart';
 import 'package:molia/domain/models/ai_dj.dart';
 import 'package:molia/domain/models/library.dart';
 import 'package:molia/domain/models/source.dart';
@@ -45,6 +46,7 @@ import '../support/ai_dj_test_support.dart';
 import '../support/cover_test_support.dart';
 import '../support/fake_ai_generator.dart';
 import '../support/fake_library_repository.dart';
+import '../support/fake_music_source.dart';
 import '../support/fake_sources_backend.dart';
 import '../support/fakes.dart';
 import '../support/perf_app_harness.dart';
@@ -112,7 +114,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     addTearDown(BackClaims.reset);
-    await pumpPerfApp(
+    final backend = await pumpPerfApp(
       tester,
       desktopShell: false,
       favoritesCount: 5,
@@ -121,6 +123,7 @@ void main() {
     await tester.longPress(find.text('Performance Track 1'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
+    final callsBefore = List<String>.of(backend.calls);
 
     final selectedRow = find.byKey(const ValueKey<String>('perf:song-1'));
     AnimatedOpacity checkFade() => tester.widget<AnimatedOpacity>(
@@ -174,12 +177,30 @@ void main() {
     );
     expect(find.text(l10n.selectionCountSelected(1)), findsOneWidget);
 
+    // 预览期间点击行、长按行、点多选栏关闭都不改选择集也不点播。
+    await tester.tap(find.text('Performance Track 2'), warnIfMissed: false);
+    await tester.pump();
+    await tester.longPress(
+      find.text('Performance Track 2'),
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const Key('collectionSelectionClose')),
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
+    expect(find.text(l10n.selectionCountSelected(1)), findsOneWidget);
+    expect(backend.calls, callsBefore, reason: '预览期间不产生播放副作用');
+
     await _gestureCancel(tester);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
     expect(find.byKey(const Key('favoritesTitleSwitcher')), findsNothing);
     expect(find.text(l10n.selectionCountSelected(1)), findsOneWidget);
     expect(checkFade().opacity, 1, reason: '取消后选择态完整恢复');
+    expect(backend.calls, callsBefore);
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.6);
@@ -211,15 +232,35 @@ void main() {
       defaultKey: () => 'kw',
     );
     final repo = FakeLibraryRepository();
+    final facade = FakePlaybackFacade();
     final playback = buildTestPlaybackProvider(
-      facade: FakePlaybackFacade(),
+      facade: facade,
       libraryRepository: repo,
     );
     final library = LibraryProvider(
       repository: repo,
       playbackProvider: playback,
     );
-    final search = SearchProvider(playback, selection: selection);
+    final searchSource = FakeMusicSource(
+      'kw',
+      items: [
+        Track(
+          id: const TrackId('kw', 'result-1'),
+          title: '晴天结果',
+          artists: const [Artist(name: '晴天天王')],
+          album: '专辑',
+          duration: const Duration(minutes: 3),
+          origin: TrackOrigin.builtin,
+        ),
+      ],
+    );
+    final registry = FakeSourceRegistry({'kw': searchSource});
+    final search = SearchProvider(
+      playback,
+      selection: selection,
+      catalogService: CatalogService(registry: registry),
+      sourceRegistry: registry,
+    );
     addTearDown(() {
       search.dispose();
       library.dispose();
@@ -238,6 +279,7 @@ void main() {
       ..put<PlaybackProvider>(playback)
       ..put<LibraryProvider>(library)
       ..put<SearchProvider>(search);
+    putCoverStore(scope);
     await tester.pumpWidget(
       scope.wrap(
         M3EMaterialApp(
@@ -261,8 +303,12 @@ void main() {
     await tester.pump();
     await tester.enterText(find.byType(EditableText), '晴天');
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
     expect(search.isSearchActive, isTrue);
+    expect(find.text('晴天结果'), findsOneWidget);
+    final callsBefore = List<String>.of(facade.calls);
+    final queryBefore = search.state.searchQuery;
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.4);
@@ -272,6 +318,21 @@ void main() {
       '晴天',
     );
     expect(find.text(l10n.searchIdleHint), findsOneWidget);
+    expect(find.text('晴天结果'), findsOneWidget, reason: '原结果层在预览期间保留');
+
+    // 预览期间点击结果 / 编辑搜索框都不产生播放或查询副作用。
+    await tester.tap(find.text('晴天结果'), warnIfMissed: false);
+    await tester.pump();
+    await tester.tap(find.byType(EditableText), warnIfMissed: false);
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), '改了');
+    await tester.pump();
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+      '晴天',
+    );
+    expect(search.state.searchQuery, queryBefore);
+    expect(facade.calls, callsBefore, reason: '预览期间不点播');
 
     await _gestureCancel(tester);
     await tester.pumpAndSettle();
@@ -281,6 +342,7 @@ void main() {
       '晴天',
     );
     expect(find.text(l10n.searchIdleHint), findsNothing);
+    expect(find.text('晴天结果'), findsOneWidget);
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.7);
@@ -512,6 +574,92 @@ void main() {
     expect(find.text('第一层'), findsNothing);
   });
 
+  testWidgets('直接 showAppSheet 根弹层：顶栏关闭 / 系统返回 / 预测提交各只关当前层', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(BackClaims.reset);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    late BuildContext pageContext;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: M3EThemeData.fromMaterial(ThemeData.light()),
+        theme: ThemeData.light(),
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: const [Locale('zh')],
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => M3EButton.filled(
+              key: const Key('pushBasePage'),
+              onPressed: () {
+                Navigator.of(context).push(
+                  PageRouteBuilder<void>(
+                    pageBuilder: (_, _, _) => Scaffold(
+                      body: Builder(
+                        builder: (page) {
+                          pageContext = page;
+                          return const Center(child: Text('底层页面'));
+                        },
+                      ),
+                    ),
+                  ),
+                );
+              },
+              child: const Text('进入底层页'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('pushBasePage')));
+    await tester.pumpAndSettle();
+    expect(find.text('底层页面'), findsOneWidget);
+
+    Future<void> openRootSheet() async {
+      unawaited(
+        showAppSheet<void>(
+          pageContext,
+          title: '根弹层',
+          child: const Center(child: Text('根弹层正文')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('根弹层正文'), findsOneWidget);
+      expect(find.byKey(const Key('appSheetCloseButton')), findsOneWidget);
+    }
+
+    // 1. 顶栏关闭。
+    await openRootSheet();
+    await tester.tap(find.byKey(const Key('appSheetCloseButton')));
+    await tester.pumpAndSettle();
+    expect(find.text('根弹层正文'), findsNothing);
+    expect(find.text('底层页面'), findsOneWidget);
+
+    // 2. 系统返回。
+    await openRootSheet();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('根弹层正文'), findsNothing);
+    expect(find.text('底层页面'), findsOneWidget);
+
+    // 3. 预测返回提交。
+    await openRootSheet();
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.5);
+    expect(find.text('根弹层正文'), findsOneWidget);
+    expect(find.text('底层页面'), findsOneWidget);
+    await _gestureCommit(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('根弹层正文'), findsNothing);
+    expect(find.text('底层页面'), findsOneWidget);
+  });
+
   testWidgets('设置弹层：固定首屏顶栏、子页返回、嵌套弹层只关最上层', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -687,7 +835,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     addTearDown(BackClaims.reset);
-    await pumpPerfApp(
+    final backend = await pumpPerfApp(
       tester,
       desktopShell: false,
       favoritesCount: 5,
@@ -699,6 +847,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(EditableText), findsOneWidget);
     expect(find.text(l10n.favoritesSearchEmpty), findsOneWidget);
+    final callsBefore = List<String>.of(backend.calls);
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.4);
@@ -711,19 +860,39 @@ void main() {
     expect(
       find.text('Performance Track 0'),
       findsOneWidget,
-      reason: '搜索正文随进度退回未过滤列表，查询词本身未变',
+      reason: '正常列表预览层随进度淡入，查询词本身未变',
     );
-    expect(find.text(l10n.favoritesSearchEmpty), findsNothing);
+    expect(
+      find.text(l10n.favoritesSearchEmpty),
+      findsOneWidget,
+      reason: '旧搜索结果层仍保留在预览层下面',
+    );
+
+    // 预览期间点预览行 / 点搜索框 / 编辑都不改查询也不点播。
+    await tester.tap(find.text('Performance Track 0'), warnIfMissed: false);
+    await tester.pump();
+    await tester.tap(find.byType(EditableText), warnIfMissed: false);
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), '改词');
+    await tester.pump();
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+      '不存在的歌',
+    );
+    expect(find.text('Performance Track 0'), findsOneWidget);
+    expect(backend.calls, callsBefore, reason: '预览期间不点播');
 
     await _gestureCancel(tester);
     await tester.pumpAndSettle();
     expect(find.byType(EditableText), findsOneWidget);
     expect(find.byKey(const Key('favoritesTitleSwitcher')), findsNothing);
     expect(find.text(l10n.favoritesSearchEmpty), findsOneWidget);
+    expect(find.text('Performance Track 0'), findsNothing);
     expect(
       tester.widget<EditableText>(find.byType(EditableText)).controller.text,
       '不存在的歌',
     );
+    expect(backend.calls, callsBefore);
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.7);
@@ -732,6 +901,125 @@ void main() {
     expect(find.byType(EditableText), findsNothing);
     expect(find.byKey(const Key('favoritesTitleSwitcher')), findsOneWidget);
     expect(find.text('Performance Track 0'), findsOneWidget);
+  });
+
+  testWidgets('收藏搜索预览：旧结果与未过滤列表双层交叉淡化，取消完整恢复', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(BackClaims.reset);
+    final backend = await pumpPerfApp(
+      tester,
+      desktopShell: false,
+      favoritesCount: 5,
+      size: const Size(500, 900),
+    );
+    await tester.tap(find.byKey(const Key('favoritesSearchButton')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'Track 1');
+    await tester.pumpAndSettle();
+    expect(find.text('Performance Track 1'), findsOneWidget);
+    expect(find.text('Performance Track 0'), findsNothing);
+    final callsBefore = List<String>.of(backend.calls);
+
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.4);
+    expect(find.text('Performance Track 0'), findsOneWidget, reason: '预览层正常列表');
+    expect(
+      find.text('Performance Track 1'),
+      findsNWidgets(2),
+      reason: '旧搜索结果层保留，与未过滤预览层同时存在',
+    );
+    final opacities = tester
+        .widgetList<Opacity>(
+          find.ancestor(
+            of: find.text('Performance Track 0'),
+            matching: find.byType(Opacity),
+          ),
+        )
+        .map((widget) => widget.opacity);
+    expect(
+      opacities.any((opacity) => (opacity - 0.4).abs() < 0.01),
+      isTrue,
+      reason: '预览层按进度淡入而不是从 0 透明瞬间替换',
+    );
+    expect(tester.takeException(), isNull, reason: '两层不共用同一 ScrollController');
+
+    await tester.tap(find.text('Performance Track 0'), warnIfMissed: false);
+    await tester.pump();
+    await tester.tap(
+      find.text('Performance Track 1').first,
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    expect(backend.calls, callsBefore, reason: '预览期间点击不点播');
+
+    await _gestureCancel(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Performance Track 0'), findsNothing);
+    expect(find.text('Performance Track 1'), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+      'Track 1',
+    );
+    expect(backend.calls, callsBefore);
+  });
+
+  testWidgets('收藏多选与搜索并存：预览只退多选，不切未过滤搜索列表', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(BackClaims.reset);
+    final backend = await pumpPerfApp(
+      tester,
+      desktopShell: false,
+      favoritesCount: 5,
+      size: const Size(500, 900),
+    );
+    await tester.tap(find.byKey(const Key('favoritesSearchButton')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'Track 1');
+    await tester.pumpAndSettle();
+    expect(find.text('Performance Track 1'), findsOneWidget);
+    expect(find.text('Performance Track 0'), findsNothing);
+
+    await tester.longPress(find.text('Performance Track 1'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
+    expect(find.text(l10n.selectionCountSelected(1)), findsOneWidget);
+    final callsBefore = List<String>.of(backend.calls);
+
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.4);
+    expect(
+      find.text('Performance Track 0'),
+      findsNothing,
+      reason: '多选优先于搜索，不显示未过滤搜索列表',
+    );
+    expect(find.text('Performance Track 1'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const Key('collectionSelectionClose')),
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    expect(find.text(l10n.selectionCountSelected(1)), findsOneWidget);
+    expect(backend.calls, callsBefore);
+
+    await _gestureCancel(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
+    expect(find.text(l10n.selectionCountSelected(1)), findsOneWidget);
+
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.6);
+    await _gestureCommit(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('favoritesSelectionBar')), findsNothing);
+    expect(find.byType(EditableText), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+      'Track 1',
+    );
+    expect(find.text('Performance Track 0'), findsNothing);
+    expect(find.text('Performance Track 1'), findsOneWidget);
   });
 
   testWidgets('确认对话框预测返回：跟手预览、取消保留、提交只关一次', (tester) async {
@@ -1049,7 +1337,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     addTearDown(BackClaims.reset);
-    await pumpPerfApp(
+    final backend = await pumpPerfApp(
       tester,
       desktopShell: false,
       favoritesCount: 3,
@@ -1101,6 +1389,7 @@ void main() {
           .first,
     );
     expect(dragHandleFade().opacity, 1);
+    final callsBefore = List<String>.of(backend.calls);
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.5);
@@ -1111,11 +1400,20 @@ void main() {
     );
     expect(find.text(l10n.playlistReorderHint), findsOneWidget);
 
+    // 预览期间点「完成」/ 点行都不退出排序也不点播。
+    await tester.tap(find.byIcon(Icons.done_rounded), warnIfMissed: false);
+    await tester.pump();
+    await tester.tap(find.text('Sort Track 0'), warnIfMissed: false);
+    await tester.pump();
+    expect(find.text(l10n.playlistReorderHint), findsOneWidget);
+    expect(backend.calls, callsBefore);
+
     await _gestureCancel(tester);
     await tester.pumpAndSettle();
     expect(find.text(l10n.playlistReorderHint), findsOneWidget);
     expect(find.byIcon(Icons.done_rounded), findsOneWidget);
     expect(dragHandleFade().opacity, 1, reason: '取消后排序态完整恢复');
+    expect(backend.calls, callsBefore);
 
     await _gestureStart(tester);
     await _gestureUpdate(tester, 0.6);

@@ -41,6 +41,7 @@ import '../../widgets/shell_reselect.dart';
 import '../../widgets/track_row.dart';
 import 'favorites_actions.dart';
 import 'favorites_body.dart';
+import 'favorites_collection_tab.dart';
 import 'favorites_escape.dart';
 import 'favorites_import.dart';
 import 'favorites_local_actions.dart';

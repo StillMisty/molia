@@ -196,6 +196,7 @@ Widget buildFavoritesSearchHeader(
       controller: data.searchController,
       focusNode: data.searchFocus,
       hintText: data.l10n.favoritesSearchHint,
+      readOnly: data.previewing,
       showChannelChip: false,
       leading: M3EIconButton(
         variant: M3EIconButtonVariant.standard,
@@ -544,40 +545,47 @@ class _FavoritesHeaderCrossFadeState extends State<FavoritesHeaderCrossFade>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _progress,
-      builder: (context, _) {
-        final double raw = _progress.value;
-        final double t = widget.selecting && widget.previewRetreat > 0
-            ? (1 - widget.previewRetreat.clamp(0.0, 1.0))
-            : raw;
-        // 落定后只保留当前态：隐藏层不再构建（finder / 键盘焦点 / 语义都
-        // 不会命中已经离开的页头）。
-        if (t <= 0) {
-          return IgnorePointer(ignoring: widget.selecting, child: widget.idle);
-        }
-        final selection = widget.selection ?? _lastSelection;
-        if (t >= 1) {
-          return IgnorePointer(
-            ignoring: !widget.selecting,
-            child: selection ?? widget.idle,
-          );
-        }
-        return Stack(
-          alignment: Alignment.topCenter,
-          children: [
-            IgnorePointer(
-              ignoring: widget.selecting,
-              child: Opacity(opacity: 1 - t, child: widget.idle),
-            ),
-            if (selection != null)
+    final double retreat = widget.previewRetreat.clamp(0.0, 1.0);
+    return IgnorePointer(
+      ignoring: retreat > 0,
+      child: AnimatedBuilder(
+        animation: _progress,
+        builder: (context, _) {
+          final double raw = _progress.value;
+          final double t = widget.selecting && retreat > 0
+              ? (1 - retreat)
+              : raw;
+          // 落定后只保留当前态：隐藏层不再构建（finder / 键盘焦点 / 语义都
+          // 不会命中已经离开的页头）。
+          if (t <= 0) {
+            return IgnorePointer(
+              ignoring: widget.selecting || retreat > 0,
+              child: widget.idle,
+            );
+          }
+          final selection = widget.selection ?? _lastSelection;
+          if (t >= 1) {
+            return IgnorePointer(
+              ignoring: !widget.selecting || retreat > 0,
+              child: selection ?? widget.idle,
+            );
+          }
+          return Stack(
+            alignment: Alignment.topCenter,
+            children: [
               IgnorePointer(
-                ignoring: !widget.selecting,
-                child: Opacity(opacity: t, child: selection),
+                ignoring: widget.selecting || retreat > 0,
+                child: Opacity(opacity: 1 - t, child: widget.idle),
               ),
-          ],
-        );
-      },
+              if (selection != null)
+                IgnorePointer(
+                  ignoring: !widget.selecting || retreat > 0,
+                  child: Opacity(opacity: t, child: selection),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

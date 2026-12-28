@@ -35,6 +35,7 @@ class AppSearchBar extends StatefulWidget {
     this.leading,
     this.autofocus = false,
     this.enabled = true,
+    this.readOnly = false,
     this.margin = 0,
     this.focusedMargin,
     this.expandOnFocus = false,
@@ -76,6 +77,9 @@ class AppSearchBar extends StatefulWidget {
   final bool autofocus;
 
   final bool enabled;
+
+  /// 只读输入：预测返回预览期间阻止键盘编辑但仍保留文本样式与焦点外观。
+  final bool readOnly;
 
   /// 空闲时的横向边距；配合 [expandOnFocus] 可在聚焦时收缩到 [focusedMargin]。
   final double margin;
@@ -142,6 +146,7 @@ class _AppSearchBarState extends State<AppSearchBar> {
       showClearButton: false,
       autoFocus: widget.autofocus,
       enabled: widget.enabled,
+      readOnly: widget.readOnly,
       margin: widget.margin,
       focusedMargin: widget.focusedMargin,
       expandOnFocus: widget.expandOnFocus,

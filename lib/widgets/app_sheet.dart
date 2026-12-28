@@ -1,9 +1,10 @@
 /// 共享弹层：统一固定顶栏、宿主包装、焦点恢复、安全区 / 键盘处理。
 ///
 /// 所有共享弹层（`showAppSheet` / `showSimpleModal` / `showPageModal`）与弹层内
-/// 页面（设置、AI 推歌及其子页、统计日明细）都复用 [AppSheetHeader]：固定
-/// 64dp 高度、`titleLarge` 单行省略、底部 `M3EDivider`、不透明表面；顶栏位于
-/// 滚动区域之外（顶栏 + `Expanded` 正文），不叠加页面级状态栏 inset。
+/// 页面（设置、AI 推歌及其子页）都复用 [AppSheetHeader]：固定 64dp 高度、
+/// `titleLarge` 单行省略、底部 `M3EDivider`、不透明表面；顶栏位于滚动区域
+/// 之外（顶栏 + `Expanded` 正文），不叠加页面级状态栏 inset。统计日明细走
+/// `showAppSheet` + [AppSheetHeader]（[AppSheet] 正文），不使用 [AppSheetPage]。
 ///
 /// 左侧按钮由当前弹层层级自动决定：弹层首屏关闭（X），弹层内子页与从已有
 /// 弹层打开的弹层返回（箭头）。按钮与系统返回 / 预测返回共用
@@ -201,9 +202,9 @@ class AppSheetHeader extends StatelessWidget {
 
 /// 页面型弹层的共享页面骨架：固定顶栏 + `Expanded` 可滚动正文。
 ///
-/// 设置、AI 推歌及其子页、统计日明细等弹层内页面使用它，顶栏与正文各自
-/// 独立：正文不会从标题下透出，也不会与整页 `Scaffold + M3EAppBar.top`
-/// 叠出双层顶栏。
+/// 设置、AI 推歌及其子页等弹层内页面使用它，顶栏与正文各自独立：正文不会从
+/// 标题下透出，也不会与整页 `Scaffold + M3EAppBar.top` 叠出双层顶栏。
+/// 统计日明细不是页面型弹层，走 `showAppSheet`（[AppSheetHeader] + 正文）。
 class AppSheetPage extends StatelessWidget {
   const AppSheetPage({
     super.key,
