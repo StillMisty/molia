@@ -81,7 +81,7 @@ fi
 
 # native assets hooks 缓存：只复制 shared（sqlite3 等下载的预编译产物），
 # 不复制整个 .dart_tool（体积大且含本 worktree 专属状态）。注意 hook 的
-# input.json 带绝对路径，跨 worktree 仍会重编（cnativeapi 3 个 ABI 约 2 分钟），
+# input.json 带绝对路径，跨 worktree 的 host/桌面 cnativeapi 仍会重编；
 # 这里只保证受限网络下不重新下载。
 if [[ -d "$source_dir/.dart_tool/hooks_runner/shared" &&
       ! -d "$target/.dart_tool/hooks_runner/shared" ]]; then

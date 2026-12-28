@@ -71,9 +71,10 @@ android {
             // nativeapi 的 C++ 核（cnativeapi）只被桌面 IO 实现使用：
             // lib/services/window/*_io.dart 与 lib/services/global_hotkeys_io.dart，
             // Android 侧所有入口都有 Platform.isLinux/Windows/macOS 守卫，运行期
-            // 不会 dlopen 它。但 Dart hooks 仍会为 Android 编译并打包 native
-            // asset（Dart tree-shaking 管不到 native asset），故在此显式剔除。
-            // 将来 Android 真要调 nativeapi 时必须删掉这条排除并补测试；
+            // 不会 dlopen 它。pubspec.yaml 的 hooks.user_defines 已让构建 hook
+            // 跳过 android / ios 编译与打包；这里保留 excludes 作为回归防线
+            // （Dart tree-shaking 管不到 native asset）。
+            // 将来 Android 真要调 nativeapi 时必须删掉两处排除并补测试；
             // 切勿顺手剔除 libsqlite3.so（docs/pitfalls.md #28）、quickjs、
             // dartjni 等运行期真正需要的库。
             excludes += ['**/libcnativeapi.so']

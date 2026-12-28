@@ -36,10 +36,10 @@
    `currentScriptInfo` 必须原样透传（部分脚本有防篡改校验，校验失败会死循环）。
 9. **ELECTRON 脚本兼容性**：脚本可能使用 `atob/btoa/TextEncoder/setTimeout/window/navigator`
    等 shim；扩展能力请加在 `lx_prelude.js` 而不是假设宿主提供。
-10. **插件 JVM target 校验**：app 的 Java/Kotlin target 是 26，而部分插件仍是 17/11；
+10. **插件 JVM target 校验**：app 的 Java/Kotlin target 是 27，而部分插件仍是 17/11；
     AGP 9 默认按错误处理，故在 `android/gradle.properties` 保留
     `kotlin.jvm.target.validation.mode=warning`。这是「最新优先」策略下的登记例外，
-    不是普通临时补丁：只有在常用插件都跟上 26，或本仓决定把 target 降到 17 时才删除；
+    不是普通临时补丁：只有在常用插件都跟上 27，或本仓决定把 target 降到 17 时才删除；
     删除前先跑 `flutter build apk --release` 验证。
 11. **集成测试挂起保护（仅桌面）**：桌面端 LX 引擎 isolate / 原生平台通道未完全回收时，
     Flutter 测试进程会拒绝退出；`integration_test/lx_engine_integration_test.dart` 的
@@ -1318,11 +1318,12 @@
      重新画回来。重复文本的副歌还要带 `trackId + lineIndex` 行身份，否则
      「结构相同」快路径会吞掉换行与高亮重置。
 
-122. **`flutter clean` 会删掉 native assets 预编译缓存，构建时间差一个数量级**：
-     `.dart_tool/hooks_runner/` 是 cnativeapi / quickjs / sqlite3 的 build hook
-     产物，`flutter clean` 连 `.dart_tool/` 一起删。删掉后 Android 首次构建要为
-     3 个 ABI 重新编译 cnativeapi（单个约 42s），实测 `flutter build apk --debug`
-     从 2m37s 起步；只删 `build/` 时同样能拿到干净打包产物，但约 10–15s。日常清理用
+122. **`flutter clean` 会删掉 native assets 预编译缓存**：
+     `.dart_tool/hooks_runner/` 是 native assets 的 build hook 产物，`flutter clean`
+     连 `.dart_tool/` 一起删。Android / iOS 已在 `pubspec.yaml` 配置
+     `hooks.user_defines.cnativeapi.skip_platforms: [android, ios]`，不再为移动端
+     编译 cnativeapi；但 host 侧 `flutter test` / 桌面构建仍会重编 cnativeapi，
+     受限网络下 sqlite3 预编译库也要重新下载。日常清理用
      `dart run tool/agent/cli.dart clean`（`--deep` / `--full` 逐级加严），不要
      直接 `flutter clean`。附带坑：`--no-pub` 会跳过插件注入，debug/test 之后
      留下的 `GeneratedPluginRegistrant.java` 带 dev-only 的 `integration_test`，

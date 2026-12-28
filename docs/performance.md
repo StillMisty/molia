@@ -441,8 +441,8 @@ bundle-only tar.gz。下表同机实测（Linux x64 / Flutter 3.47.9）；MB 为
   这段修复的是本地 `perf.sh size` / `startup.sh` 的体积与启动口径。同理，
   `--analyze-size` 会把非 release 引擎留在 `linux/flutter/ephemeral`（本地
   残留实测 43,377,848 B ≈ 41MB，正常 release 17,256,536 B），之后的 release
-  构建可能继续沿用；`perf.sh size` 无条件重建 ephemeral，`startup.sh` 在检测
-  到 >20MB 时删除并在日志里说明。
+  构建可能继续沿用；`perf.sh size` / `startup.sh` 都在检测到 >20MB 时删除
+  并在日志里说明，正常 release 引擎保留给增量构建（不再每次重编插件）。
 - **对 CI 产物的净效果**：以干净未 split 的 tar.gz 17.61MB 为参照，split +
   strip 后 15.93MB（约 −1.68MB / −9.5%）；bundle 44.28MB → 40.04MB（约
   −4.24MB）。symbols zip 不计入 tar.gz 体积（它是单独的调试资产）。
@@ -463,7 +463,10 @@ bundle-only tar.gz。下表同机实测（Linux x64 / Flutter 3.47.9）；MB 为
 
 `jni` / `jni_flutter` 只为 Android 的 JNIgen 试点（ADR-0038 阶段 2）服务，
 桌面没有任何调用方；但 Flutter 构建仍会把 JNI 运行时装进桌面 bundle。阶段 5
-在发布流程里只删除这一个库，并用 `size desktop --check` 挡住回流。
+在桌面 CMake 安装规则（`linux/CMakeLists.txt` / `windows/CMakeLists.txt`）里
+直接剔除 `libdartjni.so` / `dartjni.dll`，debug / release / 本地 / CI 一致；
+`size desktop --check` 挡住回流。2026-12-28 前是 `release.yml` 构建后手删，
+下面保留当时的历史 A/B。
 
 同机实测（Linux x64，`flutter build linux --release --no-pub`，
 未加 `--split-debug-info`，因此绝对值高于 §10 的 CI 参数产物；这里只看差值）：
@@ -476,25 +479,24 @@ bundle-only tar.gz。下表同机实测（Linux x64 / Flutter 3.47.9）；MB 为
 | bundle（strip 后） | 44,765,547 B（44.77MB） | 再 −856,952 B（7 个第三方库） |
 | 净变化 | −1,014,240 B（−2.22%） | 删除 + strip |
 
-- **顺序**：`flutter build linux --release` → 删除
-  `bundle/lib/libdartjni.so`（复查不存在）→ `tool/agent/check_linux_bundle.sh`
-  → `tool/strip_linux_bundle.sh` → `size desktop --check <bundle>`。
-  strip 白名单仍保留 `libdartjni.so`，只为本地未删除它的 perf 构建还能剥符号；
-  发布包在 strip 前已删除，白名单条目是空操作。
+- **当前顺序**：`flutter build linux --release`（CMake install 已不含
+  `libdartjni.so`）→ `tool/agent/check_linux_bundle.sh` →
+  `tool/strip_linux_bundle.sh` → `size desktop --check <bundle>`。
+  strip 白名单已移除 `libdartjni.so`；本地 debug / release / smoke 也不再有该库。
 - **运行时验证**：删除后直接运行 release 二进制（Xvfb + 软件 GL）首帧
-  167ms，`molia.startup` 后续子项正常；没有 JNI 相关加载失败。普通
-  `smoke linux` 走的是 debug 构建（`build/linux/x64/debug/bundle` 仍含
-  `libdartjni.so`），只能证明应用整体能启动，不能证明「没有该库也行」。
-- **Windows**：同一决策在 release CI 按 `*dartjni*` glob 删除并跑同一个
-  `size desktop --check`；本机无 Windows 环境，数字待 CI 记录。
+  167ms，`molia.startup` 后续子项正常；没有 JNI 相关加载失败。当时 `smoke linux`
+  走的 debug 构建仍含 `libdartjni.so`；现在两者一致剔除。
+- **Windows**：同一剔除由 `windows/CMakeLists.txt` 的安装规则完成，仍跑
+  `size desktop --check` 挡住回流；本机无 Windows 环境，数字待 CI 记录。
 
 ## 11. Android 打包体积（2026-11）
 
 `libcnativeapi.so` 是 nativeapi 的桌面 C++ 核，Android 侧所有入口都有
-`Platform.isLinux/Windows/macOS` 守卫，运行期不会 `dlopen`；Dart hooks 仍会
-为 Android 构建 native asset，因此在 `android/app/build.gradle` 的
-`packaging.jniLibs.excludes` 显式剔除（`libsqlite3.so` / quickjs / dartjni
-必须保留，见 `docs/pitfalls.md` #28）。
+`Platform.isLinux/Windows/macOS` 守卫，运行期不会 `dlopen`。`pubspec.yaml`
+的 `hooks.user_defines.cnativeapi.skip_platforms: [android, ios]` 让构建 hook
+直接跳过移动端编译与打包（省掉 Android 冷构建的 3 个 ABI 编译）；`android/app/build.gradle`
+的 `packaging.jniLibs.excludes` 仍显式剔除作为回归防线（`libsqlite3.so` /
+quickjs / dartjni 必须保留，见 `docs/pitfalls.md` #28）。
 
 同命令 A/B（`flutter build apk --release --split-per-abi`，未加
 `--obfuscate` / split-debug-info，差值可比）：

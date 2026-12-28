@@ -2,6 +2,10 @@
 
 - 状态：草案（阶段 0–2、4 非 Apple 域、5 已落地；阶段 3 Apple / #76 待 macOS
   设备执行。阶段 4 见 §10–§12，widget 试点见 §9，runner 通道保留见 §13）
+  - 2026-11-22 注：CI 的 `native-changes` / `generated-drift` / Windows / macOS
+    debug 任务已移除；生成物改本地重跑提交，跨平台验证走 release dry-run。
+  - 2026-12-28 注：桌面 JNI 运行时剔除已下沉到 `linux/`、`windows/` 的 CMake
+    安装规则，debug / release 一致，`release.yml` 不再构建后手删。
 - 日期：2026-11-19
 - 相关：issue #65、issue #66、issue #71、`lib/platform/`、`tool/jnigen.dart`、
   `tool/ffigen_system.dart`、`tool/pigeon/`、`test/architecture/native_interop_test.dart`、

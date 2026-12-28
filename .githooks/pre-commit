@@ -37,8 +37,16 @@ if ! command -v "$dart_bin" >/dev/null 2>&1; then
 fi
 
 if ((docs_relevant)) && [[ "${SKIP_DOCS_CHECK:-0}" != "1" ]]; then
+  # cli.dart 只 import dart:*：用空 package_config 直接跑 dart，跳过 native assets
+  # build hooks（docs-only 提交不必先编译 cnativeapi / 安装 GTK）。
+  docs_config="$(mktemp "${TMPDIR:-/tmp}/molia-docs-config-XXXXXX.json")"
+  printf '{"configVersion":2,"packages":[]}\n' > "$docs_config"
+  docs_status=0
   # 成功静默，失败时 ERROR 行仍在 stderr（docs check 自己输出）。
-  if ! "$dart_bin" run tool/agent/cli.dart docs check >/dev/null; then
+  "$dart_bin" --packages="$docs_config" tool/agent/cli.dart docs check >/dev/null ||
+    docs_status=$?
+  rm -f "$docs_config"
+  if ((docs_status)); then
     printf 'pre-commit: 文档 / 工具链检查失败，修正后重试（SKIP_DOCS_CHECK=1 可跳过）\n' >&2
     exit 1
   fi

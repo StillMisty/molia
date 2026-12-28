@@ -16,6 +16,23 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// 第三方插件的 NDK 版本（例如 jni 用 flutter.ndkVersion，Flutter 3.50 默认
+// 28.2）会逼出第二份 NDK 下载；统一跟随 app 的 ndkVersion，只装 / 用一份。
+// 放在 projectsEvaluated：`evaluationDependsOn(":app")` 已让 :app 提前求值，
+// 此时再改其它模块的 Android DSL 尚未 finalizeDsl。
+gradle.projectsEvaluated {
+    def appAndroid = rootProject.findProject(":app")?.extensions?.findByName("android")
+    if (appAndroid?.ndkVersion == null) return
+    rootProject.subprojects.each { subproject ->
+        if (subproject.path != ":app") {
+            def subAndroid = subproject.extensions.findByName("android")
+            if (subAndroid != null) {
+                subAndroid.ndkVersion = appAndroid.ndkVersion
+            }
+        }
+    }
+}
+
 tasks.register("clean", Delete) {
     delete rootProject.layout.buildDirectory
 }

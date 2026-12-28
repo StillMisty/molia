@@ -88,14 +88,15 @@ tool/agent/app.sh run -d linux --headless  # 无图形显示：显式 Xvfb
 ### 3.4 清理构建产物
 
 **不要用 `flutter clean` 做日常清理**：它会连 `.dart_tool/` 一起删掉，其中
-`.dart_tool/hooks_runner/` 是 native assets（cnativeapi / quickjs / sqlite3）的
-预编译产物。删掉后 Android 首次构建要为 3 个 ABI 重新编译（实测冷构建 2m37s），
-而只删 `build/` 的增量构建约 10–15s。按需要选档：
+`.dart_tool/hooks_runner/` 是 native assets（host/桌面 cnativeapi、sqlite3 下载缓存等）
+的预编译产物。Android / iOS 虽然已通过 `pubspec.yaml` 的
+`hooks.user_defines.cnativeapi.skip_platforms` 跳过 cnativeapi 编译，但删掉后 host 侧
+`flutter test` / 桌面构建仍要重编，受限网络下 sqlite3 还要重下。按需要选档：
 
 ```bash
-dart run tool/agent/cli.dart clean            # 删 build/；保留 hooks 与 Dart 增量缓存（下次 ~10–15s）
-dart run tool/agent/cli.dart clean --deep     # 再删 .dart_tool/flutter_build 与平台 ephemeral（~25s）
-dart run tool/agent/cli.dart clean --full     # 官方 flutter clean + pub get（~2m30s，换工具链/依赖后用）
+dart run tool/agent/cli.dart clean            # 删 build/；保留 hooks 与 Dart 增量缓存
+dart run tool/agent/cli.dart clean --deep     # 再删 .dart_tool/flutter_build 与平台 ephemeral
+dart run tool/agent/cli.dart clean --full     # 官方 flutter clean + pub get（换工具链/依赖后用）
 dart run tool/agent/cli.dart clean --dry-run  # 只打印路径，不删
 ```
 
@@ -135,8 +136,8 @@ dart run tool/agent/cli.dart docs check  # 改文档 / 版本 / workflow 时
 - `--no-pub` 是显式声明「依赖已就绪」；首次检出或改过 `pubspec.yaml` 后不要加。
 - 测试按模块聚合：小用例并进同模块 `*_test.dart`；`*_cases.dart` 只是聚合套件的
   用例库，`flutter test` 不会单独发现它。每个测试文件都有独立的 engine/kernel 装载
-  开销（约 1s，与文件大小无关），拆得越碎全量越慢。当前默认集是 45 个模块套件，
-  本机全量约 26s。
+  开销（约 1s，与文件大小无关），拆得越碎全量越慢。当前默认集是 51 个模块套件，
+  本机全量约 30s。
 - 聚合有两条硬边界，违反会互相污染（表现为 HTTP 一律 400、prefs 读到别的用例的
   值）：
   1. **真实 HTTP / 端口**用例单独成文件：同进程里只要有
@@ -170,12 +171,12 @@ dart run tool/agent/cli.dart smoke linux             # 真实 main() + provider 
 
 ### 5.3 CI
 
-`.github/workflows/ci.yml` 是本地门禁的压缩版：`cli.dart docs check` →
-系统依赖（native assets 的 GTK / X11）→ `flutter pub get --enforce-lockfile` →
-`flutter analyze --no-pub` → `flutter test --no-pub`。碰到 `lib/platform/**`、
-生成器、依赖或平台工程时，还会按路径触发 `generated-drift`（drift + 桌面 FFI +
-Pigeon channel）与 Windows / macOS debug 构建；当前纳入范围见 ADR-0038 §5，
-不在本文件复列。
+`.github/workflows/ci.yml` 是本地门禁的压缩版：系统依赖（native assets 的 GTK /
+X11）→ Flutter 安装与 `flutter pub get --enforce-lockfile` → `cli.dart docs check`
+→ `flutter analyze --no-pub` → `flutter test --no-pub` → 工具 CLI 冒烟。
+生成物 drift 与 Windows / macOS 编译**不在 CI**：改生成器 / 契约 / 平台工程后在
+本地按 `AGENTS.md`「生成物」重跑并提交；跨平台构建由 `release.yml` 的手动 dry-run
+覆盖（见 §6.4）。
 
 CI 红了的处理顺序：先本地复现同一条命令，不要先改 CI；本地绿而 CI 红，再查环境
 差异（系统包、SDK 版本、未提交的生成物）。
@@ -264,7 +265,7 @@ git tag -s v<version> -m "Molia <version>" && git push origin v<version>
 | --- | --- | --- | --- |
 | `tool/agent/app.sh` | 后台跑 `flutter run` + pid-file 信号 | 无 TTY 的 agent / 子代理会话里也要热重载；`--pid-file` 与 `SIGUSR1` / `SIGUSR2` 是 Flutter 官方通道 | 会话始终有 TTY，或官方提供等价的非交互控制接口 |
 | `dart run tool/agent/cli.dart test`、`dart run tool/agent/cli.dart smoke` | Xvfb + `GDK_BACKEND=x11`，并去掉 `WAYLAND_DISPLAY` | WSL / 容器没有显示，又要把窗口应用真正跑起来；只改 `DISPLAY` 时 GTK 仍会走 Wayland | 有稳定的无头 Flutter 桌面测试方案 |
-| `tool/agent/_common.sh` | 本地 release / 体积测量前删 `build/flutter_assets` 与 `linux/flutter/ephemeral` | 上一次 debug / `--analyze-size` 的 kernel_blob 与引擎会混进 release bundle | Flutter 增量构建按模式隔离产物 |
+| `tool/agent/_common.sh` | 本地 release / 体积测量前删 `build/flutter_assets` 与 bundle；仅当 `linux/flutter/ephemeral` 引擎 >20MB（`--analyze-size` 等非 release）时才删 | kernel_blob 与旧引擎会混进 release bundle；正常 release 引擎保留给增量构建，避免每次重编插件 | Flutter 增量构建按模式隔离产物 |
 | `tool/strip_linux_bundle.sh` | 额外 strip 第三方插件 `.so` | 发布包体积；只 strip 白名单，`libapp.so` 与引擎保持原样 | 上游打包流程默认 strip |
 | `tool/agent/seed.sh` | 直接写 prefs / SQLite / 音源 JSON | 没有公开的「造固定数据」API；UI 点按造数慢且不稳 | 应用提供 debug-only 导入 / seed 入口后删除 |
 | `dart run tool/agent/cli.dart smoke` | 用日志里的 `molia.startup: 首帧` 判定启动 | `flutter test` 不执行 `main()`；这是唯一能覆盖 `runApp` 前装配的检查 | 官方提供启动烟测，或集成测试统一执行 `main()` |

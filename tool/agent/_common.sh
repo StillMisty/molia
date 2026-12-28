@@ -121,6 +121,19 @@ linux_display_prefix() {
     "${a11y_env[@]}" MOLIA_SINGLE_INSTANCE_DISABLED=1 xvfb-run -a)
 }
 
+# 跨端 CLI 只 import dart:*：用空 package_config 直接跑 dart，跳过 Dart 的
+# native assets build hooks（否则 docs check / 体积汇总都要先编译 cnativeapi，
+# 还需要 GTK / X11 开发包）。与 `dart run tool/agent/cli.dart ...` 同实现。
+run_agent_cli() {
+  local config status=0
+  config="$(mktemp "${TMPDIR:-/tmp}/molia-agent-cli-XXXXXX.json")"
+  printf '{"configVersion":2,"packages":[]}\n' > "$config"
+  "${DART_BIN:-dart}" --packages="$config" \
+    "$PROJECT_DIR/tool/agent/cli.dart" "$@" || status=$?
+  rm -f "$config"
+  return "$status"
+}
+
 # ---- Linux release 构建卫生（perf.sh / startup.sh 共用）--------------------
 # release install 会原样复制 build/flutter_assets，debug/profile 留下的
 # kernel_blob.bin 会一直带进 bundle；--analyze-size 还会把非 release 引擎
@@ -128,17 +141,10 @@ linux_display_prefix() {
 LINUX_RELEASE_BUNDLE="$PROJECT_DIR/build/linux/x64/release/bundle"
 LINUX_RELEASE_ENGINE_MAX_BYTES=$((20 * 1024 * 1024))
 
-# 体积测量 / 发布打包用：三处都可能被上一次不同模式的构建污染，全部重建。
-# 只删这三个路径，保留 build/linux/x64/release 其余内容——media_kit 的
-# mimalloc tarball 在那里，受限网络下重新下载会失败。
-linux_clean_release_inputs() {
-  rm -rf "$PROJECT_DIR/build/flutter_assets" \
-         "$PROJECT_DIR/linux/flutter/ephemeral" \
-         "$LINUX_RELEASE_BUNDLE"
-}
-
-# 启动采样用：只清 install 产物与 assets；正常引擎保留给增量构建，
-# 只有明显不是 release 的引擎（--analyze-size 等）才删 ephemeral。
+# 体积测量 / 启动采样共用：清 install 产物与 assets；正常 release 引擎保留给
+# 增量构建（删除 ephemeral 会触发插件重新编译），只有明显不是 release 的引擎
+# （--analyze-size 等）才删 ephemeral。build/linux/x64/release 其余内容不动：
+# media_kit 的 mimalloc tarball 在那里，受限网络下重新下载会失败。
 linux_clean_release_inputs_incremental() {
   rm -rf "$PROJECT_DIR/build/flutter_assets" "$LINUX_RELEASE_BUNDLE"
   local engine="$PROJECT_DIR/linux/flutter/ephemeral/libflutter_linux_gtk.so"

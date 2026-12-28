@@ -1,14 +1,15 @@
 /// `clean`：按「保留缓存」的顺序清理构建产物。
 ///
 /// 为什么不直接 `flutter clean`：它会把 `.dart_tool/` 整个删掉，其中包括
-/// `.dart_tool/hooks_runner/`（native assets 的预编译产物）。这个目录没了，
-/// Android 首次构建要为 3 个 ABI 重新编译 cnativeapi，实测冷构建 2m37s；
-/// 只删 `build/` 时同样能拿到干净的打包产物，但增量构建约 10–15s。
+/// `.dart_tool/hooks_runner/`（native assets 的预编译产物）。移动端已通过
+/// `pubspec.yaml` 跳过 cnativeapi，但 host / 桌面构建仍会重编 cnativeapi，
+/// 受限网络下还会重新下载 sqlite3 预编译库；只删 `build/` 同样能拿到干净的
+/// 打包产物，同时保留 hooks 与 Dart 增量缓存。
 ///
-/// 三档清理的代价（本机实测，Android debug）：
-/// - 默认：删 `build/`，保留 hooks 与 Dart 增量缓存 → 下次约 10–15s；
-/// - `--deep`：再删 `.dart_tool/flutter_build` 与平台 ephemeral → 约 25s；
-/// - `--full`：官方 `flutter clean` + `flutter pub get` → 约 2m30s。
+/// 三档清理的代价：
+/// - 默认：删 `build/`，保留 hooks 与 Dart 增量缓存；
+/// - `--deep`：再删 `.dart_tool/flutter_build` 与平台 ephemeral；
+/// - `--full`：官方 `flutter clean` + `flutter pub get`，hooks 缓存清空。
 library;
 
 import 'dart:io';
@@ -21,14 +22,14 @@ const String cleanUsage = '''
 清理构建产物，默认保留 native assets 预编译缓存（.dart_tool/hooks_runner）。
 
 选项:
-  --deep     同时删除 .dart_tool/flutter_build 与各平台 ephemeral（下次约 25s）
-  --full     等价 flutter clean + flutter pub get（下次 Android 构建约 2m30s）
+  --deep     同时删除 .dart_tool/flutter_build 与各平台 ephemeral
+  --full     等价 flutter clean + flutter pub get（清空 hooks 缓存）
   --dry-run  只打印将删除的路径 / 将执行的命令
   -h, --help 显示本说明
 
 为什么默认不跑 flutter clean：它会连 .dart_tool/ 一起删掉，其中 hooks_runner
-是 cnativeapi / quickjs / sqlite3 的 native assets 预编译产物。删掉后 Android
-首次构建要为 3 个 ABI 重新编译 cnativeapi（实测约 2 分钟）。
+是 native assets 的 build hook 产物。删掉后 host / 桌面构建要重编 cnativeapi，
+受限网络下 sqlite3 预编译库也要重新下载。
 ''';
 
 enum _CleanMode { normal, deep, full }
@@ -77,7 +78,7 @@ Future<void> runClean(ToolContext context, List<String> args) async {
       exitCode = pubExit;
       return;
     }
-    context.log('完整清理完成；native assets 缓存已删除，下次 Android 构建会重新编译');
+    context.log('完整清理完成；native assets 缓存已删除，下次 host / 桌面构建会重编');
     return;
   }
 

@@ -86,9 +86,9 @@ jobs:
     env:
       # Android CLI 固定到具体版本：`latest` 会让同一条 CI 随时换工具。
       # 升级时改这里 + AGENTS.md 工具链表，由 cli.dart docs check 校验。
-      ANDROID_CLI_VERSION: "1.1.17123800"
-      # 不启用 Gradle 缓存：tag 构建对 Actions cache 只读，没有 main 预热不会命中。
-      # 跨项目并行在 android/gradle.properties 的 org.gradle.parallel 统一开启。
+      ANDROID_CLI_VERSION: "1.1.17205650"
+      # 不启用 Gradle Actions cache：tag 构建对 cache 只读，没有 main 预热不会命中。
+      # 跨项目并行与本地 build cache 在 android/gradle.properties 统一开启。
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -112,22 +112,17 @@ jobs:
           compile_sdk_platform=platforms/android-37.2
           build_tools_version=37.0.0
           ndk_version=30.0.16248370
-          # path_provider_android / shared_preferences_android 经 jni 在 Gradle 里
-          # 构建 libdartjni，那个模块用 flutter.ndkVersion，即 Flutter 3.50.3 的
-          # 默认 28.2.13676358。runner 镜像不保证预装它，缺了 AGP 会在配置期临时
-          # 下载，网络抖动就直接失败（beta.37 的 Premature EOF）；显式安装，
-          # 让构建只依赖本步骤。
-          jni_ndk_version=28.2.13676358
+          # 所有模块（含 jni / quickjs 等插件）由根 build.gradle 统一到 app 的
+          # ndkVersion，只需这一份 NDK；runner 镜像不保证预装，缺了 AGP 会在
+          # 配置期临时下载，网络抖动就直接失败（beta.37 的 Premature EOF）。
           android sdk install --ignore-outdated-xmls \
             "$compile_sdk_platform" \
             "build-tools/$build_tools_version" \
-            "ndk/$ndk_version" \
-            "ndk/$jni_ndk_version"
+            "ndk/$ndk_version"
           for path in \
             "$ANDROID_HOME/platforms/android-37.2" \
             "$ANDROID_HOME/build-tools/$build_tools_version" \
-            "$ANDROID_HOME/ndk/$ndk_version" \
-            "$ANDROID_HOME/ndk/$jni_ndk_version"; do
+            "$ANDROID_HOME/ndk/$ndk_version"; do
             test -d "$path" || { echo "::error::缺少 $path"; exit 1; }
           done
           # 原生资产（hook）构建由 native_toolchain_c 解析 NDK，优先读 ANDROID_NDK /
@@ -180,17 +175,18 @@ jobs:
           )
           flutter build apk "${flags[@]}" --split-per-abi
           flutter build appbundle "${flags[@]}"
-      - name: 系统依赖（native assets host 构建的 pkg-config）
-        # 体积校验走 `dart run tool/agent/cli.dart`，它会为 host 构建 native
-        # assets；cnativeapi 的 Linux hook 需要 gtk+-3.0 / x11 / xi。
-        # Android 产物本身不需要这些库，但校验步骤在同一个 job 里。
-        uses: ./.github/actions/linux-system-deps
       - name: 校验 native 库集合（体积 / 运行期必需库）
         run: |
           set -euo pipefail
+          # cli.dart 只 import dart:*，用空 package_config 跑 dart 可跳过 host
+          # native assets hooks（否则 cnativeapi 的 Linux hook 需要 GTK / X11，
+          # 本 job 要额外装整套系统依赖）；校验实现与本地命令完全一致。
+          empty_config="$(mktemp)"
+          printf '{"configVersion":2,"packages":[]}\n' > "$empty_config"
+          trap 'rm -f "$empty_config"' EXIT
           for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
             [[ -f "$apk" ]] || continue
-            dart run tool/agent/cli.dart size apk --check "$apk"
+            dart --packages="$empty_config" tool/agent/cli.dart size apk --check "$apk"
           done
       - name: 校验 release 资源（shrinkResources 不能删掉通知图标，见已知坑 34）
         run: |
@@ -261,17 +257,8 @@ jobs:
             --dart-define=MOLIA_LASTFM_API_SECRET=$env:MOLIA_LASTFM_API_SECRET
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          # 桌面包不使用 JNI（ADR-0038 阶段 5）：jni 插件只为 Android 生成
-          # dartjni 运行时，Windows 构建仍会把它放进 Release。先按 glob 删除
-          # （防大小写 / 后缀差异），再确认没有残留。
-          $release = "build/windows/x64/runner/Release"
-          Get-ChildItem -Path $release -Recurse -File -Filter "*dartjni*" |
-            Remove-Item -Force
-          $leftover = @(Get-ChildItem -Path $release -Recurse -File -Filter "*dartjni*")
-          if ($leftover.Count -gt 0) {
-            throw "未能删除未使用的 JNI 运行时：$($leftover.FullName -join ', ')"
-          }
-
+          # 桌面 bundle 已在 windows/CMakeLists.txt 的安装规则里剔除 dartjni
+          # （ADR-0038 阶段 5）；下面的 size desktop --check 负责拦截回流。
           $stage = "dist/molia-$v-windows-x64"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item -Recurse -Force "build/windows/x64/runner/Release/*" $stage
@@ -327,16 +314,8 @@ jobs:
             --split-debug-info=build/symbols/linux \
             --dart-define=MOLIA_LASTFM_API_KEY="${MOLIA_LASTFM_API_KEY:-}" \
             --dart-define=MOLIA_LASTFM_API_SECRET="${MOLIA_LASTFM_API_SECRET:-}"
-          # 桌面包不使用 JNI：jni / jni_flutter 只为 Android 生成 libdartjni.so，
-          # Linux 构建仍会把它装进 bundle（实测 157,288 B）。发布包明确剔除，
-          # 只删这一个库；随后 `size desktop --check` 挡住回流（ADR-0038 阶段 5）。
-          jni_lib="build/linux/x64/release/bundle/lib/libdartjni.so"
-          rm -f "$jni_lib"
-          if [[ -e "$jni_lib" ]]; then
-            echo "::error::未能删除未使用的 JNI 运行时：$jni_lib"
-            exit 1
-          fi
-          # 统一守卫：kernel_blob 残留 / 非 release 引擎都直接失败。
+          # 桌面 bundle 已在 linux/CMakeLists.txt 的安装规则里剔除 libdartjni.so
+          # （ADR-0038 阶段 5）；统一守卫先挡 debug 残留 / 非 release 引擎。
           tool/agent/check_linux_bundle.sh build/linux/x64/release/bundle
           # 只 strip 第三方插件库；libapp.so / libflutter_linux_gtk.so 保持原样。
           tool/strip_linux_bundle.sh build/linux/x64/release/bundle

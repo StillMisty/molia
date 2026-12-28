@@ -1,10 +1,10 @@
 name: CI
 
-# PR / main 的快速校验：静态分析 + 单元测试。
+# PR / main 的快速校验：文档 / 工具链一致性 + 静态分析 + 单元测试 + 工具 CLI 冒烟。
 # 发布构建走 release.yml；真实引擎的集成测试不进 CI，本地用 dart run tool/agent/cli.dart test
-# 在 Linux / Android 上运行，CI 只跑 analyze + 单元测试。
-# 原生互操作 / 跨平台任务（ADR-0038）按路径过滤：生成物 drift、Windows 编译、
-# macOS / iOS 编译只在碰到平台层、生成器、依赖或平台工程时运行。
+# 在 Linux / Android 上运行。
+# 生成物 drift 与 Windows / macOS 编译不在 CI：本地按 AGENTS.md「生成物」重跑并提交，
+# 跨平台验证走 release.yml 的手动 dry-run（ADR-0038 的路径过滤任务已移除）。
 on:
   pull_request:
   push:

@@ -103,6 +103,11 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
+# 桌面不加载 JNI（ADR-0038 阶段 5）：jni / jni_flutter 只为 Android 生成运行时。
+# Flutter 生成规则仍会编译这个 ffiPlugin，但从安装列表剔除，debug / release
+# 都不再安装 libdartjni.so；size desktop --check 兜底。
+list(FILTER PLUGIN_BUNDLED_LIBRARIES EXCLUDE REGEX "TARGET_FILE:jni")
+
 foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
   install(FILES "${bundled_library}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"

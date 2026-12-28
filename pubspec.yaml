@@ -80,6 +80,13 @@ dev_dependencies:
   riverpod_generator: ^4.0.10
   riverpod: ^3.5.0
 
+# nativeapi（cnativeapi）只在桌面入口使用；Android / iOS 跳过它的 C++ 编译与
+# 打包，省掉移动端冷构建的 3 个 ABI 编译（调用点均有平台守卫）。
+hooks:
+  user_defines:
+    cnativeapi:
+      skip_platforms: [android, ios]
+
 flutter:
   generate: true
   uses-material-design: true

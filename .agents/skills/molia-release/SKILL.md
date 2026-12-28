@@ -16,12 +16,14 @@ description: 发布 Molia 版本，或改动发布产物 / 更新清单 / 平台
 
 | 工作流 | 触发 | 做什么 |
 |---|---|---|
-| `ci.yml` | PR / push main / 手动 | docs check + analyze + 单测 + 工具 CLI 冒烟 + 生成物 drift + Windows / macOS debug |
+| `ci.yml` | PR / push main / 手动 | docs check + analyze + 单测 + 工具 CLI 冒烟 |
 | `release.yml` | 推 `v*` tag | 矩阵构建 → 产物 + sha256 + `latest.json` → GitHub Release |
 | `aur.yml` | `release.yml` 成功完成后 / 手动 | 正式版更新 AUR `molia-bin`；beta 与 dry-run 跳过 |
 
 集成测试不进 CI（需要真实设备 / 显示，见 `docs/dev_workflow.md` §5.3）；本地用
-`dart run tool/agent/cli.dart test linux|android`。
+`dart run tool/agent/cli.dart test linux|android`。生成物 drift 与 Windows / macOS
+编译也不进 CI：本地按 `AGENTS.md`「生成物」重跑并提交，跨平台验证发 `Release`
+dry-run（`workflow_dispatch`）。
 
 工具链版本（Flutter / Dart / JDK / Gradle / AGP / Kotlin / SDK / NDK）只以 `AGENTS.md`
 的「工具链」一行为准，这里不复列；改版本时先改那一行，再让 `.github/workflows/` 与

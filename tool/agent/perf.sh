@@ -275,7 +275,7 @@ collect_timeline() {
   [[ -f "$FRAME_TIMELINE_DATA" ]] ||
     die "没有 timeline 产物：$FRAME_TIMELINE_DATA（看 $out_dir/drive.log 里 traceAction / VM service 的报错）"
   cp "$FRAME_TIMELINE_DATA" "$out_dir/timeline.json"
-  dart run "$PROJECT_DIR/tool/agent/cli.dart" perf timeline \
+  run_agent_cli perf timeline \
     "$out_dir/timeline.json" --out "$out_dir/summary.md"
 }
 
@@ -349,7 +349,7 @@ prepare_perf_home() {
   # （曾出现 3492×3012）时，软件光栅 / 平台线程会被无谓拉满，帧与 CPU 数据
   # 全部失真。每次 perf 前固定到 1440×900，保证跨轮可比。
   local prefs="$PERF_HOME/.local/share/$APP_ID/shared_preferences.json"
-  dart run "$PROJECT_DIR/tool/agent/cli.dart" perf home "$prefs" || true
+  run_agent_cli perf home "$prefs" || true
 }
 
 seed_mock_source() { # platform out_dir [serial]
@@ -517,7 +517,7 @@ run_data_android() { # out_dir [serial]
 
 report_data() { # 解析 molia.perf JSONL / 日志为 Markdown
   local dir="$1"
-  dart run "$PROJECT_DIR/tool/agent/cli.dart" perf data-report "$dir"
+  run_agent_cli perf data-report "$dir"
 }
 
 cpu_sample_linux() { # out_dir label pid
@@ -751,7 +751,7 @@ run_cpu_android() { # out_dir [serial]
 
 report() { # 解析 frames.jsonl / frames.log 输出 Markdown
   local dir="$1"
-  dart run "$PROJECT_DIR/tool/agent/cli.dart" perf report "$dir"
+  run_agent_cli perf report "$dir"
 }
 
 cmd="${1:-}"
@@ -915,10 +915,9 @@ case "$cmd" in
         out_dir="$(new_out_dir android-size)"
         # 清掉上一次不同参数 / fat APK，避免体积报告混入旧产物。
         rm -f build/app/outputs/flutter-apk/*release*.apk
-        log "构建 release APK（split-per-abi）"
+        log "构建 release APK（split-per-abi，参数与 release.yml 对齐）"
         flutter build apk --release --split-per-abi \
-          --split-debug-info=build/symbols --obfuscate \
-          --extra-gen-snapshot-options=--strip 2>&1 |
+          --split-debug-info=build/symbols --obfuscate 2>&1 |
           tee "$out_dir/build.log"
         {
           echo "# Android 体积"
@@ -930,7 +929,7 @@ case "$cmd" in
         # media_kit / nativeapi 的禁止库与 sqlite3 / quickjs 必需库。
         for apk in build/app/outputs/flutter-apk/*release*.apk; do
           [[ -f "$apk" ]] || continue
-          dart run "$PROJECT_DIR/tool/agent/cli.dart" size apk --check "$apk" \
+          run_agent_cli size apk --check "$apk" \
             >>"$out_dir/summary.md" 2>"$out_dir/check.log" ||
             die "APK native 库约束失败（见 $out_dir/check.log）"
         done
@@ -945,10 +944,11 @@ case "$cmd" in
         symbols="$symbols_dir/app.linux-x64.symbols"
         summary="$out_dir/summary.md"
 
-        # 体积只认干净 release：debug 的 kernel_blob / 非 release 引擎都会
-        # 被 install 原样带进 bundle，先清掉再构建。
-        log "清理 release 构建输入（flutter_assets / ephemeral / bundle；保留 mimalloc 缓存）"
-        linux_clean_release_inputs
+        # 体积只认干净 release：删旧 bundle 与 flutter_assets；正常 release 引擎
+        # 保留给增量构建，只有 --analyze-size 等留下的非 release 引擎才重建
+        # ephemeral（install 已自愈 kernel_blob，构建后仍由 check 守卫兜底）。
+        log "清理 release 构建输入（flutter_assets / bundle；非 release 引擎才删 ephemeral）"
+        linux_clean_release_inputs_incremental
 
         log "构建 release Linux bundle（--split-debug-info=build/symbols/linux）"
         ( cd "$PROJECT_DIR" && flutter build linux --release \

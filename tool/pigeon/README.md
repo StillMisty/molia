@@ -47,8 +47,8 @@ dart run pigeon --input tool/pigeon/downloads_publisher.dart \
   `lib/data/downloads/downloads_publisher_io.dart`（平台层不得 import data）。
   transport 异常 / 未注册时回退旧通道；正常返回 null / false 不重试。
 - 非 Android 保持 `NoopDownloadsPublisher` 语义。
-- CI 的 `generated-drift` job 已包含上面的生成命令（`tool/pigeon/generate.sh`
-  的 widget native interop 链不受影响，仍需 JDK 21）。
+- 生成物 drift 不在 CI：改 schema 后本地重跑上面的命令并提交生成物（widget
+  native interop 链仍走 `tool/pigeon/generate.sh`，需 JDK 21）。
 
 验证：
 
@@ -94,7 +94,7 @@ dart run pigeon --input tool/pigeon/download_notifications.dart \
   （`PigeonFirstDownloadNotifications`）。transport 异常 / 未注册时回退旧通道；
   正常完成（含原生权限降级 no-op）不重试；非 Android 保持
   `NoopDownloadNotifications`。
-- CI 的 `generated-drift` job 已包含上面的生成命令。
+- 生成物 drift 不在 CI：改 schema 后本地重跑上面的命令并提交生成物。
 
 验证：
 
@@ -147,7 +147,7 @@ dart run pigeon --input tool/pigeon/saf.dart \
   后中途失败抛 `SafBridgeException`，不从头重扫（避免重复条目）。原生业务
   错误（权限撤销 / 文件缺失）不换 transport。非 Android 走 `createSafBridge()`
   返回 null，继续 `dart:io` 文件树。
-- CI 的 `generated-drift` job 已包含上面的生成命令。
+- 生成物 drift 不在 CI：改 schema 后本地重跑上面的命令并提交生成物。
 
 验证：
 
