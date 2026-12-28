@@ -385,8 +385,10 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
       final detail = await _provider.loadDay(day);
       if (!mounted) return;
       final events = detail.events;
+      final localizations = MaterialLocalizations.of(context);
       await showAppSheet<void>(
         context,
+        title: localizations.formatFullDate(day),
         child: StatisticsDayDetailSheet(
           day: day,
           detail: detail,

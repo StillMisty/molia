@@ -20,6 +20,7 @@ import '../theme/m3e_context.dart';
 import '../widgets/ai_dj_shared.dart';
 import '../widgets/app_dialogs.dart';
 import '../widgets/app_state_view.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/card_list_surface.dart';
 import '../widgets/settings/settings_subpage.dart';
 import '../widgets/settings/settings_tiles.dart';
@@ -131,6 +132,7 @@ class _AiDjHistoryPageState extends ConsumerState<AiDjHistoryPage> {
     final gap = M3ETheme.of(context).listTheme.cardList.gap;
     return SettingsSubPage.body(
       title: l10n.aiDjHistoryTitle,
+      leading: AppSheetLeading.back,
       safeArea: true,
       actions: [
         if (entries.length > 1)

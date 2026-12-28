@@ -84,6 +84,38 @@ class FavoritesHeaderData {
   final VoidCallback onExport;
   final VoidCallback onDownloadPlaylist;
   final VoidCallback onClearHistory;
+
+  /// 预测返回预览用的正常标题行数据：只改展示态，不改真实状态。
+  FavoritesHeaderData copyWith({bool? searching, bool? reorderActive}) =>
+      FavoritesHeaderData(
+        l10n: l10n,
+        view: view,
+        currentPlaylist: currentPlaylist,
+        searching: searching ?? this.searching,
+        reorderActive: reorderActive ?? this.reorderActive,
+        sort: sort,
+        libraryIndex: libraryIndex,
+        mostPlayedByTime: mostPlayedByTime,
+        canDownloadPlaylist: canDownloadPlaylist,
+        searchController: searchController,
+        searchFocus: searchFocus,
+        onOpenPicker: onOpenPicker,
+        onPlayShuffled: onPlayShuffled,
+        onOpenSearch: onOpenSearch,
+        onExitSearch: onExitSearch,
+        onQueryChanged: onQueryChanged,
+        onExitReorder: onExitReorder,
+        onEnterReorder: onEnterReorder,
+        onSortChanged: onSortChanged,
+        onToggleMostPlayedMetric: onToggleMostPlayedMetric,
+        onImportLocal: onImportLocal,
+        onCheckLocalCache: onCheckLocalCache,
+        onEditDetails: onEditDetails,
+        onChangeCover: onChangeCover,
+        onExport: onExport,
+        onDownloadPlaylist: onDownloadPlaylist,
+        onClearHistory: onClearHistory,
+      );
 }
 
 /// 多选栏需要的值 + 回调。

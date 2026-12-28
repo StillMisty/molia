@@ -9,6 +9,7 @@ import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/discover_provider.dart';
 import '../services/back_claims.dart';
+import '../widgets/predictive_back.dart';
 import '../widgets/responsive.dart';
 import '../widgets/scroll_to_top.dart';
 import '../widgets/discover_layout.dart';
@@ -100,6 +101,12 @@ class _LibraryState extends ConsumerState<Library> {
   final ScrollController _leaderboardsController = ScrollController();
   final ScrollController _playlistsController = ScrollController();
 
+  /// 预测返回跟手退出搜索的预览进度（0 = 搜索态，1 = 完整浏览态）。
+  /// 只驱动展示，不修改搜索词 / 会话；提交才走 [_exitSearch]。
+  final ValueNotifier<double> _backPreview = ValueNotifier<double>(0);
+
+  bool _isTopRoute() => ModalRoute.of(context)?.isCurrent ?? true;
+
   /// 返回占用判定：壳层 PopScope 收到系统返回时据此让位（搜索态由本页
   /// 自己的 PopScope 处理）。
   bool _backClaim() => libraryBackClaim(
@@ -148,6 +155,7 @@ class _LibraryState extends ConsumerState<Library> {
     _leaderboardsController.dispose();
     _playlistsController.dispose();
     _searchFocusNode.dispose();
+    _backPreview.dispose();
     super.dispose();
   }
 
@@ -172,14 +180,28 @@ class _LibraryState extends ConsumerState<Library> {
       searching: searchActive,
       searchTabRendered: _searchTabRendered,
     );
-    return PopScope(
-      canPop: !claimed,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+    return PredictiveBackRegion(
+      canHandle: () =>
+          libraryBackClaim(
+            context: context,
+            searching: ref.read(searchProvider).isSearchActive,
+            searchTabRendered: _searchTabRendered,
+          ) &&
+          _isTopRoute(),
+      progress: _backPreview,
+      onCommit: () {
         if (!_backClaim()) return;
         _exitSearch();
       },
-      child: child,
+      child: PopScope(
+        canPop: !claimed,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (!_backClaim()) return;
+          _exitSearch();
+        },
+        child: child,
+      ),
     );
   }
 
@@ -515,6 +537,7 @@ class _LibraryState extends ConsumerState<Library> {
     _LibraryTab.search => LibrarySearchTab(
       controller: _searchResultsController,
       focusNode: _searchFocusNode,
+      backPreview: _backPreview,
     ),
     _LibraryTab.leaderboards => DiscoverLeaderboardsTab(
       controller: _leaderboardsController,

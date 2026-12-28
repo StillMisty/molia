@@ -543,9 +543,10 @@
   在歌名行（三柱起伏、暂停减速定格，标题用 `primary` 强调），不再往封面右上角
   叠角徽（不遮封面、不贴相邻卡、也不随槽位缩放）；卡片流
   下方信息区只显示焦点卡的推荐理由（歌名 / 歌手由卡片槽位承担，不在信息区
-  重复），理由为空 / 焦点越界不渲染（`aiDjReasonPanel`）。「查看全部」进 AI 页的弹层不带关闭 X
-  （`showCloseButton: false`：避免双层 chrome；AI 页首屏在标题栏显示自己的
-  关闭按钮，子页用返回键，关闭也可走遮罩 / Esc / 下滑 / 系统返回）。
+  重复），理由为空 / 焦点越界不渲染（`aiDjReasonPanel`）。AI 页弹层与其它共享弹层
+  统一使用固定 `AppSheetHeader`：首屏「AI 推歌」+ 关闭 / 嵌套返回 + 历史，推荐偏好与
+  历史子页为返回 + 标题（历史动作只留首屏）；弹层内页面不再自建整页 AppBar / Scaffold，
+  顶栏与正文分离、滚动后标题不动，详见 ADR-0047。
   功能未启用时整条隐藏；播放页不再有
   AI 徽标。首次开启隐私确认；定位与边界见 ADR-0002。启用后搜索 tab 的
   「输入关键词搜索歌曲」空占位让位给推荐流（关闭时保留占位）。
@@ -2180,11 +2181,12 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   正文（不带 Scaffold / AppBar），两种 chrome 由宿主提供；宽屏宽度用
   `M3ESideSheetTheme.copyWith(width/maxWidth)` 覆盖到详情页档位（平板 520 /
   桌面 720，包内默认上限只有 400），body 外包透明 `Material` 补 ink 祖先并补
-  键盘 bottom inset。**设置子页是例外**：`SettingsSubPage`
-  （`lib/widgets/settings/settings_subpage.dart`）是设置内层 Navigator 的 chrome
-  （Scaffold / AppBar / `kSettingsPadding` 滚动正文的唯一实现），因为预测返回
-  要按「子页 / 弹层首屏」分派手势归属，普通返回也要先退子页再关弹层；设置域
-  之外仍走 `showSecondaryPage`。
+  键盘 bottom inset。**弹层内页面是另一套骨架**：设置、AI 推歌及其子页使用
+  `AppSheetPage` / `SettingsSubPage`（`lib/widgets/settings/settings_subpage.dart`）
+  的固定 `AppSheetHeader` + `Expanded` 滚动正文，不再用整页 `Scaffold + M3EAppBar`；
+  左侧按钮按当前层级自动解析（首屏关闭、子页 / 嵌套弹层返回），与系统返回和预测返回
+  共用 `ModalChromeScope.popCurrentLayer`（ADR-0047）；设置域之外仍走
+  `showSecondaryPage`。
 - **二级页详情 chrome**：详细 tab 子页（评论 / 本地数据 / 换源 / 专辑 / 歌手）统一走
   `lib/widgets/detail_page/detail_page_chrome.dart`：detail 页边距 12/16/24/24、40 紧凑曲目头、
   96 hero 头、次 tab 栏、统一空/错/加载态；侧滑二级页默认 720，本地数据不再单独 520；
@@ -2203,14 +2205,18 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   按钮尾部菜单顺序固定为「随机播放全部」在前，「加入列表」仅在 `onAddToLibrary`
   非空时出现——发现详情的导入入口留在 AppBar，不做事头双入口。页面不再各自拼
   封面与菜单：漏掉解码尺寸或改错菜单顺序不可能只发生在某一个入口。
-- **页面型弹窗**：`showPageModal` —— 窄屏 `M3EBottomSheet`，宽屏 `M3EDialog.show`
-  + `PageModalCard`（`M3ECard` 取 `M3EDialogTheme` 的圆角 / elevation / scrim；
-  容器色取 `surface`，与页面自带 Scaffold 的底色一致）。简单弹层（定时关闭 /
-  来源分享）用 `showSimpleModal`：窄屏底部弹层、宽屏 `M3EDialog` 本体。底部弹层
-  header 因 `M3EBottomSheetHeader` 未公开导出，按 `fullScreenHeaderHeight`(64) /
-  `titleLarge` / `M3EDivider` 自绘。定时关闭的标题栏只有标题（不显示关闭按钮，
-  靠下滑 / 点遮罩 / 系统返回关闭）；两个勾选都在正文，因此不再需要标题右侧插槽，
-  宽屏恢复普通 `M3EDialog`。
+- **页面型弹层与简单弹层**：所有共享弹层（`showAppSheet` / `showSimpleModal` /
+  `showPageModal`）与弹层内页面共用 `lib/widgets/app_sheet.dart` 的
+  `AppSheetHeader`（`fullScreenHeaderHeight` 64dp / `titleLarge` 单行省略 /
+  `M3EDivider` / 不透明表面）与 `AppSheetPage` 骨架：固定顶栏 + `Expanded` 正文，
+  不叠加页面级状态栏 inset；左侧首屏关闭（X），弹层内子页与从弹层内再开的弹层为
+  返回箭头，点击只退当前层。`showPageModal` 窄屏 `M3EBottomSheet`、宽屏
+  `M3EDialog.show` + `PageModalCard`（`M3ECard` 取 `M3EDialogTheme` 的圆角 /
+  elevation / scrim；容器色取 `surface`）；宽屏与窄屏使用同一顶栏，不按平台分别决定
+  关闭入口。简单弹层（含定时关闭 / 来源分享）窄屏底部弹层、宽屏 `PageModalCard`，
+  同样带固定顶栏。菜单 / 选择器 / 来源分享仍走 `showSimpleModal`；统计日明细用日期
+  作为顶栏标题；弹层内页面不得再用整页 AppBar（守卫见
+  `test/architecture/sheet_back_guard_cases.dart`，ADR-0047）。
 - **排序**：三处 `ReorderableListView`（`lib/widgets/settings/settings_reorderable_rows.dart`、
   `lib/pages/favorites.dart`、`lib/widgets/collection_track_list.dart`）是长期例外——
   `material_3_expressive`（版本见 `pubspec.yaml`）未公开导出 `M3EListReorderHost` /
@@ -2279,8 +2285,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
 - 设计统一（批次收敛口径）：页面/子页边距统一走 `lib/widgets/app_page_padding.dart`
   的 `appPagePadding`；设置域首屏、子页、统计 / 年度报告 / AI 页共用
   `settingsPagePadding`（modal 响应式 12/16/20/24，顶部 16 / 底部 32）。设置首屏
-  在滚动正文顶部显示轻量 `AppSectionHeader`（桌面弹窗可 pop 时带关闭入口），
-  不改 `ModalPageNavigator` 的返回归属；设置行中性图标用低强调
+  使用固定 `AppSheetHeader`「设置」+ 关闭 / 嵌套返回，标题不再随滚动正文移动；
+  各设置子页为返回 + 标题 + 原有 actions；设置里的嵌套弹层从弹层内打开时左侧为返回，
+  点击只关该弹层。设置行中性图标用低强调
   `surfaceContainerHigh + onSurfaceVariant`，语义 tone / 危险 / 选中才用成对容器色；
   禁用透明度统一 `kSettingsDisabledOpacity`。统计页顺序为「工具区（范围 + 年度
   入口）→ 汇总指标 → 热力图 → 榜单 → 采集开关设置区」，列数按局部内容宽决定；
@@ -2303,7 +2310,8 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   （`AppFormDialog` / `showAppFormDialog`、`showAppConfirmDialog`、`AppDialogActions`：
   统一 `appDialogWidth`、root navigator 语义、提交防重入、正文下方错误位、取消 text +
   确认 filled；危险确认走 error 文本）与 `lib/widgets/app_sheet.dart`
-  （`showAppSheet` / `AppSheet` / `AppSheetHeader`：统一 64dp 标题栏、局部布局档位、
+  （`showAppSheet` / `AppSheet` / `AppSheetHeader` / `AppSheetPage` /
+  `ModalChromeScope`：统一固定顶栏、层级感知的关闭 / 返回动作、局部布局档位、
   焦点恢复、安全区去重、键盘 inset）；`showSettingsSelectDialog` / `showAppSelectDialog`
   共用列表式单选弹层；音源脚本与链接导入改为同弹层分步确认（保留输入与二次免责确认）。
   `SimpleModalBody` 标准内边距为 16/8/16/16，正文不再自行包 `SafeArea`；
@@ -2360,8 +2368,10 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   与 any-listen 页同样使用这套设置行组件与分段卡片行距。系统返回先退子页、
   再关弹层：窄屏底部弹层由 `showPageModal(onDismissRequest:)` guard 读取
   内部 Navigator 的 `canPop()`（M3E 弹层宿主会给层内所有 PopScope 回调发 didPop=false
-  并请求关闭，必须由 guard 挡下）；宽屏设置弹窗是 `M3EDialog.show` + `PageModalCard`，
-  返回仍由弹层壳自己的 `NavigatorPopHandler` 先退子页。
+  并请求关闭，必须由 guard 挡下）；宽屏页面弹窗是 `M3EDialog.show` + `PageModalCard`，
+  返回仍由弹层壳自己的 `NavigatorPopHandler` 先退子页。弹层内页面统一使用
+  `AppSheetPage`，顶栏返回按钮经 `ModalChromeScope.popCurrentLayer` 与系统返回 /
+  预测返回提交执行同一个当前层动作。
   弹层内 dialog 挂在 root navigator（`M3EDialog.show` 语义），关闭须显式
   `rootNavigator: true`。
 - 页面过渡 / 预测返回：Android 侧 `PageTransitionsTheme` 必须保留
@@ -2394,6 +2404,18 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   - 首屏手势：弹层正常收缩，提交关闭弹层。
   协议本身由 `test/collection_test.dart` 直接覆盖
   （含微任务重置时机）。
+  页面内状态与自建路由预览统一接入 `PredictiveBackArbiter`
+  （`lib/services/predictive_back_arbiter.dart`）+ `PredictiveBackRegion` /
+  `PredictiveBackRoutePreview`（`lib/widgets/predictive_back.dart`，ADR-0047）：
+  它是页面级手势的唯一共享观察者，在每次 start 时按「当前能否接管」+ 优先级 +
+  登记顺序固定唯一拥有者，只有最上层、最当前的动作接收进度；提交只执行该动作一次，
+  取消把预览进度归零并调用收尾，提交前不修改业务状态。资料库搜索、收藏多选 / 搜索 /
+  排序、播放页歌词整页、引导非首步都经 `PredictiveBackRegion` 驱动视觉进度
+  （搜索露出浏览态、收藏模式头部交叉退场、歌词整页驱动高度控制器、引导回上一步）；
+  对话框 / 宽屏页面弹窗 / 全局搜索遮罩经 `PredictiveBackRoutePreview` 缩放淡出，
+  带 `onDismissRequest` 或未保存拦截的路由不启用提前预览、提交仍走确认流程。
+  实测回归在 `test/widgets/sheet_back_test.dart`；占用手 / 弹层入口 / 弹层内
+  AppBar 与 `PopScope` 白名单由 `test/architecture/sheet_back_guard_cases.dart` 守卫。
 - 图标：统一圆角风格 `Icons.*_rounded`（不用 `Icons.adaptive.*`，不混 `_outlined`/基础实心）；
   唯一例外 `library_music_outlined` / `music_note_outlined`（资料库与音符的未选中
   半对：没有圆角空心字形）。

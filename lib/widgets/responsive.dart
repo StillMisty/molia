@@ -10,6 +10,7 @@ import 'app_sheet.dart';
 import 'focus_restore.dart';
 import 'm3e_page_route.dart';
 import 'page_modal.dart';
+import 'predictive_back.dart';
 import 'viewport_class.dart';
 
 export 'viewport_class.dart';
@@ -422,13 +423,11 @@ class ResponsiveNavigation {
 
   /// 页面型弹层：窄屏 M3E 底部弹层，宽屏 M3EDialog 路由 + [PageModalCard]。
   ///
-  /// 页面自带 Scaffold / AppBar（与 [showSecondaryPage] 的 embedded 正文
-  /// 不同），所以卡片只提供容器，不再叠标题栏；标题、返回与滚动都由页面
-  /// 自己负责。
+  /// 页面自身使用共享的固定顶栏 + 正文骨架（不再自建整页 Scaffold /
+  /// AppBar），所以卡片只提供容器；宽屏分支也用同一份 [AppSheetHeader]。
   ///
-  /// [onDismissRequest] 只在窄屏底部弹层分支生效。宽屏居中弹窗没有宿主
-  /// guard，设置页由页面自己的 `NavigatorPopHandler` 先退子页、回到首屏后
-  /// 再关闭弹层。
+  /// [onDismissRequest] 只在窄屏底部弹层分支生效。宽屏居中弹窗由弹层壳
+  /// 自己的 `NavigatorPopHandler` 先退子页、回到首屏后再关闭弹层。
   static Future<T?> showPageModal<T>({
     required BuildContext context,
     required Widget child,
@@ -438,14 +437,16 @@ class ResponsiveNavigation {
     bool showDragHandle = true,
     Future<bool> Function()? onDismissRequest,
     M3EBottomSheetTheme Function(M3EBottomSheetTheme)? sheetThemeBuilder,
+    bool Function()? canPreviewDismiss,
   }) {
+    final nested = isNestedModalContext(context);
     return withFocusRestore(() {
       final localChild = AdaptiveLayoutScope.local(child: child);
       if (!context.isLargeScreen) {
         return _showBottomSheet<T>(
           context: context,
           child: child,
-          showCloseButton: false,
+          showHeader: false,
           showDragHandle: showDragHandle,
           onDismissRequest: onDismissRequest,
           sheetThemeBuilder: sheetThemeBuilder,
@@ -460,10 +461,20 @@ class ResponsiveNavigation {
       return M3EDialog.show<T>(
         context,
         dialog: Builder(
-          builder: (context) => PageModalCard(
-            maxWidth: maxWidth,
-            heightFactor: heightFactor,
-            child: localChild,
+          builder: (routeContext) => ModalChromeScope(
+            nested: nested,
+            popCurrentLayer: () async {
+              final navigator = Navigator.maybeOf(routeContext);
+              if (navigator != null) await navigator.maybePop();
+            },
+            child: PredictiveBackRoutePreview(
+              canPreview: canPreviewDismiss,
+              child: PageModalCard(
+                maxWidth: maxWidth,
+                heightFactor: heightFactor,
+                child: localChild,
+              ),
+            ),
           ),
         ),
         barrierDismissible: barrierDismissible,
@@ -473,13 +484,10 @@ class ResponsiveNavigation {
     });
   }
 
-  /// 简单弹层（定时关闭 / 来源分享）：窄屏 M3E 底部弹层，宽屏 M3EDialog。
+  /// 简单弹层（定时关闭 / 来源分享）：窄屏 M3E 底部弹层，宽屏居中卡片。
   ///
-  /// [child] 是弹窗正文（自带内边距与滚动内容）；宽屏由 M3EDialog 负责
-  /// 标题栏与滚动、窄屏由共享 [AppSheet] 提供标题栏。
-  ///
-  /// [showCloseButton] 只影响底部弹层的标题行；定时关闭不显示关闭按钮，
-  /// 靠下滑 / 点遮罩 / 系统返回关闭。
+  /// [child] 是弹窗正文（自带内边距与滚动内容）；两档都由共享
+  /// [AppSheetHeader] 提供固定顶栏（首屏关闭 / 从弹层内打开为返回）。
   static Future<T?> showSimpleModal<T>({
     required BuildContext context,
     required String title,
@@ -487,6 +495,7 @@ class ResponsiveNavigation {
     bool showCloseButton = true,
     bool barrierDismissible = true,
   }) {
+    final nested = isNestedModalContext(context);
     return withFocusRestore(() {
       if (context.isLargeScreen) {
         final localChild = AdaptiveLayoutScope.local(child: child);
@@ -497,15 +506,36 @@ class ResponsiveNavigation {
         return M3EDialog.show<T>(
           context,
           dialog: Builder(
-            builder: (context) => M3EDialog(
-              title: title,
-              titleMaxLines: 2,
-              content: SizedBox(width: width, child: localChild),
-              // 正文自己带标准内边距，避免再叠 24。
-              contentPadding: EdgeInsets.zero,
+            builder: (routeContext) => ModalChromeScope(
+              nested: nested,
+              popCurrentLayer: () async {
+                final navigator = Navigator.maybeOf(routeContext);
+                if (navigator != null) await navigator.maybePop();
+              },
+              child: PredictiveBackRoutePreview(
+                onCommit: () {
+                  final navigator = Navigator.maybeOf(routeContext);
+                  if (navigator != null) navigator.maybePop();
+                },
+                child: PageModalCard(
+                  maxWidth: width,
+                  child: SizedBox(
+                    width: width,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AppSheetHeader(title: title),
+                        Flexible(child: localChild),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
           barrierDismissible: barrierDismissible,
+          autofocusFirst: false,
         );
       }
       return _showBottomSheet<T>(
@@ -599,6 +629,7 @@ class ResponsiveNavigation {
     required ResponsivePageType pageType,
     String? title,
     bool showCloseButton = true,
+    bool showHeader = true,
     bool showDragHandle = true,
     bool barrierDismissible = true,
     Future<bool> Function()? onDismissRequest,
@@ -621,6 +652,7 @@ class ResponsiveNavigation {
       context,
       title: title,
       showCloseButton: showCloseButton,
+      showHeader: showHeader,
       showDragHandle: showDragHandle,
       isDismissible: barrierDismissible,
       onDismissRequest: onDismissRequest,

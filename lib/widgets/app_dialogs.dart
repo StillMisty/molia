@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import 'app_inline_notice.dart';
+import 'predictive_back.dart';
 import 'responsive.dart';
 import 'settings/tiles/settings_tiles_support.dart';
 
@@ -103,7 +104,12 @@ Future<T?> showAppDialog<T>(
     barrierDismissible: barrierDismissible,
     autofocusFirst: autofocusFirst,
     onDismissRequest: onDismissRequest,
-    dialog: Builder(builder: builder),
+    dialog: Builder(
+      builder: (routeContext) => PredictiveBackRoutePreview(
+        previewEnabled: onDismissRequest == null,
+        child: builder(routeContext),
+      ),
+    ),
   );
 }
 
@@ -136,22 +142,25 @@ Future<bool> showAppConfirmDialog(
     dialog: Builder(
       builder: (dialogContext) {
         final navigator = Navigator.of(dialogContext, rootNavigator: true);
-        return M3EDialog(
-          titleMaxLines: 2,
-          title: title,
-          content: SizedBox(
-            width: appDialogWidth(dialogContext),
-            child: content ?? Text(message!),
+        return PredictiveBackRoutePreview(
+          previewEnabled: onDismissRequest == null,
+          child: M3EDialog(
+            titleMaxLines: 2,
+            title: title,
+            content: SizedBox(
+              width: appDialogWidth(dialogContext),
+              child: content ?? Text(message!),
+            ),
+            actions: AppDialogActions(
+              cancelLabel: cancelLabel ?? l10n.cancel,
+              confirmLabel: confirmLabel,
+              cancelKey: cancelKey,
+              confirmKey: confirmKey,
+              destructive: destructive,
+              onCancel: () => navigator.pop(false),
+              onConfirm: () => navigator.pop(true),
+            ).build(dialogContext),
           ),
-          actions: AppDialogActions(
-            cancelLabel: cancelLabel ?? l10n.cancel,
-            confirmLabel: confirmLabel,
-            cancelKey: cancelKey,
-            confirmKey: confirmKey,
-            destructive: destructive,
-            onCancel: () => navigator.pop(false),
-            onConfirm: () => navigator.pop(true),
-          ).build(dialogContext),
         );
       },
     ),
@@ -392,20 +401,23 @@ Future<T?> showAppFormDialog<T>(
     barrierDismissible: barrierDismissible,
     autofocusFirst: autofocusFirst,
     onDismissRequest: onDismissRequest,
-    dialog: AppFormDialog<T>(
-      title: title,
-      subhead: subhead,
-      contentBuilder: contentBuilder,
-      onSubmit: onSubmit,
-      confirmLabel: confirmLabel,
-      confirmLabelBuilder: confirmLabelBuilder,
-      cancelLabel: cancelLabel,
-      destructive: destructive,
-      confirmKey: confirmKey,
-      cancelKey: cancelKey,
-      leadingActionBuilder: leadingActionBuilder,
-      confirmEnabledBuilder: confirmEnabledBuilder,
-      initialSubmitEnabled: initialSubmitEnabled,
+    dialog: PredictiveBackRoutePreview(
+      previewEnabled: onDismissRequest == null,
+      child: AppFormDialog<T>(
+        title: title,
+        subhead: subhead,
+        contentBuilder: contentBuilder,
+        onSubmit: onSubmit,
+        confirmLabel: confirmLabel,
+        confirmLabelBuilder: confirmLabelBuilder,
+        cancelLabel: cancelLabel,
+        destructive: destructive,
+        confirmKey: confirmKey,
+        cancelKey: cancelKey,
+        leadingActionBuilder: leadingActionBuilder,
+        confirmEnabledBuilder: confirmEnabledBuilder,
+        initialSubmitEnabled: initialSubmitEnabled,
+      ),
     ),
   );
 }

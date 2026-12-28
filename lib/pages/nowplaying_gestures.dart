@@ -200,6 +200,7 @@ extension _NowPlayingGestures on _NowPlayingState {
 
   /// 展开进度跨过阈值即同步展开态（视觉落定口径，不等弹簧容差拖尾）。
   void _handleExpandProgress() {
+    if (_backPreviewing) return;
     final double progress = _expandController.value;
     if (progress >= 0.99) {
       _setMini(false);

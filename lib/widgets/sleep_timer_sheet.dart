@@ -63,8 +63,6 @@ Future<void> showSleepTimerSheet(BuildContext context) {
   return ResponsiveNavigation.showSimpleModal<void>(
     context: context,
     title: AppLocalizations.of(context)!.sleepTimerTitle,
-    // 顶栏不放关闭按钮：下滑 / 点遮罩 / 系统返回关闭。
-    showCloseButton: false,
     child: const _SleepTimerSheet(),
   );
 }

@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'responsive.dart';
 import 'adaptive_layout.dart';
+import 'app_sheet.dart';
 import 'm3e_page_route.dart';
 
 /// 打开带内部 Navigator 的页面型弹层。
@@ -42,6 +43,7 @@ Future<T?> showPageModalWithNavigator<T>({
     showDragHandle: showDragHandle,
     sheetThemeBuilder: (base) =>
         ModalPageNavigatorSheetTheme(base, backCoordinator),
+    canPreviewDismiss: () => !(navigatorKey.currentState?.canPop() ?? false),
     onDismissRequest: () async {
       // 预测返回提交：由手势归属决定收谁。子页手势返回 false，内层路由
       // 自己 pop；若这里也 pop 会一次手势退两级。
@@ -199,9 +201,27 @@ class _ModalPageNavigatorShellState extends State<ModalPageNavigatorShell> {
             widget.initialPageBuilder(context, _sheetScrollController),
       ),
     );
-    final themed = Theme(
-      data: _innerTransitionTheme(context, sheetRoute),
-      child: AdaptiveLayoutScope.local(child: navigator),
+    final outerChrome = ModalChromeScope.read(context);
+    final themed = ModalChromeScope(
+      nested: outerChrome?.nested ?? false,
+      innerCanPop: () => widget.navigatorKey.currentState?.canPop() ?? false,
+      popCurrentLayer: () async {
+        final navigator = widget.navigatorKey.currentState;
+        if (navigator != null && navigator.canPop()) {
+          await navigator.maybePop();
+          return;
+        }
+        if (outerChrome != null) {
+          await outerChrome.popCurrentLayer();
+          return;
+        }
+        final root = Navigator.maybeOf(context);
+        if (root != null) await root.maybePop();
+      },
+      child: Theme(
+        data: _innerTransitionTheme(context, sheetRoute),
+        child: AdaptiveLayoutScope.local(child: navigator),
+      ),
     );
     if (!context.isLargeScreen) {
       return themed;

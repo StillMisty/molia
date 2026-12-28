@@ -16,6 +16,8 @@ library;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import 'predictive_back_arbiter.dart';
+
 abstract final class BackClaims {
   static final Set<bool Function()> _claims = {};
 
@@ -32,6 +34,12 @@ abstract final class BackClaims {
   static bool get any => _claims.any((claim) => claim());
 
   /// 清空全部登记：仅测试收尾用，防止用例间残留。
+  ///
+  /// 预测返回的统一裁决器与页面级占用同源，一并清掉，避免挂载中的测试
+  /// 组件在用例结束后残留登记。
   @visibleForTesting
-  static void reset() => _claims.clear();
+  static void reset() {
+    _claims.clear();
+    PredictiveBackArbiter.instance.reset();
+  }
 }
