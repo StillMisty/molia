@@ -32,7 +32,7 @@ class SyncRoundPayloadIngest {
 
   /// 消费一份或多份载荷，返回本轮发现需要全量兜底的对端集合。
   Future<Set<String>> consume({
-    required List<(String, SyncEnvelope)> payloads,
+    required List<SyncRoundPayload> payloads,
     required Map<SyncCategory, List<SyncRecord>> remoteRecords,
     required Set<SyncKnownKey> forcedDelivery,
     required Map<String, int> pendingCursors,
@@ -45,7 +45,8 @@ class SyncRoundPayloadIngest {
   }) async {
     final fullPeers = <String>{};
     final now = nowMs;
-    for (final (kind, envelope) in payloads) {
+    for (final payload in payloads) {
+      final envelope = payload.envelope;
       final peerId = envelope.deviceId;
       if (peerId.isEmpty) continue;
       final existing = _peerOf(peerId);
@@ -134,7 +135,7 @@ class SyncRoundPayloadIngest {
         peerId,
         existing.copyWith(
           name: envelope.deviceName.isNotEmpty ? envelope.deviceName : null,
-          transport: kind.isNotEmpty ? kind : null,
+          transport: payload.transport,
           lastSeenAt: now,
           // 本轮拉取失败过的设备：即使随后收到只带回执的载荷，也不刷新成功
           // 时间（失败不能伪装成成功接触）；游标 / ack 照常推进。显式传旧值

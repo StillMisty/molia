@@ -78,27 +78,52 @@ int? minPeerAck({required Iterable<SyncPeerState> peers, required int nowMs}) {
   return minAck;
 }
 
+/// 从日志窗口构造带窗口边界的 envelope；服务端应答与外发增量共用字段口径。
+Future<SyncEnvelope> buildSyncJournalWindowEnvelope({
+  required SyncJournalStore journal,
+  required int since,
+  required int baseSeq,
+  required int journalHead,
+  required String deviceId,
+  required String deviceName,
+  required int producedAt,
+  required String snapshotId,
+  required Map<String, int> acks,
+  required List<String> categories,
+}) async {
+  final entries = await journal.window(since: since);
+  final bounds = journalWindowBounds(entries);
+  return SyncEnvelope(
+    deviceId: deviceId,
+    deviceName: deviceName,
+    producedAt: producedAt,
+    snapshotId: snapshotId,
+    journalHead: journalHead,
+    baseSeq: baseSeq,
+    windowStart: bounds.windowStart,
+    windowEnd: bounds.windowEnd,
+    journal: entries,
+    acks: acks,
+    categories: categories,
+  );
+}
+
 /// 从增量日志与已构建的外发快照构造增量 envelope。
 Future<SyncEnvelope> buildSyncDeltaEnvelope(
   SyncJournalStore journal,
   SyncEnvelope outgoing,
-) async {
-  final entries = await journal.window(since: outgoing.baseSeq);
-  final bounds = journalWindowBounds(entries);
-  return SyncEnvelope(
-    deviceId: outgoing.deviceId,
-    deviceName: outgoing.deviceName,
-    producedAt: outgoing.producedAt,
-    snapshotId: outgoing.snapshotId,
-    journalHead: outgoing.journalHead,
-    baseSeq: outgoing.baseSeq,
-    windowStart: bounds.windowStart,
-    windowEnd: bounds.windowEnd,
-    journal: entries,
-    acks: outgoing.acks,
-    categories: outgoing.categories,
-  );
-}
+) => buildSyncJournalWindowEnvelope(
+  journal: journal,
+  since: outgoing.baseSeq,
+  baseSeq: outgoing.baseSeq,
+  journalHead: outgoing.journalHead,
+  deviceId: outgoing.deviceId,
+  deviceName: outgoing.deviceName,
+  producedAt: outgoing.producedAt,
+  snapshotId: outgoing.snapshotId,
+  acks: outgoing.acks,
+  categories: outgoing.categories,
+);
 
 /// 本机视图与对端声明指纹是否不一致（只在双方共享类别上比较）。
 Future<bool> syncFingerprintDiffers({

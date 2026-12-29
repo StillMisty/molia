@@ -52,17 +52,29 @@ class SyncRoundCollected {
   final Map<String, SyncTransportAccumulator> transports;
 }
 
+/// 本轮收到的一份对端载荷及其来源；[transport] 为 null 表示入站合流队列。
+class SyncRoundPayload {
+  const SyncRoundPayload({required this.envelope, this.transport});
+
+  const SyncRoundPayload.inbound(this.envelope) : transport = null;
+
+  final SyncEnvelope envelope;
+
+  /// 拉取来源的传输标识；入站推送没有传输来源。
+  final String? transport;
+}
+
 /// pull 阶段的产物：待消费载荷与需要全量兜底的对端。
 class SyncRoundPulled {
   const SyncRoundPulled({
-    required this.entries,
+    required this.payloads,
     required this.fullFor,
     required this.inboundSnapshot,
     required this.pullContact,
   });
 
-  /// 待消费的载荷（传输标识，`''` = 入站队列）。
-  final List<(String, SyncEnvelope)> entries;
+  /// 待消费的载荷；入站队列来源与拉取来源用类型区分。
+  final List<SyncRoundPayload> payloads;
 
   /// anti-entropy / 缺口要求取全量快照的对端。
   final Set<String> fullFor;

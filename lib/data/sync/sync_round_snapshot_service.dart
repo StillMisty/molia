@@ -11,6 +11,7 @@ import 'peer_journal_protocol.dart';
 import 'sync_book.dart';
 import 'sync_journal.dart';
 import 'sync_record_pipeline.dart';
+import 'sync_round_exchange.dart';
 
 class SyncRoundSnapshotService {
   SyncRoundSnapshotService({
@@ -63,18 +64,15 @@ class SyncRoundSnapshotService {
     final snapshot =
         cachedSnapshot() ??
         await _buildLiveSnapshot(categories: _state.enabledCategories);
-    final entries = await journal.window(since: since);
-    final bounds = journalWindowBounds(entries);
-    return SyncEnvelope(
+    return buildSyncJournalWindowEnvelope(
+      journal: journal,
+      since: since,
+      baseSeq: baseSeq,
+      journalHead: await journal.headSeq(),
       deviceId: _state.deviceId,
       deviceName: _state.deviceName,
       producedAt: _nowMs(),
       snapshotId: snapshot.snapshotId,
-      journalHead: await journal.headSeq(),
-      baseSeq: baseSeq,
-      windowStart: bounds.windowStart,
-      windowEnd: bounds.windowEnd,
-      journal: entries,
       acks: snapshot.acks,
       categories: snapshot.categories,
     );

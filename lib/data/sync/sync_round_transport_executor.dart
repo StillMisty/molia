@@ -44,7 +44,7 @@ class SyncRoundTransportExecutor {
   Future<bool> pull({
     required Map<String, SyncTransportAccumulator> accumulators,
     required SyncPullRequest request,
-    required List<(String, SyncEnvelope)> out,
+    required List<SyncRoundPayload> out,
     required SyncRoundPeerFailures peerFailures,
   }) async {
     var contact = false;
@@ -96,7 +96,7 @@ class SyncRoundTransportExecutor {
         );
       }
       for (final envelope in result.envelopes) {
-        out.add((entry.key, envelope));
+        out.add(SyncRoundPayload(envelope: envelope, transport: entry.key));
       }
     }
     return contact;

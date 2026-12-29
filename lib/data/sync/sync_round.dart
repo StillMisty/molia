@@ -403,7 +403,7 @@ class SyncRoundRunner {
             fingerprintOf: _fingerprintOf,
           )
         : const <String>{};
-    final entries = <(String, SyncEnvelope)>[];
+    final payloads = <SyncRoundPayload>[];
     var pullContact = false;
     if (!inboundOnly) {
       pullContact = await _transportExecutor.pull(
@@ -416,7 +416,7 @@ class SyncRoundRunner {
           ),
           window: request.window,
         ),
-        out: entries,
+        out: payloads,
         peerFailures: peerFailures,
       );
     }
@@ -425,10 +425,10 @@ class SyncRoundRunner {
     // 做定向 bootstrap，不是全量广播。
     final inboundSnapshot = _takeInbound();
     for (final envelope in inboundSnapshot) {
-      entries.add(('', envelope));
+      payloads.add(SyncRoundPayload.inbound(envelope));
     }
     return SyncRoundPulled(
-      entries: entries,
+      payloads: payloads,
       fullFor: fullFor,
       inboundSnapshot: inboundSnapshot,
       pullContact: pullContact,
@@ -448,7 +448,7 @@ class SyncRoundRunner {
     final forcedDelivery = <SyncKnownKey>{};
     final pendingCursors = <String, int>{};
     final fullPeers = await _ingest.consume(
-      payloads: pulled.entries,
+      payloads: pulled.payloads,
       remoteRecords: remoteRecords,
       forcedDelivery: forcedDelivery,
       pendingCursors: pendingCursors,
@@ -463,19 +463,19 @@ class SyncRoundRunner {
     if (fullPeers.isNotEmpty) {
       // 窗口缺口（条目已被对端裁剪 / 载荷不完整）或指纹不一致：同一轮内
       // 立刻改取全量快照（幂等；最多两遍，避免无限往返）。
-      final secondEntries = <(String, SyncEnvelope)>[];
+      final secondPayloads = <SyncRoundPayload>[];
       final contacted = await _transportExecutor.pull(
         accumulators: collected.transports,
         request: SyncPullRequest(
           plan: buildSyncPullPlan(peers: _allPeers(), fullPeers: fullPeers),
           window: request.window,
         ),
-        out: secondEntries,
+        out: secondPayloads,
         peerFailures: peerFailures,
       );
       pullContact = pullContact || contacted;
       await _ingest.consume(
-        payloads: secondEntries,
+        payloads: secondPayloads,
         remoteRecords: remoteRecords,
         forcedDelivery: forcedDelivery,
         pendingCursors: pendingCursors,
