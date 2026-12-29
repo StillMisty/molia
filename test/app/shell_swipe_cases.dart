@@ -2,17 +2,21 @@
 library;
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:molia/app/desktop/desktop_shell.dart';
 import 'package:molia/app/shell/shell_presentation.dart';
 import 'package:molia/app/shell/shell_scroll_hide.dart';
 import 'package:molia/data/settings/settings_keys.dart';
 import 'package:molia/domain/models/discover.dart';
-import 'package:molia/domain/models/shell_destination.dart';
 import 'package:molia/pages/favorites.dart';
 import 'package:molia/pages/library.dart';
 import 'package:molia/pages/nowplaying.dart';
+import 'package:molia/providers/nav_provider.dart';
+import 'package:molia/services/haptics.dart';
 import 'package:molia/sources/builtin/builtin_transport.dart';
 import 'package:molia/sources/builtin/discover_source.dart';
 import 'package:molia/utils/shell_swipe_model.dart';
@@ -24,6 +28,76 @@ import 'package:molia/widgets/shell_page_visibility.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/perf_app_harness.dart';
+
+/// 捕获壳层轻触感：只记录平台通道的 `lightImpact`，不干扰其它系统消息。
+class _HapticProbe {
+  _HapticProbe() {
+    HapticsService.enabledNotifier.value = HapticsService.defaultEnabled;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate') {
+        _calls.add(call.arguments);
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      HapticsService.enabledNotifier.value = HapticsService.defaultEnabled;
+    });
+  }
+
+  final List<Object?> _calls = [];
+
+  int get lightImpactCount =>
+      _calls.where((value) => value == 'HapticFeedbackType.lightImpact').length;
+
+  void clear() => _calls.clear();
+}
+
+Finder _barDestination(ShellDestination destination) {
+  final icons = switch (destination) {
+    ShellDestination.nowPlaying => const [
+      Icons.music_note_outlined,
+      Icons.music_note_rounded,
+    ],
+    ShellDestination.favorites => const [
+      Icons.favorite_border_rounded,
+      Icons.favorite_rounded,
+    ],
+    ShellDestination.library => const [
+      Icons.library_music_outlined,
+      Icons.library_music_rounded,
+    ],
+  };
+  return find
+      .descendant(
+        of: find.byType(M3ENavigationBar),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Icon && icons.contains(widget.icon),
+        ),
+      )
+      .first;
+}
+
+Future<void> _tapBarDestination(
+  WidgetTester tester,
+  ShellDestination destination,
+) async {
+  await tester.tap(_barDestination(destination));
+  await tester.pump();
+}
+
+/// 页身横滑到下一个可见目的地；确认 / 取消都推到松手后的第一帧。
+Future<void> _swipeNext(WidgetTester tester, {required bool confirm}) async {
+  final gesture = await tester.startGesture(const Offset(400, 450));
+  await gesture.moveBy(const Offset(-30, 0));
+  await tester.pump();
+  await gesture.moveBy(Offset(confirm ? -190 : -40, 0));
+  await tester.pump();
+  await gesture.up();
+  await tester.pump();
+}
 
 class _TestVSync implements TickerProvider {
   @override
@@ -713,6 +787,252 @@ void main() {
       expect(find.byType(NowPlaying), findsOneWidget);
       expect(find.byType(Library), findsNothing);
       expect(find.byType(FavoritesPage), findsNothing);
+    });
+  });
+
+  group('壳层触感反馈边界', () {
+    testWidgets('空闲点击切换目的地一次；重复点击当前项一次，落定不补发', (tester) async {
+      await pumpShell(tester);
+      final haptics = _HapticProbe();
+
+      await _tapBarDestination(tester, ShellDestination.library);
+      expect(haptics.lightImpactCount, 1);
+      await pumpFrames(tester, frames: 120);
+      expect(_selectedIndex(tester), 1);
+      expect(haptics.lightImpactCount, 1, reason: '程序落定不补发触感');
+
+      haptics.clear();
+      await _tapBarDestination(tester, ShellDestination.library);
+      expect(haptics.lightImpactCount, 1, reason: '重复点击是真实激活');
+      await pumpFrames(tester, frames: 30);
+      expect(haptics.lightImpactCount, 1);
+    });
+
+    testWidgets('横滑取消不震动，确认恰好一次', (tester) async {
+      await pumpShell(tester);
+      final haptics = _HapticProbe();
+
+      await _swipeNext(tester, confirm: false);
+      expect(haptics.lightImpactCount, 0);
+      await pumpFrames(tester, frames: 120);
+      expect(_selectedIndex(tester), 0);
+      expect(haptics.lightImpactCount, 0);
+
+      await _swipeNext(tester, confirm: true);
+      expect(haptics.lightImpactCount, 1);
+      await pumpFrames(tester, frames: 120);
+      expect(_selectedIndex(tester), 1);
+      expect(haptics.lightImpactCount, 1, reason: '横滑确认只震一次');
+    });
+
+    testWidgets('横滑确认落定未结束时点回上一页：回滚仍恰好一次', (tester) async {
+      await pumpShell(tester);
+      final haptics = _HapticProbe();
+
+      await _swipeNext(tester, confirm: true);
+      expect(haptics.lightImpactCount, 1);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(_selectedIndex(tester), 1, reason: '确认已提交，但落定尚未结束');
+
+      await _tapBarDestination(tester, ShellDestination.favorites);
+      expect(haptics.lightImpactCount, 2, reason: '落定中回滚也是被接受的点击');
+      await pumpFrames(tester, frames: 160);
+      expect(_selectedIndex(tester), 0);
+      expect(haptics.lightImpactCount, 2, reason: '回滚收尾不补发');
+    });
+
+    testWidgets('横滑确认落定未结束时点 active.to：不依赖 commit 分支且恰好一次', (tester) async {
+      await pumpShell(tester);
+      final haptics = _HapticProbe();
+
+      await _swipeNext(tester, confirm: true);
+      expect(haptics.lightImpactCount, 1);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(_selectedIndex(tester), 1);
+
+      await _tapBarDestination(tester, ShellDestination.library);
+      expect(haptics.lightImpactCount, 2);
+      await pumpFrames(tester, frames: 120);
+      expect(_selectedIndex(tester), 1);
+      expect(haptics.lightImpactCount, 2);
+    });
+
+    testWidgets('横滑确认落定未结束时点第三目标：改道恰好一次', (tester) async {
+      await pumpShell(tester);
+      final haptics = _HapticProbe();
+
+      await _swipeNext(tester, confirm: true);
+      expect(haptics.lightImpactCount, 1);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(_selectedIndex(tester), 1);
+
+      await _tapBarDestination(tester, ShellDestination.nowPlaying);
+      expect(haptics.lightImpactCount, 2);
+      await pumpFrames(tester, frames: 160);
+      expect(_selectedIndex(tester), 2);
+      expect(haptics.lightImpactCount, 2, reason: '改道后的落定不补发');
+    });
+
+    testWidgets('落定结束后点击新目的地：恰好一次', (tester) async {
+      await pumpShell(tester);
+      final haptics = _HapticProbe();
+
+      await _swipeNext(tester, confirm: true);
+      await pumpFrames(tester, frames: 120);
+      expect(_selectedIndex(tester), 1);
+      expect(haptics.lightImpactCount, 1);
+
+      haptics.clear();
+      await _tapBarDestination(tester, ShellDestination.nowPlaying);
+      expect(haptics.lightImpactCount, 1);
+      await pumpFrames(tester, frames: 160);
+      expect(_selectedIndex(tester), 2);
+      expect(haptics.lightImpactCount, 1);
+    });
+
+    testWidgets('隐藏目的地与越界快捷键不震动；有效切换一次', (tester) async {
+      await pumpShell(tester);
+      final haptics = _HapticProbe();
+
+      // 抓一份旧底栏回调：随后隐藏资料库，旧索引仍指向隐藏目的地。
+      final bar = tester.widget<M3ENavigationBar>(
+        find.byType(M3ENavigationBar),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(M3ENavigationBar)),
+      );
+      await container
+          .read(navProvider.notifier)
+          .setVisible(ShellDestination.library, false);
+      await tester.pump();
+      haptics.clear();
+
+      bar.onDestinationSelected!(1);
+      await tester.pump();
+      expect(_selectedIndex(tester), 0);
+      expect(haptics.lightImpactCount, 0, reason: '隐藏目的地不参与导航也不震动');
+
+      await pumpPerfApp(
+        tester,
+        desktopShell: true,
+        favoritesCount: 3,
+        size: const Size(1200, 900),
+        waitForHome: false,
+      );
+      await pumpFrames(tester, frames: 20);
+      haptics.clear();
+      final desktop = tester.widget<DesktopShell>(find.byType(DesktopShell));
+      desktop.onSelectDestinationIndex(-1);
+      desktop.onSelectDestinationIndex(3);
+      await tester.pump();
+      expect(haptics.lightImpactCount, 0, reason: '无效快捷键索引 no-op');
+      desktop.onSelectDestinationIndex(0);
+      await tester.pump();
+      expect(haptics.lightImpactCount, 1);
+      await pumpFrames(tester, frames: 120);
+      expect(haptics.lightImpactCount, 1);
+    });
+
+    testWidgets('播放页不可收起版式重复点击：被拒绝的 no-op 不震动', (tester) async {
+      await pumpShell(
+        tester,
+        size: const Size(900, 900),
+        order: const ['favorites', 'library', 'nowPlaying'],
+        home: 'nowPlaying',
+      );
+      final haptics = _HapticProbe();
+      final nowPlayingIcon = find
+          .descendant(
+            of: find.byType(M3ENavigationRail),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Icon &&
+                  (widget.icon == Icons.music_note_rounded ||
+                      widget.icon == Icons.music_note_outlined),
+            ),
+          )
+          .first;
+
+      await tester.tap(nowPlayingIcon);
+      await tester.pump();
+      expect(haptics.lightImpactCount, 0);
+    });
+
+    testWidgets('收藏长按：已在本页恰好一次', (tester) async {
+      await pumpShell(tester);
+      final haptics = _HapticProbe();
+
+      await tester.longPress(
+        find.byKey(const Key('shellNavLongPress-favorites')),
+      );
+      await tester.pump();
+      expect(haptics.lightImpactCount, 1);
+      await pumpFrames(tester, frames: 40);
+      expect(haptics.lightImpactCount, 1);
+    });
+
+    testWidgets('收藏长按：从别页切过来由激活路径给一次，不双发', (tester) async {
+      await pumpShell(tester, home: 'library');
+      final haptics = _HapticProbe();
+
+      await tester.longPress(
+        find.byKey(const Key('shellNavLongPress-favorites')),
+      );
+      await tester.pump();
+      expect(haptics.lightImpactCount, 1, reason: '切页与长按不双发');
+      await pumpFrames(tester, frames: 120);
+      expect(_selectedIndex(tester), 0);
+      expect(haptics.lightImpactCount, 1);
+    });
+
+    testWidgets('嵌套分页交接：取消不震动，确认一次', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        kShellNavLayout.name: '{"order":["library","favorites","nowPlaying"],"hidden":[],"home":"library"}',
+      });
+      await pumpPerfApp(
+        tester,
+        desktopShell: false,
+        favoritesCount: 3,
+        size: const Size(500, 900),
+        resetPreferences: false,
+        waitForHome: false,
+        discoverSources: {'kw': _FakeDiscoverSource()},
+      );
+      await pumpFrames(tester, frames: 30);
+      final tabsPageView = tester.widget<PageView>(
+        find.descendant(
+          of: find.byType(ShellHandoffTabsView),
+          matching: find.byType(PageView),
+        ),
+      );
+      final tabCount = tabsPageView.childrenDelegate.estimatedChildCount ?? 0;
+      tabsPageView.controller!.jumpToPage(tabCount - 1);
+      await pumpFrames(tester, frames: 5);
+      final haptics = _HapticProbe();
+
+      final cancel = await tester.startGesture(const Offset(400, 500));
+      await cancel.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      await cancel.moveBy(const Offset(-120, 0));
+      await tester.pump();
+      await cancel.cancel();
+      await tester.pump();
+      expect(haptics.lightImpactCount, 0);
+      await pumpFrames(tester, frames: 120);
+      expect(_selectedIndex(tester), 0);
+      expect(haptics.lightImpactCount, 0);
+
+      final confirm = await tester.startGesture(const Offset(400, 500));
+      await confirm.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      await confirm.moveBy(const Offset(-200, 0));
+      await tester.pump();
+      await confirm.up();
+      await tester.pump();
+      expect(haptics.lightImpactCount, 1);
+      await pumpFrames(tester, frames: 140);
+      expect(_selectedIndex(tester), 1);
+      expect(haptics.lightImpactCount, 1);
     });
   });
 

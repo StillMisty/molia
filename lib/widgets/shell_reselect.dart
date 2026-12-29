@@ -18,9 +18,10 @@ import '../utils/snapshot_source.dart';
 /// 用一次性通知而不是可观察状态：订阅方只做动作、不读值。因此本类不实现
 /// `SnapshotSource`（没有快照），订阅面只有 [changes]。
 ///
-/// 触感归属：重复点击的轻震由壳层统一给出（见 `app_shell.dart`
-/// `_onDestinationSelected`），页面侧对这些请求的响应**不再自带触感** ——
-/// 一次点击只震一次；页面自己的其它入口（列表项点按等）仍各自负反馈。
+/// 触感归属：重复点击的轻震由壳层反馈边界统一给出（见 `app_shell.dart`
+/// `_emitNavigationHaptic` / `_onDestinationSelected`），页面侧对这些请求的响应
+/// **不再自带触感** —— 一次点击只震一次；页面自己的其它入口（列表项点按等）
+/// 仍各自负责。
 class ShellReselectSignal {
   final SnapshotSignal _changes = SnapshotSignal();
 
@@ -36,8 +37,9 @@ class ShellReselectSignal {
 /// 与 [ShellReselectSignal] 同形（一次性通知、订阅方只做动作），只是手势
 /// 不同：目前只有收藏目的地接线——长按后切到收藏页并定位当前播放曲目。
 ///
-/// 触感归属：已在本页时由壳层长按处理器给一次轻震；从别的目的地过来时由
-/// 切页路径（`_selectDestination`）给，页面侧不再自带触感。
+/// 触感归属：已在本页时由壳层长按处理器经反馈边界给一次轻震；从别的目的地
+/// 过来时由目的地激活路径（`_selectDestination` → `_emitNavigationHaptic`）
+/// 给，页面侧不再自带触感。
 class ShellLongPressSignal {
   final SnapshotSignal _changes = SnapshotSignal();
 

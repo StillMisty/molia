@@ -304,6 +304,14 @@ class _MyAppState extends ConsumerState<MyApp>
   /// protected 的 `setState`（Dart 限制），留一个私有转发。
   void _rebuildShell() => setState(() {});
 
+  /// 壳层轻触感的唯一发出口：调用点只表达「这是一次被接受的用户激活」。
+  ///
+  /// 规则：每次被接受的导航意图恰好一次（底栏 / 导航轨 / 快捷键点击、
+  /// 收藏长按、横滑与嵌套交接确认、重选 / 播放页展开、设置打开）；隐藏 /
+  /// 越界 / 无动作 no-op 与取消不经过这里。过渡的提交、落定、回滚与外部
+  /// 重建只负责状态副作用，不在这里发触感（见 `shell_tab_transition.dart`）。
+  void _emitNavigationHaptic() => HapticsService.lightImpact();
+
   /// 展开态 / 布局能力翻转 → 重算 `PopScope.canPop` 与顶栏内容。
   ///
   /// 飞行中由 [PlayerMorphController.barHeaderHidden] 驱动顶栏文字 / 按钮 /
@@ -387,7 +395,7 @@ class _MyAppState extends ConsumerState<MyApp>
           ShellExpansionVerdict.accepted) {
         return;
       }
-      HapticsService.lightImpact();
+      _emitNavigationHaptic();
       final bool desiredExpanded =
           _expansionTarget ?? _presentation.state.expanded;
       _requestPlayerExpansion(!desiredExpanded);
@@ -396,7 +404,7 @@ class _MyAppState extends ConsumerState<MyApp>
     // 重复点击是一次真实的点按（列表回顶是肉眼可见的动作），给一次轻震：
     // 壳层统一在此触发 —— 页面侧的重复点击响应不带触感，避免同一次点击
     // 两次震动（命中忽略分支时不震动）。
-    HapticsService.lightImpact();
+    _emitNavigationHaptic();
     _reselect[destination]?.trigger();
   }
 
@@ -404,7 +412,7 @@ class _MyAppState extends ConsumerState<MyApp>
   ///
   /// 页面在下一帧才可见，滚动请求由页面自己挂起、等列表布局完成后再消费
   /// （见 `FavoritesPage.locatePlaying`）。触感只给一次：从别的目的地过来
-  /// 由 [_selectDestination] 给，已经在本页时由这里补上。
+  /// 由 [_selectDestination] 的激活路径给，已经在本页时由这里给。
   void _onFavoritesLongPress() {
     _showBottomBar();
     const favorites = ShellDestination.favorites;
@@ -412,23 +420,30 @@ class _MyAppState extends ConsumerState<MyApp>
     if (_presentation.state.effectiveDestination != favorites) {
       _selectDestination(favorites);
     } else {
-      HapticsService.lightImpact();
+      _emitNavigationHaptic();
     }
     _locatePlaying.trigger();
   }
 
-  void _selectDestination(ShellDestination destination) {
+  /// 目的地激活的统一入口（底栏 / 导航轨 / 快捷键 / 长按 / 顶栏入口共用）。
+  ///
+  /// 返回本次激活是否被接受并实际驱动了过渡动作；隐藏目的地、已是当前页
+  /// 与无动作 no-op 返回 false 且不震动。被接受时由这里的反馈边界发一次
+  /// 轻震，不依赖过渡走提交 / 回滚 / 改道中的哪条分支。
+  bool _selectDestination(ShellDestination destination) {
     final nav = ref.read(navProvider);
     // 同一帧里可见集合可能刚变（导航偏好重载 / 同步应用）：先同步再判定，
     // 否则会拿旧可见集合切到一个已经隐藏的目的地。
     _presentation.syncVisibility(nav.visibleDestinations);
     // 隐藏目的地不参与导航（与 chrome / 页面栈同一可见集合）：否则 raw
     // 选中项会再次与有效选中项分叉，页面栈回退到另一个可见项。
-    if (!_presentation.state.isVisible(destination)) return;
+    if (!_presentation.state.isVisible(destination)) return false;
     // 过渡的起点必须是当前真正显示的页，而不是被隐藏的 raw 选中项。
     final current = _presentation.state.effectiveDestination;
-    if (destination == current) return;
-    _startClickTransition(destination);
+    if (destination == current) return false;
+    final accepted = _startClickTransition(destination);
+    if (accepted) _emitNavigationHaptic();
+    return accepted;
   }
 
   /// 两端封面状态对齐到「不在飞行中」的稳态：真身可见、侧槽落位。
@@ -544,7 +559,7 @@ class _MyAppState extends ConsumerState<MyApp>
   /// 打开设置弹层（顶栏入口，三个目的地共用）；返回处理见 [showSettingsSheet]。
   void _openSettings(BuildContext context) {
     _showBottomBar();
-    HapticsService.lightImpact();
+    _emitNavigationHaptic();
     showSettingsSheet(context);
   }
 
