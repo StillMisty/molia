@@ -120,10 +120,13 @@ extension _ShellTabTransition on _MyAppState {
   }
 
   /// 点击底栏 / 导航轨 / 快捷键的统一入口（与滑动共用同一控制器）。
-  void _startClickTransition(ShellDestination destination) {
+  ///
+  /// 返回此次点击是否被接受并实际驱动了过渡动作（调用方据此发一次触感）：
+  /// 拖动中重复点同目标等无动作 no-op、提交失败与隐藏目标返回 false。
+  bool _startClickTransition(ShellDestination destination) {
     final nav = ref.read(navProvider);
     _presentation.syncVisibility(nav.visibleDestinations);
-    if (!_presentation.state.isVisible(destination)) return;
+    if (!_presentation.state.isVisible(destination)) return false;
 
     final active = _transition;
     if (active != null) {
@@ -132,11 +135,12 @@ extension _ShellTabTransition on _MyAppState {
         if (!active.dragging) {
           if (!active.committed && !_commitTransition(active)) {
             _animateTransitionTo(active, target: 0, velocity: 0);
-            return;
+            return false;
           }
           _animateTransitionTo(active, target: 1, velocity: 0);
+          return true;
         }
-        return;
+        return false;
       }
       if (active.from == destination) {
         // 点回原点：立即回滚已确认的选中与副作用，视觉从当前进度平滑退回，
@@ -144,16 +148,15 @@ extension _ShellTabTransition on _MyAppState {
         active.dragging = false;
         if (active.committed) _rollbackCommit(active);
         _animateTransitionTo(active, target: 0, velocity: 0);
-        return;
+        return true;
       }
       // 第三目标：沿当前进度连续改道（不先落定旧目标再重置起点）。
-      _retargetTransition(active, destination);
-      return;
+      return _retargetTransition(active, destination);
     }
 
     final from = _currentDestination;
-    if (destination == from) return;
-    if (!_presentation.state.isVisible(from)) return;
+    if (destination == from) return false;
+    if (!_presentation.state.isVisible(from)) return false;
     final direction = _directionBetween(from, destination);
     final reduceMotion = reduceMotionOf(context);
 
@@ -166,21 +169,24 @@ extension _ShellTabTransition on _MyAppState {
     );
     if (!_commitTransition(tr)) {
       _settleTransition(tr, confirmed: false);
-      return;
+      return false;
     }
     if (reduceMotion) {
       _tabTransition.value = 1;
       _settleTransition(tr, confirmed: true);
-      return;
+      return true;
     }
     _animateTransitionTo(tr, target: 1, velocity: 0);
+    return true;
   }
 
   /// 动画中途点击第三个目的地：把同一个过渡会话的目标改到新页，保留当前
   /// 过渡进度作为新目标的起点（旧目标的提交先回滚，再提交新目标）。
-  void _retargetTransition(_ShellTransition tr, ShellDestination destination) {
-    if (!_presentation.state.isVisible(destination)) return;
-    if (destination == tr.from || destination == tr.to) return;
+  ///
+  /// 返回新目标是否真正提交成功；失败时过渡收尾取消，不产生接受反馈。
+  bool _retargetTransition(_ShellTransition tr, ShellDestination destination) {
+    if (!_presentation.state.isVisible(destination)) return false;
+    if (destination == tr.from || destination == tr.to) return false;
     tr.dragging = false;
     tr.source = _ShellDragSource.none;
     tr.epoch++;
@@ -192,16 +198,17 @@ extension _ShellTabTransition on _MyAppState {
     tr.committed = false;
     if (!_commitTransition(tr)) {
       _settleTransition(tr, confirmed: false);
-      return;
+      return false;
     }
     _prepareTransitionMorph(tr);
     if (reduceMotionOf(context)) {
       _tabTransition.value = 1;
       _settleTransition(tr, confirmed: true);
-      return;
+      return true;
     }
     _rebuildShell();
     _animateTransitionTo(tr, target: 1, velocity: 0);
+    return true;
   }
 
   _ShellTransition _beginTransition({
@@ -229,6 +236,9 @@ extension _ShellTabTransition on _MyAppState {
   }
 
   /// 提交目标：更新选中（底栏指示器走标准动画）并执行一次副作用。
+  ///
+  /// 只负责状态提交，不发触感：反馈属于被接受的用户意图入口（点击 /
+  /// 手势确认），提交后回滚、重新落定或外部重建都不能补发或重复。
   bool _commitTransition(_ShellTransition tr) {
     if (tr.committed) return true;
     if (!_presentation.state.isVisible(tr.to)) return false;
@@ -243,7 +253,6 @@ extension _ShellTabTransition on _MyAppState {
     tr.committed = true;
 
     FocusManager.instance.primaryFocus?.unfocus();
-    HapticsService.lightImpact();
     unawaited(ref.read(navProvider.notifier).recordLastDestination(tr.to));
 
     final bool enteringPlayer = tr.to == ShellDestination.nowPlaying;
@@ -309,6 +318,7 @@ extension _ShellTabTransition on _MyAppState {
     }, onError: (_) {});
   }
 
+  /// 过渡收尾只补执行 / 回滚状态副作用，不负责触感反馈（程序收尾不震动）。
   void _settleTransition(_ShellTransition tr, {required bool confirmed}) {
     if (_transition != tr) return;
     if (confirmed) {
@@ -418,9 +428,14 @@ extension _ShellTabTransition on _MyAppState {
         );
     final double velocity = directedVelocity / _dragExtent;
     if (confirm) {
-      if (!tr.committed && !_commitTransition(tr)) {
-        _animateTransitionTo(tr, target: 0, velocity: 0);
-        return;
+      if (!tr.committed) {
+        if (!_commitTransition(tr)) {
+          _animateTransitionTo(tr, target: 0, velocity: 0);
+          return;
+        }
+        // 手势确认提交是用户意图点：只在新提交时给一次；已提交过渡被
+        // 再次接管 / 程序重新落定不重复振动，取消 / forceCancel 不经过这里。
+        _emitNavigationHaptic();
       }
       _animateTransitionTo(tr, target: 1, velocity: velocity);
     } else {
