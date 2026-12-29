@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/sync_round_queue.dart';
+import 'package:molia/data/sync/sync_schedule_policy.dart';
 import 'package:molia/data/sync/sync_scheduler.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
@@ -705,6 +706,574 @@ void main() {
       expect(env.host.rounds, hasLength(2));
       expect(env.host.rounds.last.trigger, SyncTrigger.discovery);
       env.scheduler.dispose();
+    });
+  });
+
+  group('SyncSchedulePolicy', () {
+    test('powerSaveActive：系统省电或低电量未充电，充电中不触发', () {
+      final cases =
+          <
+            ({
+              String name,
+              bool systemPowerSave,
+              bool batteryLow,
+              bool charging,
+              bool expected,
+            })
+          >[
+            (
+              name: '系统省电模式',
+              systemPowerSave: true,
+              batteryLow: false,
+              charging: false,
+              expected: true,
+            ),
+            (
+              name: '低电量未充电',
+              systemPowerSave: false,
+              batteryLow: true,
+              charging: false,
+              expected: true,
+            ),
+            (
+              name: '低电量但充电中',
+              systemPowerSave: false,
+              batteryLow: true,
+              charging: true,
+              expected: false,
+            ),
+            (
+              name: '电量正常',
+              systemPowerSave: false,
+              batteryLow: false,
+              charging: false,
+              expected: false,
+            ),
+          ];
+      for (final item in cases) {
+        expect(
+          SyncSchedulePolicy.powerSaveActive(
+            systemPowerSave: item.systemPowerSave,
+            batteryLow: item.batteryLow,
+            charging: item.charging,
+          ),
+          item.expected,
+          reason: item.name,
+        );
+      }
+    });
+
+    test('level：省电 > 后台 > 正在播放 / 交互窗口内活跃 > 空闲', () {
+      const windowMs = 60000;
+      final cases =
+          <
+            ({
+              String name,
+              bool powerSave,
+              bool visible,
+              bool playing,
+              int idleForMs,
+              SyncLevel expected,
+            })
+          >[
+            (
+              name: '省电压过可见与播放',
+              powerSave: true,
+              visible: true,
+              playing: true,
+              idleForMs: 0,
+              expected: SyncLevel.powerSave,
+            ),
+            (
+              name: '省电压过不可见与超窗',
+              powerSave: true,
+              visible: false,
+              playing: false,
+              idleForMs: windowMs + 1,
+              expected: SyncLevel.powerSave,
+            ),
+            (
+              name: '不可见 + 正在播放仍是后台',
+              powerSave: false,
+              visible: false,
+              playing: true,
+              idleForMs: 0,
+              expected: SyncLevel.background,
+            ),
+            (
+              name: '不可见压过交互窗口',
+              powerSave: false,
+              visible: false,
+              playing: false,
+              idleForMs: 0,
+              expected: SyncLevel.background,
+            ),
+            (
+              name: '正在播放压过超窗',
+              powerSave: false,
+              visible: true,
+              playing: true,
+              idleForMs: windowMs + 1,
+              expected: SyncLevel.active,
+            ),
+            (
+              name: '交互窗口起点活跃',
+              powerSave: false,
+              visible: true,
+              playing: false,
+              idleForMs: 0,
+              expected: SyncLevel.active,
+            ),
+            (
+              name: '交互窗口边界仍活跃',
+              powerSave: false,
+              visible: true,
+              playing: false,
+              idleForMs: windowMs,
+              expected: SyncLevel.active,
+            ),
+            (
+              name: '超过交互窗口即空闲',
+              powerSave: false,
+              visible: true,
+              playing: false,
+              idleForMs: windowMs + 1,
+              expected: SyncLevel.idle,
+            ),
+          ];
+      for (final item in cases) {
+        expect(
+          SyncSchedulePolicy.level(
+            powerSaveActive: item.powerSave,
+            visible: item.visible,
+            playing: item.playing,
+            idleForMs: item.idleForMs,
+            activeWindowMs: windowMs,
+          ),
+          item.expected,
+          reason: item.name,
+        );
+      }
+    });
+
+    test('autoSyncAllowed：同步关闭 / 省电 / 蜂窝暂停拦截，其余放行', () {
+      final cases =
+          <
+            ({
+              String name,
+              bool syncEnabled,
+              bool powerSave,
+              bool cellular,
+              SyncCellularPolicy policy,
+              bool expected,
+            })
+          >[
+            (
+              name: '同步关闭',
+              syncEnabled: false,
+              powerSave: false,
+              cellular: false,
+              policy: SyncCellularPolicy.auto,
+              expected: false,
+            ),
+            (
+              name: '同步关闭压过其它允许条件',
+              syncEnabled: false,
+              powerSave: false,
+              cellular: true,
+              policy: SyncCellularPolicy.auto,
+              expected: false,
+            ),
+            (
+              name: '省电 + Wi-Fi',
+              syncEnabled: true,
+              powerSave: true,
+              cellular: false,
+              policy: SyncCellularPolicy.auto,
+              expected: false,
+            ),
+            (
+              name: '蜂窝 + 自动策略',
+              syncEnabled: true,
+              powerSave: false,
+              cellular: true,
+              policy: SyncCellularPolicy.auto,
+              expected: true,
+            ),
+            (
+              name: '蜂窝 + 暂停策略',
+              syncEnabled: true,
+              powerSave: false,
+              cellular: true,
+              policy: SyncCellularPolicy.pause,
+              expected: false,
+            ),
+            (
+              name: 'Wi-Fi 不受蜂窝暂停策略影响',
+              syncEnabled: true,
+              powerSave: false,
+              cellular: false,
+              policy: SyncCellularPolicy.pause,
+              expected: true,
+            ),
+          ];
+      for (final item in cases) {
+        expect(
+          SyncSchedulePolicy.autoSyncAllowed(
+            syncEnabled: item.syncEnabled,
+            powerSaveActive: item.powerSave,
+            cellular: item.cellular,
+            cellularPolicy: item.policy,
+          ),
+          item.expected,
+          reason: item.name,
+        );
+      }
+    });
+
+    test('antiEntropyAllowed：非蜂窝、非省电且充电或前台可见', () {
+      final cases =
+          <
+            ({
+              String name,
+              bool cellular,
+              bool powerSave,
+              bool charging,
+              bool visible,
+              bool expected,
+            })
+          >[
+            (
+              name: 'Wi-Fi + 充电 + 后台',
+              cellular: false,
+              powerSave: false,
+              charging: true,
+              visible: false,
+              expected: true,
+            ),
+            (
+              name: 'Wi-Fi + 不充电 + 前台',
+              cellular: false,
+              powerSave: false,
+              charging: false,
+              visible: true,
+              expected: true,
+            ),
+            (
+              name: 'Wi-Fi + 充电 + 前台',
+              cellular: false,
+              powerSave: false,
+              charging: true,
+              visible: true,
+              expected: true,
+            ),
+            (
+              name: 'Wi-Fi + 不充电 + 后台',
+              cellular: false,
+              powerSave: false,
+              charging: false,
+              visible: false,
+              expected: false,
+            ),
+            (
+              name: '蜂窝即使充电且前台',
+              cellular: true,
+              powerSave: false,
+              charging: true,
+              visible: true,
+              expected: false,
+            ),
+            (
+              name: '省电即使 Wi-Fi 充电且前台',
+              cellular: false,
+              powerSave: true,
+              charging: true,
+              visible: true,
+              expected: false,
+            ),
+          ];
+      for (final item in cases) {
+        expect(
+          SyncSchedulePolicy.antiEntropyAllowed(
+            cellular: item.cellular,
+            powerSaveActive: item.powerSave,
+            charging: item.charging,
+            visible: item.visible,
+          ),
+          item.expected,
+          reason: item.name,
+        );
+      }
+    });
+
+    test('cellularScope：仅蜂窝 + auto 限制为小类别', () {
+      final cases =
+          <
+            ({
+              String name,
+              bool cellular,
+              SyncCellularPolicy policy,
+              bool restricted,
+            })
+          >[
+            (
+              name: '蜂窝 + 自动',
+              cellular: true,
+              policy: SyncCellularPolicy.auto,
+              restricted: true,
+            ),
+            (
+              name: '蜂窝 + 暂停',
+              cellular: true,
+              policy: SyncCellularPolicy.pause,
+              restricted: false,
+            ),
+            (
+              name: 'Wi-Fi + 自动',
+              cellular: false,
+              policy: SyncCellularPolicy.auto,
+              restricted: false,
+            ),
+            (
+              name: 'Wi-Fi + 暂停',
+              cellular: false,
+              policy: SyncCellularPolicy.pause,
+              restricted: false,
+            ),
+          ];
+      for (final item in cases) {
+        final scope = SyncSchedulePolicy.cellularScope(
+          cellular: item.cellular,
+          cellularPolicy: item.policy,
+        );
+        expect(scope.restricted, item.restricted, reason: item.name);
+        if (item.restricted) {
+          expect(scope.onlyCategories, SyncSchedulePolicy.smallCategories);
+          expect(scope.onlyCategories, SyncScheduler.smallCategories);
+        } else {
+          expect(scope.onlyCategories, isNull, reason: item.name);
+        }
+      }
+    });
+
+    test('reconnectEligible：全部前置条件满足才允许重连阶梯', () {
+      bool resolve({
+        bool foreground = true,
+        bool syncEnabled = true,
+        bool powerSave = false,
+        bool cellular = false,
+        bool lanEnabled = true,
+        bool hasKnownPeer = true,
+      }) => SyncSchedulePolicy.reconnectEligible(
+        foreground: foreground,
+        syncEnabled: syncEnabled,
+        powerSaveActive: powerSave,
+        cellular: cellular,
+        lanEnabled: lanEnabled,
+        hasKnownPeer: hasKnownPeer,
+      );
+
+      expect(resolve(), isTrue, reason: '全部条件满足');
+      final blockers = <({String name, bool Function() check})>[
+        (name: '前台不可见', check: () => resolve(foreground: false)),
+        (name: '同步关闭', check: () => resolve(syncEnabled: false)),
+        (name: '省电等级', check: () => resolve(powerSave: true)),
+        (name: '移动数据', check: () => resolve(cellular: true)),
+        (name: '未启用 LAN', check: () => resolve(lanEnabled: false)),
+        (name: '无已知端点或手动对端', check: () => resolve(hasKnownPeer: false)),
+      ];
+      for (final item in blockers) {
+        expect(item.check(), isFalse, reason: item.name);
+      }
+    });
+
+    test('scheduledRound：触发原因决定强制发现与 anti-entropy', () {
+      const forcing = {
+        SyncTrigger.manual,
+        SyncTrigger.startup,
+        SyncTrigger.resume,
+        SyncTrigger.network,
+        SyncTrigger.check,
+      };
+      for (final trigger in SyncTrigger.values) {
+        final plan = SyncSchedulePolicy.scheduledRound(
+          trigger: trigger,
+          cellular: false,
+          cellularPolicy: SyncCellularPolicy.auto,
+          powerSaveActive: false,
+          charging: true,
+          visible: true,
+        );
+        expect(plan.trigger, trigger);
+        expect(
+          plan.forceDiscovery,
+          forcing.contains(trigger),
+          reason: '${trigger.name} 的强制发现资格',
+        );
+        expect(
+          plan.antiEntropy,
+          trigger != SyncTrigger.check,
+          reason: '${trigger.name} 的 anti-entropy 资格',
+        );
+        expect(plan.cellularScope, SyncCellularScope.unrestricted);
+        expect(plan.onlyCategories, isNull);
+      }
+
+      // 打开同步页的检查轮即使环境允许 anti-entropy 也不启用全量兜底。
+      final check = SyncSchedulePolicy.scheduledRound(
+        trigger: SyncTrigger.check,
+        cellular: false,
+        cellularPolicy: SyncCellularPolicy.auto,
+        powerSaveActive: false,
+        charging: true,
+        visible: true,
+      );
+      expect(check.antiEntropy, isFalse);
+
+      // 非检查轮受当前环境约束：不充电且后台不可见、或处于蜂窝时都不允许。
+      for (final cellular in [false, true]) {
+        final disabled = SyncSchedulePolicy.scheduledRound(
+          trigger: SyncTrigger.timer,
+          cellular: cellular,
+          cellularPolicy: SyncCellularPolicy.auto,
+          powerSaveActive: false,
+          charging: false,
+          visible: false,
+        );
+        expect(disabled.antiEntropy, isFalse, reason: 'cellular=$cellular');
+      }
+      final powerSave = SyncSchedulePolicy.scheduledRound(
+        trigger: SyncTrigger.timer,
+        cellular: false,
+        cellularPolicy: SyncCellularPolicy.auto,
+        powerSaveActive: true,
+        charging: true,
+        visible: true,
+      );
+      expect(powerSave.antiEntropy, isFalse, reason: '省电不启用 anti-entropy');
+    });
+
+    test('scheduledRound：当前环境决定类别范围', () {
+      final cellularAuto = SyncSchedulePolicy.scheduledRound(
+        trigger: SyncTrigger.timer,
+        cellular: true,
+        cellularPolicy: SyncCellularPolicy.auto,
+        powerSaveActive: false,
+        charging: false,
+        visible: true,
+      );
+      expect(cellularAuto.cellularScope, SyncCellularScope.smallOnly);
+      expect(cellularAuto.onlyCategories, SyncScheduler.smallCategories);
+      expect(cellularAuto.forceDiscovery, isFalse);
+      expect(cellularAuto.antiEntropy, isFalse);
+
+      final cellularPaused = SyncSchedulePolicy.scheduledRound(
+        trigger: SyncTrigger.manual,
+        cellular: true,
+        cellularPolicy: SyncCellularPolicy.pause,
+        powerSaveActive: false,
+        charging: true,
+        visible: true,
+      );
+      expect(cellularPaused.cellularScope, SyncCellularScope.unrestricted);
+      expect(cellularPaused.onlyCategories, isNull);
+      expect(cellularPaused.forceDiscovery, isTrue);
+
+      for (final policy in SyncCellularPolicy.values) {
+        final wifi = SyncSchedulePolicy.scheduledRound(
+          trigger: SyncTrigger.debounce,
+          cellular: false,
+          cellularPolicy: policy,
+          powerSaveActive: false,
+          charging: false,
+          visible: true,
+        );
+        expect(wifi.cellularScope, SyncCellularScope.unrestricted);
+        expect(wifi.onlyCategories, isNull, reason: 'policy=${policy.name}');
+      }
+    });
+
+    test('idleWakeAction：无变更且不允许 anti-entropy 时只增长退避', () {
+      final cases =
+          <
+            ({
+              String name,
+              bool dirty,
+              bool cellular,
+              bool powerSave,
+              bool charging,
+              bool visible,
+              SyncIdleWakeAction expected,
+            })
+          >[
+            (
+              name: '蜂窝 + 无本地变更（即使充电可见）',
+              dirty: false,
+              cellular: true,
+              powerSave: false,
+              charging: true,
+              visible: true,
+              expected: SyncIdleWakeAction.growBackoff,
+            ),
+            (
+              name: 'Wi-Fi + 不充电 + 后台不可见',
+              dirty: false,
+              cellular: false,
+              powerSave: false,
+              charging: false,
+              visible: false,
+              expected: SyncIdleWakeAction.growBackoff,
+            ),
+            (
+              name: 'Wi-Fi + 省电',
+              dirty: false,
+              cellular: false,
+              powerSave: true,
+              charging: true,
+              visible: true,
+              expected: SyncIdleWakeAction.growBackoff,
+            ),
+            (
+              name: '蜂窝 + 有本地变更',
+              dirty: true,
+              cellular: true,
+              powerSave: false,
+              charging: false,
+              visible: true,
+              expected: SyncIdleWakeAction.runRound,
+            ),
+            (
+              name: 'Wi-Fi + 无变更但充电（后台）',
+              dirty: false,
+              cellular: false,
+              powerSave: false,
+              charging: true,
+              visible: false,
+              expected: SyncIdleWakeAction.runRound,
+            ),
+            (
+              name: 'Wi-Fi + 无变更但前台可见',
+              dirty: false,
+              cellular: false,
+              powerSave: false,
+              charging: false,
+              visible: true,
+              expected: SyncIdleWakeAction.runRound,
+            ),
+          ];
+      for (final item in cases) {
+        expect(
+          SyncSchedulePolicy.idleWakeAction(
+            dirty: item.dirty,
+            cellular: item.cellular,
+            powerSaveActive: item.powerSave,
+            charging: item.charging,
+            visible: item.visible,
+          ),
+          item.expected,
+          reason: item.name,
+        );
+      }
     });
   });
 }

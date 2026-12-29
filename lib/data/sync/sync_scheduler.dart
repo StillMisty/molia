@@ -8,6 +8,7 @@ import '../../services/battery_probe.dart';
 import '../../services/data_saver_service.dart';
 import 'sync_book.dart';
 import 'sync_round_queue.dart';
+import 'sync_schedule_policy.dart';
 
 /// 调度器驱动一轮同步的宿主（生产 = `SyncEngine`；单测注入假实现）。
 ///
@@ -54,14 +55,9 @@ class SyncRunOutcome {
 
 /// 同步调度器：按同步等级决定何时跑、跑什么范围。
 ///
-/// 时钟、网络类型、电量探针与播放状态全部注入（单测不碰平台通道）：
-/// - 活跃等级由「可见 + 最近交互 / 正在播放」判定，变更去抖 3–5s；
-/// - 空闲等级的退避每次翻倍到上限；**非蜂窝网络**（Wi-Fi / 以太网 / 桌面）
-///   的唤醒即使没有本地变更也照常探测 / 拉取（对端变化在退避周期内收敛），
-///   移动端蜂窝下才按「无本地变更零流量」处理；
-/// - 后台等级不创建任何定时器；
-/// - 省电等级（低电量未充电 / 系统省电模式）与「移动数据下暂停」策略下
-///   自动同步整体暂停，手动同步不受限制。
+/// 时钟、网络类型、电量探针与播放状态全部注入；等级、许可、蜂窝范围与空闲
+/// 唤醒委托 [SyncSchedulePolicy]，这里只拥有定时器、订阅、探针刷新、退避与
+/// 重连阶梯。后台零定时器；省电与移动数据暂停策略下自动同步暂停（手动不受限）。
 class SyncScheduler {
   SyncScheduler({
     required this._host,
@@ -97,17 +93,9 @@ class SyncScheduler {
     _lastInteractionAt = _nowMs();
   }
 
-  /// 蜂窝网络下只同步的小类别：设置 / 音源 / 凭证 / 歌单与曲目 / 会话；
-  /// 统计 / 历史 / 自定义封面（图片字节）/ AI 推荐历史（批次载荷）等大类别
-  /// 留到 Wi-Fi。
-  static const Set<SyncCategory> smallCategories = {
-    SyncCategory.settings,
-    SyncCategory.sources,
-    SyncCategory.credentials,
-    SyncCategory.playlists,
-    SyncCategory.playlistTracks,
-    SyncCategory.session,
-  };
+  /// 蜂窝网络下只同步的小类别（口径见 [SyncSchedulePolicy.smallCategories]）。
+  static const Set<SyncCategory> smallCategories =
+      SyncSchedulePolicy.smallCategories;
 
   final SyncSchedulerHost _host;
 
@@ -159,14 +147,20 @@ class SyncScheduler {
   SyncLevel get level => _level;
 
   /// 系统省电模式或低电量未充电。
-  bool get powerSaveActive => _systemPowerSave || (_batteryLow && !_charging);
+  bool get powerSaveActive => SyncSchedulePolicy.powerSaveActive(
+    systemPowerSave: _systemPowerSave,
+    batteryLow: _batteryLow,
+    charging: _charging,
+  );
 
   /// 当前是否在移动数据上（观测面展示用）。
   bool get onCellular => _onCellular;
 
   /// 蜂窝策略是否正在限制类别范围（只同步小类别）。
-  bool get cellularRestricted =>
-      _onCellular && _state.cellularPolicy == SyncCellularPolicy.auto;
+  bool get cellularRestricted => SyncSchedulePolicy.cellularScope(
+    cellular: _onCellular,
+    cellularPolicy: _state.cellularPolicy,
+  ).restricted;
 
   /// 是否还有未外发的本地变更（待发类别台账在共享队列里）。
   bool get dirty => _queue.dirty;
@@ -399,32 +393,20 @@ class SyncScheduler {
 
   /// 自动同步当前是否允许：同步关闭、省电等级或「移动数据下暂停」时返回
   /// false。
-  bool get canRunAutomatically {
-    if (!_host.syncEnabled) return false;
-    if (powerSaveActive) return false;
-    if (_onCellular && _state.cellularPolicy == SyncCellularPolicy.pause) {
-      return false;
-    }
-    return true;
-  }
+  bool get canRunAutomatically => SyncSchedulePolicy.autoSyncAllowed(
+    syncEnabled: _host.syncEnabled,
+    powerSaveActive: powerSaveActive,
+    cellular: _onCellular,
+    cellularPolicy: _state.cellularPolicy,
+  );
 
-  /// anti-entropy：空闲唤醒在无本地变更时仍探测 / 拉取，并允许全量兜底
-  /// （比对 `snapshotId` 修复静默分歧）。
-  ///
-  /// 条件：非蜂窝（Wi-Fi / 以太网 / 桌面）+ 未处于省电等级，且（充电中或
-  /// 前台可见）——移动端蜂窝下按「无本地变更零流量」处理（省电与省流），
-  /// 后台不可见时不主动做全量校验。桌面电量探针不可用（未知）等价于外部
-  /// 供电，不会因此被关掉。
-  bool get _antiEntropyAllowed =>
-      !_onCellular && !powerSaveActive && (_charging || _visible);
-
-  SyncLevel _evaluate() {
-    if (powerSaveActive) return SyncLevel.powerSave;
-    if (!_visible) return SyncLevel.background;
-    if (_isPlaying?.call() ?? false) return SyncLevel.active;
-    final idleFor = _nowMs() - _lastInteractionAt;
-    return idleFor <= _activeWindowMs ? SyncLevel.active : SyncLevel.idle;
-  }
+  SyncLevel _evaluate() => SyncSchedulePolicy.level(
+    powerSaveActive: powerSaveActive,
+    visible: _visible,
+    playing: _isPlaying?.call() ?? false,
+    idleForMs: _nowMs() - _lastInteractionAt,
+    activeWindowMs: _activeWindowMs,
+  );
 
   void _applyLevel(SyncLevel next) {
     final changed = next != _level;
@@ -488,7 +470,14 @@ class SyncScheduler {
     // 都依赖当前环境。
     await refreshEnvironment();
     if (_disposed || _level != SyncLevel.idle) return;
-    if (!dirty && !_antiEntropyAllowed) {
+    final action = SyncSchedulePolicy.idleWakeAction(
+      dirty: dirty,
+      cellular: _onCellular,
+      powerSaveActive: powerSaveActive,
+      charging: _charging,
+      visible: _visible,
+    );
+    if (action == SyncIdleWakeAction.growBackoff) {
       // 蜂窝 + 无本地变更不广播、不发 PROPFIND：退避翻倍后继续等待。
       _growBackoff();
       _armIdle();
@@ -536,12 +525,15 @@ class SyncScheduler {
   }
 
   /// 重连阶梯的前置条件：前台、非省电、非蜂窝、LAN 启用且有已知对端。
-  bool get _reconnectEligible {
-    if (_disposed || !_visible) return false;
-    if (!_host.syncEnabled || powerSaveActive || _onCellular) return false;
-    if (!_state.enabledTransports.contains(SyncTransportKind.lan)) return false;
-    return _state.lanEndpoints.isNotEmpty || _state.manualPeers.isNotEmpty;
-  }
+  bool get _reconnectEligible => SyncSchedulePolicy.reconnectEligible(
+    foreground: !_disposed && _visible,
+    syncEnabled: _host.syncEnabled,
+    powerSaveActive: powerSaveActive,
+    cellular: _onCellular,
+    lanEnabled: _state.enabledTransports.contains(SyncTransportKind.lan),
+    hasKnownPeer:
+        _state.lanEndpoints.isNotEmpty || _state.manualPeers.isNotEmpty,
+  );
 
   /// 从第一档（5s）重新 arm 重连阶梯。
   void _armReconnectLadder() {
@@ -601,13 +593,20 @@ class SyncScheduler {
 
   Future<SyncRunOutcome> _run(SyncTrigger trigger, {required bool push}) async {
     if (!_host.syncEnabled) return SyncRunOutcome.none;
+    final plan = SyncSchedulePolicy.scheduledRound(
+      trigger: trigger,
+      cellular: _onCellular,
+      cellularPolicy: _state.cellularPolicy,
+      powerSaveActive: powerSaveActive,
+      charging: _charging,
+      visible: _visible,
+    );
     try {
       return await _host.runSyncRound(
         trigger: trigger,
         push: push,
-        // 打开页面的检查轮不做全量兜底；其余自动轮按环境策略。
-        antiEntropy: trigger != SyncTrigger.check && _antiEntropyAllowed,
-        onlyCategories: cellularRestricted ? smallCategories : null,
+        antiEntropy: plan.antiEntropy,
+        onlyCategories: plan.onlyCategories,
       );
     } catch (e) {
       // 一轮内部失败已由引擎计入报告；这里只兜异常不中断调度。
