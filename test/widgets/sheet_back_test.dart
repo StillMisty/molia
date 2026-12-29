@@ -1731,5 +1731,13 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await expectBackToFirst();
+
+    // 回到首屏后预测返回仍归 M3E 弹层宿主：预览收缩、提交关弹层。
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.5);
+    expect(find.text('首屏'), findsOneWidget);
+    await _gestureCommit(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('首屏'), findsNothing);
   });
 }

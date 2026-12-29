@@ -5,6 +5,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_semantic_colors.dart';
+import 'page_deck_transition.dart';
 
 /// 扫码登录二维码固定黑 / 白：扫码器不保证支持反色，不能跟随暗色主题。
 ///
@@ -227,12 +228,17 @@ ThemeData buildAppThemeData(
     // 键盘焦点也显示 tooltip（material_ui 1.12）：桌面 Tab 导航没有鼠标，
     // 仍要能读到提示（WCAG 2.1.1 Keyboard）；触摸焦点不触发。
     tooltipTheme: const TooltipThemeData(showOnFocus: true),
-    // 页面过渡统一沿用 ThemeData 默认值：Android = 预测返回 builder（跟手预览
-    // 只由它插入的手势 detector 提供），iOS = Cupertino（边缘返回手势），
-    // 桌面 = Zoom。框架默认 map 已覆盖本仓库的四个目标平台；不要再手写一份
-    // 只含 Android/iOS 的 map——其余平台会回退到 Zoom，反而与默认值脱节。
-    // 依赖包升级可能换默认 builder：`test/theme/predictive_back_test.dart`
-    // 会断言默认 map 在 Android 上仍是 PredictiveBackPageTransitionsBuilder。
+    // 页面过渡：在依赖包默认 map 上只覆盖 Android 为 Page Deck 纵深 builder
+    //（ADR-0048）；iOS 保留 Cupertino 边缘返回、桌面保留默认 Zoom，不手写
+    // 平台子集——新增平台仍跟随依赖包默认值。依赖包升级可能换默认 builder：
+    // `test/theme/predictive_back_cases.dart` 会钉住 Android 挂载共享 builder
+    // 且保留其他平台默认项。
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        ...const PageTransitionsTheme().builders,
+        TargetPlatform.android: const PageDeckTransitionsBuilder(),
+      },
+    ),
     // 语义色（成功/警告）随方案亮度派生，供全 App 统一取用。
     extensions: <ThemeExtension<dynamic>>[AppSemanticColors.fromScheme(scheme)],
   );
