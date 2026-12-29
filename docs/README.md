@@ -37,10 +37,11 @@
 | 包体积 / 内存 / worktree 工具 | `.agents/skills/molia-perf-tooling/SKILL.md` | 详细口径与踩坑；seed 命令回 `docs/dev_environment.md` |
 | 设备调试（模拟器 / 热重载 / 截图） | `.agents/skills/molia-device-debug/SKILL.md` | 环境细节指向 `docs/dev_environment.md` |
 | Issue、标签、领域文档约定 | `docs/agents/` | GitHub issues 为规格来源 |
-| 界面版式 / 交互取舍（播放页 / 发现页 / 设置 / 收藏 / 移动壳 / 页面过渡） | `docs/adr/`（0023 / 0024 / 0026 / 0027 / 0028 / 0030 / 0033 / 0039 / 0043 / 0044 / 0047 / 0048） | 做 UI 审查或版式改动前先读；已定型的取舍优先于新审计意见 |
+| 界面版式 / 交互取舍（播放页 / 发现页 / 设置 / 收藏 / 移动壳 / 页面过渡） | `docs/adr/`（0023 / 0024 / 0026 / 0027 / 0028 / 0030 / 0033 / 0039 / 0043 / 0044 / 0047 / 0048 / 0049） | 做 UI 审查或版式改动前先读；已定型的取舍优先于新审计意见 |
 | 移动底栏横滑切页 / 嵌套分页交接 / 底栏滚动隐藏 | `docs/adr/0046-shell-swipe-and-bottom-bar-hide.md` | 交互式共享轴过渡、目标页确认前隔离、嵌套边界同手势交接与底栏宿主占位决策 |
 | 弹层固定顶栏 / 全应用预测返回归属 | `docs/adr/0047-unified-sheet-chrome-and-predictive-back.md` | 共享 `AppSheetHeader` / `AppSheetPage`、当前层返回动作、`PredictiveBackArbiter` 单拥有者与页面内状态预览矩阵 |
-| Page Deck 页面导航 / 预测返回提交连续性 | `docs/adr/0048-page-deck-navigation.md` | 根栈与弹层子页共享纵深模型、参数配方、共享手势会话与 motor 落定、减弱动效与 `delegatedTransition` / 守卫 |
+| Page Deck 页面导航 / 预测返回提交连续性 | `docs/adr/0048-page-deck-navigation.md` | 共享手势会话、按 Navigator 归属、弹层语义、提交连续性机制与守卫（视觉配方由 ADR-0049 取代） |
+| Android 16 官方预测返回 / FadeForwards 程序化过渡 | `docs/adr/0049-android16-predictive-back-motion.md` | Shared Element 官方参数（1→0.90、W/20-8、Y shift、32dp / 设备圆角、10% 屏高提交）、父页 0.95 / 5%、FadeForwards 450ms 与共享会话冻结交接 |
 | 横屏 / 紧凑小窗降级与封面辅助点击区 | `docs/adr/0043-compact-window-and-short-landscape-layout.md` | 派生档位、只显示播放器与圆点展开、渐进式列档位、48dp 侧封面命中区 |
 | 设置首屏归位 / 选择控件收敛 | `docs/adr/0044-settings-domain-convergence.md` | 取消全局高级设置、低频项回域卡、启动选择投影原两键、统一单选弹层 |
 | 问题排查（支持中心 / 分层自检 / 日志 / 报告） | `docs/adr/0040-troubleshooting-support-center.md` | 结论优先、分层自检、只做可逆修复；报告默认本机，复制 / 预览 / 保存 / 分享三档上限；报告问题正文只走剪贴板；首屏结构与动作由 ADR-0045 修订 |

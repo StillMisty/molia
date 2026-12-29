@@ -1,22 +1,22 @@
-/// Page Deck 纵深导航共享过渡引擎（ADR-0048）。
+/// Android 16 官方预测返回共享过渡引擎（ADR-0049）。
 ///
 /// 根主题（`buildAppThemeData`）与弹层内层 Navigator（`modal_page_navigator.dart`）
-/// 共用这里的 [PageDeckTransitionsBuilder]：Android 页面过渡、预测返回手势
-/// detector、共享手势会话与 delegated parent 过渡都收在一处。
+/// 共用这里的 [PageDeckTransitionsBuilder]：
+/// - 程序化 push / pop 交给官方 `FadeForwardsPageTransitionsBuilder`（450ms，
+///   根栈默认底色，弹层内层传承载表面色避免闪 surface）；
+/// - 预测返回由共享 detector + [PageDeckSession] 接管视觉，顶页 / 父页按 Android
+///   官方 shared element 规格（ADR-0049）同帧联动，提交连续性不依赖被框架重置
+///   的 `route.animation`。
 ///
-/// 为什么需要共享会话而不是直接读 `route.animation`：Flutter 在预测返回提交时
-/// 会先 `navigator.pop()` 再把路由控制器从 `upperBound` 重新 reverse，
-/// `route.animation` 会在松手瞬间跳到 1；父页的 `secondaryAnimation` 跟着跳，
-/// 直接消费就会出现「提交瞬间顶页跳回、父页闪一下」。这里由 detector 把
-/// 进度 / 位移 / 速度写进按 Navigator 共享的 [PageDeckSession]，顶页与父页
-/// 同帧读同一份会话；提交 / 取消的落定由路由自己的 motor 弹簧驱动，直到框架
-/// 动画完成或路由销毁才交还会话。
+/// 为什么需要共享会话：Flutter 在预测返回提交时先 `navigator.pop()` 再把路由
+/// 控制器从 `upperBound` 重新 reverse，`route.animation` 会跳到 1；直接消费会
+/// 出现松手瞬间顶页回跳。按 Navigator 共享的会话让提交 / 取消由自驱运动连续
+/// 落定，直到路由销毁或取消动画完成才交还 FadeForwards 稳态。
 ///
 /// 本文件放在 `lib/theme/` 而不是 `lib/widgets/`：`buildAppThemeData` 必须直接
 /// 挂载 Android builder，放进 widgets 会让 theme 层反向依赖 widgets 层。
 library;
 
-import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'motion_policy.dart';
@@ -46,7 +46,7 @@ class PageDeckTransitionsBuilder extends PageTransitionsBuilder {
   final GlobalKey<NavigatorState>? navigatorKey;
   final ModalRoute<dynamic>? sheetRoute;
 
-  /// 弹层内层承载表面色；根栈为空（不额外铺底色）。
+  /// 弹层内层承载表面色；根栈为空（沿用 FadeForwards 默认底色）。
   final Color? backgroundColor;
 
   PageDeckGeometry get geometry => switch (scope) {
@@ -62,13 +62,14 @@ class PageDeckTransitionsBuilder extends PageTransitionsBuilder {
     backgroundColor: backgroundColor,
   );
 
-  /// 程序化推进时长取 M3E medium3（350ms）。
+  /// 与官方 FadeForwards 一致：450ms（`FadeForwardsPageTransitionsBuilder.kTransitionMilliseconds`）。
   @override
-  Duration get transitionDuration => M3EMotion.medium3;
+  Duration get transitionDuration => const Duration(
+    milliseconds: FadeForwardsPageTransitionsBuilder.kTransitionMilliseconds,
+  );
 
-  /// 程序化返回时长取 M3E medium2（300ms）。
   @override
-  Duration get reverseTransitionDuration => M3EMotion.medium2;
+  Duration get reverseTransitionDuration => transitionDuration;
 
   @override
   DelegatedTransitionBuilder get delegatedTransition => _delegatedTransition;
@@ -85,9 +86,12 @@ class PageDeckTransitionsBuilder extends PageTransitionsBuilder {
     final session = navigator == null
         ? null
         : PageDeckSessionRegistry.of(navigator);
-    return _PageDeckParentTransition(
+    return _PageDeckDelegatedParentTransition(
+      animation: animation,
       secondaryAnimation: secondaryAnimation,
       session: session,
+      backgroundColor: backgroundColor,
+      allowSnapshotting: allowSnapshotting,
       child: child ?? const SizedBox.shrink(),
     );
   }
@@ -108,15 +112,15 @@ class PageDeckTransitionsBuilder extends PageTransitionsBuilder {
     final Widget routeTransition = PageDeckRouteTransition(
       route: route,
       animation: animation,
+      secondaryAnimation: secondaryAnimation,
       config: config,
       session: session,
       child: child,
     );
     // Material -> Material 压栈时框架不会走 route 级 delegatedTransition
     //（同一 mixin 的静态 delegate 被视为等价），本路由的 buildTransitions
-    // 直接拿到真实的 secondaryAnimation；这里先包父页层，混合路由栈再经
-    // delegatedTransition 覆盖（此时这里的 secondaryAnimation 是被代理的
-    // dismissed 动画，父页层自然退化为无效果，不会双重缩放）。
+    // 直接拿到真实的 secondaryAnimation；预测会话期间仅这里包一层父页视觉，
+    // 程序化 push/pop 交给路由内的官方 FadeForwards 过渡，本层保持中性。
     return _PageDeckParentTransition(
       secondaryAnimation: secondaryAnimation,
       session: session,
@@ -125,15 +129,13 @@ class PageDeckTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-/// 路由下方的父页层：普通 push/pop 由 `secondaryAnimation` 驱动，预测返回
-/// 跟手与提交/取消期间切换到同一份 [PageDeckSession]（按动画根身份确认当前
-/// 路由正是本页的上一层，避免祖父页跟着动）。
+/// 路由下方的父页层：仅预测会话期间覆盖父页视觉（scale 0.95 → 1 + 5% 主题
+/// scrim）；程序化 push / pop 由路由内的官方 FadeForwards 过渡驱动，本层保持
+/// 中性。
 ///
-/// 这里不能铺任何全屏不透明底色：本层同样包在顶页路由外面，一旦不透明就会
-/// 把 Navigator 下层的父页整个盖住。父页的 scrim 必须放在位移 / 缩放之后的
-/// 同一可视层内，随父页一起缩到 0.94，不能压到父页范围以外的其他层。
-/// 弹层 / 卡片的承载表面兜底由 `ModalPageNavigatorShell` 在 Navigator 外层
-/// 铺一次。
+/// 不能铺任何全屏不透明底色（会盖住 Navigator 下层父页）；scrim 必须位于
+/// 缩放之后的同一可视层内，只覆盖父页实际显示范围。弹层 / 卡片的承载表面兜底
+/// 由 `ModalPageNavigatorShell` 在 Navigator 外层铺一次。
 class _PageDeckParentTransition extends StatelessWidget {
   const _PageDeckParentTransition({
     required this.secondaryAnimation,
@@ -147,100 +149,147 @@ class _PageDeckParentTransition extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color scrim = Theme.of(context).colorScheme.scrim;
-    final int direction = PageDeckMotion.directionOf(
-      Directionality.of(context),
-    );
     final PageDeckSession? activeSession = session;
-    final Listenable listenable = activeSession == null
-        ? secondaryAnimation
-        : Listenable.merge(<Listenable>[
-            secondaryAnimation,
-            activeSession.changes,
-          ]);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final Size size = constraints.biggest;
-        return ListenableBuilder(
-          listenable: listenable,
-          child: child,
-          builder: (context, child) {
-            final PageDeckParentFrame frame;
-            if (reduceMotionOf(context)) {
-              frame = PageDeckParentFrame.neutral;
-            } else {
-              final TransitionRoute<dynamic>? owner = activeSession?.owner;
-              final bool sessionDrives =
-                  activeSession != null &&
-                  activeSession.isActive &&
-                  owner != null &&
-                  _sharesAnimationRoot(secondaryAnimation, owner.animation);
-              if (sessionDrives) {
-                frame = PageDeckMotion.parentFrame(
-                  progress: activeSession.progress,
-                  direction: activeSession.direction,
-                  viewport: size,
-                );
-              } else {
-                final double exit = PageDeckMotion.programmaticProgress(
-                  animationValue: secondaryAnimation.value,
-                  status: secondaryAnimation.status,
-                );
-                frame = PageDeckMotion.parentFrame(
-                  progress: exit,
-                  direction: direction,
-                  viewport: size,
-                );
-              }
-            }
-            final double scrimAlpha = frame.scrimOpacity.clamp(0.0, 1.0);
-            return Transform.translate(
-              offset: Offset(frame.offsetX, frame.offsetY),
-              child: Transform.scale(
-                scale: frame.scale,
-                child: DecoratedBox(
-                  position: DecorationPosition.foreground,
-                  decoration: scrimAlpha > 0.001
-                      ? BoxDecoration(
-                          color: scrim.withValues(alpha: scrimAlpha),
-                        )
-                      : const BoxDecoration(),
-                  child: child,
-                ),
-              ),
-            );
-          },
+    if (activeSession == null) return child;
+    final Color scrim = Theme.of(context).colorScheme.scrim;
+    return ListenableBuilder(
+      listenable: activeSession.changes,
+      child: child,
+      builder: (context, child) {
+        final TransitionRoute<dynamic>? owner = activeSession.owner;
+        final bool sessionDrives =
+            activeSession.isActive &&
+            owner != null &&
+            sharesPageDeckAnimationRoot(secondaryAnimation, owner.animation);
+        final PageDeckParentFrame frame;
+        if (reduceMotionOf(context) || !sessionDrives) {
+          frame = PageDeckParentFrame.neutral;
+        } else {
+          final double progress =
+              activeSession.phase == PageDeckPhase.committing
+              ? PageDeckMotion.commitParentProgress(
+                  startProgress: activeSession.progress,
+                  commitFraction: activeSession.commitProgress,
+                )
+              : activeSession.progress;
+          frame = PageDeckMotion.parentFrame(progress: progress);
+        }
+        final double scrimAlpha = frame.scrimOpacity.clamp(0.0, 1.0);
+        return Transform.scale(
+          scale: frame.scale,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: scrimAlpha > 0.001
+                ? BoxDecoration(color: scrim.withValues(alpha: scrimAlpha))
+                : const BoxDecoration(),
+            child: child,
+          ),
         );
       },
     );
   }
 }
 
-/// 顺着 `ProxyAnimation` / `CurvedAnimation` / `TrainHoppingAnimation` 找到驱动
-/// 动画的控制器身份：父页的 `secondaryAnimation` 与顶页 `route.animation`
-/// 最终都指向同一个 `AnimationController`。
-Animation<double>? _animationRoot(Animation<double>? animation) {
-  var current = animation;
-  for (var i = 0; i < 32 && current != null; i++) {
-    if (current is ProxyAnimation) {
-      current = current.parent;
-      continue;
-    }
-    if (current is CurvedAnimation) {
-      current = current.parent;
-      continue;
-    }
-    if (current is TrainHoppingAnimation) {
-      current = current.currentTrain;
-      continue;
-    }
-    return current;
-  }
-  return current;
+/// 混合路由栈的 delegated parent 过渡：程序化阶段走官方 FadeForwards
+/// delegatedTransition；预测阶段冻结 secondary 并交给 `_PageDeckParentTransition`。
+class _PageDeckDelegatedParentTransition extends StatefulWidget {
+  const _PageDeckDelegatedParentTransition({
+    required this.animation,
+    required this.secondaryAnimation,
+    required this.session,
+    required this.backgroundColor,
+    required this.allowSnapshotting,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final Animation<double> secondaryAnimation;
+  final PageDeckSession? session;
+  final Color? backgroundColor;
+  final bool allowSnapshotting;
+  final Widget child;
+
+  @override
+  State<_PageDeckDelegatedParentTransition> createState() =>
+      _PageDeckDelegatedParentTransitionState();
 }
 
-bool _sharesAnimationRoot(Animation<double> a, Animation<double>? b) {
-  final rootA = _animationRoot(a);
-  final rootB = _animationRoot(b);
-  return rootA != null && identical(rootA, rootB);
+class _PageDeckDelegatedParentTransitionState
+    extends State<_PageDeckDelegatedParentTransition> {
+  late final ProxyAnimation _fadeSecondary;
+
+  @override
+  void initState() {
+    super.initState();
+    _fadeSecondary = ProxyAnimation(widget.secondaryAnimation);
+    widget.session?.changes.addListener(_handleSessionChanged);
+    _syncFadeSecondary();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PageDeckDelegatedParentTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session?.changes.removeListener(_handleSessionChanged);
+      widget.session?.changes.addListener(_handleSessionChanged);
+    }
+    if (oldWidget.secondaryAnimation != widget.secondaryAnimation) {
+      _syncFadeSecondary();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.session?.changes.removeListener(_handleSessionChanged);
+    super.dispose();
+  }
+
+  void _handleSessionChanged() {
+    _syncFadeSecondary();
+  }
+
+  bool get _isDirectParent {
+    final PageDeckSession? session = widget.session;
+    final TransitionRoute<dynamic>? owner = session?.owner;
+    return session != null &&
+        session.isActive &&
+        owner != null &&
+        sharesPageDeckAnimationRoot(widget.secondaryAnimation, owner.animation);
+  }
+
+  void _syncFadeSecondary() {
+    final Animation<double> parent = _isDirectParent
+        ? kAlwaysDismissedAnimation
+        : widget.secondaryAnimation;
+    if (!identical(_fadeSecondary.parent, parent)) {
+      _fadeSecondary.parent = parent;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final FadeForwardsPageTransitionsBuilder fadeForwards =
+        FadeForwardsPageTransitionsBuilder(
+          backgroundColor: widget.backgroundColor,
+        );
+    final DelegatedTransitionBuilder? delegate =
+        fadeForwards.delegatedTransition;
+    final Widget delegated = delegate != null
+        ? delegate(
+                context,
+                widget.animation,
+                reduceMotionOf(context)
+                    ? kAlwaysDismissedAnimation
+                    : _fadeSecondary,
+                widget.allowSnapshotting,
+                widget.child,
+              ) ??
+              widget.child
+        : widget.child;
+    return _PageDeckParentTransition(
+      secondaryAnimation: widget.secondaryAnimation,
+      session: widget.session,
+      child: delegated,
+    );
+  }
 }

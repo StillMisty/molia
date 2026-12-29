@@ -1,8 +1,9 @@
 # ADR-0048：Page Deck 纵深页面导航与预测返回提交连续性
 
-- 状态：已采纳
+- 状态：视觉与运动配方已由 ADR-0049 取代（2026-12-29）；共享手势会话 / 归属仲裁 /
+  弹层语义 / 减弱动效 / 守卫决策继续有效
 - 日期：2026-12-29
-- 相关：ADR-0039、ADR-0046、ADR-0047、`lib/theme/page_deck_motion.dart`、
+- 相关：ADR-0039、ADR-0046、ADR-0047、ADR-0049、`lib/theme/page_deck_motion.dart`、
   `lib/theme/page_deck_session.dart`、`lib/theme/page_deck_transition.dart`、
   `lib/theme/page_deck_route_transition.dart`、`lib/theme/app_theme.dart`、
   `lib/widgets/modal_page_navigator.dart`、`lib/widgets/m3e_page_route.dart`、

@@ -4,58 +4,54 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/theme/app_theme.dart';
+import 'package:molia/theme/page_deck_motion.dart';
 import 'package:molia/theme/page_deck_transition.dart';
 import 'package:molia/widgets/cover_hero.dart';
 import 'package:molia/widgets/m3e_page_route.dart';
 
-/// Page Deck 预测返回（Android 边缘返回）的回归：
-/// - 主题在默认 map 上只覆盖 Android 为共享 builder 并带 delegatedTransition；
-/// - 跟手按 touchOffset 1:1 位移，顶页缩放/圆角与父页后退态同帧联动；
-/// - 提交瞬间不跳回 `route.animation = 1`，取消弹簧回弹，提交只退一级；
-/// - 按钮事件不预览、RTL 程序化方向镜像、减弱动效直达结果；
-/// - Hero / SnackBar 共存时不打断 detector。
+/// Android 16 官方预测返回规格（ADR-0049）的回归：
+/// - 主题在默认 map 上只覆盖 Android 为共享 builder，程序化时长 450ms；
+/// - 跟手由 progress 驱动 scale 1→0.90、xShift (W/20)-8、yShift 纵向映射 / 上限、
+///   回退 32dp / 设备圆角、轻量主题投影；父页 0.95→1 + 5% scrim；
+/// - 提交 400ms 曲线连续送出 10% 屏高并淡出；取消弹簧回位；提交只退一级；
+/// - 按钮事件不预览、RTL 镜像、减弱动效直达、Hero / SnackBar 回归；
+/// - 程序化 push / pop 使用官方 FadeForwards 450ms。
 void main() {
-  test('页面过渡在默认 map 上只覆盖 Android 为 Page Deck builder', () {
+  test('主题在默认 map 上只覆盖 Android，程序化时长对齐官方 FadeForwards 450ms', () {
     final theme = buildAppThemeData(
       ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
     );
 
     final defaultBuilders = const PageTransitionsTheme().builders;
     final builders = theme.pageTransitionsTheme.builders;
-    expect(
-      builders.keys.toSet(),
-      defaultBuilders.keys.toSet(),
-      reason: '不要手写一份平台子集，只覆盖 Android，其余沿用默认 map',
-    );
+    expect(builders.keys.toSet(), defaultBuilders.keys.toSet());
     final android = builders[TargetPlatform.android];
     expect(android, isA<PageDeckTransitionsBuilder>());
     expect(android, isNot(isA<PredictiveBackPageTransitionsBuilder>()));
-    expect(
-      android!.delegatedTransition,
-      isNotNull,
-      reason: '父页后退 / 揭示必须由 delegatedTransition 驱动',
-    );
+    expect(android!.delegatedTransition, isNotNull);
     for (final platform in defaultBuilders.keys) {
       if (platform == TargetPlatform.android) continue;
-      expect(
-        builders[platform],
-        same(defaultBuilders[platform]),
-        reason: '$platform 应保留依赖包默认 builder',
-      );
+      expect(builders[platform], same(defaultBuilders[platform]));
     }
-    expect(android.transitionDuration, M3EMotion.medium3);
-    expect(android.reverseTransitionDuration, M3EMotion.medium2);
+    const fadeForwards = FadeForwardsPageTransitionsBuilder();
+    expect(
+      fadeForwards.transitionDuration.inMilliseconds,
+      FadeForwardsPageTransitionsBuilder.kTransitionMilliseconds,
+    );
+    expect(android.transitionDuration, fadeForwards.transitionDuration);
+    expect(android.reverseTransitionDuration, fadeForwards.transitionDuration);
+    expect(android.transitionDuration, const Duration(milliseconds: 450));
   });
 
   for (final withHeroAndSnackBar in <bool>[false, true]) {
     testWidgets(
       withHeroAndSnackBar
-          ? 'Hero + SnackBar 下跟手仍驱动 Page Deck 与父页联动'
-          : '跟手 1:1、父页联动、取消回弹与提交连续',
+          ? 'Hero + SnackBar 下官方跟手 / 父页联动 / 提交连续性'
+          : '官方跟手参数、父页联动、取消回弹与提交连续',
       (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
-
+        _useView(tester, const Size(400, 800));
         final theme = buildAppThemeData(
           ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
         );
@@ -104,8 +100,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(_topScale(tester, 'second page'), closeTo(1, 0.001));
-        expect(_topOffsetX(tester, 'second page'), closeTo(0, 0.001));
+        expect(_topOffset(tester, 'second page'), Offset.zero);
         expect(_topClip(tester, 'second page').clipBehavior, Clip.none);
+        expect(_topShadow(tester, 'second page'), isNull);
+        expect(_topOpacity(tester, 'second page'), closeTo(1, 0.001));
 
         if (withHeroAndSnackBar) {
           final messenger = tester.state<ScaffoldMessengerState>(
@@ -130,59 +128,84 @@ void main() {
         await _sendBackGesture(
           tester,
           const MethodCall('updateBackGestureProgress', <String, dynamic>{
-            'touchOffset': <double>[100.0, 300.0],
-            'progress': 0.35,
+            'touchOffset': <double>[100.0, 700.0],
+            'progress': 0.5,
             'swipeEdge': 0,
           }),
         );
-        expect(pageRoute.animation!.value, closeTo(0.65, 0.001));
-        expect(
-          _topOffsetX(tester, 'second page'),
-          closeTo(95, 0.5),
-          reason: '有 touchOffset 时顶页水平位移必须 1:1 跟手指（x: 5 → 100）',
-        );
+        expect(pageRoute.animation!.value, closeTo(0.5, 0.001));
         expect(
           _topScale(tester, 'second page'),
-          closeTo(1 - 0.12 * 0.35, 0.002),
-          reason: '缩放随预测返回进度 1 → 0.88',
+          closeTo(0.95, 0.002),
+          reason: 'scale = lerp(1.0, 0.90, progress)',
         );
-        final topClip = _topClip(tester, 'second page');
-        expect(topClip.clipBehavior, Clip.antiAlias);
+        final expectedY = PageDeckMotion.yShiftForDrag(
+          startY: 300,
+          currentY: 700,
+          viewportHeight: 800,
+        );
+        final offset = _topOffset(tester, 'second page');
         expect(
-          topClip.borderRadius,
-          BorderRadius.circular(M3EShapes.extraLarge * 0.35),
+          offset.dx,
+          closeTo(0.5 * 12, 0.5),
+          reason: 'xShift 上限 = 400/20 - 8 = 12，随 progress 0.5 减半',
         );
-        // 父页同步后退：缩放向 0.94、主题 scrim 压暗、略下移。
-        final parentScale = _parentScale(tester, 'first page');
-        expect(parentScale, lessThan(1));
-        expect(parentScale, greaterThan(0.94));
-        final parentOffset = _parentOffset(tester, 'first page');
-        expect(parentOffset.dy, greaterThan(0));
+        expect(
+          offset.dy,
+          closeTo(expectedY, 0.5),
+          reason: 'yShift 跟随纵向拖动（startY 300 → currentY 700），easeOut 映射',
+        );
+        final clip = _topClip(tester, 'second page');
+        expect(clip.clipBehavior, Clip.antiAlias);
+        expect(
+          clip.borderRadius,
+          BorderRadius.circular(32 * 0.5),
+          reason: '无设备圆角时回退 0→32dp',
+        );
+        expect(_topOpacity(tester, 'second page'), closeTo(1, 0.001));
+        final shadow = _topShadow(tester, 'second page');
+        expect(shadow, isNotNull, reason: '抬离时加轻量主题投影');
+        final shadowColor = shadow!.color;
+        expect(
+          shadowColor.a,
+          closeTo(PageDeckGeometry.shadowMaxOpacity * 0.5, 0.02),
+        );
+        final expectedShadow = theme.colorScheme.shadow;
+        expect(shadowColor.r, closeTo(expectedShadow.r, 0.01));
+        expect(shadowColor.g, closeTo(expectedShadow.g, 0.01));
+        expect(shadowColor.b, closeTo(expectedShadow.b, 0.01));
+        expect(shadow.blurRadius, PageDeckGeometry.shadowBlurRadius);
+
+        // 父页同步：scale 0.95→1、约 5% 主题 scrim 淡出，无位移 / 视差。
+        expect(
+          _parentScale(tester, 'first page'),
+          closeTo(0.975, 0.005),
+          reason: '父页 scale 0.95 → 1 随 progress 线性推进',
+        );
         expect(
           _parentScrimAlpha(tester, 'first page'),
-          inExclusiveRange(0, 0.18),
+          closeTo(0.025, 0.005),
+          reason: '父页约 5% 主题 scrim 随 progress 淡出',
         );
 
-        // 取消：弹簧回原位（允许轻微过冲），父页收回后退态，路由恢复。
-        final beforeCancelParentScale = _parentScale(tester, 'first page');
+        // 取消：平台弹簧回到 progress 0 / 位置 0 / scale 1 / 父页 0.95。
+        final beforeCancelParent = _parentScale(tester, 'first page');
         await _sendBackGesture(tester, const MethodCall('cancelBackGesture'));
         await tester.pump(const Duration(milliseconds: 16));
-        final cancelingParentScale = _parentScale(tester, 'first page');
-        expect(
-          cancelingParentScale,
-          lessThanOrEqualTo(beforeCancelParentScale),
-        );
-        expect(cancelingParentScale, greaterThanOrEqualTo(0.939));
+        final cancelingParent = _parentScale(tester, 'first page');
+        expect(cancelingParent, lessThanOrEqualTo(beforeCancelParent));
+        expect(cancelingParent, greaterThanOrEqualTo(0.949));
         await tester.pumpAndSettle();
         expect(pageRoute.animation!.value, 1.0);
         expect(find.text('second page'), findsOneWidget);
         expect(navigatorKey.currentState!.userGestureInProgress, isFalse);
         expect(_topScale(tester, 'second page'), closeTo(1, 0.002));
-        expect(_topOffsetX(tester, 'second page'), closeTo(0, 0.5));
+        expect(_topOffset(tester, 'second page'), Offset.zero);
         expect(_topClip(tester, 'second page').clipBehavior, Clip.none);
+        expect(_topShadow(tester, 'second page'), isNull);
 
-        // 提交瞬间：视觉从松手当刻连续送走，不能跳回 route.animation 对应的
-        // 满幅态，父页也不能闪到终值。
+        // 提交：首帧从松手状态连续运动，不能跳回 route.animation 满幅态；
+        // 随后 400ms 曲线送出 10% 屏高并淡出。
         await _sendBackGesture(
           tester,
           const MethodCall('startBackGesture', <String, dynamic>{
@@ -194,40 +217,66 @@ void main() {
         await _sendBackGesture(
           tester,
           const MethodCall('updateBackGestureProgress', <String, dynamic>{
-            'touchOffset': <double>[160.0, 300.0],
+            'touchOffset': <double>[120.0, 600.0],
             'progress': 0.5,
             'swipeEdge': 0,
           }),
         );
-        final beforeCommitOffset = _topOffsetX(tester, 'second page');
-        final beforeCommitScale = _topScale(tester, 'second page');
-        final beforeCommitParentScale = _parentScale(tester, 'first page');
-        final beforeCommitParentScrim = _parentScrimAlpha(tester, 'first page');
+        final beforeOffset = _topOffset(tester, 'second page');
+        final beforeScale = _topScale(tester, 'second page');
+        final beforeOpacity = _topOpacity(tester, 'second page');
+        final beforeParentScale = _parentScale(tester, 'first page');
+        final beforeParentScrim = _parentScrimAlpha(tester, 'first page');
         await _sendBackGesture(tester, const MethodCall('commitBackGesture'));
+        expect(_topOffset(tester, 'second page'), beforeOffset);
+        expect(_topScale(tester, 'second page'), closeTo(beforeScale, 0.001));
         expect(
-          _topOffsetX(tester, 'second page'),
-          closeTo(beforeCommitOffset, 1.0),
-          reason: '提交首帧必须接着松手位移，不能跳到满幅或屏外',
-        );
-        expect(
-          _topScale(tester, 'second page'),
-          closeTo(beforeCommitScale, 0.005),
+          _topOpacity(tester, 'second page'),
+          closeTo(beforeOpacity, 0.001),
         );
         expect(
           _parentScale(tester, 'first page'),
-          closeTo(beforeCommitParentScale, 0.005),
-          reason: '父页由同一会话驱动，不能因 secondaryAnimation 跳终值而闪现',
+          closeTo(beforeParentScale, 0.001),
+          reason: '父页由同一会话驱动，提交首帧不能因 secondaryAnimation 跳终值',
         );
         expect(
           _parentScrimAlpha(tester, 'first page'),
-          closeTo(beforeCommitParentScrim, 0.01),
+          closeTo(beforeParentScrim, 0.001),
         );
-        await tester.pump(const Duration(milliseconds: 16));
+
+        await tester.pump(const Duration(milliseconds: 100));
+        final midOffset = _topOffset(tester, 'second page');
         expect(
-          _topOffsetX(tester, 'second page'),
-          greaterThan(beforeCommitOffset),
-          reason: '提交后顶页沿拖动方向继续送出屏外',
+          midOffset.dx,
+          greaterThan(beforeOffset.dx),
+          reason: '提交沿离开方向加速滑出',
         );
+        expect(
+          _topScale(tester, 'second page'),
+          greaterThan(beforeScale),
+          reason: '提交阶段缩小态回到满幅 scale 1',
+        );
+        expect(
+          _topOffset(tester, 'second page').dy.abs(),
+          lessThan(beforeOffset.dy.abs()),
+          reason: '提交阶段 yShift 回 0',
+        );
+        expect(
+          _topOpacity(tester, 'second page'),
+          lessThan(1),
+          reason: '提交阶段 opacity 1 → 0 淡出',
+        );
+        expect(
+          _parentScale(tester, 'first page'),
+          greaterThan(beforeParentScale),
+        );
+        await tester.pump(const Duration(milliseconds: 320));
+        expect(
+          _topOpacity(tester, 'second page'),
+          closeTo(0, 0.05),
+          reason: '约 400ms 后到达终帧并保持到路由移除',
+        );
+        expect(_parentScale(tester, 'first page'), closeTo(1, 0.01));
         await tester.pumpAndSettle();
         expect(find.text('second page'), findsNothing);
         expect(find.text('first page'), findsOneWidget);
@@ -286,6 +335,7 @@ void main() {
   testWidgets('按钮事件不进入预测返回预览', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    _useView(tester, const Size(400, 800));
     final theme = buildAppThemeData(
       ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
     );
@@ -317,13 +367,15 @@ void main() {
     expect(navigatorKey.currentState!.userGestureInProgress, isFalse);
     expect(find.text('second page'), findsOneWidget);
     expect(_topScale(tester, 'second page'), closeTo(1, 0.001));
-    expect(_topOffsetX(tester, 'second page'), closeTo(0, 0.001));
+    expect(_topOffset(tester, 'second page'), Offset.zero);
     expect(_topClip(tester, 'second page').clipBehavior, Clip.none);
+    expect(_topShadow(tester, 'second page'), isNull);
   });
 
-  testWidgets('RTL 下程序化推进 / 返回方向镜像且父页联动', (tester) async {
+  testWidgets('RTL / swipeEdge=right 时 xShift 镜像到左侧', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    _useView(tester, const Size(400, 800));
     final theme = buildAppThemeData(
       ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
     );
@@ -345,51 +397,265 @@ void main() {
             const Scaffold(body: Center(child: Text('second page'))),
       ),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(
-      _topOffsetX(tester, 'second page'),
-      lessThan(0),
-      reason: 'RTL 推入从左侧入场',
-    );
-    expect(_parentScale(tester, 'root page'), lessThan(1));
-    expect(_parentScrimAlpha(tester, 'root page'), greaterThan(0));
     await tester.pumpAndSettle();
-    expect(_topOffsetX(tester, 'second page'), closeTo(0, 0.5));
-
-    navigatorKey.currentState!.pop();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(
-      _topOffsetX(tester, 'second page'),
-      lessThan(0),
-      reason: 'RTL 返回向左离场',
+    await _sendBackGesture(
+      tester,
+      const MethodCall('startBackGesture', <String, dynamic>{
+        'touchOffset': <double>[395.0, 300.0],
+        'progress': 0.0,
+        'swipeEdge': 1,
+      }),
     );
-    expect(_parentScale(tester, 'root page'), lessThan(1));
-    await tester.pumpAndSettle();
-    expect(find.text('second page'), findsNothing);
-    expect(find.text('root page'), findsOneWidget);
+    await _sendBackGesture(
+      tester,
+      const MethodCall('updateBackGestureProgress', <String, dynamic>{
+        'touchOffset': <double>[295.0, 300.0],
+        'progress': 0.6,
+        'swipeEdge': 1,
+      }),
+    );
+    final offset = _topOffset(tester, 'second page');
+    expect(offset.dx, closeTo(-12 * 0.6, 0.5));
+    expect(offset.dy, 0, reason: '无纵向拖动时 yShift = 0');
+    expect(_topScale(tester, 'second page'), closeTo(1 - 0.1 * 0.6, 0.002));
+    expect(
+      _parentScale(tester, 'root page'),
+      closeTo(0.95 + 0.05 * 0.6, 0.005),
+    );
   });
 
-  testWidgets('减弱动效：无位移/缩放/圆角/遮罩预演，结果直达', (tester) async {
+  testWidgets('设备圆角路径：根栈优先 MediaQuery.displayCornerRadiiOf', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    _useView(tester, const Size(400, 800));
+    const deviceRadii = BorderRadius.all(Radius.circular(24));
     final theme = buildAppThemeData(
       ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
     );
     final navigatorKey = GlobalKey<NavigatorState>();
-    Widget app({required bool reduceMotion}) => M3EMaterialApp(
-      data: buildM3EThemeData(theme),
-      theme: theme,
-      darkTheme: theme,
-      navigatorKey: navigatorKey,
-      appBuilder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
-        child: child!,
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: buildM3EThemeData(theme),
+        theme: theme,
+        darkTheme: theme,
+        navigatorKey: navigatorKey,
+        appBuilder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).applyDisplayCornerRadii(deviceRadii),
+          child: child!,
+        ),
+        home: const Scaffold(body: Center(child: Text('root page'))),
       ),
-      home: const Scaffold(body: Center(child: Text('root page'))),
     );
-    await tester.pumpWidget(app(reduceMotion: true));
+    navigatorKey.currentState!.push(
+      M3EPageRoute<void>(
+        builder: (_) =>
+            const Scaffold(body: Center(child: Text('second page'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _sendBackGesture(
+      tester,
+      const MethodCall('startBackGesture', <String, dynamic>{
+        'touchOffset': <double>[5.0, 300.0],
+        'progress': 0.0,
+        'swipeEdge': 0,
+      }),
+    );
+    await _sendBackGesture(
+      tester,
+      const MethodCall('updateBackGestureProgress', <String, dynamic>{
+        'touchOffset': <double>[100.0, 300.0],
+        'progress': 0.5,
+        'swipeEdge': 0,
+      }),
+    );
+    final clip = _topClip(tester, 'second page');
+    expect(clip.borderRadius, deviceRadii);
+  });
+
+  testWidgets('程序化 push / pop 使用官方 FadeForwards 450ms（不叠自研纵深曲线）', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    _useView(tester, const Size(400, 800));
+    final theme = buildAppThemeData(
+      ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
+    );
+    final navigatorKey = GlobalKey<NavigatorState>();
+    late ModalRoute<dynamic> pageRoute;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: buildM3EThemeData(theme),
+        theme: theme,
+        darkTheme: theme,
+        navigatorKey: navigatorKey,
+        home: const Scaffold(body: Center(child: Text('root page'))),
+      ),
+    );
+    navigatorKey.currentState!.push(
+      M3EPageRoute<void>(
+        builder: (context) {
+          pageRoute = ModalRoute.of(context)!;
+          return const Scaffold(body: Center(child: Text('second page')));
+        },
+      ),
+    );
+    await tester.pump();
+    expect(pageRoute.transitionDuration, const Duration(milliseconds: 450));
+    expect(
+      pageRoute.reverseTransitionDuration,
+      const Duration(milliseconds: 450),
+    );
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(
+      _topScale(tester, 'second page'),
+      closeTo(1, 0.001),
+      reason: '程序化过渡不再使用自研 0.88 缩放配方',
+    );
+    expect(_topOffset(tester, 'second page'), Offset.zero);
+    expect(_topClip(tester, 'second page').clipBehavior, Clip.none);
+    final fades = tester
+        .widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.text('second page'),
+            matching: find.byType(FadeTransition),
+          ),
+        )
+        .map((transition) => transition.opacity.value)
+        .toList();
+    expect(
+      fades.any((opacity) => opacity > 0 && opacity < 1),
+      isTrue,
+      reason: '官方 FadeForwards 推入阶段正在淡入',
+    );
+    final slides = tester
+        .widgetList<SlideTransition>(
+          find.ancestor(
+            of: find.text('second page'),
+            matching: find.byType(SlideTransition),
+          ),
+        )
+        .map((transition) => transition.position.value)
+        .toList();
+    expect(
+      slides.any((offset) => offset.dx > 0),
+      isTrue,
+      reason: '官方 FadeForwards 新页从右侧滑入',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('second page'), findsOneWidget);
+
+    navigatorKey.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.text('second page'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('second page'), findsNothing);
+  });
+
+  testWidgets('混合路由栈（delegatedTransition）：程序化父页动画与预测父页联动都正确', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    _useView(tester, const Size(400, 800));
+    final theme = buildAppThemeData(
+      ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
+    );
+    final navigatorKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: buildM3EThemeData(theme),
+        theme: theme,
+        darkTheme: theme,
+        navigatorKey: navigatorKey,
+        home: const Scaffold(body: Center(child: Text('root page'))),
+      ),
+    );
+    navigatorKey.currentState!.push(
+      PageRouteBuilder<void>(
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (_, _, _) =>
+            const Scaffold(body: Center(child: Text('mixed parent'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    navigatorKey.currentState!.push(
+      M3EPageRoute<void>(
+        builder: (_) =>
+            const Scaffold(body: Center(child: Text('second page'))),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final parentFades = tester
+        .widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.text('mixed parent', skipOffstage: false),
+            matching: find.byType(FadeTransition),
+          ),
+        )
+        .map((transition) => transition.opacity.value)
+        .toList();
+    expect(
+      parentFades.any((opacity) => opacity > 0 && opacity < 1),
+      isTrue,
+      reason: '混合路由栈程序化压栈时父页走官方 FadeForwards delegatedTransition 淡出',
+    );
+    expect(
+      _parentScale(tester, 'mixed parent'),
+      closeTo(1, 0.001),
+      reason: '程序化阶段预测父页层保持中性，不叠加第二套缩放',
+    );
+    await tester.pumpAndSettle();
+
+    await _sendBackGesture(
+      tester,
+      const MethodCall('startBackGesture', <String, dynamic>{
+        'touchOffset': <double>[5.0, 300.0],
+        'progress': 0.0,
+        'swipeEdge': 0,
+      }),
+    );
+    await _sendBackGesture(
+      tester,
+      const MethodCall('updateBackGestureProgress', <String, dynamic>{
+        'touchOffset': <double>[100.0, 300.0],
+        'progress': 0.5,
+        'swipeEdge': 0,
+      }),
+    );
+    expect(_parentScale(tester, 'mixed parent'), closeTo(0.975, 0.005));
+    expect(_parentScrimAlpha(tester, 'mixed parent'), closeTo(0.025, 0.005));
+
+    await _sendBackGesture(tester, const MethodCall('commitBackGesture'));
+    await tester.pumpAndSettle();
+    expect(find.text('second page'), findsNothing);
+    expect(find.text('mixed parent'), findsOneWidget);
+    expect(navigatorKey.currentState!.canPop(), isTrue);
+  });
+
+  testWidgets('减弱动效：无预演 / 落定，结果正确直达', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    _useView(tester, const Size(400, 800));
+    final theme = buildAppThemeData(
+      ColorScheme.fromSeed(seedColor: const Color(0xFF55AA33)),
+    );
+    final navigatorKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: buildM3EThemeData(theme),
+        theme: theme,
+        darkTheme: theme,
+        navigatorKey: navigatorKey,
+        appBuilder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: const Scaffold(body: Center(child: Text('root page'))),
+      ),
+    );
     navigatorKey.currentState!.push(
       M3EPageRoute<void>(
         builder: (_) =>
@@ -398,11 +664,11 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    // 推入直达：首帧即满幅，无缩放/位移/圆角。
     expect(find.text('second page'), findsOneWidget);
     expect(_topScale(tester, 'second page'), closeTo(1, 0.001));
-    expect(_topOffsetX(tester, 'second page'), closeTo(0, 0.001));
+    expect(_topOffset(tester, 'second page'), Offset.zero);
     expect(_topClip(tester, 'second page').clipBehavior, Clip.none);
+    expect(_topShadow(tester, 'second page'), isNull);
     await tester.pumpAndSettle();
 
     await _sendBackGesture(
@@ -422,8 +688,9 @@ void main() {
       }),
     );
     expect(_topScale(tester, 'second page'), closeTo(1, 0.001));
-    expect(_topOffsetX(tester, 'second page'), closeTo(0, 0.001));
+    expect(_topOffset(tester, 'second page'), Offset.zero);
     expect(_topClip(tester, 'second page').clipBehavior, Clip.none);
+    expect(_topShadow(tester, 'second page'), isNull);
     expect(_parentScale(tester, 'root page'), closeTo(1, 0.001));
     expect(_parentScrimAlpha(tester, 'root page'), closeTo(0, 0.001));
 
@@ -451,18 +718,32 @@ void main() {
     );
     await _sendBackGesture(tester, const MethodCall('commitBackGesture'));
     await tester.pump();
-    expect(find.text('second page'), findsNothing, reason: '提交直达结果');
+    expect(find.text('second page'), findsNothing);
     expect(find.text('root page'), findsOneWidget);
     expect(_parentScale(tester, 'root page'), closeTo(1, 0.001));
     await tester.pumpAndSettle();
   });
 }
 
-double _topOffsetX(WidgetTester tester, String text) =>
-    _translationOf(tester, find.text(text)).dx;
+void _useView(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
 
 double _topScale(WidgetTester tester, String text) =>
     _scaleOf(tester, find.text(text));
+
+Offset _topOffset(WidgetTester tester, String text) =>
+    _translationOf(tester, find.text(text));
+
+double _topOpacity(WidgetTester tester, String text) {
+  final opacity = tester.widget<Opacity>(
+    find.ancestor(of: find.text(text), matching: find.byType(Opacity)).first,
+  );
+  return opacity.opacity;
+}
 
 ClipRRect _topClip(WidgetTester tester, String text) =>
     tester.widget<ClipRRect>(
@@ -471,8 +752,18 @@ ClipRRect _topClip(WidgetTester tester, String text) =>
           .first,
     );
 
-Offset _parentOffset(WidgetTester tester, String text) =>
-    _translationOf(tester, find.text(text, skipOffstage: false));
+BoxShadow? _topShadow(WidgetTester tester, String text) {
+  final boxes = tester.widgetList<DecoratedBox>(
+    find.ancestor(of: find.text(text), matching: find.byType(DecoratedBox)),
+  );
+  for (final box in boxes) {
+    final decoration = box.decoration;
+    if (decoration is! BoxDecoration) continue;
+    final shadows = decoration.boxShadow;
+    if (shadows != null && shadows.isNotEmpty) return shadows.first;
+  }
+  return null;
+}
 
 double _parentScale(WidgetTester tester, String text) =>
     _scaleOf(tester, find.text(text, skipOffstage: false));

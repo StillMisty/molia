@@ -2253,10 +2253,11 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   （`snapToEnd`；`shellPageLayerPresentation` 消费处 clamp 0..1），形状配方（共享轴
   X 位移 + 淡入淡出，无缩放）仍在 `shellPageLayerPresentation` 的 Curves 里；
   页面过渡与播放页共享封面飞行共用同一进度，不另起第二套弹簧。Android 页面栈
-  使用 Page Deck 纵深过渡（ADR-0048）：纯配方集中在 `lib/theme/page_deck_motion.dart`，
-  程序化推入 / 返回用 `M3EMotion` 曲线与时长，预测返回跟手、提交与取消由
-  `PageDeckSession` 快照同帧驱动顶页和父页，提交 / 取消落定走 motor 弹簧
-  （`spatialFast` / `expressiveSpatialDefault`），减弱动效取消预演与落定。歌词页行高亮 / 翻译展开是 effects
+  使用 Android 16 官方预测返回规格与官方 FadeForwards 程序化过渡（ADR-0049）：
+  纯配方集中在 `lib/theme/page_deck_motion.dart`，程序化 push / pop 用官方
+  `FadeForwardsPageTransitionsBuilder` 450ms，预测返回跟手 / 提交 / 取消由
+  `PageDeckSession` 快照同帧驱动顶页和父页（提交 400ms 官方曲线送出 10% 屏高并
+  淡出，取消 `expressiveSpatialDefault` 弹簧回位），减弱动效取消预演与落定。歌词页行高亮 / 翻译展开是 effects
   （`medium1` / `short4` + emphasized 曲线），自动滚动用 `long4` +
   `emphasizedDecelerate`；effects 时长 / 减弱动效统一经
   `lib/theme/motion_policy.dart`（`reduceMotionOf` / `effectDurationOf`）收口
@@ -2393,19 +2394,27 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   钉住挂载与 `delegatedTransition`）——手势跟手预览只由共享实现插入的 detector
   提供，换成普通 builder 会静默退化成「能返回、无预览」
   （`WidgetsBinding._handleCommitBackGesture` 无观察者时走 `handlePopRoute`）。
-  纯运动模型在 `lib/theme/page_deck_motion.dart`：顶页跟手 1:1 位移 / 进度缩放
-  1→0.88 / 圆角 0→`M3EShapes` 档位 / 主题 outline 边缘高光；父页后退 scale 0.94、
-  略下移、主题 scrim 压暗 18%、揭示时轻微视差与错峰；程序化推入 / 返回用同一
-  模型与 `M3EMotion` 曲线 / 时长（350ms / 300ms），RTL 镜像方向，静止仍全屏满幅。
+  纯运动模型在 `lib/theme/page_deck_motion.dart`，对齐 Android 16 Shared Element
+  Motion specs 与 Flutter 官方参考实现：跟手由系统 progress 驱动 scale 1→0.90、
+  xShift `(width/20)-8`（按实际 swipeEdge 镜像）、yShift 纵向拖动 easeOut 映射并
+  clamp `(height/20)-8`；根栈优先 `MediaQuery.displayCornerRadiiOf`，回退 0→32dp；
+  弹层内子页保持 `M3EShapes.large` 较小圆角上限；顶页保持不透明并加轻量
+  `colorScheme.shadow` 投影；父页 scale 0.95→1 + 约 5% 主题 scrim 淡出（无位移 /
+  视差 / 错峰）。程序化 push / pop 改用官方 `FadeForwardsPageTransitionsBuilder`
+  450ms（根栈默认底色，弹层内层传入弹层 / 卡片表面色），不再自定义程序化纵深曲线。
   提交连续性由按 Navigator 共享的 `PageDeckSession`（`SnapshotSource` 快照 +
-  `SnapshotSignal`，`lib/theme/page_deck_session.dart`）与路由内 motor 弹簧驱动
-  （`lib/theme/page_deck_route_transition.dart`），顶页与父页同帧读同一份会话，
-  不会因框架提交时把 `route.animation` 从 `upperBound` reverse 而跳帧；提交沿拖动
-  方向带速度送出，取消轻微过冲回弹，减弱动效取消预演 / 落定直达结果。
-  父页普通 push/pop 由 `buildTransitions` 的 `secondaryAnimation` 驱动，builder 同时
-  提供 `delegatedTransition` 覆盖混合路由栈；共享实现与 `buildAppThemeData` 放在
-  `lib/theme/`（不放 widgets，避免 theme 层反向依赖；`test/architecture/layering_test.dart`
-  守卫）。
+  `SnapshotSignal`，`lib/theme/page_deck_session.dart`）驱动
+  （`lib/theme/page_deck_route_transition.dart`），预测期间冻结 FadeForwards 输入
+  在稳态、取消 / 提交销毁后无缝交还；提交按官方 400ms
+  `Curves.easeInOutCubicEmphasized` 从松手状态滑至离开方向 10% 屏高、scale 回 1、
+  yShift 回 0、opacity 1→0 淡出，父页同步到 1 / 全亮；取消用
+  `M3EMotion.expressiveSpatialDefault` 弹簧带速度回位；提交首帧不因
+  `route.animation` 跳回而跳帧；减弱动效取消预演 / 落定直达结果。
+  Material→Material 父页程序化动画由 `buildTransitions` 的 `secondaryAnimation`
+  走官方 FadeForwards；混合路由栈经 `delegatedTransition` 包装官方
+  FadeForwards delegatedTransition + 预测父页层，避免丢动画或双重变换；共享实现与
+  `buildAppThemeData` 放在 `lib/theme/`（不放 widgets，避免 theme 层反向依赖；
+  `test/architecture/layering_test.dart` 守卫）。
   `<application>` 与 `MainActivity` 两处都声明 `enableOnBackInvokedCallback="true"`
   （Android 15+ 以 activity 级值为准，部分 OEM 忽略 application 级）。
   跟手预览还要求系统真的往 Dart 派发 progress：部分 OnePlus / ColorOS 机器只给

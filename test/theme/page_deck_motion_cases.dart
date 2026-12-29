@@ -1,14 +1,19 @@
-import 'dart:ui' show Size, TextDirection;
-
 import 'package:flutter/animation.dart';
+import 'package:flutter/painting.dart' show BorderRadius, Radius;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:molia/theme/page_deck_motion.dart';
 
+/// Android 16 / Material 3 官方预测返回规格的纯运动模型回归（ADR-0049）。
 void main() {
   const viewport = Size(400, 800);
 
-  test('顶页：静止满幅、离场缩到 0.88 并圆角到 M3EShapes 档位', () {
+  test('shared element 跟手：scale 1→0.90、xShift (W/20)-8、yShift 映射上限', () {
+    expect(PageDeckMotion.xShiftLimit(400), closeTo(12, 1e-9));
+    expect(PageDeckMotion.xShiftLimit(1280), closeTo(56, 1e-9));
+    expect(PageDeckMotion.xShiftLimit(100), 0, reason: '小视口不能出现负位移上限');
+    expect(PageDeckMotion.yShiftLimit(800), closeTo(32, 1e-9));
+
     final rest = PageDeckMotion.topFrame(
       progress: 0,
       direction: 1,
@@ -16,193 +21,250 @@ void main() {
       geometry: PageDeckGeometry.fullscreen,
     );
     expect(rest.offsetX, 0);
+    expect(rest.offsetY, 0);
     expect(rest.scale, 1);
-    expect(rest.cornerRadius, 0);
-    expect(rest.edgeHighlight, 0);
+    expect(rest.opacity, 1);
+    expect(rest.cornerRadius, BorderRadius.zero);
+    expect(rest.shadowOpacity, 0);
+
+    final mid = PageDeckMotion.topFrame(
+      progress: 0.5,
+      direction: 1,
+      viewport: viewport,
+      geometry: PageDeckGeometry.fullscreen,
+      yShift: 12,
+    );
+    expect(mid.offsetX, closeTo(6, 1e-9), reason: 'xShift 上限 12 的 50%');
+    expect(mid.offsetY, 12);
+    expect(mid.scale, closeTo(0.95, 1e-9));
+    expect(mid.opacity, 1);
+    expect(
+      mid.cornerRadius,
+      BorderRadius.circular(32 * 0.5),
+      reason: '无设备圆角时回退 0→32dp',
+    );
+    expect(mid.shadowOpacity, greaterThan(0));
+    expect(
+      mid.shadowOpacity,
+      lessThanOrEqualTo(PageDeckGeometry.shadowMaxOpacity),
+    );
 
     final exited = PageDeckMotion.topFrame(
       progress: 1,
-      direction: 1,
+      direction: -1,
       viewport: viewport,
       geometry: PageDeckGeometry.fullscreen,
     );
-    expect(exited.offsetX, 400);
-    expect(exited.scale, closeTo(0.88, 1e-9));
-    expect(exited.cornerRadius, M3EShapes.extraLarge);
-    expect(exited.edgeHighlight, 1);
+    expect(exited.offsetX, -12, reason: '按离场方向镜像');
+    expect(exited.scale, closeTo(0.90, 1e-9));
+    expect(exited.cornerRadius, BorderRadius.circular(32));
 
     final modal = PageDeckMotion.topFrame(
       progress: 1,
-      direction: -1,
+      direction: 1,
       viewport: viewport,
       geometry: PageDeckGeometry.modal,
+      deviceCornerRadii: const BorderRadius.all(Radius.circular(24)),
     );
-    expect(modal.offsetX, -400);
-    expect(modal.cornerRadius, M3EShapes.large);
-    expect(modal.cornerRadius, lessThan(exited.cornerRadius));
-  });
+    expect(
+      modal.cornerRadius,
+      BorderRadius.circular(M3EShapes.large),
+      reason: '弹层内子页保持较小最大圆角，不套设备大圆角',
+    );
+    expect(
+      modal.cornerRadius,
+      isNot(const BorderRadius.all(Radius.circular(24))),
+    );
 
-  test('顶页跟手位移与触摸约束：显式 offset 1:1、回弹过冲', () {
-    final drag = PageDeckMotion.topFrame(
-      progress: 0.35,
+    final device = PageDeckMotion.topFrame(
+      progress: 0.4,
       direction: 1,
       viewport: viewport,
       geometry: PageDeckGeometry.fullscreen,
-      offsetX: 95,
+      deviceCornerRadii: const BorderRadius.all(Radius.circular(24)),
     );
-    expect(drag.offsetX, 95);
-    expect(drag.scale, closeTo(1 - 0.12 * 0.35, 1e-9));
+    expect(
+      device.cornerRadius,
+      const BorderRadius.all(Radius.circular(24)),
+      reason: '根栈优先 MediaQuery.displayCornerRadiiOf 设备圆角',
+    );
 
-    // 取消回弹轻微过冲：进度略负时缩放略大于 1、位移反向，圆角仍截断。
+    // 取消轻微过冲：进度略负时 scale 略大于 1、位移反向，但圆角 / 投影截断。
     final overshoot = PageDeckMotion.topFrame(
       progress: -0.02,
       direction: 1,
       viewport: viewport,
       geometry: PageDeckGeometry.fullscreen,
-      offsetX: -8,
     );
     expect(overshoot.scale, greaterThan(1));
-    expect(overshoot.offsetX, -8);
-    expect(overshoot.cornerRadius, 0);
+    expect(overshoot.scale, lessThan(1.01));
+    expect(overshoot.offsetX, lessThan(0));
+    expect(overshoot.cornerRadius, BorderRadius.zero);
+    expect(overshoot.shadowOpacity, 0);
+  });
 
+  test('yShift 纵向拖动：easeOut 映射并 clamp ±((H/20)-8)', () {
     expect(
-      PageDeckMotion.clampedDragOffset(
-        rawDx: -10,
-        direction: 1,
-        viewportWidth: 400,
+      PageDeckMotion.yShiftForDrag(
+        startY: 300,
+        currentY: 700,
+        viewportHeight: 800,
       ),
-      0,
+      closeTo(Curves.easeOut.transform(0.5) * 32, 1e-9),
     );
     expect(
-      PageDeckMotion.clampedDragOffset(
-        rawDx: 999,
-        direction: 1,
-        viewportWidth: 400,
+      PageDeckMotion.yShiftForDrag(
+        startY: 700,
+        currentY: 300,
+        viewportHeight: 800,
       ),
-      400,
+      closeTo(-Curves.easeOut.transform(0.5) * 32, 1e-9),
     );
     expect(
-      PageDeckMotion.clampedDragOffset(
-        rawDx: -999,
-        direction: -1,
-        viewportWidth: 400,
+      PageDeckMotion.yShiftForDrag(
+        startY: 0,
+        currentY: 800,
+        viewportHeight: 800,
       ),
-      -400,
+      closeTo(32, 1e-9),
+      reason: '拖到一屏高度时达到 yShift 上限',
     );
     expect(
-      PageDeckMotion.clampedDragOffset(
-        rawDx: 20,
-        direction: -1,
-        viewportWidth: 400,
+      PageDeckMotion.yShiftForDrag(
+        startY: 0,
+        currentY: 5000,
+        viewportHeight: 800,
+      ),
+      closeTo(32, 1e-9),
+      reason: '超出视口仍 clamp 在上限，不突然越界',
+    );
+    expect(
+      PageDeckMotion.yShiftForDrag(
+        startY: 300,
+        currentY: 300,
+        viewportHeight: 800,
       ),
       0,
     );
   });
 
-  test('父页：被盖住 0.94 / 下移 / 18% scrim / 视差，揭示回前景并轻微错峰', () {
-    final covered = PageDeckMotion.parentFrame(
-      progress: 0,
+  test('提交帧：10% 屏高送出、scale 回 1、yShift 回 0、opacity→0 连续', () {
+    const deviceRadii = BorderRadius.all(Radius.circular(24));
+    final start = PageDeckMotion.commitTopFrame(
+      startProgress: 0.5,
+      startYShift: 12,
+      commitFraction: 0,
       direction: 1,
       viewport: viewport,
+      geometry: PageDeckGeometry.fullscreen,
     );
-    expect(covered.scale, closeTo(0.94, 1e-9));
-    expect(covered.scrimOpacity, closeTo(0.18, 1e-9));
-    expect(covered.offsetY, PageDeckGeometry.parentShiftY);
-    expect(covered.offsetX, -400 * PageDeckGeometry.parentParallaxFraction);
+    expect(start.offsetX, closeTo(6, 1e-9));
+    expect(start.offsetY, 12);
+    expect(start.scale, closeTo(0.95, 1e-9));
+    expect(start.opacity, 1);
+    expect(start.cornerRadius, BorderRadius.circular(16));
+    expect(start.shadowOpacity, greaterThan(0));
 
-    // 顶页已抬离一点但尚未超过错峰延迟：父页仍保持后退态。
-    final early = PageDeckMotion.parentFrame(
-      progress: PageDeckGeometry.parentRevealDelay * 0.5,
+    final mid = PageDeckMotion.commitTopFrame(
+      startProgress: 0.5,
+      startYShift: 12,
+      commitFraction: 0.5,
       direction: 1,
       viewport: viewport,
+      geometry: PageDeckGeometry.fullscreen,
     );
-    expect(early.scale, closeTo(0.94, 1e-9));
-    expect(early.scrimOpacity, closeTo(0.18, 1e-9));
+    expect(mid.offsetX, greaterThan(start.offsetX));
+    expect(mid.offsetX, lessThan(80));
+    expect(mid.offsetY, closeTo(6, 1e-9));
+    expect(mid.scale, closeTo(0.975, 1e-9));
+    expect(mid.opacity, closeTo(0.5, 1e-9));
 
-    final mid = PageDeckMotion.parentFrame(
-      progress: 0.5,
+    final end = PageDeckMotion.commitTopFrame(
+      startProgress: 0.5,
+      startYShift: 12,
+      commitFraction: 1,
       direction: 1,
       viewport: viewport,
+      geometry: PageDeckGeometry.fullscreen,
     );
-    expect(mid.scale, greaterThan(0.94));
-    expect(mid.scale, lessThan(1));
-    expect(mid.scrimOpacity, lessThan(0.18));
-    expect(mid.scrimOpacity, greaterThan(0));
-    expect(mid.offsetY, lessThan(PageDeckGeometry.parentShiftY));
-    expect(mid.offsetX, greaterThan(covered.offsetX));
+    expect(end.offsetX, closeTo(80, 1e-9), reason: 'screenHeight * 10%');
+    expect(end.offsetY, 0);
+    expect(end.scale, 1);
+    expect(end.opacity, 0);
+    expect(end.cornerRadius, BorderRadius.zero);
+    expect(end.shadowOpacity, 0);
 
-    final revealed = PageDeckMotion.parentFrame(
-      progress: 1,
+    final left = PageDeckMotion.commitTopFrame(
+      startProgress: 0.5,
+      startYShift: -12,
+      commitFraction: 1,
+      direction: -1,
+      viewport: viewport,
+      geometry: PageDeckGeometry.fullscreen,
+    );
+    expect(left.offsetX, closeTo(-80, 1e-9), reason: '离开方向镜像到左侧');
+    expect(left.offsetY, 0);
+
+    final deviceEnd = PageDeckMotion.commitTopFrame(
+      startProgress: 0.5,
+      startYShift: 0,
+      commitFraction: 1,
       direction: 1,
       viewport: viewport,
+      geometry: PageDeckGeometry.fullscreen,
+      deviceCornerRadii: deviceRadii,
     );
+    expect(deviceEnd.cornerRadius, deviceRadii, reason: '设备圆角路径保持常量，不随回退圆角归零');
+
+    final modalEnd = PageDeckMotion.commitTopFrame(
+      startProgress: 0.8,
+      startYShift: 0,
+      commitFraction: 1,
+      direction: 1,
+      viewport: viewport,
+      geometry: PageDeckGeometry.modal,
+      deviceCornerRadii: deviceRadii,
+    );
+    expect(modalEnd.cornerRadius, BorderRadius.zero);
+  });
+
+  test('父页：0.95→1 与约 5% 主题 scrim 淡出（无位移 / 视差 / 错峰）', () {
+    final covered = PageDeckMotion.parentFrame(progress: 0);
+    expect(covered.scale, closeTo(0.95, 1e-9));
+    expect(covered.scrimOpacity, closeTo(0.05, 1e-9));
+
+    final mid = PageDeckMotion.parentFrame(progress: 0.5);
+    expect(mid.scale, closeTo(0.975, 1e-9));
+    expect(mid.scrimOpacity, closeTo(0.025, 1e-9));
+
+    final revealed = PageDeckMotion.parentFrame(progress: 1);
     expect(revealed.scale, 1);
     expect(revealed.scrimOpacity, 0);
-    expect(revealed.offsetY, 0);
-    expect(revealed.offsetX, 0);
 
-    // 取消过冲负进度不得把父页推到超过 0.94 的后退态。
-    final overshoot = PageDeckMotion.parentFrame(
-      progress: -0.05,
-      direction: 1,
-      viewport: viewport,
-    );
-    expect(overshoot.scale, closeTo(0.94, 1e-9));
-    expect(overshoot.scrimOpacity, closeTo(0.18, 1e-9));
-  });
-
-  test('程序化进度：推入 / 返回共用纵深模型且方向随 RTL 镜像', () {
     expect(
-      PageDeckMotion.programmaticProgress(
-        animationValue: 1,
-        status: AnimationStatus.completed,
+      PageDeckMotion.parentFrame(progress: -0.2).scale,
+      closeTo(0.95, 1e-9),
+    );
+    expect(PageDeckMotion.parentFrame(progress: 1.5).scale, 1);
+    expect(
+      PageDeckMotion.commitParentProgress(
+        startProgress: 0.4,
+        commitFraction: 0.5,
       ),
-      0,
+      closeTo(0.7, 1e-9),
     );
     expect(
-      PageDeckMotion.programmaticProgress(
-        animationValue: 0,
-        status: AnimationStatus.dismissed,
+      PageDeckMotion.commitParentProgress(
+        startProgress: 0.4,
+        commitFraction: 1,
       ),
       1,
     );
-    final pushMid = PageDeckMotion.programmaticProgress(
-      animationValue: 0.5,
-      status: AnimationStatus.forward,
-    );
-    final popMid = PageDeckMotion.programmaticProgress(
-      animationValue: 0.5,
-      status: AnimationStatus.reverse,
-    );
-    expect(pushMid, inExclusiveRange(0, 1));
-    expect(popMid, inExclusiveRange(0, 1));
-    expect(
-      PageDeckMotion.programmaticProgress(
-        animationValue: 0.2,
-        status: AnimationStatus.forward,
-      ),
-      greaterThan(
-        PageDeckMotion.programmaticProgress(
-          animationValue: 0.8,
-          status: AnimationStatus.forward,
-        ),
-      ),
-      reason: '推入时离场进度随动画值下降，最终落到 0',
-    );
-    expect(
-      PageDeckMotion.programmaticProgress(
-        animationValue: 0.2,
-        status: AnimationStatus.reverse,
-      ),
-      greaterThan(
-        PageDeckMotion.programmaticProgress(
-          animationValue: 0.8,
-          status: AnimationStatus.reverse,
-        ),
-      ),
-      reason: '返回随动画值减小单调走向离场（1）',
-    );
-    expect(PageDeckMotion.directionOf(TextDirection.ltr), 1);
-    expect(PageDeckMotion.directionOf(TextDirection.rtl), -1);
+  });
+
+  test('提交曲线与时长对齐官方参考实现', () {
+    expect(PageDeckGeometry.commitMilliseconds, 400);
+    expect(PageDeckGeometry.commitCurve, Curves.easeInOutCubicEmphasized);
+    expect(PageDeckGeometry.commitScreenHeightFraction, 0.1);
   });
 }
