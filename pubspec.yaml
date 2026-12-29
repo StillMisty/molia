@@ -43,7 +43,7 @@ dependencies:
   # motor 2.x：单 ticker 多轨引擎、速度追踪与逐帧分配减少；M3E 1.2.5 起适配。
   motor: ^2.0.0
   quickjs_engine: ^0.3.0
-  dio: ^5.11.1
+  dio: ^5.12.0
   package_info_plus: ^10.2.2
   nativeapi: ^0.6.4
   nativeapi_flutter: ^0.6.4
@@ -56,7 +56,7 @@ dependencies:
   jni: ^1.3.0
   jni_flutter: ^1.1.1
   # Pigeon 生成的 channel 文件会 import package:meta（即使当前 schema 没有
-  # 数据类，pigeon 31 仍无条件生成该 import）；显式依赖避免 lint
+  # 数据类，pigeon 32 仍无条件生成该 import）；显式依赖避免 lint
   # depend_on_referenced_packages。上游修正后删除。
   meta: ^1.19.0
   win32: ^6.4.0
@@ -76,7 +76,7 @@ dev_dependencies:
   # 生成期工具（ADR-0038）：只在 tool/ 下运行，不随应用打包。
   jnigen: ^1.1.1
   ffigen: ^23.0.0
-  pigeon: ^31.1.0
+  pigeon: ^32.0.0
   riverpod_generator: ^4.0.10
   riverpod: ^3.5.0
 
