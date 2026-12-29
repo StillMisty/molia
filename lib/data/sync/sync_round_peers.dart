@@ -52,6 +52,7 @@ void applySyncPeerSuccess({
     // 同一轮已经拉取失败：推送成功只说明「对方能收」，不代表「本机能读」。
     // 不能清 lastError / 推进 lastSuccessAt，否则设备详情会把拉取失败
     // 显示成已连接。lastPushAt 也不推进：本轮只带回执，不代表数据已拉通。
+    // 载荷消费侧（sync_round_ingest.dart）对同一失败做另一半保护。
     if (peerFailures.pullFailures.contains(deviceId)) {
       peers[deviceId] = existing.copyWith(transport: kind, lastSeenAt: now);
       return;

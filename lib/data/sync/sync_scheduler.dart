@@ -285,11 +285,11 @@ class SyncScheduler {
     _backoff = _idleBackoffStart;
     // 空闲等级下重排唤醒：退避虽已归零，旧 timer 可能还停在 60 分钟处。
     if (_level == SyncLevel.idle && canRunAutomatically) _armIdle();
-    if (_visible && canRunAutomatically && !_onCellular) {
+    if (_canRunOpportunistic) {
       _networkTimer?.cancel();
       _networkTimer = Timer(_networkDebounce, () {
         _networkTimer = null;
-        if (!_visible || !canRunAutomatically || _onCellular) return;
+        if (!_canRunOpportunistic) return;
         unawaited(_runAndMark(SyncTrigger.network, push: true));
       });
     }
@@ -301,7 +301,7 @@ class SyncScheduler {
   /// 冷却未到时延后到冷却结束，不在窗口内重复发轮次；后台 / 省电 / 蜂窝
   /// 直接忽略。
   void notifyPeerSighted() {
-    if (_disposed || !_visible || !canRunAutomatically || _onCellular) return;
+    if (_disposed || !_canRunOpportunistic) return;
     _peerSightTimer?.cancel();
     _peerSightTimer = Timer(_peerSightDebounce, _firePeerSight);
   }
@@ -311,7 +311,7 @@ class SyncScheduler {
     // 每次重新计算冷却：冷却计时器还在等待时又来了公告，不能排两轮。
     _peerSightCooldownTimer?.cancel();
     _peerSightCooldownTimer = null;
-    if (_disposed || !_visible || !canRunAutomatically || _onCellular) return;
+    if (_disposed || !_canRunOpportunistic) return;
     final now = _nowMs();
     final remaining =
         _lastDiscoveryAt + _peerSightCooldown.inMilliseconds - now;
@@ -390,6 +390,10 @@ class SyncScheduler {
     _reconnectTimer = null;
     _reconnectStep = 0;
   }
+
+  /// 前台且允许自动同步、非蜂窝：公告唤醒与换网去抖的共同入口条件。
+  bool get _canRunOpportunistic =>
+      _visible && canRunAutomatically && !_onCellular;
 
   /// 自动同步当前是否允许：同步关闭、省电等级或「移动数据下暂停」时返回
   /// false。
@@ -592,7 +596,7 @@ class SyncScheduler {
   }
 
   Future<SyncRunOutcome> _run(SyncTrigger trigger, {required bool push}) async {
-    if (!_host.syncEnabled) return SyncRunOutcome.none;
+    if (!canRunAutomatically) return SyncRunOutcome.none;
     final plan = SyncSchedulePolicy.scheduledRound(
       trigger: trigger,
       cellular: _onCellular,

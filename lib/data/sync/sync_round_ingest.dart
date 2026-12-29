@@ -139,7 +139,8 @@ class SyncRoundPayloadIngest {
           lastSeenAt: now,
           // 本轮拉取失败过的设备：即使随后收到只带回执的载荷，也不刷新成功
           // 时间（失败不能伪装成成功接触）；游标 / ack 照常推进。显式传旧值
-          // 而不是靠 copyWith 的 null = 保留。
+          // 而不是靠 copyWith 的 null = 保留。与 sync_round_peers.dart 中推送
+          // 成功不得清掉拉取失败状态是同一规则的两半。
           lastPullAt: pullFailed ? existing.lastPullAt : now,
           lastSuccessAt: pullFailed ? existing.lastSuccessAt : now,
           lastPushAt: existing.lastPushAt,

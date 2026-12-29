@@ -33,6 +33,7 @@ import 'sync_round_types.dart';
 import 'sync_stamp.dart';
 import 'sync_transport_runtime.dart';
 
+// 兼容既有从 sync_round.dart 导入累计器的调用方；实现与文档在 report 模块。
 export 'sync_round_report.dart' show SyncTransportAccumulator;
 export 'sync_round_types.dart';
 
@@ -146,8 +147,8 @@ class SyncRoundRunner {
   /// 入站快照队列（引擎的合流计时器把载荷放进来，轮次消费）。
   final List<SyncEnvelope> _inbound = [];
 
-  /// 在途轮次的对端失败观测：只服务 `forgetPeer` 的轮内移除，阶段经参数
-  /// 拿到同一份观测，不从这里读。
+  /// 在途轮次的对端失败观测：阶段经参数拿到同一份观测，不从这里读；这里
+  /// 的非空状态同时供 `forgetPeer` 清观测与 `releaseIdleCaches` 判在途。
   SyncRoundPeerFailures? _activePeerFailures;
 
   /// 上一次因配置缺失中止的原因码（成功轮清零）。
@@ -427,7 +428,7 @@ class SyncRoundRunner {
     for (final envelope in inboundSnapshot) {
       payloads.add(SyncRoundPayload.inbound(envelope));
     }
-    return SyncRoundPulled(
+    return SyncRoundPulled.payloads(
       payloads: payloads,
       fullFor: fullFor,
       inboundSnapshot: inboundSnapshot,

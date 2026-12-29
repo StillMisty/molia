@@ -65,16 +65,47 @@ class SyncRoundPayload {
 }
 
 /// pull 阶段的产物：待消费载荷与需要全量兜底的对端。
+///
+/// 新代码用 [SyncRoundPulled.payloads] 与 [payloads]；旧构造与 [entries]
+/// 保留为源兼容入口，把空传输标识还原为入站来源。
 class SyncRoundPulled {
   const SyncRoundPulled({
-    required this.payloads,
+    required this._entries,
     required this.fullFor,
     required this.inboundSnapshot,
     required this.pullContact,
-  });
+  }) : assert(_entries != null),
+       _payloads = null;
+
+  const SyncRoundPulled.payloads({
+    required this._payloads,
+    required this.fullFor,
+    required this.inboundSnapshot,
+    required this.pullContact,
+  }) : assert(_payloads != null),
+       _entries = null;
+
+  final List<(String, SyncEnvelope)>? _entries;
+  final List<SyncRoundPayload>? _payloads;
+
+  /// 旧形状（传输标识，空串 = 入站队列）。
+  List<(String, SyncEnvelope)> get entries =>
+      _entries ??
+      [
+        for (final payload in _payloads!)
+          (payload.transport ?? '', payload.envelope),
+      ];
 
   /// 待消费的载荷；入站队列来源与拉取来源用类型区分。
-  final List<SyncRoundPayload> payloads;
+  List<SyncRoundPayload> get payloads =>
+      _payloads ??
+      [
+        for (final (kind, envelope) in _entries!)
+          SyncRoundPayload(
+            envelope: envelope,
+            transport: kind.isEmpty ? null : kind,
+          ),
+      ];
 
   /// anti-entropy / 缺口要求取全量快照的对端。
   final Set<String> fullFor;
@@ -124,8 +155,8 @@ class SyncRoundPublished {
 
 /// 一轮内的对端失败观测：跨 pull / consume / publish 共享。
 ///
-/// 同一轮的所有阶段必须拿到同一个实例（分段测试也一样），否则「拉取失败
-/// 压住随后只带回执的载荷」与「推送失败保留到名册重建」会各自失效。
+/// 同一轮的所有阶段必须拿到同一个实例，否则「拉取失败压住随后只带回执的
+/// 载荷」与「推送失败保留到名册重建」会各自失效。
 /// 拉取失败的设备即使随后只带回执也不能算成功接触（否则设备详情会把拉取
 /// 失败显示成已连接）；推送失败的设备在名册重建时保留失败状态。
 class SyncRoundPeerFailures {

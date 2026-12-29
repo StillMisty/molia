@@ -68,7 +68,7 @@ class SyncRoundSnapshotService {
       journal: journal,
       since: since,
       baseSeq: baseSeq,
-      journalHead: await journal.headSeq(),
+      readJournalHead: journal.headSeq,
       deviceId: _state.deviceId,
       deviceName: _state.deviceName,
       producedAt: _nowMs(),

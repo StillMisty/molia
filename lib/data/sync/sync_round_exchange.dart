@@ -83,7 +83,7 @@ Future<SyncEnvelope> buildSyncJournalWindowEnvelope({
   required SyncJournalStore journal,
   required int since,
   required int baseSeq,
-  required int journalHead,
+  required Future<int> Function() readJournalHead,
   required String deviceId,
   required String deviceName,
   required int producedAt,
@@ -93,6 +93,9 @@ Future<SyncEnvelope> buildSyncJournalWindowEnvelope({
 }) async {
   final entries = await journal.window(since: since);
   final bounds = journalWindowBounds(entries);
+  // 日志头在窗口读取之后取：应答窗口可以包含此前已写入的条目，头序号不会
+  // 小于窗口尾部；反过来先读头会拼出 windowEnd > journalHead 的不一致应答。
+  final journalHead = await readJournalHead();
   return SyncEnvelope(
     deviceId: deviceId,
     deviceName: deviceName,
@@ -116,7 +119,7 @@ Future<SyncEnvelope> buildSyncDeltaEnvelope(
   journal: journal,
   since: outgoing.baseSeq,
   baseSeq: outgoing.baseSeq,
-  journalHead: outgoing.journalHead,
+  readJournalHead: () async => outgoing.journalHead,
   deviceId: outgoing.deviceId,
   deviceName: outgoing.deviceName,
   producedAt: outgoing.producedAt,

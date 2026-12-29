@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/sync_fingerprint.dart';
 import 'package:molia/data/sync/sync_round_exchange.dart';
 import 'package:molia/data/sync/sync_round_report.dart';
+import 'package:molia/data/sync/sync_round_types.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/domain/ports/sync_transport.dart';
 
@@ -11,6 +12,32 @@ import 'support/sync_test_support.dart';
 /// anti-entropy 选择、指纹复用条件与 ack / 裁剪选择。整轮语义仍由引擎与
 /// 阶段测试覆盖，这里直接钉住各协作者的边界输入输出。
 void main() {
+  test('SyncRoundPulled 旧 entries 构造与类型化载荷视图互转', () {
+    const envelope = SyncEnvelope(deviceId: 'devB', producedAt: 0);
+    const legacy = SyncRoundPulled(
+      entries: [('', envelope), ('lan', envelope)],
+      fullFor: {},
+      inboundSnapshot: [],
+      pullContact: false,
+    );
+    expect(legacy.payloads, hasLength(2));
+    expect(legacy.payloads[0].transport, isNull);
+    expect(legacy.payloads[1].transport, 'lan');
+    expect(legacy.entries.map((item) => item.$1), ['', 'lan']);
+
+    const typed = SyncRoundPulled.payloads(
+      payloads: [
+        SyncRoundPayload.inbound(envelope),
+        SyncRoundPayload(envelope: envelope, transport: 'lan'),
+      ],
+      fullFor: {},
+      inboundSnapshot: [],
+      pullContact: false,
+    );
+    expect(typed.entries.map((item) => item.$1), ['', 'lan']);
+    expect(typed.entries[0].$2, same(envelope));
+  });
+
   test('拉取计划：名册游标 / 强制全量 / 未知名册对端补齐', () {
     final plan = buildSyncPullPlan(
       peers: const [
