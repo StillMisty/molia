@@ -119,6 +119,25 @@ void main() {
     expect(offenders, isEmpty, reason: offenders.join('\n'));
   });
 
+  test('theme 层不依赖 widgets 层（共享过渡引擎留在 theme）', () {
+    final offenders = <String>[];
+    for (final path in files.where((path) => path.startsWith('lib/theme/'))) {
+      for (final ref in _importsOf(path)) {
+        final target = _resolve(path, ref);
+        if (target.startsWith('lib/widgets/')) {
+          offenders.add('$path -> $ref');
+        }
+      }
+    }
+    expect(
+      offenders,
+      isEmpty,
+      reason:
+          'theme 层（含 buildAppThemeData 挂载的 Page Deck 过渡引擎）不得反向依赖 '
+          'widgets 层：\n  ${offenders.join('\n  ')}',
+    );
+  });
+
   test('白名单只包含确有其事的豁免（防止陈旧条目掩盖新违规）', () {
     final stale = <String>[];
     _whitelist.forEach((path, refs) {

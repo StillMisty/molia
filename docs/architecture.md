@@ -2252,7 +2252,11 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   `BoundedSingleMotionController` + `M3EMotion.expressiveSpatialDefault`
   （`snapToEnd`；`shellPageLayerPresentation` 消费处 clamp 0..1），形状配方（共享轴
   X 位移 + 淡入淡出，无缩放）仍在 `shellPageLayerPresentation` 的 Curves 里；
-  页面过渡与播放页共享封面飞行共用同一进度，不另起第二套弹簧。歌词页行高亮 / 翻译展开是 effects
+  页面过渡与播放页共享封面飞行共用同一进度，不另起第二套弹簧。Android 页面栈
+  使用 Page Deck 纵深过渡（ADR-0048）：纯配方集中在 `lib/theme/page_deck_motion.dart`，
+  程序化推入 / 返回用 `M3EMotion` 曲线与时长，预测返回跟手、提交与取消由
+  `PageDeckSession` 快照同帧驱动顶页和父页，提交 / 取消落定走 motor 弹簧
+  （`spatialFast` / `expressiveSpatialDefault`），减弱动效取消预演与落定。歌词页行高亮 / 翻译展开是 effects
   （`medium1` / `short4` + emphasized 曲线），自动滚动用 `long4` +
   `emphasizedDecelerate`；effects 时长 / 减弱动效统一经
   `lib/theme/motion_policy.dart`（`reduceMotionOf` / `effectDurationOf`）收口
@@ -2382,12 +2386,26 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   预测返回提交执行同一个当前层动作。
   弹层内 dialog 挂在 root navigator（`M3EDialog.show` 语义），关闭须显式
   `rootNavigator: true`。
-- 页面过渡 / 预测返回：Android 侧 `PageTransitionsTheme` 必须保留
-  `PredictiveBackPageTransitionsBuilder`（`lib/theme/app_theme.dart`）——手势跟手预览
-  只由它插入的手势 detector 提供，换成普通 builder 会静默退化成「能返回、无预览」
+- 页面过渡 / 预测返回：Android 侧统一挂共享 Page Deck builder
+  `PageDeckTransitionsBuilder`（`lib/theme/page_deck_transition.dart`，
+  `buildAppThemeData` 在 `const PageTransitionsTheme().builders` 上只覆盖
+  `TargetPlatform.android`，其余平台保留默认 map；`test/theme/predictive_back_cases.dart`
+  钉住挂载与 `delegatedTransition`）——手势跟手预览只由共享实现插入的 detector
+  提供，换成普通 builder 会静默退化成「能返回、无预览」
   （`WidgetsBinding._handleCommitBackGesture` 无观察者时走 `handlePopRoute`）。
-  主题统一沿用依赖包默认 map（`ThemeData.pageTransitionsTheme` 不手写平台
-  子集），`test/misc_test.dart` 钉住 Android 仍是预测返回。
+  纯运动模型在 `lib/theme/page_deck_motion.dart`：顶页跟手 1:1 位移 / 进度缩放
+  1→0.88 / 圆角 0→`M3EShapes` 档位 / 主题 outline 边缘高光；父页后退 scale 0.94、
+  略下移、主题 scrim 压暗 18%、揭示时轻微视差与错峰；程序化推入 / 返回用同一
+  模型与 `M3EMotion` 曲线 / 时长（350ms / 300ms），RTL 镜像方向，静止仍全屏满幅。
+  提交连续性由按 Navigator 共享的 `PageDeckSession`（`SnapshotSource` 快照 +
+  `SnapshotSignal`，`lib/theme/page_deck_session.dart`）与路由内 motor 弹簧驱动
+  （`lib/theme/page_deck_route_transition.dart`），顶页与父页同帧读同一份会话，
+  不会因框架提交时把 `route.animation` 从 `upperBound` reverse 而跳帧；提交沿拖动
+  方向带速度送出，取消轻微过冲回弹，减弱动效取消预演 / 落定直达结果。
+  父页普通 push/pop 由 `buildTransitions` 的 `secondaryAnimation` 驱动，builder 同时
+  提供 `delegatedTransition` 覆盖混合路由栈；共享实现与 `buildAppThemeData` 放在
+  `lib/theme/`（不放 widgets，避免 theme 层反向依赖；`test/architecture/layering_test.dart`
+  守卫）。
   `<application>` 与 `MainActivity` 两处都声明 `enableOnBackInvokedCallback="true"`
   （Android 15+ 以 activity 级值为准，部分 OEM 忽略 application 级）。
   跟手预览还要求系统真的往 Dart 派发 progress：部分 OnePlus / ColorOS 机器只给
@@ -2400,17 +2418,19 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   「无预览」的普通返回，故依赖下限 1.1.7（当前版本见 `pubspec.yaml`，原因见其注释）。
   二级页宽屏侧滑走 `M3ESideSheet.show`、页面型弹窗走 `M3EDialog.show` 路由，scrim /
   弹簧 / 键盘 inset / 关闭手势都由 M3E 宿主处理；自建 route 只剩全局搜索遮罩。
-  嵌套 Navigator（设置 / AI 页弹层内层）由
-  `modal_page_navigator.dart` 的 `ModalPageNavigatorTransitionsBuilder` 做**手势归属**判定：内层 Android
-  过渡保持 fade-forwards 并附一个预测返回 detector，过渡底色取承载表面
-  （移动端底部弹层 `containerColor` / 宽屏卡片 `surface`），不落回默认
-  `ColorScheme.surface`，只在
-  `内层路由 isCurrent && popGestureEnabled && 内层 Navigator 还能 pop &&
+  嵌套 Navigator（设置 / AI 页弹层内层）同样在 Android 挂载共享
+  `PageDeckTransitionsBuilder`（`modal_page_navigator.dart` 传入弹层作用域参数）：
+  承载表面色（移动端底部弹层 `containerColor` / 宽屏卡片 `surface`）只在
+  `ModalPageNavigatorShell` 的 Navigator 外层 `ColoredBox` 兜底一次，不落回默认
+  `ColorScheme.surface`，每条路由的过渡包装保持透明（不盖住父页）；父页 scrim 在
+  父页 Transform 内跟随其可视范围；顶页外层用不绘制像素的 `Listener` 命中遮挡，
+  防止 push / pop 转换期间点击漏到下层；作用域裁在弹层 / 卡片内且最大圆角收小
+  一档；只在 `内层路由 isCurrent && popGestureEnabled && 内层 Navigator 还能 pop &&
   弹层路由仍是顶层` 时接管。框架会把一次手势派发给**所有**返回 true 的观察者，
   不做归属判定就会和内层子页 / 最上层 dialog 各退一级。归属结果经
   `ModalNavigatorBackCoordinator` 传给弹层的动态 `M3EBottomSheetTheme`：
-  - 子页手势：弹层 `predictiveBackShrinkX/Y` 归 0，只显示与 push 一致的
-    FadeForwards 页面退场；提交只退子页，弹层保留（guard 读 coordinator 返回 false）。
+  - 子页手势：弹层 `predictiveBackShrinkX/Y` 归 0，只显示与 push 一致的 Page Deck
+    页面过渡；提交只退子页，弹层保留（guard 读 coordinator 返回 false）。
   - 首屏手势：弹层正常收缩，提交关闭弹层。
   协议本身由 `test/collection_test.dart` 直接覆盖
   （含微任务重置时机）。
@@ -2425,7 +2445,8 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   对话框 / 宽屏页面弹窗 / 全局搜索遮罩经 `PredictiveBackRoutePreview` 缩放淡出，
   带 `onDismissRequest` 或未保存拦截的路由不启用提前预览、提交仍走确认流程。
   实测回归在 `test/widgets/sheet_back_test.dart`；占用手 / 弹层入口 / 弹层内
-  AppBar 与 `PopScope` 白名单由 `test/architecture/sheet_back_guard_cases.dart` 守卫。
+  AppBar、`PopScope` 与页面过渡 builder 白名单由
+  `test/architecture/sheet_back_guard_cases.dart` 守卫；Page Deck 设计见 ADR-0048。
 - 图标：统一圆角风格 `Icons.*_rounded`（不用 `Icons.adaptive.*`，不混 `_outlined`/基础实心）；
   唯一例外 `library_music_outlined` / `music_note_outlined`（资料库与音符的未选中
   半对：没有圆角空心字形）。

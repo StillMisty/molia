@@ -1127,17 +1127,25 @@
     overlay 又需要额外一层 post-frame 通知，收益不值。
 
 108. **预测返回的「慢拖不动、松手直接返回」先查 detector 是否被打断**：
-    跟手预览只由 `PredictiveBackPageTransitionsBuilder` 插入的 detector 提供；
-    主题统一沿用依赖包默认 map（不要手写平台子集），升级依赖后用
-    `test/misc_test.dart` 确认 Android 仍是预测返回。
+    跟手预览只由共享 Page Deck builder（`lib/theme/page_deck_transition.dart` /
+    `lib/theme/page_deck_route_transition.dart`，ADR-0048）插入的 detector 提供；
+    主题在依赖包默认 map 上只覆盖 Android（不要手写平台子集），升级依赖后用
+    `test/theme/predictive_back_cases.dart` 确认 Android 仍挂载
+    `PageDeckTransitionsBuilder` 且提供 `delegatedTransition`。
+    提交时框架会把路由控制器从 `upperBound` 重新 reverse，不要在过渡里直接读
+    `route.animation` 做提交落定；视觉由 `PageDeckSession` 同帧驱动顶页与父页，
+    否则会看到松手瞬间顶页回跳 / 父页闪现。每条路由的过渡包装必须透明：在顶页
+    entry 上铺全屏不透明 `ColoredBox` 会把 Navigator 下层父页整个盖住；弹层承载
+    表面只在 `ModalPageNavigatorShell` 的 Navigator 外层兜底一次，父页 scrim 必须
+    放在父页位移 / 缩放同一可视层内，否则会压到父页范围之外。
     `NavigatorObserver.didStartUserGesture`
     里任何异常都会让 `handleStartBackGesture` 提前退出，观察者不会被登记，
     后续 progress 全部丢给 `handlePopRoute`，表现与「没开预测返回」完全一样；
     Hero 在低层路由未布局时测量 `RenderBox` 抛断言是已知来源
     （flutter#194447，Android 17 实测），SnackBar 自带的 Hero 同样参与。
-    排查顺序：`test/misc_test.dart` 先验证主题 builder；
-    真机抓 `CoreBackPreview ... mIsAnimationCallback=true` 与 debug 日志里的
-    首次异常；不要给 NavigatorObserver 加可能抛异常的副作用。
+    排查顺序：`test/misc_test.dart`（含 theme 聚合）先验证主题 builder 与 Hero +
+    SnackBar 回归；真机抓 `CoreBackPreview ... mIsAnimationCallback=true` 与 debug
+    日志里的首次异常；不要给 NavigatorObserver 加可能抛异常的副作用。
 
     真机还要先确认 progress 有没有真的到 Dart：部分 OnePlus / ColorOS 机器
     （本项目实测 PLQ110 / Android 17）只派发 `startBackGesture` + 几条

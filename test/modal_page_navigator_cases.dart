@@ -98,10 +98,148 @@ void main() {
     });
   });
 
-  testWidgets('弹层内子页：预测返回驱动内层路由，提交只退一级', (tester) async {
+  testWidgets('弹层主题：子页手势预测缩放归零，首屏恢复原生收缩', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final theme = buildAppThemeData(
+      ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
+    );
+    late M3EBottomSheetTheme base;
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: buildM3EThemeData(theme),
+        theme: theme,
+        darkTheme: theme,
+        home: Builder(
+          builder: (context) {
+            base = M3ETheme.of(context).bottomSheetTheme;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    final coordinator = ModalNavigatorBackCoordinator();
+    final sheetTheme = ModalPageNavigatorSheetTheme(base, coordinator);
+    expect(sheetTheme.predictiveBackShrinkX, base.predictiveBackShrinkX);
+    expect(sheetTheme.predictiveBackShrinkY, base.predictiveBackShrinkY);
 
+    coordinator.beginPredictiveBack(
+      canPopInnerRoute: true,
+      handledByInnerRoute: true,
+    );
+    expect(sheetTheme.predictiveBackShrinkX, 0);
+    expect(sheetTheme.predictiveBackShrinkY, 0);
+
+    coordinator.beginPredictiveBack(canPopInnerRoute: false);
+    expect(sheetTheme.predictiveBackShrinkX, base.predictiveBackShrinkX);
+    expect(sheetTheme.predictiveBackShrinkY, base.predictiveBackShrinkY);
+  });
+
+  for (final (width, wide) in const [(390.0, false), (1000.0, true)]) {
+    testWidgets('弹层内子页：预测返回驱动内层路由、弹层缩放归零，提交只退子页'
+        '（${wide ? '宽屏卡片' : '移动'}）', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = Size(width, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final theme = buildAppThemeData(
+        ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
+      );
+      final rootNavigator = GlobalKey<NavigatorState>();
+      final innerNavigator = GlobalKey<NavigatorState>();
+      final coordinator = ModalNavigatorBackCoordinator();
+      late ModalRoute<dynamic> subPageRoute;
+
+      await tester.pumpWidget(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: rootNavigator,
+          home: const Scaffold(body: Text('home')),
+        ),
+      );
+
+      rootNavigator.currentState!.push(
+        _TestSheetRoute(
+          child: ModalPageNavigatorShell(
+            navigatorKey: innerNavigator,
+            backCoordinator: coordinator,
+            initialPageBuilder: (context, _) => const Text('sheet first'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      innerNavigator.currentState!.push(
+        M3EPageRoute<void>(
+          builder: (context) {
+            subPageRoute = ModalRoute.of(context)!;
+            return const Text('sheet second');
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _sendBackGesture(
+        tester,
+        'startBackGesture',
+        const <String, dynamic>{
+          'touchOffset': <double>[5.0, 300.0],
+          'progress': 0.0,
+          'swipeEdge': 0,
+        },
+      );
+      expect(innerNavigator.currentState!.userGestureInProgress, isTrue);
+      expect(coordinator.predictiveBackActive, isTrue);
+      expect(
+        coordinator.sheetShrinksOnPredictiveBack,
+        isFalse,
+        reason: '子页手势期间弹层 predictiveBackShrinkX/Y 归 0，只退内层页面',
+      );
+
+      await _sendBackGesture(
+        tester,
+        'updateBackGestureProgress',
+        const <String, dynamic>{
+          'x': 100.0,
+          'y': 300.0,
+          'progress': 0.35,
+          'swipeEdge': 0,
+        },
+      );
+      expect(subPageRoute.animation!.value, closeTo(0.65, 0.001));
+      final clip = tester.widget<ClipRRect>(
+        find
+            .ancestor(
+              of: find.text('sheet second'),
+              matching: find.byType(ClipRRect),
+            )
+            .first,
+      );
+      expect(clip.clipBehavior, Clip.antiAlias);
+      expect(
+        clip.borderRadius,
+        BorderRadius.circular(M3EShapes.large * 0.35),
+        reason: '弹层内子页用较小最大圆角（裁在宿主表面内）',
+      );
+
+      await _sendBackGesture(tester, 'commitBackGesture');
+      await tester.pumpAndSettle();
+
+      expect(find.text('sheet second'), findsNothing);
+      expect(find.text('sheet first'), findsOneWidget);
+      expect(rootNavigator.currentState!.canPop(), isTrue, reason: '弹层本身保留');
+      expect(coordinator.predictiveBackActive, isFalse);
+    });
+  }
+
+  testWidgets('弹层上方还有表面：内层手势让位，不预览也不退子页', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final theme = buildAppThemeData(
       ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
     );
@@ -109,7 +247,6 @@ void main() {
     final innerNavigator = GlobalKey<NavigatorState>();
     final coordinator = ModalNavigatorBackCoordinator();
     late ModalRoute<dynamic> subPageRoute;
-
     await tester.pumpWidget(
       M3EMaterialApp(
         data: buildM3EThemeData(theme),
@@ -119,7 +256,6 @@ void main() {
         home: const Scaffold(body: Text('home')),
       ),
     );
-
     rootNavigator.currentState!.push(
       _TestSheetRoute(
         child: ModalPageNavigatorShell(
@@ -130,7 +266,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-
     innerNavigator.currentState!.push(
       M3EPageRoute<void>(
         builder: (context) {
@@ -140,33 +275,33 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    rootNavigator.currentState!.push(
+      _TestSheetRoute(child: const Center(child: Text('top surface'))),
+    );
+    await tester.pumpAndSettle();
 
     await _sendBackGesture(tester, 'startBackGesture', const <String, dynamic>{
       'touchOffset': <double>[5.0, 300.0],
       'progress': 0.0,
       'swipeEdge': 0,
     });
-    expect(innerNavigator.currentState!.userGestureInProgress, isTrue);
-    expect(coordinator.predictiveBackActive, isTrue);
-
     await _sendBackGesture(
       tester,
       'updateBackGestureProgress',
       const <String, dynamic>{
-        'x': 100.0,
-        'y': 300.0,
-        'progress': 0.35,
+        'touchOffset': <double>[150.0, 300.0],
+        'progress': 0.4,
         'swipeEdge': 0,
       },
     );
-    expect(subPageRoute.animation!.value, closeTo(0.65, 0.001));
-
-    await _sendBackGesture(tester, 'commitBackGesture');
+    expect(coordinator.predictiveBackActive, isFalse);
+    expect(coordinator.sheetShrinksOnPredictiveBack, isFalse);
+    expect(subPageRoute.animation!.value, 1.0);
+    expect(innerNavigator.currentState!.userGestureInProgress, isFalse);
+    await _sendBackGesture(tester, 'cancelBackGesture');
     await tester.pumpAndSettle();
-
-    expect(find.text('sheet second'), findsNothing);
-    expect(find.text('sheet first'), findsOneWidget);
-    expect(rootNavigator.currentState!.canPop(), isTrue, reason: '弹层本身保留');
+    expect(find.text('sheet second'), findsOneWidget);
+    expect(find.text('top surface'), findsOneWidget);
   });
 
   for (final (width, wide) in const [(390.0, false), (1000.0, true)]) {
@@ -271,8 +406,8 @@ Future<void> _sendBackGesture(
 }
 
 /// 模拟 M3E 弹层路由：不是 PageRoute，因此不会插入框架自带的预测返回
-/// detector；内层 Navigator 的手势归属由 [ModalPageNavigatorTransitionsBuilder]
-/// 单独判定。
+/// detector；内层 Navigator 的手势归属由共享 `PageDeckTransitionsBuilder`
+/// 的弹层作用域闸门判定。
 class _TestSheetRoute extends PopupRoute<void> {
   _TestSheetRoute({required this.child});
 

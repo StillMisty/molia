@@ -2,6 +2,8 @@
 
 状态：已采纳（2026-12-28）。相关：ADR-0002（AI 子页导航与关闭按钮）、
 ADR-0039（一级页返回层级）、ADR-0046（底栏横滑切页）、
+ADR-0048（Page Deck 页面过渡与预测返回提交连续性，替代本文中弹层内
+FadeForwards / 框架预测 builder 的过渡实现描述）、
 `lib/widgets/app_sheet.dart`、`lib/widgets/predictive_back.dart`、
 `lib/services/predictive_back_arbiter.dart`、`lib/widgets/modal_page_navigator.dart`、
 `lib/pages/settings_page.dart`、`lib/pages/ai_dj_page.dart`、

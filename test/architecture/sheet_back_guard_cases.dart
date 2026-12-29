@@ -23,7 +23,7 @@ const Set<String> _generalDialogAllowlist = {
 
 const Set<String> _predictiveBackFiles = {
   'lib/services/predictive_back_arbiter.dart',
-  'lib/widgets/modal_page_navigator.dart',
+  'lib/theme/page_deck_route_transition.dart',
 };
 
 const Set<String> _popScopeAllowlist = {
@@ -147,6 +147,42 @@ void main() {
           '页面 / 弹层应使用共享 PredictiveBackRegion / PredictiveBackRoutePreview '
           '登记，不在业务代码直接实现手势观察者：\n  ${violations.join('\n  ')}',
     );
+  });
+
+  test('页面过渡只允许共享 Page Deck builder，不再保留旧弹层过渡', () {
+    final builderDeclaration = RegExp(
+      r'class\s+\w+\s+extends\s+PageTransitionsBuilder',
+    );
+    final legacyNames = RegExp(
+      r'ModalPageNavigatorTransitionsBuilder|ModalPageNavigatorPredictiveBackDetector|FadeForwardsPageTransitionsBuilder',
+    );
+    final violations = <String>[];
+    for (final entry in sources.entries) {
+      if (entry.key != 'lib/theme/page_deck_transition.dart' &&
+          builderDeclaration.hasMatch(entry.value)) {
+        violations.add('${entry.key}: 绕过共享 Page Deck builder 自定义页面过渡');
+      }
+      if (legacyNames.hasMatch(entry.value)) {
+        violations.add('${entry.key}: 仍保留旧的弹层 FadeForwards / detector 过渡');
+      }
+    }
+    final appTheme = sources['lib/theme/app_theme.dart'] ?? '';
+    if (!RegExp(
+      r'TargetPlatform\.android:\s*const\s+PageDeckTransitionsBuilder\s*\(',
+    ).hasMatch(appTheme)) {
+      violations.add(
+        'lib/theme/app_theme.dart: Android 未挂载共享 PageDeckTransitionsBuilder',
+      );
+    }
+    final modalNavigator =
+        sources['lib/widgets/modal_page_navigator.dart'] ?? '';
+    if (!RegExp(r'TargetPlatform\.android:\s*PageDeckTransitionsBuilder\s*\(')
+        .hasMatch(modalNavigator)) {
+      violations.add(
+        'lib/widgets/modal_page_navigator.dart: 内层 Android 未复用共享 PageDeckTransitionsBuilder',
+      );
+    }
+    expect(violations, isEmpty, reason: violations.join('\n'));
   });
 
   test('PopScope 只允许已登记的返回兜底文件', () {

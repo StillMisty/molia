@@ -8,10 +8,10 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/page_deck_transition.dart';
 import 'responsive.dart';
 import 'adaptive_layout.dart';
 import 'app_sheet.dart';
@@ -79,7 +79,7 @@ Future<T?> showPageModalWithNavigator<T>({
 ///   避免子页 pop 后弹层缩放突然跳变。
 /// - [predictiveBackActive]：内层路由真的接管了本次手势，dismiss guard 据此
 ///   让行；[endPredictiveBack] 在整轮提交/取消分发之后异步清除。
-class ModalNavigatorBackCoordinator {
+class ModalNavigatorBackCoordinator implements PageDeckBackGate {
   bool get predictiveBackActive => _predictiveBackActive;
   bool get sheetShrinksOnPredictiveBack => _sheetShrinksOnPredictiveBack;
 
@@ -91,6 +91,7 @@ class ModalNavigatorBackCoordinator {
   /// [canPopInnerRoute] 决定弹层是否跟手收缩；[handledByInnerRoute] 表示
   /// 内层路由接管了本次手势（由 detector 判定）。没接管时保持 active 原值，
   /// 避免同一次手势的多个观察者按注册顺序互相覆盖。
+  @override
   void beginPredictiveBack({
     required bool canPopInnerRoute,
     bool handledByInnerRoute = false,
@@ -105,6 +106,7 @@ class ModalNavigatorBackCoordinator {
   ///
   /// 重置必须排到整轮分发之后的微任务里：弹层宿主的 guard 与内层 detector
   /// 的观察者注册顺序不保证，同步清除会让 guard 读不到本次手势的归属。
+  @override
   void endPredictiveBack() {
     scheduleMicrotask(() {
       _predictiveBackActive = false;
@@ -116,9 +118,9 @@ class ModalNavigatorBackCoordinator {
 ///
 /// 返回处理按宿主形态分叉：
 /// - 小屏（M3E 底部弹层）：普通返回走宿主 dismiss guard（见
-///   [showPageModalWithNavigator]）「先退子页、再关弹层」；预测返回由
-///   [ModalPageNavigatorTransitionsBuilder] 按手势归属分派——首屏归弹层宿主
-///   （收缩），子页归内层路由（页面过渡）。
+///   [showPageModalWithNavigator]）「先退子页、再关弹层」；预测返回由共享
+///   [PageDeckTransitionsBuilder] 的 Android 过渡按手势归属分派——首屏归弹层
+///   宿主（收缩），子页归内层路由（Page Deck 页面过渡）。
 /// - 大屏（居中对话框）：没有宿主 guard，由 [NavigatorPopHandler] 转发系统
 ///   返回——先退子页，回到首屏后对话框正常关闭。
 class ModalPageNavigatorShell extends StatefulWidget {
@@ -162,37 +164,33 @@ class _ModalPageNavigatorShellState extends State<ModalPageNavigatorShell> {
     _sheetScrollController = M3EBottomSheet.scrollControllerOf(context);
   }
 
-  /// 内层 Navigator 的过渡主题：正常过渡保持 fade-forwards，Android 额外
-  /// 插入按手势归属分派的预测返回 detector。
-  ///
-  /// 为什么不能直接用框架的 `PredictiveBackPageTransitionsBuilder`：它的
-  /// detector 只看 `route.isCurrent`（内层 Navigator 自己的 current），根导航器
-  /// 开着 dialog / 弹层时仍会接管手势，和上层表面抢同一次返回。这里把
-  /// 「弹层路由是否仍是顶层」也纳入判定，并让首屏手势留给 M3E 弹层宿主。
-  /// 内层页面过渡的底色：与承载它的弹层 / 卡片表面一致。
-  ///
-  /// FadeForwardsPageTransitionsBuilder 在不指定背景色时会铺 ColorScheme.surface，
-  /// 移动端底部弹层底色却是 surfaceContainerLow，子页切换时会闪出一层浅色底。
+  /// 内层页面过渡的承载表面色：与弹层 / 宽屏卡片一致，不能闪默认
+  /// `ColorScheme.surface`（移动端底部弹层容器色与 surface 不同）。
   Color _modalSurfaceColor(BuildContext context) {
     final theme = M3ETheme.of(context);
     if (context.isLargeScreen) return theme.colorScheme.surface;
     return theme.bottomSheetTheme.containerColor(theme.colorScheme);
   }
 
+  /// 内层 Navigator 的 Android 过渡复用共享 Page Deck builder，并带上弹层
+  /// 作用域：手势归属闸门（内层能 pop + 弹层路由仍 isCurrent）、宿主表面色、
+  /// 较小最大圆角；其他平台继续沿用基准主题的默认 builder。
   ThemeData _innerTransitionTheme(
     BuildContext context,
     ModalRoute<dynamic>? sheetRoute,
+    Color surfaceColor,
   ) {
     final base = Theme.of(context);
     return base.copyWith(
       pageTransitionsTheme: PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{
           ...base.pageTransitionsTheme.builders,
-          TargetPlatform.android: ModalPageNavigatorTransitionsBuilder(
-            backCoordinator: widget.backCoordinator,
+          TargetPlatform.android: PageDeckTransitionsBuilder(
+            scope: PageDeckSurfaceScope.modal,
+            backGate: widget.backCoordinator,
             navigatorKey: widget.navigatorKey,
             sheetRoute: sheetRoute,
-            backgroundColor: _modalSurfaceColor(context),
+            backgroundColor: surfaceColor,
           ),
         },
       ),
@@ -212,6 +210,12 @@ class _ModalPageNavigatorShellState extends State<ModalPageNavigatorShell> {
             widget.initialPageBuilder(context, _sheetScrollController),
       ),
     );
+    // 弹层内的承载表面只在整层 Navigator 外兜底一次；每条路由的 Page Deck
+    // 过渡包装保持透明，避免顶页平移 / 缩小时把弹层内父页整个盖住。
+    final surfaceColor = _modalSurfaceColor(context);
+    final clippedNavigator = ClipRect(
+      child: ColoredBox(color: surfaceColor, child: navigator),
+    );
     final outerChrome = ModalChromeScope.read(context);
     final themed = ModalChromeScope(
       nested: outerChrome?.nested ?? false,
@@ -230,8 +234,8 @@ class _ModalPageNavigatorShellState extends State<ModalPageNavigatorShell> {
         if (root != null) await root.maybePop();
       },
       child: Theme(
-        data: _innerTransitionTheme(context, sheetRoute),
-        child: AdaptiveLayoutScope.local(child: navigator),
+        data: _innerTransitionTheme(context, sheetRoute, surfaceColor),
+        child: AdaptiveLayoutScope.local(child: clippedNavigator),
       ),
     );
     if (!context.isLargeScreen) {
@@ -242,150 +246,6 @@ class _ModalPageNavigatorShellState extends State<ModalPageNavigatorShell> {
       child: themed,
     );
   }
-}
-
-/// 内层路由的 Android 过渡：fade-forwards + 按归属分派的预测返回。
-class ModalPageNavigatorTransitionsBuilder extends PageTransitionsBuilder {
-  const ModalPageNavigatorTransitionsBuilder({
-    required this.backCoordinator,
-    required this.navigatorKey,
-    required this.sheetRoute,
-    required this.backgroundColor,
-  });
-
-  final ModalNavigatorBackCoordinator backCoordinator;
-  final GlobalKey<NavigatorState> navigatorKey;
-
-  /// 承载页面内容的弹层/对话框路由；根导航器上再压表面时 isCurrent 为 false。
-  final ModalRoute<dynamic>? sheetRoute;
-
-  /// 过渡期间遮住两层页面的底色，必须等于弹层 / 卡片容器色。
-  final Color backgroundColor;
-
-  @override
-  Duration get transitionDuration =>
-      const FadeForwardsPageTransitionsBuilder().transitionDuration;
-
-  @override
-  Widget buildTransitions<T>(
-    PageRoute<T> route,
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    return ModalPageNavigatorPredictiveBackDetector(
-      route: route,
-      backCoordinator: backCoordinator,
-      navigatorKey: navigatorKey,
-      sheetRoute: sheetRoute,
-      child:
-          FadeForwardsPageTransitionsBuilder(backgroundColor: backgroundColor)
-              .buildTransitions<T>(
-                route,
-                context,
-                animation,
-                secondaryAnimation,
-                child,
-              ),
-    );
-  }
-}
-
-/// 只服务弹层内层路由的预测返回 detector。
-///
-/// 与框架 `PredictiveBackPageTransitionsBuilder` 的 detector 同构，但多两道闸：
-/// 1. 内层 Navigator 必须真的能 pop（首屏手势留给 M3E 弹层宿主做 sheet 收缩）；
-/// 2. 弹层/对话框路由必须仍是顶层（根导航器上再压 dialog 时让给 dialog）。
-class ModalPageNavigatorPredictiveBackDetector extends StatefulWidget {
-  const ModalPageNavigatorPredictiveBackDetector({
-    super.key,
-    required this.route,
-    required this.backCoordinator,
-    required this.navigatorKey,
-    required this.sheetRoute,
-    required this.child,
-  });
-
-  final PageRoute<dynamic> route;
-  final ModalNavigatorBackCoordinator backCoordinator;
-  final GlobalKey<NavigatorState> navigatorKey;
-  final ModalRoute<dynamic>? sheetRoute;
-  final Widget child;
-
-  @override
-  State<ModalPageNavigatorPredictiveBackDetector> createState() =>
-      _ModalPageNavigatorPredictiveBackDetectorState();
-}
-
-class _ModalPageNavigatorPredictiveBackDetectorState
-    extends State<ModalPageNavigatorPredictiveBackDetector>
-    with WidgetsBindingObserver {
-  bool _handling = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    final canPop = widget.navigatorKey.currentState?.canPop() ?? false;
-    final takesGesture =
-        !backEvent.isButtonEvent &&
-        widget.route.isCurrent &&
-        widget.route.popGestureEnabled &&
-        canPop &&
-        (widget.sheetRoute?.isCurrent ?? true);
-    // 每次手势开始时固定归属：子页手势期间弹层缩放为 0；首屏手势保留原收缩。
-    // 值保持到下一次手势开始，避免子页 pop 后弹层缩放突然出现。
-    widget.backCoordinator.beginPredictiveBack(
-      canPopInnerRoute: canPop,
-      handledByInnerRoute: takesGesture,
-    );
-
-    if (!takesGesture) {
-      return false;
-    }
-
-    _handling = true;
-    widget.route.handleStartBackGesture(progress: 1 - backEvent.progress);
-    return true;
-  }
-
-  @override
-  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (!_handling) return;
-    widget.route.handleUpdateBackGestureProgress(
-      progress: 1 - backEvent.progress,
-    );
-  }
-
-  @override
-  void handleCommitBackGesture() {
-    if (!_handling) return;
-    _handling = false;
-    widget.route.handleCommitBackGesture();
-    widget.backCoordinator.endPredictiveBack();
-  }
-
-  @override
-  void handleCancelBackGesture() {
-    if (!_handling) return;
-    _handling = false;
-    widget.route.handleCancelBackGesture();
-    widget.backCoordinator.endPredictiveBack();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
 
 /// 动态调整弹层预测缩放：子页手势时宿主仍收到手势，但视觉上不缩放，
