@@ -25,23 +25,6 @@ typedef SyncFingerprintDiffers = Future<bool> Function({
   required Set<SyncCategory> categories,
 });
 
-/// 哪些触发轮需要广播 + 组播 + 单播的完整发现。
-///
-/// 启动 / 回前台 / 换网 / 手动轮 / 打开同步页的检查轮要强制发现；其余轮次
-/// 只对已有候选单播（空闲轮 0 广播）。
-bool syncRoundForcesDiscovery(SyncTrigger trigger) => switch (trigger) {
-  SyncTrigger.manual ||
-  SyncTrigger.startup ||
-  SyncTrigger.resume ||
-  SyncTrigger.network ||
-  SyncTrigger.check => true,
-  SyncTrigger.debounce ||
-  SyncTrigger.timer ||
-  SyncTrigger.incoming ||
-  SyncTrigger.pause ||
-  SyncTrigger.discovery => false,
-};
-
 /// 从名册游标与全量兜底名单构建本轮类型化拉取计划。
 SyncPullPlan buildSyncPullPlan({
   required Iterable<SyncPeerState> peers,
@@ -153,21 +136,22 @@ Future<Set<String>> selectAntiEntropyPeers({
   required Iterable<SyncPeerState> peers,
   required Map<SyncCategory, List<SyncRecord>> local,
   required Set<SyncCategory> categories,
-  required int nowMs,
+  required int Function() clock,
   required int antiEntropyIntervalMs,
   required int tombstoneRetentionMs,
   required SyncFingerprintLookup fingerprintOf,
 }) async {
+  final now = clock();
   final selected = <String>[];
   for (final peer in peers) {
     if (peer.snapshotId.isEmpty) continue;
-    if (nowMs - peer.fullPulledAt < antiEntropyIntervalMs) continue;
+    if (now - peer.fullPulledAt < antiEntropyIntervalMs) continue;
     if (await syncFingerprintDiffers(
       peerSnapshotId: peer.snapshotId,
       peerCategories: peer.categories,
       local: local,
       categories: categories,
-      nowMs: nowMs,
+      nowMs: clock(),
       tombstoneRetentionMs: tombstoneRetentionMs,
       fingerprintOf: fingerprintOf,
     )) {

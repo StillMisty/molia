@@ -52,18 +52,10 @@ class SyncRoundTransportExecutor {
       final accumulator = accumulators[entry.key]!;
       final transport = entry.value;
       if (!_state.enabledTransports.contains(entry.key)) continue;
-      accumulator
-        ..running = transport.isRunning
-        ..unavailableReason = transport.unavailableReason;
-      if (!transport.isRunning) {
-        // 启动类失败（端口占用 / 权限 / 未配置）进入本轮错误面：
-        // 「开关开着但没在工作」必须在状态与日志里看得见。
-        accumulator.error ??= SyncIssue(
-          code: transport.unavailableReason ?? SyncIssueCode.startFailed,
-          detail: transport.unavailableDetail,
-        );
-        continue;
-      }
+      // 启动类失败（端口占用 / 权限 / 未配置）进入本轮错误面：
+      // 「开关开着但没在工作」必须在状态与日志里看得见。
+      observeSyncTransport(accumulator, transport);
+      if (!transport.isRunning) continue;
       final watch = Stopwatch()..start();
       SyncPullResult result;
       try {

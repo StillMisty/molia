@@ -569,8 +569,12 @@
   `SyncRoundRequest`，六个阶段各返回一个结果值（`SyncRoundCollected` /
   `SyncRoundPulled` / `SyncRoundConsumed` / `SyncRoundApplied` /
   `SyncRoundPublished`），下一阶段只读这些值与显式传入的轮次累计器，不读上一
-  阶段写过的共享字段；阶段入口标 `@visibleForTesting`，测试可逐段驱动，生产
-  仍只经 `runRound`。应用成功才推进游标、forced delivery、缺口二次拉取、
+  阶段写过的共享字段；阶段入口私有，生产与测试都只经 `runRound` 驱动。
+  快照 / 日志应答、交换计算、载荷消费、传输调用、名册迁移与报告投影分别收在
+  `sync_round_snapshot_service.dart` / `sync_round_exchange.dart` /
+  `sync_round_ingest.dart` / `sync_round_transport_executor.dart` /
+  `sync_round_peers.dart` / `sync_round_report.dart`；跨轮状态仍只归
+  `SyncRoundRunner`。应用成功才推进游标、forced delivery、缺口二次拉取、
   anti-entropy 与入站轮语义都不变。同步状态的依赖按用途收窄为
   `sync_book.dart` 的窄接口（登记 / 发布覆盖 / 轮次 / 引擎 / 运行时 / 调度 /
   备份），`SyncStateStore` 仍是唯一实现与持久化所有者：所有写入先改内存 +
@@ -592,7 +596,7 @@
   逐对端粒度，类别范围是协议可得的最细交付粒度；局域网成功 + WebDAV 失败或
   WebDAV 成功 + 局域网不可用都不清。
   手动轮因此同样能清掉调度器标的待发类别，轮内新写入的类别则留给下一轮。
-  拉取前由 `SyncRoundRunner._pullPlan` 生成一份**拉取计划**（`SyncPullPlan`：逐对端
+  拉取前由 `sync_round_exchange.dart` 的 `buildSyncPullPlan` 生成一份**拉取计划**（`SyncPullPlan`：逐对端
   `cursor` / `forceFull` + discovery）；局域网与 WebDAV 只提供证据（局域网
   `snapshotId + snapshotFresh`，WebDAV `etag` / `lastmodified` + 回执头部），
   skip / delta / full 统一由 `decideSyncPull`（`sync_pull_plan.dart`）判定——
@@ -657,7 +661,10 @@
   `lib/data/sync/sync_record_pipeline.dart` 唯一实现，轮次与完整备份共用同一
   实例；行表适配器（歌单 / 历史 / 统计）只实现 `SyncRecordSource`，指纹缓存 /
   `fresh` 绕过 / 落地后失效收在 `ChangeDetectingAdapter`。
-  触发策略统一在 `SyncScheduler`（`sync_scheduler.dart`）：**活跃**（可见 + 最近
+  调度判定集中在纯策略 `SyncSchedulePolicy`（`sync_schedule_policy.dart`：
+  等级 / 自动同步许可 / anti-entropy 许可 / 蜂窝类别范围 / 重连资格 / 空闲
+  唤醒 / 强制发现），`SyncScheduler`（`sync_scheduler.dart`）只拥有定时器、
+  订阅、探针与副作用；轮次与调度共用同一强制发现规则。等级：**活跃**（可见 + 最近
   交互 / 正在播放，变更去抖 4s）/ **空闲**（退避 10→20→40→60 分钟封顶；
   蜂窝下 0 广播 / 组播、无本地变更不发轮次，非蜂窝（Wi-Fi / 以太网 / 桌面）
   唤醒照常探测与拉取）/**后台**（零定时唤醒，退后台尽力推、回前台拉）/

@@ -1104,9 +1104,8 @@ void main() {
           charging: true,
           visible: true,
         );
-        expect(plan.trigger, trigger);
         expect(
-          plan.forceDiscovery,
+          SyncSchedulePolicy.forcesDiscovery(trigger),
           forcing.contains(trigger),
           reason: '${trigger.name} 的强制发现资格',
         );
@@ -1164,7 +1163,6 @@ void main() {
       );
       expect(cellularAuto.cellularScope, SyncCellularScope.smallOnly);
       expect(cellularAuto.onlyCategories, SyncScheduler.smallCategories);
-      expect(cellularAuto.forceDiscovery, isFalse);
       expect(cellularAuto.antiEntropy, isFalse);
 
       final cellularPaused = SyncSchedulePolicy.scheduledRound(
@@ -1177,7 +1175,6 @@ void main() {
       );
       expect(cellularPaused.cellularScope, SyncCellularScope.unrestricted);
       expect(cellularPaused.onlyCategories, isNull);
-      expect(cellularPaused.forceDiscovery, isTrue);
 
       for (final policy in SyncCellularPolicy.values) {
         final wifi = SyncSchedulePolicy.scheduledRound(

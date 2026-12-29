@@ -42,19 +42,13 @@ enum SyncIdleWakeAction {
   runRound,
 }
 
-/// 一轮同步的调度请求参数（不可变）。
+/// 一轮同步的调度参数（不可变）：触发原因决定 anti-entropy 资格，当前环境
+/// 决定类别范围。
 class SyncScheduledRound {
   const SyncScheduledRound({
-    required this.trigger,
-    required this.forceDiscovery,
     required this.antiEntropy,
     required this.cellularScope,
   });
-
-  final SyncTrigger trigger;
-
-  /// 触发原因是否要求强制发现（广播 + 组播 + 单播）。
-  final bool forceDiscovery;
 
   /// 本轮是否允许 anti-entropy 全量兜底。
   final bool antiEntropy;
@@ -158,13 +152,19 @@ abstract final class SyncSchedulePolicy {
       lanEnabled &&
       hasKnownPeer;
 
-  /// 触发原因是否要求强制发现（广播 + 组播 + 单播）。
-  static bool forcesDiscovery(SyncTrigger trigger) =>
-      trigger == SyncTrigger.manual ||
-      trigger == SyncTrigger.startup ||
-      trigger == SyncTrigger.resume ||
-      trigger == SyncTrigger.network ||
-      trigger == SyncTrigger.check;
+  /// 触发原因是否要求强制发现（广播 + 组播 + 单播）；调度与轮次共用这一处。
+  static bool forcesDiscovery(SyncTrigger trigger) => switch (trigger) {
+    SyncTrigger.manual ||
+    SyncTrigger.startup ||
+    SyncTrigger.resume ||
+    SyncTrigger.network ||
+    SyncTrigger.check => true,
+    SyncTrigger.debounce ||
+    SyncTrigger.timer ||
+    SyncTrigger.incoming ||
+    SyncTrigger.pause ||
+    SyncTrigger.discovery => false,
+  };
 
   /// 触发原因是否允许 anti-entropy 全量兜底（打开同步页的检查轮不做）。
   static bool triggerAllowsAntiEntropy(SyncTrigger trigger) =>
@@ -181,8 +181,6 @@ abstract final class SyncSchedulePolicy {
     required bool visible,
   }) {
     return SyncScheduledRound(
-      trigger: trigger,
-      forceDiscovery: forcesDiscovery(trigger),
       antiEntropy:
           triggerAllowsAntiEntropy(trigger) &&
           antiEntropyAllowed(

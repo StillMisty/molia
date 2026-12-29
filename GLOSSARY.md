@@ -1125,8 +1125,8 @@
   一处。
 - **Pull plan（拉取计划）** — 形状在 `lib/domain/models/sync_pull_plan.dart`，
   判定在 `lib/data/sync/sync_pull_plan.dart`：每次拉取前由
-  `SyncRoundRunner._pullPlan` 现生成一份 `SyncPullPlan`（逐对端
-  `cursor` / `forceFull` + discovery），同一轮的各传输消费同一份；缺口二次
+  `sync_round_exchange.dart` 的 `buildSyncPullPlan` 现生成一份 `SyncPullPlan`
+  （逐对端 `cursor` / `forceFull` + discovery），同一轮的各传输消费同一份；缺口二次
   拉取会再生成一份，只带需要 bootstrap 的对端。传输只提供证据——局域网
   `snapshotId + snapshotFresh`，WebDAV `etag` / `lastmodified` + 回执头部；
   skip / delta / full 统一由 `decideSyncPull` 判定，「只有本轮新鲜证据能跳过」
@@ -1137,10 +1137,14 @@
   apply / publish / report 各返回一个结果值（`SyncRoundCollected` /
   `SyncRoundPulled` / `SyncRoundConsumed` / `SyncRoundApplied` /
   `SyncRoundPublished`），下一阶段只读这些值与显式传入的轮次累计器，不读
-  上一阶段写过的共享字段。阶段入口标 `@visibleForTesting`，测试可逐段驱动；
-  生产调用方仍只经 `runRound`。语义保留：应用成功才推进游标、forced delivery、
-  缺口二次拉取、anti-entropy、入站轮；`SyncEngine` 只留公共门面（调度器宿主 /
-  服务端语义 / 入站合流 / 公告过滤）。
+  上一阶段写过的共享字段。阶段入口私有，生产与测试都只经 `runRound` 驱动。
+  快照 / 日志应答、交换计算、载荷消费、传输调用、名册迁移与报告投影分别在
+  `sync_round_snapshot_service.dart` / `sync_round_exchange.dart` /
+  `sync_round_ingest.dart` / `sync_round_transport_executor.dart` /
+  `sync_round_peers.dart` / `sync_round_report.dart`；跨轮状态（发布台账、
+  指纹缓存、名册、入站队列）仍只归 `SyncRoundRunner`。语义保留：应用成功才
+  推进游标、forced delivery、缺口二次拉取、anti-entropy、入站轮；`SyncEngine`
+  只留公共门面（调度器宿主 / 服务端语义 / 入站合流 / 公告过滤）。
 - **Sync round queue（轮次队列 / 待发台账）** — `lib/data/sync/sync_round_queue.dart`
   的 `SyncRoundQueue`：待跑请求、在途轮次、补跑合并、待发（dirty / immediate）
   类别与唯一交付判据的持有者。每个请求自带 trigger / push / antiEntropy /
@@ -1513,6 +1517,11 @@
   **后台**（零定时唤醒，退后台尽力推、回前台拉）/ **省电**（低电量未充电或
   系统省电模式：暂停自动，仅手动）。移动数据下默认只同步小类别
   （设置 / 音源 / 凭证 / 歌单与曲目 / 会话），可切换为「暂停自动同步」。
+- **Sync schedule policy（同步调度策略）** — `lib/data/sync/sync_schedule_policy.dart`：
+  纯决策模块，消费观测值并给出等级、自动同步许可、anti-entropy 许可、蜂窝
+  类别范围、重连资格、每轮调度参数、空闲唤醒动作与触发原因的强制发现规则。
+  `SyncScheduler` 只保留定时器 / 订阅 / 探针 / 退避等副作用并委托本模块；
+  轮次与调度共用 `forcesDiscovery`，不另写一份触发枚举。
 - **Battery probe（电池探针）** — `lib/services/battery_probe.dart`：经平台通道
   （Android `BatteryChannelHandler` / iOS `AppDelegate`）读电量 / 充电 / 系统
   省电模式；桌面未实现按「未知」处理（不触发省电等级），调度器注入探针。

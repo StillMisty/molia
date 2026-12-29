@@ -11,23 +11,6 @@ import 'support/sync_test_support.dart';
 /// anti-entropy 选择、指纹复用条件与 ack / 裁剪选择。整轮语义仍由引擎与
 /// 阶段测试覆盖，这里直接钉住各协作者的边界输入输出。
 void main() {
-  test('forceDiscovery 只属于 manual / startup / resume / network / check', () {
-    const full = {
-      SyncTrigger.manual,
-      SyncTrigger.startup,
-      SyncTrigger.resume,
-      SyncTrigger.network,
-      SyncTrigger.check,
-    };
-    for (final trigger in SyncTrigger.values) {
-      expect(
-        syncRoundForcesDiscovery(trigger),
-        full.contains(trigger),
-        reason: trigger.name,
-      );
-    }
-  });
-
   test('拉取计划：名册游标 / 强制全量 / 未知名册对端补齐', () {
     final plan = buildSyncPullPlan(
       peers: const [
@@ -282,7 +265,7 @@ void main() {
       ],
       local: local,
       categories: const {SyncCategory.settings},
-      nowMs: now,
+      clock: () => now,
       antiEntropyIntervalMs: interval,
       tombstoneRetentionMs: 1000,
       fingerprintOf: (records) async => syncFingerprint(records),
@@ -299,7 +282,7 @@ void main() {
       ],
       local: local,
       categories: const {SyncCategory.settings},
-      nowMs: now,
+      clock: () => now,
       antiEntropyIntervalMs: interval,
       tombstoneRetentionMs: 1000,
       fingerprintOf: (records) async => syncFingerprint(records),

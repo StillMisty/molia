@@ -7,6 +7,7 @@
 library;
 
 import '../../domain/models/device_sync.dart';
+import '../../domain/ports/sync_transport.dart';
 
 /// 一轮内可变的传输累计器（构造报告时转成不可变的 [SyncTransportReport]）。
 class SyncTransportAccumulator {
@@ -43,6 +44,22 @@ class SyncTransportAccumulator {
     durationMs: durationMs,
     error: error,
   );
+}
+
+/// 把传输当前可用状态记入本轮累计器；未运行视为本轮错误（优先级低于已有错误）。
+void observeSyncTransport(
+  SyncTransportAccumulator accumulator,
+  SyncTransport transport,
+) {
+  accumulator
+    ..running = transport.isRunning
+    ..unavailableReason = transport.unavailableReason;
+  if (!transport.isRunning) {
+    accumulator.error ??= SyncIssue(
+      code: transport.unavailableReason ?? SyncIssueCode.startFailed,
+      detail: transport.unavailableDetail,
+    );
+  }
 }
 
 /// 由本轮阶段结果投影出的报告字段：五态、错误原因、传输明细与远端记录数。

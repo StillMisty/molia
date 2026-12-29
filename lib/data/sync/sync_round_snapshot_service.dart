@@ -33,16 +33,19 @@ class SyncRoundSnapshotService {
   final int _tombstoneRetentionMs;
 
   /// 全量快照（局域网 `GET /snapshot` 与 bootstrap 兜底）。
+  ///
+  /// [cachedSnapshot] 是取值回调：调用方在真正组装应答时读取缓存，避免在
+  /// 等待日志序号期间把旧快照与新日志头拼在一起。
   Future<SyncEnvelope> serveSnapshot({
-    required SyncEnvelope? cachedSnapshot,
+    required SyncEnvelope? Function() cachedSnapshot,
   }) async =>
-      cachedSnapshot ??
+      cachedSnapshot() ??
       await _buildLiveSnapshot(categories: _state.enabledCategories);
 
   /// 按请求游标返回增量窗口；日志缺失或游标落后时回全量快照。
   Future<SyncEnvelope> serveJournal({
     required int since,
-    required SyncEnvelope? cachedSnapshot,
+    required SyncEnvelope? Function() cachedSnapshot,
   }) async {
     final journal = _journal;
     if (journal == null) {
@@ -58,7 +61,7 @@ class SyncRoundSnapshotService {
       return serveSnapshot(cachedSnapshot: cachedSnapshot);
     }
     final snapshot =
-        cachedSnapshot ??
+        cachedSnapshot() ??
         await _buildLiveSnapshot(categories: _state.enabledCategories);
     final entries = await journal.window(since: since);
     final bounds = journalWindowBounds(entries);

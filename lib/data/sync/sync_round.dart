@@ -23,6 +23,7 @@ import 'sync_fingerprint.dart';
 import 'sync_journal.dart';
 import 'sync_record_pipeline.dart';
 import 'sync_round_exchange.dart';
+import 'sync_schedule_policy.dart';
 import 'sync_round_ingest.dart';
 import 'sync_round_peers.dart';
 import 'sync_round_report.dart';
@@ -69,12 +70,21 @@ class SyncRoundRunner {
       transports: transports,
       state: state,
       onPeerSuccess: (deviceId, kind, peerFailures, push) =>
-          _touchPeerSuccess(deviceId, kind, peerFailures, push: push),
+          applySyncPeerSuccess(
+            peers: _peersById,
+            deviceId: deviceId,
+            kind: kind,
+            peerFailures: peerFailures,
+            nowMs: _nowMs,
+            push: push,
+          ),
       onPeerFailure: (deviceId, kind, peerFailures, issue, pull) =>
-          _touchPeerFailure(
-            deviceId,
-            kind,
-            peerFailures,
+          applySyncPeerFailure(
+            peers: _peersById,
+            deviceId: deviceId,
+            kind: kind,
+            peerFailures: peerFailures,
+            nowMs: _nowMs,
             issue: issue,
             pull: pull,
           ),
@@ -200,11 +210,11 @@ class SyncRoundRunner {
 
   // 服务端语义（局域网端点 / WebDAV 日志文件）
 
-  Future<SyncEnvelope> serveJournal({required int since}) =>
-      _snapshots.serveJournal(since: since, cachedSnapshot: _lastEnvelope);
+  Future<SyncEnvelope> serveJournal({required int since}) => _snapshots
+      .serveJournal(since: since, cachedSnapshot: () => _lastEnvelope);
 
   Future<SyncEnvelope> serveSnapshot() =>
-      _snapshots.serveSnapshot(cachedSnapshot: _lastEnvelope);
+      _snapshots.serveSnapshot(cachedSnapshot: () => _lastEnvelope);
 
   /// 派生状态（日志 / 已知版本登记）随新命名空间重建。
   Future<void> resetDerivedState() async {
@@ -357,15 +367,7 @@ class SyncRoundRunner {
     for (final entry in _transports.entries) {
       final accumulator = accumulators[entry.key]!;
       if (!accumulator.enabled) continue;
-      accumulator
-        ..running = entry.value.isRunning
-        ..unavailableReason = entry.value.unavailableReason;
-      if (!entry.value.isRunning) {
-        accumulator.error = SyncIssue(
-          code: entry.value.unavailableReason ?? SyncIssueCode.startFailed,
-          detail: entry.value.unavailableDetail,
-        );
-      }
+      observeSyncTransport(accumulator, entry.value);
     }
     return SyncRoundCollected(
       journalHead: journalHead,
@@ -386,7 +388,7 @@ class SyncRoundRunner {
     final inboundOnly = request.trigger == SyncTrigger.incoming;
     // 强制发现：启动 / 回前台 / 换网 / 手动轮 / 打开同步页的检查轮要
     // 广播 + 组播 + 单播；其余轮次只对已有候选单播（空闲轮 0 广播）。
-    final forceDiscovery = syncRoundForcesDiscovery(request.trigger);
+    final forceDiscovery = SyncSchedulePolicy.forcesDiscovery(request.trigger);
 
     // anti-entropy：对端内容指纹与本机不一致、且本机没有它的新条目时，
     // 主动取一次全量快照修复静默分歧（LWW 只保证「有新数据时收敛」）。
@@ -395,7 +397,7 @@ class SyncRoundRunner {
             peers: _allPeers(),
             local: collected.local,
             categories: collected.categories,
-            nowMs: _nowMs(),
+            clock: _nowMs,
             antiEntropyIntervalMs: antiEntropyIntervalMs,
             tombstoneRetentionMs: tombstoneRetentionMs,
             fingerprintOf: _fingerprintOf,
@@ -730,40 +732,6 @@ class SyncRoundRunner {
     tombstoneRetentionMs: tombstoneRetentionMs,
     fingerprintOf: _fingerprintOf,
   );
-
-  void _touchPeerSuccess(
-    String deviceId,
-    String kind,
-    SyncRoundPeerFailures peerFailures, {
-    bool push = false,
-  }) {
-    applySyncPeerSuccess(
-      peers: _peersById,
-      deviceId: deviceId,
-      kind: kind,
-      peerFailures: peerFailures,
-      nowMs: _nowMs,
-      push: push,
-    );
-  }
-
-  void _touchPeerFailure(
-    String deviceId,
-    String kind,
-    SyncRoundPeerFailures peerFailures, {
-    required SyncIssue issue,
-    bool pull = false,
-  }) {
-    applySyncPeerFailure(
-      peers: _peersById,
-      deviceId: deviceId,
-      kind: kind,
-      peerFailures: peerFailures,
-      nowMs: _nowMs,
-      issue: issue,
-      pull: pull,
-    );
-  }
 
   SyncEnvelope _envelopeFrom(Map<SyncCategory, List<SyncRecord>> records) =>
       SyncEnvelope(
