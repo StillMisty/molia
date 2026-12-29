@@ -58,8 +58,6 @@ class PageDeckSnapshot {
     required this.owner,
     required this.phase,
     required this.progress,
-    required this.yShift,
-    required this.commitProgress,
     required this.direction,
   });
 
@@ -67,24 +65,16 @@ class PageDeckSnapshot {
     owner: null,
     phase: PageDeckPhase.idle,
     progress: 0,
-    yShift: 0,
-    commitProgress: 0,
     direction: 1,
   );
 
   final TransitionRoute<dynamic>? owner;
   final PageDeckPhase phase;
 
-  /// 官方预测返回进度（0 静止满幅 → 1 离场预览终点；取消弹簧允许轻微过冲）。
+  /// 顶页离场进度：0 静止满幅 → 1 完全离场（预测手势 / 提交 / 取消共用）。
   final double progress;
 
-  /// 官方纵向拖动位移（逻辑像素，已按 easeOut 映射并限制在 ±((h/20)-8) 内）。
-  final double yShift;
-
-  /// 提交阶段已套用官方曲线的 0..1 进度（仅 committing 阶段递增）。
-  final double commitProgress;
-
-  /// 顶页离场方向：+1 向右、-1 向左（按实际 swipeEdge 镜像）。
+  /// 顶页离场方向：+1 向右、-1 向左。
   final int direction;
 
   @override
@@ -93,19 +83,11 @@ class PageDeckSnapshot {
       identical(other.owner, owner) &&
       other.phase == phase &&
       other.progress == progress &&
-      other.yShift == yShift &&
-      other.commitProgress == commitProgress &&
       other.direction == direction;
 
   @override
-  int get hashCode => Object.hash(
-    identityHashCode(owner),
-    phase,
-    progress,
-    yShift,
-    commitProgress,
-    direction,
-  );
+  int get hashCode =>
+      Object.hash(identityHashCode(owner), phase, progress, direction);
 }
 
 /// 顶页与父页共享的一次预测返回会话。
@@ -124,41 +106,30 @@ class PageDeckSession implements SnapshotSource<PageDeckSnapshot> {
   bool get isActive =>
       _state.owner != null && _state.phase != PageDeckPhase.idle;
   double get progress => _state.progress;
-  double get yShift => _state.yShift;
-  double get commitProgress => _state.commitProgress;
   int get direction => _state.direction;
 
   void beginGesture({
     required TransitionRoute<dynamic> owner,
     required int direction,
     required double progress,
-    required double yShift,
   }) {
     _set(
       PageDeckSnapshot(
         owner: owner,
         phase: PageDeckPhase.dragging,
         progress: progress,
-        yShift: yShift,
-        commitProgress: 0,
         direction: direction,
       ),
     );
   }
 
-  void updateGesture({
-    required double progress,
-    required double yShift,
-    required int direction,
-  }) {
+  void updateGesture({required double progress, required int direction}) {
     if (_state.phase != PageDeckPhase.dragging) return;
     _set(
       PageDeckSnapshot(
         owner: _state.owner,
         phase: _state.phase,
         progress: progress,
-        yShift: yShift,
-        commitProgress: 0,
         direction: direction,
       ),
     );
@@ -171,36 +142,22 @@ class PageDeckSession implements SnapshotSource<PageDeckSnapshot> {
         owner: _state.owner,
         phase: phase,
         progress: _state.progress,
-        yShift: _state.yShift,
-        commitProgress: _state.commitProgress,
         direction: _state.direction,
       ),
     );
   }
 
-  void setSettling({required double progress, required double yShift}) {
-    if (_state.phase != PageDeckPhase.canceling) return;
+  /// 提交 / 取消落定期间更新顶页离场进度（父页同帧按同一 p 联动）。
+  void setProgress(double progress) {
+    if (_state.phase != PageDeckPhase.committing &&
+        _state.phase != PageDeckPhase.canceling) {
+      return;
+    }
     _set(
       PageDeckSnapshot(
         owner: _state.owner,
         phase: _state.phase,
         progress: progress,
-        yShift: yShift,
-        commitProgress: 0,
-        direction: _state.direction,
-      ),
-    );
-  }
-
-  void setCommitFraction(double commitProgress) {
-    if (_state.phase != PageDeckPhase.committing) return;
-    _set(
-      PageDeckSnapshot(
-        owner: _state.owner,
-        phase: _state.phase,
-        progress: _state.progress,
-        yShift: _state.yShift,
-        commitProgress: commitProgress,
         direction: _state.direction,
       ),
     );

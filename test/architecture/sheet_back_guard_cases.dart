@@ -149,17 +149,12 @@ void main() {
     );
   });
 
-  test('页面过渡只允许共享 Page Deck builder（程序化用官方 FadeForwards）', () {
+  test('页面过渡只允许共享 Page Deck builder（统一横滑模型，不再保留旧过渡）', () {
     final builderDeclaration = RegExp(
       r'class\s+\w+\s+extends\s+PageTransitionsBuilder',
     );
-    const Set<String> fadeForwardsFiles = {
-      'lib/theme/page_deck_transition.dart',
-      'lib/theme/page_deck_route_transition.dart',
-    };
-    const String fadeForwardsName = 'FadeForwardsPageTransitionsBuilder';
     final legacyNames = RegExp(
-      r'ModalPageNavigatorTransitionsBuilder|ModalPageNavigatorPredictiveBackDetector|PredictiveBackPageTransitionsBuilder',
+      r'ModalPageNavigatorTransitionsBuilder|ModalPageNavigatorPredictiveBackDetector|PredictiveBackPageTransitionsBuilder|FadeForwardsPageTransitionsBuilder',
     );
     final violations = <String>[];
     for (final entry in sources.entries) {
@@ -168,11 +163,9 @@ void main() {
         violations.add('${entry.key}: 绕过共享 Page Deck builder 自定义页面过渡');
       }
       if (legacyNames.hasMatch(entry.value)) {
-        violations.add('${entry.key}: 仍保留旧的弹层 detector / 框架预测 builder');
-      }
-      if (entry.value.contains(fadeForwardsName) &&
-          !fadeForwardsFiles.contains(entry.key)) {
-        violations.add('${entry.key}: 只能在共享过渡实现中使用官方 FadeForwards');
+        violations.add(
+          '${entry.key}: 仍保留旧弹层 detector / 框架预测 / FadeForwards 过渡',
+        );
       }
     }
     final appTheme = sources['lib/theme/app_theme.dart'] ?? '';

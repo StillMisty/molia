@@ -1,8 +1,8 @@
 # ADR-0049：采用 Android 16 / Material 3 官方预测返回与 FadeForwards 程序化过渡
 
-- 状态：已采纳（2026-12-29）
-- 相关：ADR-0047、ADR-0048（视觉与运动配方被本文替代，共享会话 / 归属仲裁 /
-  守卫继续有效）、`lib/theme/page_deck_motion.dart`、`lib/theme/page_deck_session.dart`、
+- 状态：视觉与运动配方已由 ADR-0050（酷安式横滑预测返回）取代（2026-12-29）；
+  共享会话 / 归属仲裁 / 弹层语义 / 守卫继续有效
+- 相关：ADR-0047、ADR-0048、ADR-0050、`lib/theme/page_deck_motion.dart`、`lib/theme/page_deck_session.dart`、
   `lib/theme/page_deck_transition.dart`、`lib/theme/page_deck_route_transition.dart`、
   `lib/theme/app_theme.dart`、`lib/widgets/modal_page_navigator.dart`、
   `docs/architecture.md`、`docs/pitfalls.md`、`test/theme/page_deck_motion_cases.dart`、

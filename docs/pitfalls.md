@@ -1128,20 +1128,27 @@
 
 108. **预测返回的「慢拖不动、松手直接返回」先查 detector 是否被打断**：
     跟手预览只由共享 Page Deck builder（`lib/theme/page_deck_transition.dart` /
-    `lib/theme/page_deck_route_transition.dart`，ADR-0048 / ADR-0049）插入的 detector
-    提供；视觉按 Android 16 官方 shared element 规格（`scale 1→0.90`、`xShift
-    (W/20)-8`、`yShift (H/20)-8`、设备 / 32dp 圆角、提交 400ms 曲线送出 10% 屏高
-    并淡出；父页 0.95→1 + 5% 主题 scrim），程序化 push / pop 走官方
-    `FadeForwardsPageTransitionsBuilder` 450ms。主题在依赖包默认 map 上只覆盖
-    Android（不要手写平台子集），升级依赖后用 `test/theme/predictive_back_cases.dart`
-    确认 Android 仍挂载 `PageDeckTransitionsBuilder` 且提供 `delegatedTransition`。
+    `lib/theme/page_deck_route_transition.dart`，ADR-0048 / ADR-0050）插入的 detector
+    提供；视觉按酷安实测横滑规格（顶页 `offsetX = direction×width×p` 1:1 整屏
+    横滑、过渡期间恒定裁剪设备圆角或 32dp 回退；父页 `-direction×width×0.25×(1-p)`
+    视差 + 主题 scrim `0.5×(1-p)`；提交约 300ms 滑到满宽无淡出），程序化 push /
+    pop 共用同一横滑模型 320ms（不再使用 FadeForwards）。预测手势的
+    `touchOffset` 是 Android 物理像素：进度 p 必须用绝对物理触摸位置除以
+    `逻辑宽 × dpr` 并加上路由区域物理左边界（弹层 / 宽屏卡片不假设 left=0），
+    不能用 `touch - startTouch`（会丢 start 非零段且被 dpr 放大），也不能用
+    系统 progress（真机手指停住时仍缓慢增长）；无 touchOffset 才退回 progress。
+    退场视觉方向只看 `Directionality`（LTR +1 / RTL -1），`swipeEdge` 只决定
+    p 从左缘还是右缘归一化；右边缘 LTR 触发仍向右退场、父页仍从左侧露出。
+    主题在依赖包默认 map 上
+    只覆盖 Android（不要手写平台子集），升级依赖后用
+    `test/theme/predictive_back_cases.dart` 确认 Android 仍挂载
+    `PageDeckTransitionsBuilder` 且提供 `delegatedTransition`。
     提交时框架会把路由控制器从 `upperBound` 重新 reverse，不要在过渡里直接读
     `route.animation` 做提交落定；预测期间由 `PageDeckSession` 同帧驱动顶页与父页，
-    并用 ProxyAnimation 冻结 FadeForwards 输入在稳态，否则会看到松手瞬间顶页回跳 /
-    父页闪现或双重变换。每条路由的过渡包装必须透明：在顶页 entry 上铺全屏不透明
-    `ColoredBox` 会把 Navigator 下层父页整个盖住；弹层承载表面只在
-    `ModalPageNavigatorShell` 的 Navigator 外层兜底一次，父页 scrim 必须放在父页
-    位移 / 缩放同一可视层内，否则会压到父页范围之外。
+    否则会看到松手瞬间顶页回跳 / 父页闪现。每条路由的过渡包装必须透明：在顶页
+    entry 上铺全屏不透明 `ColoredBox` 会把 Navigator 下层父页整个盖住；弹层承载
+    表面只在 `ModalPageNavigatorShell` 的 Navigator 外层兜底一次，父页 scrim 必须
+    放在父页位移同一可视层内，否则会压到父页范围之外。
     `NavigatorObserver.didStartUserGesture`
     里任何异常都会让 `handleStartBackGesture` 提前退出，观察者不会被登记，
     后续 progress 全部丢给 `handlePopRoute`，表现与「没开预测返回」完全一样；
