@@ -185,12 +185,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         subPageRoute.transitionDuration,
-        const Duration(milliseconds: 450),
-        reason: '弹层内子页程序化推进复用官方 FadeForwards 450ms',
+        const Duration(milliseconds: 320),
+        reason: '弹层内子页程序化推进复用酷安式横滑 320ms',
       );
       expect(
         subPageRoute.reverseTransitionDuration,
-        const Duration(milliseconds: 450),
+        const Duration(milliseconds: 320),
       );
 
       await _sendBackGesture(
@@ -232,8 +232,8 @@ void main() {
       expect(clip.clipBehavior, Clip.antiAlias);
       expect(
         clip.borderRadius,
-        BorderRadius.circular(M3EShapes.large * 0.35),
-        reason: '弹层内子页用较小最大圆角（裁在宿主表面内）',
+        BorderRadius.circular(M3EShapes.large),
+        reason: '弹层内子页恒定裁剪在较小作用域圆角上限内（裁在宿主表面内）',
       );
 
       await _sendBackGesture(tester, 'commitBackGesture');
@@ -399,6 +399,107 @@ void main() {
       await tester.pumpAndSettle();
     });
   }
+
+  testWidgets('弹层内子页：真实 DPR 物理 touchOffset 与非零左边界对齐', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    // 真机同口径：物理 1272×2800、dpr 3.5 → 逻辑约 363.43×800。
+    tester.view.physicalSize = const Size(1272, 2800);
+    tester.view.devicePixelRatio = 3.5;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final theme = buildAppThemeData(
+      ColorScheme.fromSeed(seedColor: const Color(0xFF2196F3)),
+    );
+    final rootNavigator = GlobalKey<NavigatorState>();
+    final innerNavigator = GlobalKey<NavigatorState>();
+    final coordinator = ModalNavigatorBackCoordinator();
+    await tester.pumpWidget(
+      M3EMaterialApp(
+        data: buildM3EThemeData(theme),
+        theme: theme,
+        darkTheme: theme,
+        navigatorKey: rootNavigator,
+        home: const Scaffold(body: SizedBox.expand()),
+      ),
+    );
+    const logicalLeft = 50.0;
+    const logicalWidth = 1272 / 3.5 - logicalLeft;
+    const physicalLeft = logicalLeft * 3.5; // 175
+    const physicalWidth = logicalWidth * 3.5; // 1097
+    rootNavigator.currentState!.push(
+      _TestSheetRoute(
+        child: Padding(
+          padding: const EdgeInsets.only(left: logicalLeft, top: 20),
+          child: ModalPageNavigatorShell(
+            navigatorKey: innerNavigator,
+            backCoordinator: coordinator,
+            initialPageBuilder: (context, _) => const ColoredBox(
+              key: Key('modalParentPage'),
+              color: Color(0xFFD00000),
+              child: SizedBox.expand(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    innerNavigator.currentState!.push(
+      M3EPageRoute<void>(
+        builder: (_) => const ColoredBox(
+          key: Key('modalSubPage'),
+          color: Color(0xFF0000D0),
+          child: SizedBox.expand(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _sendBackGesture(tester, 'startBackGesture', const <String, dynamic>{
+      'touchOffset': <double>[180.0, 1400.0],
+      'progress': 0.0,
+      'swipeEdge': 0,
+    });
+    await _sendBackGesture(
+      tester,
+      'updateBackGestureProgress',
+      const <String, dynamic>{
+        'touchOffset': <double>[physicalLeft + physicalWidth * 0.5, 1400.0],
+        'progress': 0.5,
+        'swipeEdge': 0,
+      },
+    );
+    expect(
+      _translationXOf(tester, find.byKey(const Key('modalSubPage'))),
+      closeTo(logicalWidth * 0.5, 0.5),
+      reason:
+          '物理 touchOffset 需减去弹层物理左边界 175 再除以物理宽 1097，'
+          'p=0.5 时顶页逻辑位移 = 逻辑内宽 × 0.5（约 156.7dp）',
+    );
+    final clip = tester.widget<ClipRRect>(
+      find
+          .ancestor(
+            of: find.byKey(const Key('modalSubPage')),
+            matching: find.byType(ClipRRect),
+          )
+          .first,
+    );
+    expect(clip.borderRadius, BorderRadius.circular(M3EShapes.large));
+  });
+}
+
+double _translationXOf(WidgetTester tester, Finder finder) {
+  final transforms = tester.widgetList<Transform>(
+    find.ancestor(of: finder, matching: find.byType(Transform)),
+  );
+  for (final transform in transforms) {
+    final storage = transform.transform.storage;
+    if (storage[0] == 1.0 && storage[5] == 1.0 && storage[12] != 0) {
+      return storage[12];
+    }
+  }
+  return 0;
 }
 
 Future<void> _sendBackGesture(

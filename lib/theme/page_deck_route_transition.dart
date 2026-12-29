@@ -1,16 +1,17 @@
-/// 单条路由的 Android 16 官方预测返回呈现与共享 detector（ADR-0049）。
+/// 单条路由的酷安式横滑预测返回呈现与共享 detector（ADR-0050）。
 ///
-/// 程序化 push / pop 使用官方 `FadeForwardsPageTransitionsBuilder`；预测返回靠
-/// 按 Navigator 共享的 [PageDeckSession] 接管视觉，对齐 Flutter 参考实现
-/// `_PredictiveBackSharedElementPageTransition`：
-/// - 跟手：scale 1 → 0.90、xShift 达 `(width/20)-8`、yShift 跟随纵向拖动并
-///   clamp、设备圆角 / 32dp 回退圆角、轻量主题投影；提交 400ms
-///   `Curves.easeInOutCubicEmphasized` 送出 10% 屏高并淡出；取消平台弹簧回位。
-/// - 预测期间通过 ProxyAnimation 把 FadeForwards 的输入冻结在稳态，避免官方
-///   程序化过渡与共享会话叠加；取消完成 / 提交路由销毁后无缝交还 FadeForwards。
+/// 预测返回与程序化 push / pop 共用同一套横滑模型：
+/// - 顶页 `offsetX = direction * width * p` 1:1 整屏横滑（direction 只由
+///   `Directionality` 决定，LTR +1 / RTL -1；swipeEdge 只决定 p 从左缘还是右缘
+///   归一化），过渡期间恒定裁剪设备显示圆角（不可用时回退 32dp；弹层内子页用
+///   作用域上限），无缩放 / 纵向位移 / 整页淡出 / 投影；
+/// - 父页视差 `-direction * width * 0.25 * (1 - p)` + 主题 scrim `0.5 * (1 - p)`；
+/// - 提交约 300ms `M3EMotion.emphasizedDecelerate` 滑到满宽离场，取消用平台弹簧
+///   带速度回 p=0；提交 / 取消由共享 [PageDeckSession] 同帧驱动顶页与父页，不受
+///   框架提交时 `route.animation` 跳回影响。
 ///
-/// 手势钩子只在本共享实现内出现；动画帧只推动 Transform / ClipRRect / Opacity /
-/// DecoratedBox 等轻量层，页面内容通过 `child` 复用，不触发布局。
+/// 手势钩子只在本共享实现内出现；动画帧只推动 Transform / ClipRRect 等轻量层，
+/// 页面内容通过 `child` 复用，不触发布局。
 library;
 
 import 'dart:async';
@@ -31,7 +32,6 @@ class PageDeckRouteTransition extends StatefulWidget {
     super.key,
     required this.route,
     required this.animation,
-    required this.secondaryAnimation,
     required this.config,
     required this.session,
     required this.child,
@@ -39,7 +39,6 @@ class PageDeckRouteTransition extends StatefulWidget {
 
   final PageRoute<dynamic> route;
   final Animation<double> animation;
-  final Animation<double> secondaryAnimation;
   final PageDeckTransitionConfig config;
   final PageDeckSession? session;
   final Widget child;
@@ -57,11 +56,8 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
   static const double _minFrameworkProgress = 0.0001;
 
   late final PageDeckSession _session;
-  late final ProxyAnimation _fadeTopAnimation;
-  late final ProxyAnimation _fadeSecondaryAnimation;
   late Listenable _visualListenable;
   late final SingleMotionController _progressMotion;
-  late final SingleMotionController _yShiftMotion;
   late final SingleMotionController _commitMotion;
 
   bool _handling = false;
@@ -74,37 +70,24 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
   PageDeckPhase _settlePhase = PageDeckPhase.idle;
 
   int _direction = 1;
-  Offset? _startTouch;
+  bool _fromRight = false;
+  BuildContext? _layoutContext;
   Size _viewportSize = Size.zero;
   double _progressVelocity = 0;
-  double _yShiftVelocity = 0;
   Duration? _velocitySampleTime;
   double _velocitySampleProgress = 0;
-  double _velocitySampleYShift = 0;
-
-  double get _viewportHeight =>
-      _viewportSize.height > 0 ? _viewportSize.height : 1;
 
   @override
   void initState() {
     super.initState();
     _session = widget.session ?? PageDeckSession();
-    _fadeTopAnimation = ProxyAnimation(widget.animation);
-    _fadeSecondaryAnimation = ProxyAnimation(widget.secondaryAnimation);
     _visualListenable = Listenable.merge(<Listenable>[
       widget.animation,
       _session.changes,
     ]);
     widget.animation.addListener(_handleRouteAnimationChanged);
-    _session.changes.addListener(_handleSessionChanged);
     WidgetsBinding.instance.addObserver(this);
-    _syncFadeProxyParents();
     _progressMotion = SingleMotionController(
-      motion: SpringMotion(M3EMotion.expressiveSpatialDefault.toDescription()),
-      vsync: this,
-      initialValue: 0,
-    )..addListener(_handleCancelMotionTick);
-    _yShiftMotion = SingleMotionController(
       motion: SpringMotion(M3EMotion.expressiveSpatialDefault.toDescription()),
       vsync: this,
       initialValue: 0,
@@ -112,7 +95,7 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     _commitMotion = SingleMotionController(
       motion: const CurvedMotion(
         PageDeckGeometry.commitDuration,
-        PageDeckGeometry.commitCurve,
+        PageDeckGeometry.motionCurve,
       ),
       vsync: this,
       initialValue: 0,
@@ -130,23 +113,17 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
         _session.changes,
       ]);
     }
-    if (oldWidget.secondaryAnimation != widget.secondaryAnimation) {
-      _syncFadeProxyParents();
-    }
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _layoutContext = null;
     _settleId++;
     WidgetsBinding.instance.removeObserver(this);
     widget.animation.removeListener(_handleRouteAnimationChanged);
-    _session.changes.removeListener(_handleSessionChanged);
     _drivingSettle = false;
     _progressMotion
-      ..stop(canceled: true)
-      ..dispose();
-    _yShiftMotion
       ..stop(canceled: true)
       ..dispose();
     _commitMotion
@@ -182,23 +159,21 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     _settleDone = false;
     _waitingForRouteCompletion = false;
     _progressMotion.stop(canceled: true);
-    _yShiftMotion.stop(canceled: true);
     _commitMotion.stop(canceled: true);
 
-    _direction = backEvent.swipeEdge == SwipeEdge.left ? 1 : -1;
-    _startTouch = backEvent.touchOffset;
+    // 视觉退场方向只由布局方向决定；swipeEdge 只决定进度 p 从哪一侧归一化。
+    _fromRight = backEvent.swipeEdge == SwipeEdge.right;
+    _direction = PageDeckMotion.visualDirection(Directionality.of(context));
     _gestureReduceMotion = reduceMotionOf(context);
     _resetVelocitySamples();
 
-    final double progress = backEvent.progress.clamp(0.0, 1.0);
-    final double yShift = _yShiftFromEvent(backEvent);
+    final double progress = _progressFromEvent(backEvent);
     route.handleStartBackGesture(progress: _frameworkProgress(backEvent));
     if (!_gestureReduceMotion) {
       _session.beginGesture(
         owner: route,
         direction: _direction,
         progress: progress,
-        yShift: yShift,
       );
     }
     return true;
@@ -220,23 +195,18 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
       return;
     }
 
-    final double progress = backEvent.progress.clamp(0.0, 1.0);
-    final double yShift = _yShiftFromEvent(backEvent);
-    _updateVelocity(progress: progress, yShift: yShift);
+    _direction = PageDeckMotion.visualDirection(Directionality.of(context));
+    final double progress = _progressFromEvent(backEvent);
+    _updateVelocity(progress: progress);
     if (!identical(_session.owner, route) ||
         _session.phase != PageDeckPhase.dragging) {
       _session.beginGesture(
         owner: route,
         direction: _direction,
         progress: progress,
-        yShift: yShift,
       );
     } else {
-      _session.updateGesture(
-        progress: progress,
-        yShift: yShift,
-        direction: _direction,
-      );
+      _session.updateGesture(progress: progress, direction: _direction);
     }
   }
 
@@ -255,7 +225,6 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     }
 
     final double progressVelocity = _effectiveProgressVelocity();
-    final double yShiftVelocity = _effectiveYShiftVelocity();
     route.handleCommitBackGesture();
     config.backGate?.endPredictiveBack();
 
@@ -263,10 +232,6 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     if (route.isCurrent) {
       _startCancelSettle(
         progressVelocity: progressVelocity.clamp(-4.0, 2.0).toDouble(),
-        yShiftVelocity: yShiftVelocity.clamp(
-          -_viewportHeight * 4,
-          _viewportHeight * 4,
-        ),
       );
       return;
     }
@@ -289,7 +254,6 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     }
 
     final double progressVelocity = _effectiveProgressVelocity();
-    final double yShiftVelocity = _effectiveYShiftVelocity();
     route.handleCancelBackGesture();
     config.backGate?.endPredictiveBack();
     if (!identical(_session.owner, route)) {
@@ -298,10 +262,6 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     }
     _startCancelSettle(
       progressVelocity: progressVelocity.clamp(-4.0, 2.0).toDouble(),
-      yShiftVelocity: yShiftVelocity.clamp(
-        -_viewportHeight * 4,
-        _viewportHeight * 4,
-      ),
     );
   }
 
@@ -310,35 +270,47 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
   double _frameworkProgress(PredictiveBackEvent backEvent) =>
       clampDouble(1 - backEvent.progress, _minFrameworkProgress, 1);
 
-  double _yShiftFromEvent(PredictiveBackEvent backEvent) {
-    final start = _startTouch;
-    final current = backEvent.touchOffset;
-    if (start == null || current == null) return 0;
-    final double height = _viewportSize.height > 0
-        ? _viewportSize.height
-        : MediaQuery.sizeOf(context).height;
-    return PageDeckMotion.yShiftForDrag(
-      startY: start.dy,
-      currentY: current.dy,
-      viewportHeight: height,
+  /// 跟手进度按 Android 传入的**物理像素**绝对触摸位置计算，并与路由区域在
+  /// 屏幕上的物理左边界对齐（根栈 left=0，宽屏弹层 / 卡片内层由布局后的
+  /// RenderBox 全局 left × dpr 得到）；不能用 `touch - startTouch`，也不要用
+  /// 系统 progress（真机上手指停住时 progress 仍会缓慢增长）。
+  ///
+  /// 左边缘：`(touchX - physicalLeft) / physicalWidth`；
+  /// 右边缘：`(physicalLeft + physicalWidth - touchX) / physicalWidth`。
+  double _progressFromEvent(PredictiveBackEvent backEvent) {
+    final Offset? touch = backEvent.touchOffset;
+    if (touch == null) return clampDouble(backEvent.progress, 0, 1);
+    final double dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final double logicalWidth = _viewportSize.width > 0
+        ? _viewportSize.width
+        : MediaQuery.sizeOf(context).width;
+    double logicalLeft = 0;
+    final RenderObject? renderObject = _layoutContext?.findRenderObject();
+    if (renderObject is RenderBox &&
+        renderObject.hasSize &&
+        renderObject.attached) {
+      logicalLeft = renderObject.localToGlobal(Offset.zero).dx;
+    }
+    return PageDeckMotion.touchProgress(
+      touchPhysicalX: touch.dx,
+      physicalLeft: logicalLeft * dpr,
+      physicalWidth: logicalWidth * dpr,
+      fromRight: _fromRight,
     );
   }
 
   void _resetVelocitySamples() {
     _progressVelocity = 0;
-    _yShiftVelocity = 0;
     _velocitySampleTime = null;
     _velocitySampleProgress = 0;
-    _velocitySampleYShift = 0;
   }
 
-  void _updateVelocity({required double progress, required double yShift}) {
+  void _updateVelocity({required double progress}) {
     final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
     final last = _velocitySampleTime;
     if (last == null) {
       _velocitySampleTime = now;
       _velocitySampleProgress = progress;
-      _velocitySampleYShift = yShift;
       return;
     }
     if (now <= last) return;
@@ -346,9 +318,7 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     if (dt > 0.25) {
       _velocitySampleTime = now;
       _velocitySampleProgress = progress;
-      _velocitySampleYShift = yShift;
       _progressVelocity = 0;
-      _yShiftVelocity = 0;
       return;
     }
     if (dt < 0.004) return;
@@ -356,13 +326,8 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
       -8.0,
       8.0,
     );
-    _yShiftVelocity = ((yShift - _velocitySampleYShift) / dt).clamp(
-      -_viewportHeight * 12,
-      _viewportHeight * 12,
-    );
     _velocitySampleTime = now;
     _velocitySampleProgress = progress;
-    _velocitySampleYShift = yShift;
   }
 
   double _effectiveProgressVelocity() {
@@ -373,25 +338,17 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     return _progressVelocity;
   }
 
-  double _effectiveYShiftVelocity() {
-    final sample = _velocitySampleTime;
-    if (sample == null) return 0;
-    final age = SchedulerBinding.instance.currentSystemFrameTimeStamp - sample;
-    if (age > const Duration(milliseconds: 150)) return 0;
-    return _yShiftVelocity;
-  }
-
-  /// 提交：官方 400ms 曲线从松手状态连续送出并淡出；结束时保持终帧直到路由
-  /// 销毁（450ms FadeForwards 路由时长）。
+  /// 提交：约 300ms M3 曲线把 p 从松手位置滑到 1（满宽离场），结束后保持终帧
+  /// 直到路由销毁（路由总时长 320ms）。
   void _startCommitSettle() {
     final int id = ++_settleId;
     _commitMotion
       ..stop(canceled: true)
       ..motion = const CurvedMotion(
         PageDeckGeometry.commitDuration,
-        PageDeckGeometry.commitCurve,
+        PageDeckGeometry.motionCurve,
       )
-      ..value = 0;
+      ..value = clampDouble(_session.progress, 0, 1);
     _drivingSettle = true;
     _settlePhase = PageDeckPhase.committing;
     _settleDone = false;
@@ -406,25 +363,16 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     );
   }
 
-  /// 取消：平台感弹簧把 progress / yShift 从松手状态带回 0，保留速度交接。
-  void _startCancelSettle({
-    required double progressVelocity,
-    required double yShiftVelocity,
-  }) {
+  /// 取消：平台弹簧把 p 从松手状态弹回 0，保留速度交接。
+  void _startCancelSettle({required double progressVelocity}) {
     final int id = ++_settleId;
     final SpringMotion spring = SpringMotion(
       M3EMotion.expressiveSpatialDefault.toDescription(),
     );
-    final double startProgress = _session.progress;
-    final double startYShift = _session.yShift;
     _progressMotion
       ..stop(canceled: true)
       ..motion = spring
-      ..value = startProgress;
-    _yShiftMotion
-      ..stop(canceled: true)
-      ..motion = spring
-      ..value = startYShift;
+      ..value = clampDouble(_session.progress, 0, 1);
     _drivingSettle = true;
     _settlePhase = PageDeckPhase.canceling;
     _settleDone = false;
@@ -434,16 +382,11 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
       0,
       withVelocity: progressVelocity,
     );
-    final MotionFuture yShiftFuture = _yShiftMotion.animateTo(
-      0,
-      withVelocity: yShiftVelocity,
-    );
     unawaited(
-      Future.wait<void>(<Future<void>>[progressFuture, yShiftFuture])
-          .then<void>((_) {
-            if (_disposed || id != _settleId) return;
-            _handleSettled(PageDeckPhase.canceling);
-          }, onError: (Object _, StackTrace _) {}),
+      progressFuture.then<void>((_) {
+        if (_disposed || id != _settleId) return;
+        _handleSettled(PageDeckPhase.canceling);
+      }, onError: (Object _, StackTrace _) {}),
     );
   }
 
@@ -451,24 +394,21 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     if (_disposed || !_drivingSettle) return;
     if (_settlePhase != PageDeckPhase.canceling) return;
     if (!identical(_session.owner, widget.route)) return;
-    _session.setSettling(
-      progress: _progressMotion.value,
-      yShift: _yShiftMotion.value,
-    );
+    _session.setProgress(_progressMotion.value);
   }
 
   void _handleCommitMotionTick() {
     if (_disposed || !_drivingSettle) return;
     if (_settlePhase != PageDeckPhase.committing) return;
     if (!identical(_session.owner, widget.route)) return;
-    _session.setCommitFraction(_commitMotion.value);
+    _session.setProgress(_commitMotion.value);
   }
 
   void _handleSettled(PageDeckPhase phase) {
     _settleDone = true;
     if (phase == PageDeckPhase.committing) {
       // 提交后等框架 reverse 结束销毁路由；期间保持终帧避免 route.animation
-      // 跳变导致顶页回跳 / 父页闪现。
+      // 跳变导致顶页 / 父页回跳。
       return;
     }
     if (widget.animation.value >= 1.0) {
@@ -488,40 +428,6 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     }
   }
 
-  void _handleSessionChanged() {
-    if (_disposed) return;
-    _syncFadeProxyParents();
-  }
-
-  /// 预测期间冻结 FadeForwards 的输入：
-  /// - 当前会话顶页：把程序化 animation 冻结在 completed（满幅稳态），由外层
-  ///   官方 shared-element 视觉接管；
-  /// - 会话顶页的正上方父页：把 secondary 冻结在 dismissed（前景稳态），由父页
-  ///   0.95→1 / 5% scrim 视觉接管；
-  /// - 其余路由保持真实动画（祖父页仍按 FadeForwards 隐藏）。
-  void _syncFadeProxyParents() {
-    if (_disposed) return;
-    final owner = _session.owner;
-    final bool owns =
-        _session.isActive && owner != null && identical(owner, widget.route);
-    final bool parentOfOwner =
-        owner != null &&
-        _session.isActive &&
-        sharesPageDeckAnimationRoot(widget.secondaryAnimation, owner.animation);
-    final Animation<double> topParent = owns
-        ? kAlwaysCompleteAnimation
-        : widget.animation;
-    final Animation<double> secondaryParent = parentOfOwner
-        ? kAlwaysDismissedAnimation
-        : widget.secondaryAnimation;
-    if (!identical(_fadeTopAnimation.parent, topParent)) {
-      _fadeTopAnimation.parent = topParent;
-    }
-    if (!identical(_fadeSecondaryAnimation.parent, secondaryParent)) {
-      _fadeSecondaryAnimation.parent = secondaryParent;
-    }
-  }
-
   void _finishSession() {
     _drivingSettle = false;
     _settlePhase = PageDeckPhase.idle;
@@ -529,14 +435,13 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     _waitingForRouteCompletion = false;
     _settleId++;
     _progressMotion.stop(canceled: true);
-    _yShiftMotion.stop(canceled: true);
     _commitMotion.stop(canceled: true);
     _session.finishOwner(widget.route);
   }
 
   void _clearGesture({required bool endSession}) {
     _handling = false;
-    _startTouch = null;
+    _fromRight = false;
     _gestureReduceMotion = false;
     _resetVelocitySamples();
     if (endSession) {
@@ -546,7 +451,6 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
       _waitingForRouteCompletion = false;
       _settleId++;
       _progressMotion.stop(canceled: true);
-      _yShiftMotion.stop(canceled: true);
       _commitMotion.stop(canceled: true);
       _session.finishOwner(widget.route);
     }
@@ -559,8 +463,12 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     final Widget content = config.backgroundColor == null
         ? widget.child
         : ColoredBox(color: config.backgroundColor!, child: widget.child);
+    final int programmaticDirection = PageDeckMotion.visualDirection(
+      Directionality.of(context),
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
+        _layoutContext = context;
         final Size size = constraints.biggest;
         _viewportSize = size;
         return ListenableBuilder(
@@ -575,15 +483,9 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
               final bool hidden =
                   widget.animation.status == AnimationStatus.reverse &&
                   (!owned || _session.phase == PageDeckPhase.committing);
-              final Widget programmatic = _buildProgrammaticTransition(
-                context,
-                page,
-                reduceMotion: true,
-              );
               final Widget visual = _buildTopVisual(
-                context,
                 frame: PageDeckTopFrame.neutral,
-                child: programmatic,
+                child: page,
               );
               return _withHitShield(
                 hidden
@@ -593,115 +495,54 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
                     : visual,
               );
             }
-            final Widget programmatic = _buildProgrammaticTransition(
-              context,
-              page,
-              reduceMotion: false,
-            );
-            final PageDeckTopFrame frame;
-            if (owned) {
-              final BorderRadius? deviceCornerRadii =
-                  geometry.useDisplayCornerRadii
-                  ? MediaQuery.maybeDisplayCornerRadiiOf(context)
-                  : null;
-              if (_session.phase == PageDeckPhase.committing) {
-                frame = PageDeckMotion.commitTopFrame(
-                  startProgress: _session.progress,
-                  startYShift: _session.yShift,
-                  commitFraction: _session.commitProgress,
-                  direction: _session.direction,
-                  viewport: size,
-                  geometry: geometry,
-                  deviceCornerRadii: deviceCornerRadii,
-                );
-              } else {
-                frame = PageDeckMotion.topFrame(
-                  progress: _session.progress,
-                  direction: _session.direction,
-                  viewport: size,
-                  geometry: geometry,
-                  yShift: _session.yShift,
-                  deviceCornerRadii: deviceCornerRadii,
-                );
-              }
-            } else {
-              frame = PageDeckTopFrame.neutral;
-            }
-            return _withHitShield(
-              _buildTopVisual(context, frame: frame, child: programmatic),
-            );
+            final bool transitioning =
+                owned ||
+                widget.animation.isAnimating ||
+                widget.animation.status == AnimationStatus.forward ||
+                widget.animation.status == AnimationStatus.reverse;
+            final int direction = owned
+                ? _session.direction
+                : programmaticDirection;
+            final double progress = owned
+                ? clampDouble(_session.progress, 0, 1)
+                : PageDeckMotion.programmaticProgress(
+                    animationValue: widget.animation.value,
+                  );
+            final BorderRadius? deviceCornerRadii =
+                geometry.useDisplayCornerRadii
+                ? MediaQuery.maybeDisplayCornerRadiiOf(context)
+                : null;
+            final PageDeckTopFrame frame = transitioning
+                ? PageDeckMotion.topFrame(
+                    progress: progress,
+                    direction: direction,
+                    viewport: size,
+                    geometry: geometry,
+                    deviceCornerRadii: deviceCornerRadii,
+                  )
+                : PageDeckTopFrame.neutral;
+            return _withHitShield(_buildTopVisual(frame: frame, child: page));
           },
         );
       },
     );
   }
 
-  /// 程序化 push / pop 完全交给官方 FadeForwards builder；预测期间其输入由
-  /// ProxyAnimation 冻结在稳态，外层官方 shared-element 包装生效；减弱动效
-  /// 传冻结稳态动画直达结果。
-  Widget _buildProgrammaticTransition(
-    BuildContext context,
-    Widget child, {
-    required bool reduceMotion,
-  }) {
-    final FadeForwardsPageTransitionsBuilder fadeForwards =
-        FadeForwardsPageTransitionsBuilder(
-          backgroundColor: widget.config.backgroundColor,
-        );
-    return fadeForwards.buildTransitions<dynamic>(
-      widget.route,
-      context,
-      reduceMotion ? kAlwaysCompleteAnimation : _fadeTopAnimation,
-      reduceMotion ? kAlwaysDismissedAnimation : _fadeSecondaryAnimation,
-      child,
-    );
-  }
-
-  /// 不绘制像素的全屏命中遮挡：顶页平移 / 缩小后，未覆盖区域由本层吃掉，
-  /// 避免下层路由在程序化转换（尤其反向时 route barrier 被忽略）或预览期间
-  /// 接到点击。`HitTestBehavior.opaque` 仍先命中顶页自身内容，只兜住空白处。
+  /// 不绘制像素的全屏命中遮挡：顶页滑出后，未覆盖区域由本层吃掉，避免下层
+  /// 路由在程序化转换（尤其反向时 route barrier 被忽略）或预览期间接到点击。
+  /// `HitTestBehavior.opaque` 仍先命中顶页自身内容，只兜住空白处。
   Widget _withHitShield(Widget child) =>
       Listener(behavior: HitTestBehavior.opaque, child: child);
 
-  Widget _buildTopVisual(
-    BuildContext context, {
+  Widget _buildTopVisual({
     required PageDeckTopFrame frame,
     required Widget child,
   }) {
-    final Color shadowColor = Theme.of(context).colorScheme.shadow;
     final BorderRadius radius = frame.cornerRadius;
-    final bool hasShadow = frame.shadowOpacity > 0.001;
-    final BoxDecoration decoration = hasShadow
-        ? BoxDecoration(
-            borderRadius: radius,
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: shadowColor.withValues(
-                  alpha: frame.shadowOpacity.clamp(0.0, 1.0),
-                ),
-                blurRadius: PageDeckGeometry.shadowBlurRadius,
-                offset: const Offset(0, PageDeckGeometry.shadowOffsetY),
-              ),
-            ],
-          )
-        : const BoxDecoration();
     final Clip clip = radius != BorderRadius.zero ? Clip.antiAlias : Clip.none;
-    return Transform.scale(
-      scale: frame.scale,
-      child: Transform.translate(
-        offset: Offset(frame.offsetX, frame.offsetY),
-        child: Opacity(
-          opacity: frame.opacity.clamp(0.0, 1.0),
-          child: DecoratedBox(
-            decoration: decoration,
-            child: ClipRRect(
-              clipBehavior: clip,
-              borderRadius: radius,
-              child: child,
-            ),
-          ),
-        ),
-      ),
+    return Transform.translate(
+      offset: Offset(frame.offsetX, 0),
+      child: ClipRRect(clipBehavior: clip, borderRadius: radius, child: child),
     );
   }
 }

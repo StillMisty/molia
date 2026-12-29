@@ -7,20 +7,35 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/theme/app_theme.dart';
-import 'package:molia/theme/page_deck_motion.dart';
 import 'package:molia/widgets/m3e_page_route.dart';
 import 'package:molia/widgets/modal_page_navigator.dart';
 
-/// Page Deck 视觉与命中的像素级回归：
-/// - 顶页过渡包装必须透明，不能在顶页之上铺全屏不透明底色把父页盖住；
-/// - 父页 scrim 必须跟随父页缩放后的可视范围，不压到父页以外的层；
-/// - 程序化 push / pop 转换期间，未覆盖的边角不能把点击漏给下层页面，
-///   同时顶页自身内容仍可命中。
+/// 酷安式横滑预测返回的像素级回归（ADR-0050）：
+/// - 跟手时顶页透明，露出的父页真实可见，并按 0.5×(1−p) 主题 scrim 压暗；
+/// - 父页按 -direction×width×0.25×(1−p) 视差移动（像素标记验证）；
+/// - 程序化 push / pop 转换期间未覆盖边角不泄漏点击给下层，顶页自身仍可点；
+/// - 弹层内子页露出上一页并裁在弹层作用域内。
 void main() {
   const parentRed = Color(0xFFD00000);
+  const markerYellow = Color(0xFFFFFF00);
   const topBlue = Color(0xFF0000D0);
 
-  testWidgets('根栈：跟手顶页透明，露出的父页真实可见', (tester) async {
+  Widget parentPattern(String textKey) => Stack(
+    key: ValueKey<String>(textKey),
+    children: const <Widget>[
+      Positioned.fill(child: ColoredBox(color: parentRed)),
+      // 黄色标记验证父页视差：p=0.7 时父页左移 30px，标记从 100→70。
+      Positioned(
+        left: 100,
+        top: 0,
+        bottom: 0,
+        width: 40,
+        child: ColoredBox(color: markerYellow),
+      ),
+    ],
+  );
+
+  testWidgets('根栈：横滑时父页按 0.5×(1-p) 压暗且视差左移（像素）', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     _useView(tester, const Size(400, 800));
@@ -37,7 +52,7 @@ void main() {
           theme: theme,
           darkTheme: theme,
           navigatorKey: navigatorKey,
-          home: const ColoredBox(color: parentRed, child: SizedBox.expand()),
+          home: parentPattern('parent'),
         ),
       ),
     );
@@ -49,23 +64,33 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _gestureStart(tester);
-    await _gestureUpdate(tester, x: 305, progress: 0.7);
+    // touch 绝对物理 x=280（dpr=1、left=0、宽 400）→ p = 0.7。
+    await _gestureUpdate(tester, x: 280, progress: 0.7);
 
-    final exposed = await _pixelAt(tester, boundaryKey, 12, 400);
+    // p=0.7：父页 scrim alpha=0.15，红色 208→约 177。
+    final redPixel = await _pixelAt(tester, boundaryKey, 150, 400);
     expect(
-      exposed.r,
-      greaterThan(100),
-      reason: '顶页按官方规格抬离露出的左侧必须是父页红色，不能是顶页 surface 底',
+      redPixel.r,
+      inInclusiveRange(165, 190),
+      reason: '父页按 0.5×(1-0.7)=0.15 的黑色 scrim 压暗（208×0.85≈177）',
     );
-    expect(exposed.g, lessThan(70));
-    expect(exposed.b, lessThan(70));
+    expect(redPixel.g, lessThan(20));
+    expect(redPixel.b, lessThan(20));
 
-    final topPixel = await _pixelAt(tester, boundaryKey, 300, 400);
-    expect(topPixel.r, lessThan(60), reason: '顶页自身内容仍绘制在最上层');
-    expect(topPixel.b, greaterThan(120));
+    // 视差 -0.25×400×(1-0.7)=-30px：黄色标记 [100,140] → [70,110]。
+    final yellowPixel = await _pixelAt(tester, boundaryKey, 90, 400);
+    expect(yellowPixel.r, greaterThan(190));
+    expect(yellowPixel.g, greaterThan(190));
+    expect(yellowPixel.b, lessThan(30));
+
+    // 顶页左边界严格在 dx=280 处，x=320 仍是顶页蓝色。
+    final topPixel = await _pixelAt(tester, boundaryKey, 320, 400);
+    expect(topPixel.r, lessThan(30));
+    expect(topPixel.g, lessThan(30));
+    expect(topPixel.b, greaterThan(170));
   });
 
-  testWidgets('弹层内子页：顶页透明露出父页，且父页 scrim 只裁在父页变换层内', (tester) async {
+  testWidgets('弹层内子页：露出上一页并按同一遮罩 / 视差公式（像素）', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     _useView(tester, const Size(400, 800));
@@ -93,19 +118,11 @@ void main() {
         child: ModalPageNavigatorShell(
           navigatorKey: innerNavigator,
           backCoordinator: coordinator,
-          initialPageBuilder: (context, _) =>
-              const ColoredBox(color: parentRed, child: SizedBox.expand()),
+          initialPageBuilder: (context, _) => parentPattern('modalParent'),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    final shellContext = tester.element(find.byType(ModalPageNavigatorShell));
-    final shellTheme = M3ETheme.of(shellContext);
-    final expectedSurface = shellTheme.bottomSheetTheme.containerColor(
-      shellTheme.colorScheme,
-    );
-    final surfaceArgb = expectedSurface.toARGB32();
-
     innerNavigator.currentState!.push(
       M3EPageRoute<void>(
         builder: (_) =>
@@ -114,31 +131,37 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _gestureStart(tester);
-    await _gestureUpdate(tester, x: 305, progress: 0.7);
+    await _gestureUpdate(tester, x: 280, progress: 0.7);
 
-    final exposed = await _pixelAt(tester, boundaryKey, 12, 400);
-    expect(
-      exposed.r,
-      greaterThan(100),
-      reason: '弹层内子页露出的区域必须是弹层内上一页，而不是顶层路由铺的宿主底色',
+    final redPixel = await _pixelAt(tester, boundaryKey, 150, 400);
+    expect(redPixel.r, inInclusiveRange(165, 190));
+    expect(redPixel.g, lessThan(20));
+    expect(redPixel.b, lessThan(20));
+    final yellowPixel = await _pixelAt(tester, boundaryKey, 90, 400);
+    expect(yellowPixel.r, greaterThan(190));
+    expect(yellowPixel.g, greaterThan(190));
+    expect(yellowPixel.b, lessThan(30));
+    final topPixel = await _pixelAt(tester, boundaryKey, 320, 400);
+    expect(topPixel.r, lessThan(30));
+    expect(topPixel.g, lessThan(30));
+    expect(topPixel.b, greaterThan(170));
+
+    final clip = tester.widget<ClipRRect>(
+      find
+          .ancestor(
+            of: find.byWidgetPredicate(
+              (widget) => widget is ColoredBox && widget.color == topBlue,
+            ),
+            matching: find.byType(ClipRRect),
+          )
+          .first,
     );
-    expect(exposed.g, lessThan(70));
-    expect(exposed.b, lessThan(70));
-
-    final topPixel = await _pixelAt(tester, boundaryKey, 300, 400);
-    expect(topPixel.r, lessThan(60));
-    expect(topPixel.b, greaterThan(120));
-
-    // 回到接近满幅的 progress（0.05）：父页缩到 0.9525 时屏幕角落已超出
-    // 父页可视范围；此处应看到 ModalPageNavigatorShell 外层兜底表面色，
-    // 不被父页约 4.75% 的 scrim 额外压暗（旧实现 scrim 在缩放外会压暗全屏）。
-    await _gestureUpdate(tester, x: 12, progress: 0.05);
-    final parentFrame = PageDeckMotion.parentFrame(progress: 0.05);
-    expect(parentFrame.scale, lessThan(1));
-    final corner = await _pixelAt(tester, boundaryKey, 0, 0);
-    expect(corner.r, closeTo((surfaceArgb >> 16) & 0xFF, 4));
-    expect(corner.g, closeTo((surfaceArgb >> 8) & 0xFF, 4));
-    expect(corner.b, closeTo(surfaceArgb & 0xFF, 4));
+    expect(clip.clipBehavior, Clip.antiAlias);
+    expect(
+      clip.borderRadius,
+      BorderRadius.circular(M3EShapes.large),
+      reason: '弹层内子页恒定裁剪在较小作用域上限内，不套设备大圆角',
+    );
   });
 
   testWidgets('程序化 push / pop 转换期间不泄漏点击给下层，顶页自身仍可点', (tester) async {
