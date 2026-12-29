@@ -49,13 +49,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _gestureStart(tester);
-    await _gestureUpdate(tester, x: 205, progress: 0.35);
+    await _gestureUpdate(tester, x: 305, progress: 0.7);
 
-    final exposed = await _pixelAt(tester, boundaryKey, 50, 400);
+    final exposed = await _pixelAt(tester, boundaryKey, 12, 400);
     expect(
       exposed.r,
-      greaterThan(120),
-      reason: '顶页平移露出的左侧必须是父页红色（可带 scrim 压暗），不能是顶页 surface 底',
+      greaterThan(100),
+      reason: '顶页按官方规格抬离露出的左侧必须是父页红色，不能是顶页 surface 底',
     );
     expect(exposed.g, lessThan(70));
     expect(exposed.b, lessThan(70));
@@ -114,12 +114,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _gestureStart(tester);
-    await _gestureUpdate(tester, x: 205, progress: 0.35);
+    await _gestureUpdate(tester, x: 305, progress: 0.7);
 
-    final exposed = await _pixelAt(tester, boundaryKey, 50, 400);
+    final exposed = await _pixelAt(tester, boundaryKey, 12, 400);
     expect(
       exposed.r,
-      greaterThan(120),
+      greaterThan(100),
       reason: '弹层内子页露出的区域必须是弹层内上一页，而不是顶层路由铺的宿主底色',
     );
     expect(exposed.g, lessThan(70));
@@ -129,18 +129,16 @@ void main() {
     expect(topPixel.r, lessThan(60));
     expect(topPixel.b, greaterThan(120));
 
-    // 父页缩放后顶边约在 y≈12；角落 (1,1) 已超出父页可视范围，应看到
-    // ModalPageNavigatorShell 外层兜底表面色，且不被父页 scrim 额外压暗。
-    final parentFrame = PageDeckMotion.parentFrame(
-      progress: 0.35,
-      direction: 1,
-      viewport: const Size(400, 800),
-    );
+    // 回到接近满幅的 progress（0.05）：父页缩到 0.9525 时屏幕角落已超出
+    // 父页可视范围；此处应看到 ModalPageNavigatorShell 外层兜底表面色，
+    // 不被父页约 4.75% 的 scrim 额外压暗（旧实现 scrim 在缩放外会压暗全屏）。
+    await _gestureUpdate(tester, x: 12, progress: 0.05);
+    final parentFrame = PageDeckMotion.parentFrame(progress: 0.05);
     expect(parentFrame.scale, lessThan(1));
-    final corner = await _pixelAt(tester, boundaryKey, 1, 1);
-    expect(corner.r, closeTo((surfaceArgb >> 16) & 0xFF, 2));
-    expect(corner.g, closeTo((surfaceArgb >> 8) & 0xFF, 2));
-    expect(corner.b, closeTo(surfaceArgb & 0xFF, 2));
+    final corner = await _pixelAt(tester, boundaryKey, 0, 0);
+    expect(corner.r, closeTo((surfaceArgb >> 16) & 0xFF, 4));
+    expect(corner.g, closeTo((surfaceArgb >> 8) & 0xFF, 4));
+    expect(corner.b, closeTo(surfaceArgb & 0xFF, 4));
   });
 
   testWidgets('程序化 push / pop 转换期间不泄漏点击给下层，顶页自身仍可点', (tester) async {

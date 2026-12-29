@@ -183,6 +183,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(
+        subPageRoute.transitionDuration,
+        const Duration(milliseconds: 450),
+        reason: '弹层内子页程序化推进复用官方 FadeForwards 450ms',
+      );
+      expect(
+        subPageRoute.reverseTransitionDuration,
+        const Duration(milliseconds: 450),
+      );
 
       await _sendBackGesture(
         tester,
