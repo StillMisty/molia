@@ -21,6 +21,7 @@ import 'package:logging/logging.dart';
 
 import '../data/settings/settings_access.dart';
 import '../data/settings/settings_keys.dart';
+import '../domain/models/equality.dart';
 import '../domain/models/playback.dart';
 import '../domain/models/track.dart';
 import '../domain/ports/playback_facade.dart';
@@ -88,6 +89,7 @@ class PlaybackSessionCoordinator
     PlaybackPowerPolicy? powerPolicy,
     Future<Set<String>> Function()? recentTrackIds,
     bool Function()? smartShuffleEnabled,
+    this._displayMetadataDebounce = const Duration(milliseconds: 1500),
   }) : _powerPolicy = powerPolicy ?? PlaybackPowerPolicy(),
        // ignore: prefer_initializing_formals
        _recentTrackIds = recentTrackIds,
@@ -120,6 +122,16 @@ class PlaybackSessionCoordinator
   final Future<Set<String>> Function()? _recentTrackIds;
   final bool Function() _smartShuffleEnabled;
   Set<String> _restoredRecentTrackIds = const {};
+
+  /// 仅展示元数据（封面补图 / 标题等）变化的落盘防抖窗口。
+  ///
+  /// 队列结构 / 下标 / 模式 / 上下文 / 播放态动作仍立即写；只有同一队列
+  /// 槽位仅展示字段变化才合并，避免大队列逐首补图反复重写 MB 级 payload。
+  final Duration _displayMetadataDebounce;
+
+  /// 待冲刷的展示元数据写入；由构造注入的短计时器合并，退出 / 暂停 /
+  /// 结构变化 / `pendingWrite` 都会先冲刷，最终落盘的仍是最新快照。
+  Timer? _displayMetadataTimer;
 
   /// 上一帧是否前台：只在「前台 → 后台」那一刻提交一次。
   bool _wasForeground = true;
@@ -233,7 +245,13 @@ class PlaybackSessionCoordinator
 
   /// 最近一次写请求的完成时机：写请求按调用顺序串行落盘，`clear` 不会被在途
   /// 保存在之后复活；系统控制路径 await 它保证动作返回时会话已在本地。
-  Future<void> get pendingWrite => _store.pendingWrite;
+  ///
+  /// 防抖中的展示元数据写入也属于已排队写入：读取前先冲刷，避免调用方
+  /// （如本地标题直写会话 JSON）排在它前面而被迟到的旧快照覆盖。
+  Future<void> get pendingWrite {
+    _flushDisplayMetadataWrite();
+    return _store.pendingWrite;
+  }
 
   /// 最近一次整份写入的会话（测试观察用）：UI 停止播放后必须为 null，
   /// 系统媒体「停止」则保留（那是可恢复的会话）。
@@ -802,6 +820,8 @@ class PlaybackSessionCoordinator
   ///
   /// 清除等写队列排空后返回：在途的旧保存不会在清除之后把会话复活。
   Future<void> stopPlayback() async {
+    // 会话已明确结束：撤掉防抖中的展示元数据写入，避免清除后被定时器复活。
+    _cancelDisplayMetadataWrite();
     await _facade.stop();
     _dropRestoredSession();
     // 会话已明确结束：不再持有上一份完整队列（Track 含 raw payload）。
@@ -891,10 +911,18 @@ class PlaybackSessionCoordinator
   PlaybackSessionSaveSnapshot? get lastSaveSnapshot => _store.lastSaveSnapshot;
 
   @override
-  Future<void> applyRemote(Map<String, dynamic> raw) => _store.saveRaw(raw);
+  Future<void> applyRemote(Map<String, dynamic> raw) {
+    // 本地待写快照发生在远端应用之前：按调用顺序先入队再应用远端。
+    _flushDisplayMetadataWrite();
+    return _store.saveRaw(raw);
+  }
 
   @override
-  Future<void> clearRemote() => _store.clear();
+  Future<void> clearRemote() {
+    // 先冲刷再清除，清除排在旧本地保存之后，不会被它复活。
+    _flushDisplayMetadataWrite();
+    return _store.clear();
+  }
 
   /// 强制提交当前会话（进入后台 / 桌面隐藏 / 退出 / 系统媒体控制调用）。
   ///
@@ -903,7 +931,11 @@ class PlaybackSessionCoordinator
   /// 模式 / 进度。这是动作入口，不引入任何定时器。
   Future<void> flushSession() async {
     final live = _facade.snapshot.value;
-    if (_hasSavableSession(live)) _writeSession(live);
+    if (_hasSavableSession(live)) {
+      _writeSession(live);
+    } else {
+      _cancelDisplayMetadataWrite();
+    }
     await _store.pendingWrite;
   }
 
@@ -946,6 +978,10 @@ class PlaybackSessionCoordinator
     }
 
     final queueChanged = !_sameTrackList(live.queue, _observedQueue);
+    final queueStructureChanged = !_sameQueueStructure(
+      live.queue,
+      _observedQueue,
+    );
     final indexChanged = live.currentIndex != _observedIndex;
     final modeChanged = live.mode != _observedMode;
     final contextChanged = live.context != _observedContext;
@@ -954,15 +990,18 @@ class PlaybackSessionCoordinator
     _observedMode = live.mode;
     _observedContext = live.context;
 
-    // 曲目 / 队列 / 下标 / 模式 / 上下文变化，或播放中→暂停/停止：提交一次。
+    // 曲目 / 队列结构 / 下标 / 模式 / 上下文变化，或播放中→暂停/停止：
+    // 立即提交一次；仅队列展示字段变化（补封面 / 标题）走短防抖合并写入。
     if (trackChanged ||
-        queueChanged ||
+        queueStructureChanged ||
         indexChanged ||
         modeChanged ||
         contextChanged) {
       _maybeSaveSession();
     } else if (_wasPlaying && !live.isPlaying) {
       _maybeSaveSession();
+    } else if (queueChanged) {
+      _scheduleDisplayMetadataWrite();
     }
     _wasPlaying = live.isPlaying;
   }
@@ -974,15 +1013,40 @@ class PlaybackSessionCoordinator
   /// 保存当前快照对应的会话（store 决定写 payload 还是只写 cursor）。
   void _maybeSaveSession() {
     final live = _facade.snapshot.value;
-    if (!_hasSavableSession(live)) return;
+    if (!_hasSavableSession(live)) {
+      _cancelDisplayMetadataWrite();
+      return;
+    }
     _writeSession(live);
   }
 
   /// 提交落盘：`savedAt` 由 store 按本次动作刷新并触发 `onSaved`。
   void _writeSession(PlaybackSnapshot live) {
+    _cancelDisplayMetadataWrite();
     final session = _sessionOf(live);
     _lastWrittenSession = session;
     unawaited(_store.save(session));
+  }
+
+  /// 合并一段短窗口内的展示元数据变化：计时器与下次快照只保留最新一次。
+  void _scheduleDisplayMetadataWrite() {
+    _displayMetadataTimer?.cancel();
+    _displayMetadataTimer = Timer(_displayMetadataDebounce, () {
+      _displayMetadataTimer = null;
+      _maybeSaveSession();
+    });
+  }
+
+  /// 立即冲刷待写的展示元数据快照（退出 / 暂停 / 结构变化 / await 前）。
+  void _flushDisplayMetadataWrite() {
+    if (_displayMetadataTimer == null) return;
+    _cancelDisplayMetadataWrite();
+    _maybeSaveSession();
+  }
+
+  void _cancelDisplayMetadataWrite() {
+    _displayMetadataTimer?.cancel();
+    _displayMetadataTimer = null;
   }
 
   /// 命令的唯一会话提交点：facade 已改完后调用一次。
@@ -1112,6 +1176,7 @@ class PlaybackSessionCoordinator
 
   /// 拆线（组合根只负责创建；释放与 provider 同生命周期）。
   void dispose() {
+    _cancelDisplayMetadataWrite();
     _powerPolicy.changes.removeListener(_onPowerPolicyChanged);
     _facade.snapshot.removeListener(_onLiveSnapshot);
     unawaited(_trackCompletions?.cancel());
@@ -1142,6 +1207,27 @@ bool _sameTrackList(List<Track>? a, List<Track>? b) {
   if (a == null || b == null || a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// 两份队列的结构是否相同：长度 / 槽位身份 / 来源与取链数据一致。
+///
+/// 仅展示字段（封面 / 标题 / 歌手 / 专辑 / 时长 / 平台页）变化不改变结构，
+/// 可走展示元数据防抖；`payload` / `qualities` 变化仍视为结构变化立即落盘。
+bool _sameQueueStructure(List<Track>? a, List<Track>? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null || a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    final left = a[i];
+    final right = b[i];
+    if (identical(left, right)) continue;
+    if (left.id != right.id ||
+        left.origin != right.origin ||
+        !deepEquals(left.qualities, right.qualities) ||
+        !deepEquals(left.payload, right.payload)) {
+      return false;
+    }
   }
   return true;
 }
