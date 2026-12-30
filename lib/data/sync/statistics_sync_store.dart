@@ -21,6 +21,7 @@ import '../../domain/models/device_sync.dart';
 import '../../domain/ports/statistics_sync_store.dart';
 import '../molia_database.dart';
 import '../stats_payload_codec.dart';
+import 'statistics_sync_apply.dart';
 import 'statistics_export_codec.dart';
 import 'sync_journal.dart';
 import 'sync_stamp.dart';
@@ -429,85 +430,12 @@ class SqliteStatisticsSyncStore
     List<StatisticsSyncEvent> events,
   ) async {
     if (events.isEmpty) return (applied: 0, skipped: 0);
-    final db = _db;
-    var applied = 0;
-    var skipped = 0;
-    final appliedIds = <int>[];
-    await db.transaction(() async {
-      for (final event in events) {
-        final endedAt = event.endedAt;
-        // 本地下载曲目的事件不落地（对端文件在本机不存在）；损坏记录
-        // （缺键 / 缺结束时间）同样跳过。
-        if (event.syncKey.isEmpty || endedAt == null || event.isLocal) {
-          skipped++;
-          continue;
-        }
-        // 内容行按内容时间取新（远端记录自包含：元数据 + 载荷；没带载荷时
-        // 不覆盖本机已有的取链参数）。
-        final trackId = await upsertPlayTrackContent(
-          db,
-          sourceKey: event.sourceKey,
-          songId: event.songId,
-          title: event.title,
-          artist: event.artist,
-          album: event.album,
-          coverUrl: event.coverUrl,
-          durationMs: event.durationMs,
-          payload: event.raw.isEmpty ? null : event.raw,
-          updatedAt: event.startedAt,
-        );
-        final existing =
-            await (db.select(db.playEvents)
-                  ..where((t) => t.syncKey.equals(event.syncKey))
-                  ..limit(1))
-                .getSingleOrNull();
-        if (existing == null) {
-          final id = await db
-              .into(db.playEvents)
-              .insert(
-                PlayEventsCompanion.insert(
-                  trackId: trackId,
-                  startedAt: event.startedAt,
-                  endedAt: Value(endedAt),
-                  listenedMs: Value(event.listenedMs),
-                  maxPositionMs: Value(event.maxPositionMs),
-                  endReason: Value(event.endReason),
-                  syncKey: event.syncKey,
-                  originDeviceId: Value(event.version.deviceId),
-                  versionPhysical: Value(event.version.physical),
-                  versionCounter: Value(event.version.counter),
-                ),
-              );
-          appliedIds.add(id);
-          applied++;
-        } else if (event.version.isNewerThan(existing.syncVersion) ||
-            (!event.version.isOlderThan(existing.syncVersion) &&
-                !_eventMatches(existing, event))) {
-          // 同版本也应用（修复被直接改写的本地事件行）；内容一致则跳过。
-          await (db.update(
-            db.playEvents,
-          )..where((t) => t.id.equals(existing.id))).write(
-            PlayEventsCompanion(
-              endedAt: Value(endedAt),
-              listenedMs: Value(event.listenedMs),
-              maxPositionMs: Value(event.maxPositionMs),
-              endReason: Value(event.endReason),
-              versionPhysical: Value(event.version.physical),
-              versionCounter: Value(event.version.counter),
-            ),
-          );
-          appliedIds.add(existing.id);
-          applied++;
-        } else {
-          skipped++;
-        }
-      }
-    });
-    if (applied > 0) {
+    final result = await applyStatisticsSyncEventsBatch(_db, events);
+    if (result.applied > 0) {
       _syncRevision++;
       // 导出缓存增量维护：落地行数少时逐行刷新，批量落地（备份恢复）整体失效。
-      if (appliedIds.length <= 64) {
-        for (final id in appliedIds) {
+      if (result.applied <= 64) {
+        for (final id in result.appliedIds) {
           await _exportUpsert(id);
         }
       } else {
@@ -515,7 +443,7 @@ class SqliteStatisticsSyncStore
       }
       onChanged?.call();
     }
-    return (applied: applied, skipped: skipped);
+    return (applied: result.applied, skipped: result.skipped);
   }
 
   /// 已收尾事件 → 增量日志条目（形状与导出记录一致、记录自包含）。
@@ -555,11 +483,4 @@ class SqliteStatisticsSyncStore
     if (change == null) return;
     await journal.append(executor, [change]);
   }
-
-  /// 同版本内容比较（全量快照修复被直接改写的行；内容一致则跳过）。
-  static bool _eventMatches(PlayEventRow row, StatisticsSyncEvent event) =>
-      row.endedAt == event.endedAt &&
-      row.listenedMs == event.listenedMs &&
-      row.maxPositionMs == event.maxPositionMs &&
-      row.endReason == event.endReason;
 }

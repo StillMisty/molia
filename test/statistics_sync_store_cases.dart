@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/molia_database.dart';
 import 'package:molia/data/play_statistics_repository.dart';
+import 'package:molia/data/stats_payload_codec.dart';
 import 'package:molia/data/sync/statistics_export_codec.dart';
 import 'package:molia/data/sync/statistics_sync_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
@@ -21,11 +22,13 @@ void main() {
   late MoliaDatabase db;
   late SqliteStatisticsSyncStore store;
   late PlayStatisticsRepository repository;
+  late QueryCounter counter;
   var clock = 1000;
 
   setUp(() {
     clock = 1000;
-    db = openMemoryDatabase();
+    counter = QueryCounter();
+    db = openMemoryDatabase(interceptor: counter);
     store = testStatisticsSyncStore(
       () => db,
       clock: () => clock,
@@ -397,5 +400,203 @@ void main() {
     expect(bySong['corrupt']!.raw, '');
     expect(bySong['legacy']!.raw, '{"legacy":true}');
     expect(bySong['empty']!.raw, '');
+  });
+
+  group('批量应用（syncApplyEvents）', () {
+    StatisticsSyncEvent remote(
+      String syncKey,
+      String songId, {
+      int physical = 9000,
+      String deviceId = 'devB',
+      String title = '远端歌曲',
+      String raw = '{"v":1}',
+      int startedAt = 1000,
+      int endedAt = 2000,
+      int listenedMs = 100,
+    }) => StatisticsSyncEvent(
+      syncKey: syncKey,
+      version: SyncVersion(physical: physical, deviceId: deviceId),
+      sourceKey: 'wy',
+      songId: songId,
+      title: title,
+      raw: raw,
+      startedAt: startedAt,
+      endedAt: endedAt,
+      listenedMs: listenedMs,
+      maxPositionMs: listenedMs,
+      endReason: 'completed',
+    );
+
+    test('新事件落地、同版本修复、较旧忽略与幂等重放', () async {
+      final events = [
+        for (var i = 0; i < 5; i++)
+          remote(
+            'bulk-$i',
+            'song-$i',
+            physical: 9000 + i,
+            raw: '{"i":$i}',
+            startedAt: 1000 + i,
+            endedAt: 2000 + i,
+            listenedMs: 100 + i,
+          ),
+      ];
+      expect(await store.syncApplyEvents(events), (applied: 5, skipped: 0));
+      expect(await tableRows(db, 'play_events'), hasLength(5));
+      expect(await tableRows(db, 'play_tracks'), hasLength(5));
+
+      // 同版本但内容被改写：修复回远端内容。
+      final repaired = remote(
+        'bulk-0',
+        'song-0',
+        physical: 9000,
+        raw: '{"i":"fixed"}',
+        endedAt: 9999,
+        listenedMs: 9999,
+      );
+      expect(await store.syncApplyEvents([repaired]), (applied: 1, skipped: 0));
+
+      // 更旧版本 + 更旧内容时间：忽略，且不改内容行。
+      final older = remote(
+        'bulk-0',
+        'song-0',
+        physical: 8000,
+        title: '旧标题',
+        raw: '{"i":"old"}',
+        startedAt: 500,
+        endedAt: 1111,
+        listenedMs: 1111,
+      );
+      expect(await store.syncApplyEvents([older]), (applied: 0, skipped: 1));
+
+      // 幂等重放：跳过且不产生写入。
+      expect(await store.syncApplyEvents([repaired]), (applied: 0, skipped: 1));
+
+      final eventRow =
+          (await db
+                  .customSelect(
+                    'SELECT endedAt, listenedMs, versionPhysical '
+                    'FROM play_events WHERE syncKey = ?',
+                    variables: [Variable.withString('bulk-0')],
+                  )
+                  .getSingle())
+              .data;
+      expect(eventRow['endedAt'], 9999);
+      expect(eventRow['listenedMs'], 9999);
+      expect(eventRow['versionPhysical'], 9000);
+      final trackRow =
+          (await db
+                  .customSelect(
+                    'SELECT title, updatedAt, raw FROM play_tracks '
+                    'WHERE songId = ?',
+                    variables: [Variable.withString('song-0')],
+                  )
+                  .getSingle())
+              .data;
+      expect(trackRow['title'], '远端歌曲');
+      expect(trackRow['updatedAt'], 1000, reason: '旧版本事件的 startedAt 不顶新内容');
+      expect(decodeStatsPayload(trackRow['raw']), '{"i":"fixed"}');
+      expect(await store.syncExportEvents(), hasLength(5));
+    });
+
+    test('同批重复 syncKey / 同曲多事件：按输入顺序折叠成最终状态', () async {
+      final events = [
+        remote(
+          'dup',
+          'same',
+          physical: 100,
+          title: 'v1',
+          raw: '{"v":1}',
+          startedAt: 100,
+          endedAt: 200,
+          listenedMs: 200,
+        ),
+        remote(
+          'dup',
+          'same',
+          physical: 200,
+          title: 'v2',
+          raw: '',
+          startedAt: 150,
+          endedAt: 300,
+          listenedMs: 300,
+        ),
+        remote(
+          'other',
+          'same',
+          physical: 100,
+          title: 'ignored-old-track',
+          raw: '{"v":0}',
+          startedAt: 50,
+          endedAt: 250,
+          listenedMs: 50,
+        ),
+      ];
+      expect(await store.syncApplyEvents(events), (applied: 3, skipped: 0));
+      final eventRows = await tableRows(db, 'play_events');
+      expect(eventRows, hasLength(2));
+      final eventRow = eventRows.firstWhere((row) => row['syncKey'] == 'dup');
+      expect(eventRow['startedAt'], 100, reason: 'startedAt 取首次插入值');
+      expect(eventRow['endedAt'], 300);
+      expect(eventRow['listenedMs'], 300);
+      expect(eventRow['versionPhysical'], 200);
+      expect(eventRow['originDeviceId'], 'devB');
+      final track = (await tableRows(db, 'play_tracks')).single;
+      expect(track['title'], 'v2');
+      expect(track['updatedAt'], 150);
+      expect(
+        decodeStatsPayload(track['raw']),
+        '{"v":1}',
+        reason: '空载荷不覆盖已有 raw',
+      );
+    });
+
+    test('事务失败整体回滚：事件 / 内容行 / 命中缓存都不落地', () async {
+      await db.customStatement(
+        "CREATE TRIGGER boom_events BEFORE INSERT ON play_events "
+        "WHEN NEW.syncKey = 'boom' "
+        "BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      );
+      final before = await store.syncExportEvents();
+      await expectLater(
+        store.syncApplyEvents([
+          remote('ok-1', 't1', title: 'T1', raw: '{"a":1}'),
+          remote('boom', 't2', title: 'T2', raw: '{"a":2}', physical: 9001),
+        ]),
+        throwsA(anything),
+      );
+      expect(await tableRows(db, 'play_events'), isEmpty);
+      expect(await tableRows(db, 'play_tracks'), isEmpty);
+      expect(identical(await store.syncExportEvents(), before), isTrue);
+      expect(await store.syncFingerprint(), 'r0');
+    });
+
+    test('批量预读 / 批量写：SQL 往返次数不随行数线性增长', () async {
+      await db.customSelect('SELECT 1').get(); // 预热建表
+      final events = [
+        for (var i = 0; i < 80; i++)
+          remote(
+            'perf-$i',
+            'song-${i % 10}',
+            physical: 1000 + i,
+            title: 'T$i',
+            raw: '{"i":$i}',
+            startedAt: 1000 + i,
+            endedAt: 2000 + i,
+          ),
+      ];
+      counter.reset();
+      expect(await store.syncApplyEvents(events), (applied: 80, skipped: 0));
+      expect(counter.roundTrips, lessThanOrEqualTo(12));
+      expect(counter.batches, greaterThan(0));
+      expect(counter.batchedStatements, greaterThanOrEqualTo(90));
+
+      // 幂等重放：事件全部跳过；仅内容行同等时间戳的幂等覆盖走批量写
+      // （不逐事件、不逐曲目产生多次往返）。
+      counter.reset();
+      expect(await store.syncApplyEvents(events), (applied: 0, skipped: 80));
+      expect(counter.roundTrips, lessThanOrEqualTo(8));
+      expect(counter.batches, lessThanOrEqualTo(1));
+      expect(counter.batchedStatements, lessThanOrEqualTo(10));
+    });
   });
 }

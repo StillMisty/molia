@@ -22,6 +22,7 @@ import 'support/memory_database.dart';
 void main() {
   late MoliaDatabase db;
   late LibraryRepository repository;
+  late QueryCounter counter;
 
   Uint8List lxmcBytes(Map<String, dynamic> payload) =>
       Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode(payload))));
@@ -73,7 +74,8 @@ void main() {
   });
 
   setUp(() async {
-    db = openMemoryDatabase();
+    counter = QueryCounter();
+    db = openMemoryDatabase(interceptor: counter);
     repository = LibraryRepository(
       databaseProvider: () => db,
       stamps: testStampIssuer(),
@@ -973,5 +975,551 @@ void main() {
     expect(favorites!.description, '我的收藏');
     expect(favorites.coverKey, 'playlist:__favorites__');
     expect(favorites.isFavorites, isTrue);
+  });
+
+  group('同步面批量应用（syncApplyLibrary / syncApplyHistory）', () {
+    PlaylistSyncRecord playlistRecord(
+      String syncId,
+      String name, {
+      int physical = 1000,
+      String deviceId = 'devB',
+      String description = '',
+      String folder = '',
+      String? coverKey,
+      int createdAt = 100,
+    }) => PlaylistSyncRecord(
+      syncId: syncId,
+      name: name,
+      createdAt: createdAt,
+      description: description,
+      folder: folder,
+      coverKey: coverKey,
+      version: SyncVersion(physical: physical, deviceId: deviceId),
+    );
+
+    PlaylistTrackSyncRecord trackRecord(
+      String playlistSyncId,
+      String songId, {
+      int physical = 1000,
+      String deviceId = 'devB',
+      String title = 'Song',
+      String artist = 'Artist',
+      String album = 'Album',
+      String? coverUrl,
+      int? durationMs = 180000,
+      String raw = '{}',
+      int addedAt = 500,
+      int sortOrder = 0,
+    }) => PlaylistTrackSyncRecord(
+      playlistSyncId: playlistSyncId,
+      sourceKey: 'wy',
+      songId: songId,
+      title: title,
+      artist: artist,
+      album: album,
+      coverUrl: coverUrl,
+      durationMs: durationMs,
+      raw: raw,
+      addedAt: addedAt,
+      sortOrder: sortOrder,
+      version: SyncVersion(physical: physical, deviceId: deviceId),
+    );
+
+    PlayHistorySyncRecord historyRecord(
+      String songId, {
+      int physical = 1000,
+      String deviceId = 'devB',
+      String title = 'Song',
+      String raw = '{}',
+      int playedAt = 1000,
+    }) => PlayHistorySyncRecord(
+      sourceKey: 'wy',
+      songId: songId,
+      title: title,
+      artist: 'Artist',
+      album: 'Album',
+      coverUrl: null,
+      durationMs: 180000,
+      raw: raw,
+      playedAt: playedAt,
+      version: SyncVersion(physical: physical, deviceId: deviceId),
+    );
+
+    SyncTombstoneRecord tombstoneRecord(
+      SyncCategory category,
+      String key, {
+      int physical = 2000,
+      String deviceId = 'devB',
+      int deletedAt = 2000,
+    }) => SyncTombstoneRecord(
+      category: category.name,
+      key: key,
+      version: SyncVersion(physical: physical, deviceId: deviceId),
+      deletedAt: deletedAt,
+    );
+
+    test('syncApplyLibrary 批量落地、同版本修复、旧版本忽略与幂等', () async {
+      final playlist = playlistRecord('p-sync', '歌单', createdAt: 100);
+      final tracks = [
+        for (var i = 0; i < 30; i++)
+          trackRecord(
+            'p-sync',
+            's$i',
+            physical: 1000 + i,
+            title: 'Song $i',
+            raw: '{"id":$i}',
+            addedAt: 500 + i,
+          ),
+      ];
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [playlist],
+          tracks: tracks,
+        ),
+        (applied: 31, skipped: 0),
+      );
+      final playlistInfo = (await repository.findPlaylistByName('歌单'))!;
+      expect(
+        await repository.listPlaylistTracks(playlistInfo.id),
+        hasLength(30),
+      );
+
+      // 幂等重放：全部跳过，不写库。
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [playlist],
+          tracks: tracks,
+        ),
+        (applied: 0, skipped: 31),
+      );
+
+      // 同版本内容不同：修复；更新不改 addedAt。
+      final repaired = trackRecord(
+        'p-sync',
+        's0',
+        physical: 1000,
+        title: '修复标题',
+        raw: '{"id":"fixed"}',
+        addedAt: 999,
+      );
+      expect(await repository.syncApplyLibrary(tracks: [repaired]), (
+        applied: 1,
+        skipped: 0,
+      ));
+      var trackRow = (await tableRows(
+        db,
+        'playlist_tracks',
+      )).firstWhere((row) => row['songId'] == 's0');
+      expect(trackRow['title'], '修复标题');
+      expect(trackRow['raw'], '{"id":"fixed"}');
+      expect(trackRow['addedAt'], 500, reason: '更新不改 addedAt');
+
+      // 旧版本曲目：忽略，不覆盖内容。
+      final olderTrack = trackRecord(
+        'p-sync',
+        's0',
+        physical: 900,
+        title: '旧标题',
+        raw: '{"id":"old"}',
+      );
+      expect(await repository.syncApplyLibrary(tracks: [olderTrack]), (
+        applied: 0,
+        skipped: 1,
+      ));
+      trackRow = (await tableRows(
+        db,
+        'playlist_tracks',
+      )).firstWhere((row) => row['songId'] == 's0');
+      expect(trackRow['title'], '修复标题');
+
+      // 旧版本列表：忽略。
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [playlistRecord('p-sync', '旧名', physical: 900)],
+        ),
+        (applied: 0, skipped: 1),
+      );
+      expect(await repository.findPlaylistByName('旧名'), isNull);
+      // 同版本列表改名：修复。
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [playlistRecord('p-sync', '歌单修复', physical: 1000)],
+        ),
+        (applied: 1, skipped: 0),
+      );
+      expect(await repository.findPlaylistByName('歌单修复'), isNotNull);
+    });
+
+    test('syncApplyLibrary 同批重复记录折叠；墓碑删除后同批重建', () async {
+      final result = await repository.syncApplyLibrary(
+        playlists: [
+          playlistRecord('dup-p', '初名', physical: 100, createdAt: 111),
+          playlistRecord('dup-p', '新名', physical: 200, createdAt: 999),
+        ],
+        tracks: [
+          trackRecord(
+            'dup-p',
+            's1',
+            physical: 100,
+            title: 'T1',
+            addedAt: 123,
+            sortOrder: 0,
+          ),
+          trackRecord(
+            'dup-p',
+            's1',
+            physical: 200,
+            title: 'T2',
+            addedAt: 456,
+            sortOrder: 5,
+          ),
+        ],
+      );
+      expect(result, (applied: 4, skipped: 0));
+      final playlist = (await repository.findPlaylistByName('新名'))!;
+      expect(await repository.findPlaylistByName('初名'), isNull);
+      final playlistRow = (await tableRows(db, 'playlists')).single;
+      expect(playlistRow['createdAt'], 111, reason: '更新不改 createdAt');
+      final tracks = await repository.listPlaylistTracks(playlist.id);
+      expect(tracks, hasLength(1));
+      expect(tracks.single.title, 'T2');
+      expect(tracks.single.sortOrder, 5);
+      expect(tracks.single.addedAt, 123, reason: '更新不改 addedAt');
+
+      // 同批：墓碑删除旧列表（连同曲目）→ 新版本记录用同一 syncId 重建。
+      final tombstone = tombstoneRecord(
+        SyncCategory.playlists,
+        'dup-p',
+        physical: 300,
+        deletedAt: 3000,
+      );
+      final recreated = await repository.syncApplyLibrary(
+        tombstones: [tombstone],
+        playlists: [playlistRecord('dup-p', '重建', physical: 400)],
+        tracks: [trackRecord('dup-p', 's2', physical: 400, title: '新曲')],
+      );
+      expect(recreated, (applied: 3, skipped: 0));
+      expect(await repository.findPlaylistByName('新名'), isNull);
+      final rebuilt = (await repository.findPlaylistByName('重建'))!;
+      expect(
+        (await repository.listPlaylistTracks(rebuilt.id)).map((t) => t.songId),
+        ['s2'],
+      );
+      final tombstones = await tableRows(db, 'sync_tombstones');
+      expect(
+        tombstones.where(
+          (row) =>
+              row['category'] == SyncCategory.playlists.name &&
+              row['key'] == 'dup-p',
+        ),
+        hasLength(1),
+      );
+      // 重复应用同一墓碑 + 同版本记录：幂等（旧列表已不存在）。
+      expect(await repository.syncApplyLibrary(tombstones: [tombstone]), (
+        applied: 0,
+        skipped: 1,
+      ));
+    });
+
+    test('syncApplyLibrary 墓碑 LWW 与曲目删除', () async {
+      await repository.syncApplyLibrary(
+        playlists: [playlistRecord('p1', '列表', physical: 500)],
+        tracks: [
+          trackRecord('p1', 't1', physical: 500),
+          trackRecord('p1', 't2', physical: 500),
+        ],
+      );
+      final key = SyncRecordKeys.playlistTrack('p1', 'wy', 't1');
+
+      // 入站墓碑版本旧于大纲版本的本地行：不删除曲目，但墓碑本身被采用。
+      final old = await repository.syncApplyLibrary(
+        tombstones: [
+          tombstoneRecord(SyncCategory.playlistTracks, key, physical: 400),
+        ],
+      );
+      expect(old, (applied: 0, skipped: 1));
+      final playlist = (await repository.findPlaylistByName('列表'))!;
+      expect(
+        (await repository.listPlaylistTracks(playlist.id)).map((t) => t.songId),
+        ['t1', 't2'],
+      );
+
+      // 更新版本墓碑：删除曲目。
+      final newer = await repository.syncApplyLibrary(
+        tombstones: [
+          tombstoneRecord(SyncCategory.playlistTracks, key, physical: 600),
+        ],
+      );
+      expect(newer, (applied: 1, skipped: 0));
+      final tombstoneRow = (await tableRows(db, 'sync_tombstones')).firstWhere(
+        (row) =>
+            row['category'] == SyncCategory.playlistTracks.name &&
+            row['key'] == key,
+      );
+      expect(tombstoneRow['versionPhysical'], 600);
+      expect(
+        (await repository.listPlaylistTracks(playlist.id)).map((t) => t.songId),
+        ['t2'],
+      );
+    });
+
+    test('syncApplyLibrary 事务失败整体回滚', () async {
+      await db.customStatement(
+        "CREATE TRIGGER boom_tracks BEFORE INSERT ON playlist_tracks "
+        "WHEN NEW.songId = 'boom' "
+        "BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      );
+      await expectLater(
+        repository.syncApplyLibrary(
+          playlists: [playlistRecord('p-boom', '会回滚')],
+          tracks: [
+            trackRecord('p-boom', 'ok', physical: 9000),
+            trackRecord('p-boom', 'boom', physical: 9001),
+          ],
+          tombstones: [
+            tombstoneRecord(SyncCategory.playlists, 'orphan', physical: 9000),
+          ],
+        ),
+        throwsA(anything),
+      );
+      expect(await tableRows(db, 'playlists'), isEmpty);
+      expect(await tableRows(db, 'playlist_tracks'), isEmpty);
+      expect(await tableRows(db, 'sync_tombstones'), isEmpty);
+    });
+
+    test('syncApplyLibrary SQL 往返次数不随曲目数线性增长', () async {
+      await db.customSelect('SELECT 1').get();
+      final playlist = playlistRecord('perf-p', '性能', createdAt: 1);
+      final tracks = [
+        for (var i = 0; i < 120; i++)
+          trackRecord('perf-p', 's$i', physical: 1000 + i, title: 'T$i'),
+      ];
+      counter.reset();
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [playlist],
+          tracks: tracks,
+        ),
+        (applied: 121, skipped: 0),
+      );
+      expect(counter.roundTrips, lessThanOrEqualTo(10));
+      expect(counter.batches, greaterThan(0));
+      expect(counter.batchedStatements, greaterThanOrEqualTo(121));
+
+      // 幂等重放：只读预读，不写。
+      counter.reset();
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [playlist],
+          tracks: tracks,
+        ),
+        (applied: 0, skipped: 121),
+      );
+      expect(counter.roundTrips, lessThanOrEqualTo(8));
+      expect(counter.batches, 0);
+    });
+
+    test('ensurePlaylistSyncIds 批量补齐缺失 syncId', () async {
+      for (var i = 0; i < 10; i++) {
+        await db
+            .into(db.playlists)
+            .insert(PlaylistsCompanion.insert(name: 'P$i', createdAt: i));
+      }
+      counter.reset();
+      final exported = await repository.syncExportPlaylists();
+      expect(exported, hasLength(10));
+      expect(exported.every((row) => row.syncId.isNotEmpty), isTrue);
+      expect(exported.map((row) => row.syncId).toSet(), hasLength(10));
+      expect(counter.roundTrips, lessThanOrEqualTo(4));
+      expect(counter.batches, 1);
+    });
+
+    test('syncApplyHistory 批量应用、修复、忽略与幂等', () async {
+      final entries = [
+        for (var i = 0; i < 20; i++)
+          historyRecord(
+            'h$i',
+            physical: 1000 + i,
+            title: 'Song $i',
+            raw: '{"id":$i}',
+            playedAt: 1000 + i,
+          ),
+      ];
+      expect(await repository.syncApplyHistory(entries: entries), (
+        applied: 20,
+        skipped: 0,
+      ));
+      expect(await tableRows(db, 'play_history'), hasLength(20));
+
+      expect(await repository.syncApplyHistory(entries: entries), (
+        applied: 0,
+        skipped: 20,
+      ));
+
+      // 同版本内容不同：修复。
+      final repaired = historyRecord(
+        'h0',
+        physical: 1000,
+        title: '修复标题',
+        raw: '{"id":"fixed"}',
+        playedAt: 1000,
+      );
+      expect(await repository.syncApplyHistory(entries: [repaired]), (
+        applied: 1,
+        skipped: 0,
+      ));
+      var row = (await tableRows(
+        db,
+        'play_history',
+      )).firstWhere((r) => r['songId'] == 'h0');
+      expect(row['title'], '修复标题');
+      expect(row['raw'], '{"id":"fixed"}');
+
+      // 旧版本：忽略。
+      final older = historyRecord(
+        'h0',
+        physical: 900,
+        title: '旧标题',
+        raw: '{"id":"old"}',
+        playedAt: 9999,
+      );
+      expect(await repository.syncApplyHistory(entries: [older]), (
+        applied: 0,
+        skipped: 1,
+      ));
+      row = (await tableRows(
+        db,
+        'play_history',
+      )).firstWhere((r) => r['songId'] == 'h0');
+      expect(row['title'], '修复标题');
+      expect(row['playedAt'], 1000);
+    });
+
+    test('syncApplyHistory 墓碑删除 / 复活与幂等重放', () async {
+      final entry = historyRecord('s1', physical: 1000, playedAt: 1000);
+      expect(await repository.syncApplyHistory(entries: [entry]), (
+        applied: 1,
+        skipped: 0,
+      ));
+      final key = SyncRecordKeys.history('wy', 's1');
+
+      // 墓碑删除：删除时间晚于最后播放 → 删除生效并保留墓碑。
+      final tombstone = tombstoneRecord(
+        SyncCategory.history,
+        key,
+        physical: 2000,
+        deletedAt: 2000,
+      );
+      expect(await repository.syncApplyHistory(tombstones: [tombstone]), (
+        applied: 1,
+        skipped: 0,
+      ));
+      expect(await repository.listHistory(), isEmpty);
+      expect(await tableRows(db, 'sync_tombstones'), hasLength(1));
+
+      // 早于删除时间的旧播放：跳过，不复活。
+      final staleEntry = historyRecord(
+        's1',
+        physical: 5000,
+        playedAt: 1500,
+        title: '旧播放',
+      );
+      expect(await repository.syncApplyHistory(entries: [staleEntry]), (
+        applied: 0,
+        skipped: 1,
+      ));
+      expect(await repository.listHistory(), isEmpty);
+
+      // 晚于删除时间的新版本播放：复活并清除墓碑。
+      final revived = historyRecord(
+        's1',
+        physical: 3000,
+        playedAt: 3000,
+        title: '复活',
+      );
+      expect(await repository.syncApplyHistory(entries: [revived]), (
+        applied: 1,
+        skipped: 0,
+      ));
+      final list = await repository.listHistory();
+      expect(list.single.title, '复活');
+      expect(list.single.playedAt, 3000);
+      expect(await tableRows(db, 'sync_tombstones'), isEmpty);
+
+      // 幂等重放：墓碑已撤下、行内容一致 → 跳过。
+      expect(await repository.syncApplyHistory(entries: [revived]), (
+        applied: 0,
+        skipped: 1,
+      ));
+    });
+
+    test('syncApplyHistory 事务失败整体回滚', () async {
+      await db.customStatement(
+        "CREATE TRIGGER boom_history BEFORE INSERT ON play_history "
+        "WHEN NEW.songId = 'boom' "
+        "BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      );
+      await expectLater(
+        repository.syncApplyHistory(
+          entries: [
+            historyRecord('ok-1', physical: 9000),
+            historyRecord('boom', physical: 9001),
+          ],
+          tombstones: [
+            tombstoneRecord(
+              SyncCategory.history,
+              SyncRecordKeys.history('wy', 'deleted'),
+              physical: 9000,
+            ),
+          ],
+        ),
+        throwsA(anything),
+      );
+      expect(await tableRows(db, 'play_history'), isEmpty);
+      expect(await tableRows(db, 'sync_tombstones'), isEmpty);
+    });
+
+    test('syncApplyHistory SQL 往返次数不随条目数线性增长', () async {
+      await db.customSelect('SELECT 1').get();
+      final entries = [
+        for (var i = 0; i < 120; i++)
+          historyRecord(
+            'perf-$i',
+            physical: 1000 + i,
+            title: 'T$i',
+            playedAt: 1000 + i,
+          ),
+      ];
+      counter.reset();
+      expect(await repository.syncApplyHistory(entries: entries), (
+        applied: 120,
+        skipped: 0,
+      ));
+      expect(counter.roundTrips, lessThanOrEqualTo(8));
+      expect(counter.batches, greaterThan(0));
+      expect(counter.batchedStatements, greaterThanOrEqualTo(120));
+
+      // 批量删除 + 新增：墓碑与历史行都走批量写。
+      final tombstones = [
+        for (var i = 0; i < 40; i++)
+          tombstoneRecord(
+            SyncCategory.history,
+            SyncRecordKeys.history('wy', 'perf-$i'),
+            physical: 5000 + i,
+            deletedAt: 5000 + i,
+          ),
+      ];
+      final newEntries = [
+        for (var i = 0; i < 10; i++)
+          historyRecord('new-$i', physical: 6000 + i, playedAt: 6000 + i),
+      ];
+      counter.reset();
+      await repository.syncApplyHistory(
+        entries: newEntries,
+        tombstones: tombstones,
+      );
+      expect(counter.roundTrips, lessThanOrEqualTo(10));
+      expect(counter.batches, greaterThan(0));
+    });
   });
 }
