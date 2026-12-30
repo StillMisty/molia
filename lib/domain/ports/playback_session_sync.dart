@@ -62,3 +62,14 @@ class PlaybackSessionSaveSnapshot {
 abstract interface class PlaybackSessionSaveSnapshotSource {
   PlaybackSessionSaveSnapshot? get lastSaveSnapshot;
 }
+
+/// 可选能力：端口提供冲刷本地待写会话的入口。
+///
+/// 协调者实现会先冲刷仅展示元数据的防抖写入再等待 store 写队列，同步适配器
+/// 在游标合并前 await 它，确保 `tracks` 底稿包含最新封面 / 标题等本地状态。
+/// `PlaybackSessionStore.pendingWrite` 只是纯 getter（不会触发防抖），不实现
+/// 本接口。
+abstract interface class PlaybackSessionFlushSource {
+  /// 冲刷仅展示元数据防抖并等待本地会话写队列排空。
+  Future<void> flushPendingWrites();
+}

@@ -198,13 +198,24 @@
   - 只在**具体动作**落盘：播放 / 暂停、seek 落点（拖拽只在结束提交）、切歌 /
     系统 next / previous、队列 / 模式 / 上下文变化（含 AI 追加）、曲末完成
     （单曲循环 / 列表循环单曲重播）、停止、换源、退后台、窗口隐藏 / 最小化到
-    托盘、退出；纯展示元数据变化（封面补图 / 标题等，队列结构不变）走
-    1.5s 短防抖合并写最新快照，暂停 / 结构变化 / 退后台 / 退出 / `pendingWrite`
-    立即冲刷；没有 1Hz / 15s / 1min 周期写；
+    托盘、退出；没有 1Hz / 15s / 1min 周期写；
+  - 仅展示元数据变化（封面补图、标题 / 歌手 / 专辑 / 时长 / 平台页；字段
+    归类由 `Track.sameQueueStructureAs` 集中维护，未列入展示清单的字段默认按
+    结构立即落盘）走 1.5s 短防抖合并写最新快照。立即冲刷入口：曲目 / 队列
+    结构 / 下标 / 模式 / 上下文变化、暂停、暂停→播放同帧带展示元数据、曲末
+    完成、停止、显式 `play` / `updateTrackMetadata` / 换源提交、退后台 /
+    退出 `flushSession`，以及**协调者**的 `pendingWrite` / `flushPendingWrites()`
+    （`PlaybackSessionStore.pendingWrite` 只是纯 getter，不触发防抖；本地标题
+    直写与同步游标合并前等的是协调者）；
+  - 远端覆盖 / 删除（`applyRemote` / `clearRemote`）与 `stopPlayback` 直接取消
+    本地防抖（远端 / 清除优先，不触发本地 `onSaved`；已入队 store 的在途本地
+    保存仍按顺序先完成再被覆盖 / 清除），`dispose` 拆线同样取消（正常退出 /
+    退后台已先 `flushSession`）；同步适配器在游标合并 `loadRaw` 前先等协调者
+    `flushPendingWrites()` 冲刷，保留最新本地展示元数据；
   - 队列 / 模式 / 上下文或展示元数据变化才写 payload，且与 cursor 同一事务；
     切歌 / 暂停 / seek 只 UPDATE cursor 单行，绝不重写 MB 级 payload；
   - `savedAt` 随动作刷新；长时间无动作时接受远端旧会话可能压过本地（不重新
-    引入定时器）。`pendingWrite` 仍串行化写入，`clear` 不会被在途保存复活。
+    引入周期定时器）。`pendingWrite` 仍串行化写入，`clear` 不会被在途保存复活。
   改变会话的命令（暂停 / seek / 切歌 / 模式 /
   停止 / 换源）返回前等 `pendingWrite`（已提交语义）；系统媒体 handler 与 UI 共用
   `PlaybackCommandPort`（`lib/playback/playback_commands.dart`），恢复态回落与

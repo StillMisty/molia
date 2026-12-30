@@ -21,7 +21,6 @@ import 'package:logging/logging.dart';
 
 import '../data/settings/settings_access.dart';
 import '../data/settings/settings_keys.dart';
-import '../domain/models/equality.dart';
 import '../domain/models/playback.dart';
 import '../domain/models/track.dart';
 import '../domain/ports/playback_facade.dart';
@@ -80,6 +79,7 @@ class PlaybackSessionCoordinator
     implements
         PlaybackSessionSyncPort,
         PlaybackSessionSaveSnapshotSource,
+        PlaybackSessionFlushSource,
         PlaybackCommandPort {
   PlaybackSessionCoordinator({
     required this._facade,
@@ -129,9 +129,14 @@ class PlaybackSessionCoordinator
   /// 槽位仅展示字段变化才合并，避免大队列逐首补图反复重写 MB 级 payload。
   final Duration _displayMetadataDebounce;
 
-  /// 待冲刷的展示元数据写入；由构造注入的短计时器合并，退出 / 暂停 /
-  /// 结构变化 / `pendingWrite` 都会先冲刷，最终落盘的仍是最新快照。
+  /// 待冲刷的展示元数据写入；由构造注入的短计时器合并。立即冲刷入口见
+  /// `_handleLiveSnapshot` / `flushSession` / `pendingWrite` / 结构变化；
+  /// 远端覆盖 / 删除与停止清除则直接取消（远端 / 清除优先）。
   Timer? _displayMetadataTimer;
+
+  /// 显式 play 命令执行中：暂停→播放同帧的展示元数据变化先记入防抖，
+  /// 由命令末尾 `_commitLiveSession(force: true)` 统一提交一次，避免重复写。
+  bool _playCommandInFlight = false;
 
   /// 上一帧是否前台：只在「前台 → 后台」那一刻提交一次。
   bool _wasForeground = true;
@@ -248,7 +253,11 @@ class PlaybackSessionCoordinator
   ///
   /// 防抖中的展示元数据写入也属于已排队写入：读取前先冲刷，避免调用方
   /// （如本地标题直写会话 JSON）排在它前面而被迟到的旧快照覆盖。
-  Future<void> get pendingWrite {
+  Future<void> get pendingWrite => flushPendingWrites();
+
+  /// 冲刷待写展示元数据并等待本地会话写队列排空（同步游标合并前调用）。
+  @override
+  Future<void> flushPendingWrites() {
     _flushDisplayMetadataWrite();
     return _store.pendingWrite;
   }
@@ -376,7 +385,12 @@ class PlaybackSessionCoordinator
         (live.isPlaying && !_facade.pauseTransitioning)) {
       return PlaybackCommandOutcome.none;
     }
-    await _facade.play();
+    _playCommandInFlight = true;
+    try {
+      await _facade.play();
+    } finally {
+      _playCommandInFlight = false;
+    }
     await _commitLiveSession(force: true);
     return PlaybackCommandOutcome.trackOnly;
   }
@@ -912,15 +926,17 @@ class PlaybackSessionCoordinator
 
   @override
   Future<void> applyRemote(Map<String, dynamic> raw) {
-    // 本地待写快照发生在远端应用之前：按调用顺序先入队再应用远端。
-    _flushDisplayMetadataWrite();
+    // 远端整份覆盖优先：取消本地待写展示元数据，不能先落盘触发 onSaved
+    // 登记本地旧会话；已入队的在途 store 保存仍按队列顺序先完成再被覆盖。
+    _cancelDisplayMetadataWrite();
     return _store.saveRaw(raw);
   }
 
   @override
   Future<void> clearRemote() {
-    // 先冲刷再清除，清除排在旧本地保存之后，不会被它复活。
-    _flushDisplayMetadataWrite();
+    // 远端删除优先：同样直接取消本地防抖，不产生本地 onSaved 登记；
+    // 清除仍在在途本地保存之后入队，不会被旧写复活。
+    _cancelDisplayMetadataWrite();
     return _store.clear();
   }
 
@@ -985,6 +1001,8 @@ class PlaybackSessionCoordinator
     final indexChanged = live.currentIndex != _observedIndex;
     final modeChanged = live.mode != _observedMode;
     final contextChanged = live.context != _observedContext;
+    final paused = _wasPlaying && !live.isPlaying;
+    final resumed = !_wasPlaying && live.isPlaying;
     _observedQueue = live.queue;
     _observedIndex = live.currentIndex;
     _observedMode = live.mode;
@@ -992,16 +1010,22 @@ class PlaybackSessionCoordinator
 
     // 曲目 / 队列结构 / 下标 / 模式 / 上下文变化，或播放中→暂停/停止：
     // 立即提交一次；仅队列展示字段变化（补封面 / 标题）走短防抖合并写入。
+    // 暂停→播放同帧带展示元数据变化需要立即落盘；显式 play 命令执行中则
+    // 暂存给命令末尾的 force 提交统一写一次，避免重复写。
     if (trackChanged ||
         queueStructureChanged ||
         indexChanged ||
         modeChanged ||
         contextChanged) {
       _maybeSaveSession();
-    } else if (_wasPlaying && !live.isPlaying) {
+    } else if (paused) {
       _maybeSaveSession();
     } else if (queueChanged) {
-      _scheduleDisplayMetadataWrite();
+      if (resumed && !_playCommandInFlight) {
+        _maybeSaveSession();
+      } else {
+        _scheduleDisplayMetadataWrite();
+      }
     }
     _wasPlaying = live.isPlaying;
   }
@@ -1175,6 +1199,10 @@ class PlaybackSessionCoordinator
   }
 
   /// 拆线（组合根只负责创建；释放与 provider 同生命周期）。
+  ///
+  /// 丢弃防抖中尚未落盘的展示元数据：正常退出 / 退后台 / 暂停都会先经
+  /// `flushSession` 或命令提交落盘；拆线可能发生在同步栈解绑或测试 teardown
+  /// 之后，此时再发起未 await 的保存会触发已拆线的 `onSaved` 副作用。
   void dispose() {
     _cancelDisplayMetadataWrite();
     _powerPolicy.changes.removeListener(_onPowerPolicyChanged);
@@ -1211,10 +1239,8 @@ bool _sameTrackList(List<Track>? a, List<Track>? b) {
   return true;
 }
 
-/// 两份队列的结构是否相同：长度 / 槽位身份 / 来源与取链数据一致。
-///
-/// 仅展示字段（封面 / 标题 / 歌手 / 专辑 / 时长 / 平台页）变化不改变结构，
-/// 可走展示元数据防抖；`payload` / `qualities` 变化仍视为结构变化立即落盘。
+/// 两份队列的结构是否相同：逐槽比较 `Track.sameQueueStructureAs`（字段归类
+/// 由 `Track` 模型集中维护，未列入展示清单的字段默认按结构字段立即落盘）。
 bool _sameQueueStructure(List<Track>? a, List<Track>? b) {
   if (identical(a, b)) return true;
   if (a == null || b == null || a.length != b.length) return false;
@@ -1222,12 +1248,7 @@ bool _sameQueueStructure(List<Track>? a, List<Track>? b) {
     final left = a[i];
     final right = b[i];
     if (identical(left, right)) continue;
-    if (left.id != right.id ||
-        left.origin != right.origin ||
-        !deepEquals(left.qualities, right.qualities) ||
-        !deepEquals(left.payload, right.payload)) {
-      return false;
-    }
+    if (!left.sameQueueStructureAs(right)) return false;
   }
   return true;
 }

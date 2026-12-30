@@ -112,9 +112,10 @@ Future<CoreStacks> buildCoreStacks({
           : null,
     ),
   );
-  // 标题编辑直接写会话 JSON：先等会话层排空，避免被在途保存写回旧标题。
+  // 标题编辑直接写会话 JSON：先等协调者排空（会冲刷待写的展示元数据防抖，
+  // 且等同一个 store 写队列），避免被在途保存写回旧标题。
   local.localMetadata.awaitSessionWrites = () =>
-      playback.sessionStore.pendingWrite;
+      playback.sessionCoordinator.pendingWrite;
   // 提交后刷新 live 队列 / 恢复态显示（只换元数据，不重新取链）。
   local.localMetadata.onCommitted = (record) {
     final track = record.localTrack;
