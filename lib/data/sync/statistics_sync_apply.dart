@@ -17,18 +17,36 @@ import 'sql_chunks.dart';
 /// - 无效记录（缺键 / 缺结束时间 / 本地下载曲目）先跳过；
 /// - 内容行按内容时间取新（`updatedAt >=`），载荷缺省不覆盖已有 raw；
 /// - 事件按 `syncKey` 做版本三元组比较，同版本内容不同则修复；
-/// - 落地行数 > 64 时不回查新事件 id（调用方走导出缓存整体失效）。
-Future<({int applied, int skipped, List<int> appliedIds})>
+/// - 落地行数 > 64 时不回查新事件 id（调用方走导出缓存整体失效）；
+/// - [contentChanged] 表示内容行插入或导出相关字段（元数据 / raw）实际变化，
+///   [changedTrackIds] 是其中已存在的内容行 id（供导出缓存判断是否陈旧）。
+Future<
+  ({
+    int applied,
+    int skipped,
+    List<int> appliedIds,
+    bool contentChanged,
+    Set<int> changedTrackIds,
+  })
+>
 applyStatisticsSyncEventsBatch(
   MoliaDatabase db,
   List<StatisticsSyncEvent> events,
 ) async {
   if (events.isEmpty) {
-    return (applied: 0, skipped: 0, appliedIds: const <int>[]);
+    return (
+      applied: 0,
+      skipped: 0,
+      appliedIds: const <int>[],
+      contentChanged: false,
+      changedTrackIds: const <int>{},
+    );
   }
   var applied = 0;
   var skipped = 0;
   var appliedIds = <int>[];
+  var contentChanged = false;
+  final changedTrackIds = <int>{};
 
   // 本地下载曲目的事件不落地（对端文件在本机不存在）；损坏记录
   // （缺键 / 缺结束时间）同样跳过。先在事务外筛出有效记录。
@@ -41,7 +59,13 @@ applyStatisticsSyncEventsBatch(
     valid.add(event);
   }
   if (valid.isEmpty) {
-    return (applied: 0, skipped: skipped, appliedIds: const <int>[]);
+    return (
+      applied: 0,
+      skipped: skipped,
+      appliedIds: const <int>[],
+      contentChanged: false,
+      changedTrackIds: const <int>{},
+    );
   }
 
   await db.transaction(() async {
@@ -53,7 +77,8 @@ applyStatisticsSyncEventsBatch(
     for (final chunk in chunkedSync(trackPairs.toList())) {
       final rows = await db
           .customSelect(
-            'SELECT id, sourceKey, songId, updatedAt FROM play_tracks '
+            'SELECT id, sourceKey, songId, title, artist, album, coverUrl, '
+            'durationMs, raw, updatedAt FROM play_tracks '
             'WHERE (sourceKey, songId) IN (VALUES '
             '${sqlTuplePlaceholders(chunk.length, 2)})',
             variables: _pairVariables(chunk),
@@ -67,6 +92,12 @@ applyStatisticsSyncEventsBatch(
           id: (data['id'] as num).toInt(),
           sourceKey: sourceKey,
           songId: songId,
+          title: data['title'] as String? ?? '',
+          artist: data['artist'] as String? ?? '',
+          album: data['album'] as String? ?? '',
+          coverUrl: data['coverUrl'] as String?,
+          durationMs: (data['durationMs'] as num?)?.toInt(),
+          raw: data['raw'],
           updatedAt: (data['updatedAt'] as num).toInt(),
         );
       }
@@ -87,6 +118,7 @@ applyStatisticsSyncEventsBatch(
           payload: payload,
           updatedAt: event.startedAt,
         );
+        contentChanged = true;
       } else if (event.startedAt >= state.updatedAt) {
         state.apply(
           title: event.title,
@@ -97,6 +129,12 @@ applyStatisticsSyncEventsBatch(
           payload: payload,
           updatedAt: event.startedAt,
         );
+        if (state.contentChanged) {
+          contentChanged = true;
+          if (!state.isNew && state.id != null) {
+            changedTrackIds.add(state.id!);
+          }
+        }
       }
     }
 
@@ -316,7 +354,13 @@ applyStatisticsSyncEventsBatch(
       ];
     }
   });
-  return (applied: applied, skipped: skipped, appliedIds: appliedIds);
+  return (
+    applied: applied,
+    skipped: skipped,
+    appliedIds: appliedIds,
+    contentChanged: contentChanged,
+    changedTrackIds: changedTrackIds,
+  );
 }
 
 List<Variable<Object>> _pairVariables(List<(String, String)> pairs) => [
@@ -332,16 +376,19 @@ class _SyncPlayTrackState {
     required this.id,
     required this.sourceKey,
     required this.songId,
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.coverUrl,
+    required this.durationMs,
+    required Object? raw,
     required this.updatedAt,
   }) : isNew = false,
        changed = false,
-       title = '',
-       artist = '',
-       album = '',
-       coverUrl = null,
-       durationMs = null,
        pendingRaw = null,
-       rawTouched = false;
+       rawTouched = false,
+       currentRawPayload = decodeStatsPayload(raw),
+       contentChanged = false;
 
   _SyncPlayTrackState.fresh({
     required this.sourceKey,
@@ -357,7 +404,9 @@ class _SyncPlayTrackState {
        isNew = true,
        changed = true,
        pendingRaw = payload,
-       rawTouched = true;
+       rawTouched = true,
+       currentRawPayload = payload ?? '',
+       contentChanged = true;
 
   int? id;
   final String sourceKey;
@@ -370,6 +419,8 @@ class _SyncPlayTrackState {
   int? durationMs;
   String? pendingRaw;
   bool rawTouched;
+  String currentRawPayload;
+  bool contentChanged;
   int updatedAt;
   bool changed;
 
@@ -382,12 +433,21 @@ class _SyncPlayTrackState {
     required String? payload,
     required int updatedAt,
   }) {
+    if (this.title != title ||
+        this.artist != artist ||
+        this.album != album ||
+        this.coverUrl != coverUrl ||
+        this.durationMs != durationMs) {
+      contentChanged = true;
+    }
     this.title = title;
     this.artist = artist;
     this.album = album;
     this.coverUrl = coverUrl;
     this.durationMs = durationMs;
     if (payload != null) {
+      if (payload != currentRawPayload) contentChanged = true;
+      currentRawPayload = payload;
       pendingRaw = payload;
       rawTouched = true;
     }

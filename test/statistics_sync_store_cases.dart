@@ -598,5 +598,216 @@ void main() {
       expect(counter.batches, lessThanOrEqualTo(1));
       expect(counter.batchedStatements, lessThanOrEqualTo(10));
     });
+
+    test('导出缓存预热后应用 ≤64 条：临时负 id 回查与增量刷新', () async {
+      expect(
+        await store.syncApplyEvents([
+          remote(
+            'base',
+            'base-song',
+            physical: 500,
+            title: '基础',
+            raw: '{"base":1}',
+            startedAt: 100,
+            endedAt: 200,
+          ),
+        ]),
+        (applied: 1, skipped: 0),
+      );
+      final before = await store.syncExportEvents();
+      expect(before.map((event) => event.syncKey), ['base']);
+      expect(await store.syncFingerprint(), 'r1');
+
+      final added = [
+        remote(
+          'new-1',
+          'song-1',
+          physical: 9000,
+          title: '新一',
+          raw: '{"id":1}',
+          startedAt: 1000,
+          endedAt: 2000,
+        ),
+        remote(
+          'new-2',
+          'song-2',
+          physical: 9001,
+          title: '新二',
+          raw: '{"id":2}',
+          startedAt: 1001,
+          endedAt: 2001,
+        ),
+      ];
+      expect(await store.syncApplyEvents(added), (applied: 2, skipped: 0));
+      expect(await store.syncFingerprint(), 'r2');
+
+      // 新事件（临时负 id）落库后经回查真实 id 增量刷新缓存：
+      // 旧行 + 新行顺序、内容与载荷都正确，无需整表重读。
+      final after = await store.syncExportEvents();
+      expect(identical(before, after), isFalse);
+      expect(after.map((event) => event.syncKey), ['base', 'new-1', 'new-2']);
+      expect(after.map((event) => event.title), ['基础', '新一', '新二']);
+      expect(after.map((event) => event.raw), [
+        '{"base":1}',
+        '{"id":1}',
+        '{"id":2}',
+      ]);
+
+      // 缓存增量填充完毕：再次导出复用同一列表实例且不读库。
+      counter.reset();
+      final again = await store.syncExportEvents();
+      expect(identical(again, after), isTrue);
+      expect(counter.selects, 0);
+
+      // 幂等重放不推进指纹。
+      expect(await store.syncApplyEvents(added), (applied: 0, skipped: 2));
+      expect(await store.syncFingerprint(), 'r2');
+    });
+
+    test('应用 >64 条触发导出缓存整表失效而非逐行刷新', () async {
+      expect(
+        await store.syncApplyEvents([
+          remote(
+            'base',
+            'base-song',
+            physical: 500,
+            title: '基础',
+            raw: '{"base":1}',
+            startedAt: 100,
+            endedAt: 200,
+          ),
+        ]),
+        (applied: 1, skipped: 0),
+      );
+      final before = await store.syncExportEvents();
+      expect(before, hasLength(1));
+      expect(await store.syncFingerprint(), 'r1');
+
+      final events = [
+        for (var i = 0; i < 65; i++)
+          remote(
+            'bulk-$i',
+            'song-$i',
+            physical: 1000 + i,
+            title: 'T$i',
+            raw: '{"i":$i}',
+            startedAt: 1000 + i,
+            endedAt: 2000 + i,
+          ),
+      ];
+      counter.reset();
+      expect(await store.syncApplyEvents(events), (applied: 65, skipped: 0));
+      // 不逐行查询 _exportUpsert（批量路径只有预读 + 新内容 id 回查）。
+      expect(counter.selects, lessThanOrEqualTo(5));
+      expect(await store.syncFingerprint(), 'r2');
+
+      // 缓存已整体失效：下一次导出重新读全表一次。
+      counter.reset();
+      final after = await store.syncExportEvents();
+      expect(counter.selects, 1);
+      expect(after, hasLength(66));
+      expect(identical(before, after), isFalse);
+      expect(
+        after.map((event) => event.syncKey).toSet(),
+        containsAll(['base', ...events.map((event) => event.syncKey)]),
+      );
+    });
+
+    test('仅内容行变化（事件被跳过）：导出缓存失效且指纹推进', () async {
+      expect(
+        await store.syncApplyEvents([
+          remote(
+            'e1',
+            'song-1',
+            physical: 9000,
+            title: '旧标题',
+            raw: '{"v":1}',
+            startedAt: 1000,
+            endedAt: 2000,
+          ),
+        ]),
+        (applied: 1, skipped: 0),
+      );
+      final before = await store.syncExportEvents();
+      expect(before.single.title, '旧标题');
+      expect(before.single.raw, '{"v":1}');
+      final beforeFingerprint = await store.syncFingerprint();
+
+      // 同 syncKey 旧版本（事件被跳过）但内容时间更新：内容行更新。
+      final olderContent = remote(
+        'e1',
+        'song-1',
+        physical: 8000,
+        title: '新标题',
+        raw: '{"v":2}',
+        startedAt: 5000,
+        endedAt: 9999,
+      );
+      expect(await store.syncApplyEvents([olderContent]), (
+        applied: 0,
+        skipped: 1,
+      ));
+      expect(await store.syncFingerprint(), isNot(beforeFingerprint));
+
+      final after = await store.syncExportEvents();
+      expect(identical(before, after), isFalse);
+      expect(after.single.title, '新标题');
+      expect(after.single.raw, '{"v":2}');
+    });
+
+    test('同曲其他事件：内容行变化后所有缓存事件同步更新', () async {
+      expect(
+        await store.syncApplyEvents([
+          remote(
+            'same-1',
+            'song-x',
+            physical: 1000,
+            title: '旧',
+            raw: '{"v":1}',
+            startedAt: 1000,
+            endedAt: 2000,
+          ),
+          remote(
+            'same-2',
+            'song-x',
+            physical: 1001,
+            title: '旧',
+            raw: '{"v":1}',
+            startedAt: 900,
+            endedAt: 1900,
+          ),
+        ]),
+        (applied: 2, skipped: 0),
+      );
+      final before = await store.syncExportEvents();
+      expect(before, hasLength(2));
+      expect(
+        before.every((event) => event.title == '旧' && event.raw == '{"v":1}'),
+        isTrue,
+      );
+
+      // 新事件引用同一曲目且内容时间更新：曲目内容变化。
+      final added = remote(
+        'same-3',
+        'song-x',
+        physical: 2000,
+        title: '新',
+        raw: '{"v":2}',
+        startedAt: 5000,
+        endedAt: 6000,
+      );
+      expect(await store.syncApplyEvents([added]), (applied: 1, skipped: 0));
+      final after = await store.syncExportEvents();
+      expect(identical(before, after), isFalse);
+      expect(after, hasLength(3));
+      expect(
+        after.every((event) => event.title == '新' && event.raw == '{"v":2}'),
+        isTrue,
+      );
+      expect(
+        after.map((event) => event.syncKey),
+        containsAll(['same-1', 'same-2', 'same-3']),
+      );
+    });
   });
 }

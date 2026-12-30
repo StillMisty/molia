@@ -21,11 +21,12 @@ MoliaDatabase openMemoryDatabase({QueryInterceptor? interceptor}) {
   );
 }
 
-/// 统计 SQL 往返次数的 drift 拦截器（批量路径断言用）。
+/// 统计 drift executor 调用次数的拦截器（批量路径断言用）。
 ///
-/// 一次 `runBatched` 记一次 executor 往返（内部多条语句记入
-/// [batchedStatements]）；单条 select / insert / update / delete / custom
-/// 各记一次。
+/// 这是拦截器级代理指标，不是实际 SQLite 网络 / 进程往返计数：drift 后台
+/// isolate 可能再合并或拆分调用；一次 `runBatched` 只记一次 executor 调用
+/// （内部多条语句记入 [batchedStatements]），单条 select / insert / update /
+/// delete / custom 各记一次。用于断言批量路径不随入站行数线性增长。
 class QueryCounter extends QueryInterceptor {
   int selects = 0;
   int inserts = 0;

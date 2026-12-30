@@ -11,8 +11,8 @@
 /// 边界：本类型是 data 层内部实现，只为 `LibraryRepository` 与测试所用；
 /// 对外端口（`LibraryStore` / `LibrarySyncStore`）与变更事件形状不变。
 /// 仓库的同步面（应用远端记录）**不走**五步仪式（不发号、不追 journal、
-/// 版本由远端给），只复用 [recordTombstone] / [clearHistoryTombstone] /
-/// [ensurePlaylistSyncIds] 三个原语，避免墓碑行形状与 syncId 补齐口径各写一份。
+/// 版本由远端给），批量算法在 `sync/library_sync_apply.dart`；本类保留
+/// [recordTombstone] / [clearHistoryTombstone] / [ensurePlaylistSyncIds] 原语。
 library;
 
 import 'dart:async';
@@ -25,7 +25,7 @@ import '../domain/models/device_sync.dart';
 import '../domain/models/library.dart';
 import '../domain/models/playlist_folders.dart';
 import 'molia_database.dart';
-import 'sync/sql_chunks.dart';
+import 'sync/library_sync_apply.dart';
 import 'sync/sync_journal.dart';
 import 'sync/sync_stamp.dart';
 
@@ -1290,75 +1290,12 @@ class LibraryWriteEngine {
     String songId,
   ) => _clearHistoryTombstone(executor, sourceKey, songId);
 
-  /// 批量清除历史删除墓碑（同步应用复活条目 / 批量替换）；单批提交。
-  Future<void> clearHistoryTombstones(
-    DatabaseConnectionUser executor,
-    Iterable<String> historyKeys,
-  ) async {
-    final keys = historyKeys.toList();
-    for (final chunk in chunkedSync(keys, size: syncSqlSingleColumnChunkSize)) {
-      await (executor.delete(_db.syncTombstones)..where(
-            (t) =>
-                t.category.equals(SyncCategory.history.name) &
-                t.key.isIn(chunk),
-          ))
-          .go();
-    }
-  }
-
-  /// 批量写入远端墓碑（应用同步 / 导入备份；远端版本原样落库，不追日志）。
-  ///
-  /// 同键多条由调用方按 LWW 归并后传入；整批走 drift batch，避免逐行
-  /// INSERT（大批量删除传播时每行都是一次 SQL 往返）。
-  Future<void> writeRemoteTombstones(
-    DatabaseConnectionUser executor,
-    List<({String category, String key, SyncVersion version, int deletedAt})>
-    entries,
-  ) async {
-    for (final chunk in chunkedSync(entries)) {
-      await executor.batch((batch) {
-        for (final entry in chunk) {
-          batch.insert(
-            _db.syncTombstones,
-            SyncTombstonesCompanion.insert(
-              category: entry.category,
-              key: entry.key,
-              versionPhysical: entry.version.physical,
-              versionCounter: Value(entry.version.counter),
-              deviceId: Value(entry.version.deviceId),
-              deletedAt: Value(entry.deletedAt),
-            ),
-            mode: InsertMode.insertOrReplace,
-          );
-        }
-      });
-    }
-  }
-
   /// 补齐缺失 syncId 的行（收藏固定值；其余随机生成，只补一次）。
   ///
   /// **不发版本戳**：导出前的就地补齐靠 syncId 计数条款补偿（见
   /// `syncFingerprints`）；改动属同步协议议题。
-  Future<void> ensurePlaylistSyncIds(DatabaseConnectionUser executor) async {
-    final rows = await (executor.select(
-      _db.playlists,
-    )..where((t) => t.syncId.isNull() | t.syncId.equals(''))).get();
-    if (rows.isEmpty) return;
-    final updates = [
-      for (final row in rows) (id: row.id, syncId: _newSyncId(row.name)),
-    ];
-    for (final chunk in chunkedSync(updates)) {
-      await executor.batch((batch) {
-        for (final update in chunk) {
-          batch.update(
-            _db.playlists,
-            PlaylistsCompanion(syncId: Value(update.syncId)),
-            where: (t) => t.id.equals(update.id),
-          );
-        }
-      });
-    }
-  }
+  Future<void> ensurePlaylistSyncIds(DatabaseConnectionUser executor) =>
+      ensurePlaylistSyncIdsBatched(executor, _db, newSyncId: _newSyncId);
 
   // 仪式零件（五步的内部实现）
 

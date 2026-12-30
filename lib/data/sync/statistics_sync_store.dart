@@ -397,6 +397,8 @@ class SqliteStatisticsSyncStore
     if (payload.isNotEmpty) {
       // 本曲当前载荷（内容行是唯一来源）：刷新按曲表，导出时共享这一份。
       _exportPayloads?[trackId] = payload;
+    } else {
+      _exportPayloads?.remove(trackId);
     }
     _exportRows![id] = StatisticsExportRow(
       trackId: trackId,
@@ -431,14 +433,22 @@ class SqliteStatisticsSyncStore
   ) async {
     if (events.isEmpty) return (applied: 0, skipped: 0);
     final result = await applyStatisticsSyncEventsBatch(_db, events);
-    if (result.applied > 0) {
+    if (result.applied > 0 || result.contentChanged) {
       _syncRevision++;
-      // 导出缓存增量维护：落地行数少时逐行刷新，批量落地（备份恢复）整体失效。
-      if (result.applied <= 64) {
+      // 导出缓存增量维护：落地行数少且内容行变化未命中已缓存的其他事件
+      // 时逐行刷新；批量落地 / 已缓存曲目内容变化 / 仅内容行变化则整表失效。
+      final cachedTrackIds = _exportRows?.values
+          .map((row) => row.trackId)
+          .toSet();
+      final affectsCachedRows =
+          result.changedTrackIds.isNotEmpty &&
+          cachedTrackIds != null &&
+          result.changedTrackIds.any(cachedTrackIds.contains);
+      if (result.applied > 0 && result.applied <= 64 && !affectsCachedRows) {
         for (final id in result.appliedIds) {
           await _exportUpsert(id);
         }
-      } else {
+      } else if (result.applied > 0 || affectsCachedRows) {
         _exportInvalidate();
       }
       onChanged?.call();

@@ -11,9 +11,11 @@ import 'sync_protocol_cases.dart' as sync_protocol;
 import 'sync_stamp_cases.dart' as sync_stamp;
 import 'sync_stamp_book_cases.dart' as sync_stamp_book;
 import 'sync_state_codec_cases.dart' as sync_state_codec;
+import 'sql_chunks_cases.dart' as sql_chunks;
 import 'sync_adapters_cases.dart' as sync_adapters;
 
 void main() {
+  group('sql chunks', sql_chunks.main);
   group('sync change set', sync_change_set.main);
   group('sync clock skew', sync_clock_skew.main);
   group('sync delta cursor', sync_delta_cursor.main);

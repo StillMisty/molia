@@ -1521,5 +1521,105 @@ void main() {
       expect(counter.roundTrips, lessThanOrEqualTo(10));
       expect(counter.batches, greaterThan(0));
     });
+
+    test('syncApplyHistory 跨 chunk（>800 条条目与墓碑）结果正确', () async {
+      final entries = [
+        for (var i = 0; i < 900; i++)
+          historyRecord(
+            'chunk-$i',
+            physical: 1000 + i,
+            title: 'T$i',
+            raw: '{"i":$i}',
+            playedAt: 1000 + i,
+          ),
+      ];
+      expect(await repository.syncApplyHistory(entries: entries), (
+        applied: 900,
+        skipped: 0,
+      ));
+      // 历史保留上限 500：保留 playedAt 最大的 chunk-400..899。
+      final afterEntries = await repository.listHistory(limit: 1000);
+      expect(afterEntries, hasLength(500));
+      expect(afterEntries.map((entry) => entry.songId).toSet(), {
+        for (var i = 400; i < 900; i++) 'chunk-$i',
+      });
+
+      final tombstones = [
+        for (var i = 0; i < 850; i++)
+          tombstoneRecord(
+            SyncCategory.history,
+            SyncRecordKeys.history('wy', 'chunk-$i'),
+            physical: 5000 + i,
+            deletedAt: 5000 + i,
+          ),
+      ];
+      expect(await repository.syncApplyHistory(tombstones: tombstones), (
+        applied: 450,
+        skipped: 400,
+      ));
+      final remaining = await repository.listHistory(limit: 1000);
+      expect(remaining, hasLength(50));
+      expect(remaining.map((entry) => entry.songId).toSet(), {
+        for (var i = 850; i < 900; i++) 'chunk-$i',
+      });
+      expect(await tableRows(db, 'sync_tombstones'), hasLength(850));
+    });
+
+    test('syncApplyLibrary 跨 chunk（>250 条曲目目标预读与批量写）', () async {
+      const count = 520;
+      final playlist = playlistRecord('chunk-p', '大批量');
+      final tracks = [
+        for (var i = 0; i < count; i++)
+          trackRecord(
+            'chunk-p',
+            's$i',
+            physical: 1000 + i,
+            title: 'T$i',
+            raw: '{"i":$i}',
+            addedAt: 500 + i,
+          ),
+      ];
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [playlist],
+          tracks: tracks,
+        ),
+        (applied: count + 1, skipped: 0),
+      );
+      final playlistInfo = (await repository.findPlaylistByName('大批量'))!;
+      expect(
+        await repository.listPlaylistTracks(playlistInfo.id, limit: 1000),
+        hasLength(count),
+      );
+
+      // 同版本修复 520 条：预读目标跨 3 列 250 条 chunk，批量更新跨 400 条。
+      final updates = [
+        for (var i = 0; i < count; i++)
+          trackRecord(
+            'chunk-p',
+            's$i',
+            physical: 1000 + i,
+            title: 'U$i',
+            raw: '{"u":$i}',
+            addedAt: 500 + i,
+          ),
+      ];
+      expect(await repository.syncApplyLibrary(tracks: updates), (
+        applied: count,
+        skipped: 0,
+      ));
+      final updatedRows = await repository.listPlaylistTracks(
+        playlistInfo.id,
+        limit: 1000,
+      );
+      expect(updatedRows, hasLength(count));
+      expect(updatedRows.every((row) => row.title.startsWith('U')), isTrue);
+
+      // 幂等重放（同样跨 chunk 预读）：全部跳过。
+      expect(await repository.syncApplyLibrary(tracks: updates), (
+        applied: 0,
+        skipped: count,
+      ));
+    });
   });
 }
