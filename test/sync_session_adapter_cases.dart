@@ -1,11 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:molia/data/playback_session_codec.dart';
 import 'package:molia/data/sync/adapters/session_sync_adapter.dart';
 import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_journal.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
+import 'package:molia/domain/models/playback.dart';
 import 'package:molia/domain/models/track.dart';
 import 'package:molia/domain/ports/playback_session_sync.dart';
 import 'package:molia/domain/models/play_mode.dart';
@@ -24,6 +26,7 @@ void main() {
   late SharedPreferences prefs;
   late SyncStateStore state;
   late PlaybackSessionStore store;
+  late FakePlaybackFacade facade;
   late PlaybackSessionCoordinator coordinator;
   late _RecordingJournal journal;
   late SessionSyncAdapter adapter;
@@ -64,9 +67,10 @@ void main() {
     );
     // 生产接线：同步适配器只拿到会话端口（协调者），远端写入与本地落盘
     // 共用同一个写队列；这里的 store 只是同一队列的种子 / 断言入口。
+    facade = FakePlaybackFacade();
     coordinator = PlaybackSessionCoordinator(
       settings: testSettingsRegistry(),
-      facade: FakePlaybackFacade(),
+      facade: facade,
       store: store,
     );
     addTearDown(coordinator.dispose);
@@ -469,6 +473,80 @@ void main() {
     expect(loaded.position, const Duration(milliseconds: 12345));
     expect(loaded.mode, PlayMode.sequential);
     expect(loaded.context?.name, 'Remote');
+  });
+
+  test('应用游标增量前冲刷本地待写展示元数据：合并保留最新封面', () async {
+    final track = Track(
+      id: const TrackId('fake', 'a'),
+      title: 'Title a',
+      artists: const [Artist(name: 'Artist a')],
+      origin: TrackOrigin.lx,
+      payload: const {'id': 'a'},
+    );
+    await store.save(PlaybackSession(tracks: [track], index: 0));
+    await adapter.collect();
+    // 让协调者进入 live 并同步初始队列（无封面）。
+    facade.emit(
+      PlaybackSnapshot(
+        current: track,
+        queue: [track],
+        currentIndex: 0,
+        isPlaying: true,
+        duration: Duration.zero,
+      ),
+    );
+    await coordinator.pendingWrite;
+    final queueHash = playbackSessionQueueHash((await store.loadRaw())!);
+
+    // 同一队列仅展示字段变化（封面补图）：走协调者防抖，尚未落盘。
+    final withArtwork = track.copyWith(
+      artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+    );
+    facade.emit(
+      PlaybackSnapshot(
+        current: withArtwork,
+        queue: [withArtwork],
+        currentIndex: 0,
+        isPlaying: true,
+        duration: Duration.zero,
+      ),
+    );
+    final before = await store.loadRaw();
+    expect(before!['tracks'][0]['artwork'], isNull, reason: '封面仍在防抖窗口');
+
+    final remote = SyncRecord(
+      key: SyncRecordKeys.sessionKey,
+      version: const SyncVersion(physical: 20000, deviceId: 'devB'),
+      data: {
+        'kind': 'sessionCursor',
+        'v': 1,
+        'queueHash': queueHash,
+        'savedAt': 20000,
+        'index': 0,
+        'positionMs': 12345,
+        'mode': 'sequential',
+      },
+    );
+    final result = await adapter.apply({
+      SyncCategory.session: [remote],
+    });
+    expect(result.applied, 1);
+
+    final loaded = await store.load();
+    expect(loaded!.tracks, hasLength(1));
+    expect(
+      loaded.current?.artwork?.uri.toString(),
+      'https://img.example/a.jpg',
+      reason: '游标合并前先冲刷本地防抖，最新封面不能被旧 tracks 盖回',
+    );
+    expect(loaded.position, const Duration(milliseconds: 12345));
+    expect(loaded.mode, PlayMode.sequential);
+
+    // 合并落地后没有遗留旧防抖写把远端游标覆盖回去。
+    await store.pendingWrite;
+    final after = await store.load();
+    expect(after!.position, const Duration(milliseconds: 12345));
+    expect(after.current?.artwork?.uri.toString(), 'https://img.example/a.jpg');
   });
 
   test('应用游标增量：本地下载曲目存在时把过滤后下标映射回原队列', () async {
@@ -1245,7 +1323,10 @@ class _RecordingSessionPort implements PlaybackSessionSyncPort {
 
 /// 转发到真实协调者并统计整份读取次数的端口：验证轻量游标路径。
 class _SnapshotTrackingPort
-    implements PlaybackSessionSyncPort, PlaybackSessionSaveSnapshotSource {
+    implements
+        PlaybackSessionSyncPort,
+        PlaybackSessionSaveSnapshotSource,
+        PlaybackSessionFlushSource {
   _SnapshotTrackingPort(this._inner);
 
   final PlaybackSessionCoordinator _inner;
@@ -1265,6 +1346,9 @@ class _SnapshotTrackingPort
 
   @override
   PlaybackSessionSaveSnapshot? get lastSaveSnapshot => _inner.lastSaveSnapshot;
+
+  @override
+  Future<void> flushPendingWrites() => _inner.flushPendingWrites();
 }
 
 /// 同时记录普通追加与预编码追加的日志替身。

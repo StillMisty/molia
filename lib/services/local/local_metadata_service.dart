@@ -41,7 +41,8 @@ class LocalMetadataService {
   final LocalTitleStore store;
   final DownloadRecords records;
 
-  /// 会话写队列排空（组合根在播放栈建好后接线：`sessionStore.pendingWrite`）。
+  /// 会话待写排空（组合根在播放栈建好后接线：协调者的 `pendingWrite`，
+  /// 会先冲刷展示元数据防抖再等 store 写队列）。
   Future<void> Function()? awaitSessionWrites;
   void Function(DownloadedTrack record)? onCommitted;
 

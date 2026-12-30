@@ -16,6 +16,8 @@ import 'package:molia/sources/builtin/builtin_transport.dart';
 import 'package:molia/sources/lx/lx_engine_types.dart';
 import 'package:molia/sources/source_track.dart';
 
+const Object _unset = Object();
+
 Track _track({
   String id = '1',
   String title = 'Title',
@@ -159,6 +161,137 @@ void main() {
       );
       expect(a, b);
       expect(a.hashCode, b.hashCode);
+    });
+
+    test('队列结构比较：仅展示字段变化可延迟，结构字段变化必须立即落盘', () {
+      final base = Track(
+        id: const TrackId('fake', '1'),
+        title: 'Title',
+        artists: const [Artist(name: 'Artist', id: 'artist-1')],
+        album: 'Album',
+        duration: const Duration(seconds: 30),
+        artwork: Artwork(uri: Uri.parse('https://img.example/base.jpg')),
+        origin: TrackOrigin.builtin,
+        qualities: const [
+          AudioQuality(type: '320k', size: '10MB', hash: 'hash-1'),
+        ],
+        payload: const {'songmid': 'mid-1'},
+        platformPageUrl: 'https://example.test/track/1',
+        platformAlbumId: 'album-1',
+      );
+
+      Track vary({
+        Object? id = _unset,
+        Object? title = _unset,
+        Object? artists = _unset,
+        Object? album = _unset,
+        Object? duration = _unset,
+        Object? artwork = _unset,
+        Object? origin = _unset,
+        Object? qualities = _unset,
+        Object? payload = _unset,
+        Object? platformPageUrl = _unset,
+        Object? platformAlbumId = _unset,
+      }) => Track(
+        id: identical(id, _unset) ? base.id : id as TrackId,
+        title: identical(title, _unset) ? base.title : title as String,
+        artists: identical(artists, _unset)
+            ? base.artists
+            : artists as List<Artist>,
+        album: identical(album, _unset) ? base.album : album as String?,
+        duration: identical(duration, _unset)
+            ? base.duration
+            : duration as Duration?,
+        artwork: identical(artwork, _unset)
+            ? base.artwork
+            : artwork as Artwork?,
+        origin: identical(origin, _unset) ? base.origin : origin as TrackOrigin,
+        qualities: identical(qualities, _unset)
+            ? base.qualities
+            : qualities as List<AudioQuality>,
+        payload: identical(payload, _unset)
+            ? base.payload
+            : payload as Map<String, Object?>,
+        platformPageUrl: identical(platformPageUrl, _unset)
+            ? base.platformPageUrl
+            : platformPageUrl as String?,
+        platformAlbumId: identical(platformAlbumId, _unset)
+            ? base.platformAlbumId
+            : platformAlbumId as String?,
+      );
+
+      final displayVariants = <String, Track>{
+        'title': vary(title: 'Other'),
+        'artists': vary(artists: const <Artist>[Artist(name: 'Other')]),
+        'artists→空': vary(artists: const <Artist>[]),
+        'album': vary(album: null),
+        'duration': vary(duration: const Duration(seconds: 60)),
+        'duration→null': vary(duration: null),
+        'artwork': vary(
+          artwork: Artwork(uri: Uri.parse('https://img.example/other.jpg')),
+        ),
+        'artwork→null': vary(artwork: null),
+        'platformPageUrl': vary(platformPageUrl: null),
+        'platformAlbumId': vary(platformAlbumId: 'album-2'),
+      };
+      for (final entry in displayVariants.entries) {
+        expect(
+          base.sameQueueStructureAs(entry.value),
+          isTrue,
+          reason: '展示字段 ${entry.key} 变化不应视为结构变化',
+        );
+        expect(
+          entry.value.sameQueueStructureAs(base),
+          isTrue,
+          reason: '结构相等应双向对称：${entry.key}',
+        );
+        expect(base == entry.value, isFalse, reason: '整对象相等仍要区分展示字段');
+      }
+
+      final structuralVariants = <String, Track>{
+        'id': vary(id: const TrackId('fake', '2')),
+        'origin': vary(origin: TrackOrigin.lx),
+        'qualities': vary(
+          qualities: const <AudioQuality>[
+            AudioQuality(type: 'flac', hash: 'hash-2'),
+          ],
+        ),
+        'payload': vary(payload: const <String, Object?>{'songmid': 'mid-2'}),
+      };
+      for (final entry in structuralVariants.entries) {
+        expect(
+          base.sameQueueStructureAs(entry.value),
+          isFalse,
+          reason: '结构字段 ${entry.key} 变化必须立即落盘',
+        );
+        expect(entry.value.sameQueueStructureAs(base), isFalse);
+      }
+
+      expect(
+        base.sameQueueStructureAs(
+          vary(
+            id: const TrackId('fake', '2'),
+            artwork: Artwork(uri: Uri.parse('https://img.example/other.jpg')),
+          ),
+        ),
+        isFalse,
+        reason: '结构字段与展示字段同时变化仍按结构字段立即写',
+      );
+      expect(base.sameQueueStructureAs(base), isTrue);
+      final equalCopy = Track(
+        id: base.id,
+        title: base.title,
+        artists: base.artists,
+        album: base.album,
+        duration: base.duration,
+        artwork: base.artwork,
+        origin: base.origin,
+        qualities: base.qualities,
+        payload: base.payload,
+        platformPageUrl: base.platformPageUrl,
+        platformAlbumId: base.platformAlbumId,
+      );
+      expect(base.sameQueueStructureAs(equalCopy), isTrue);
     });
   });
 

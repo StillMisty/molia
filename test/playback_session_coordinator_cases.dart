@@ -9,8 +9,10 @@ library;
 
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/domain/ports/playback_facade.dart';
+import 'package:molia/data/playback_session_repository.dart';
 import 'package:molia/data/settings/settings_access.dart';
 import 'package:molia/data/settings/settings_keys.dart';
 import 'package:molia/data/settings/settings_registry.dart';
@@ -23,6 +25,7 @@ import 'package:molia/services/playback_session_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fakes.dart';
+import 'support/memory_database.dart';
 import 'support/settings_test_support.dart';
 
 Track _track(String id) => Track(
@@ -43,6 +46,7 @@ TestPlaybackFrame _live(
   bool playing = true,
   Duration position = Duration.zero,
   PlayMode mode = PlayMode.sequential,
+  PlaybackContext? context,
 }) {
   final tracks = queue ?? [current];
   final snapshot = PlaybackSnapshot(
@@ -56,6 +60,7 @@ TestPlaybackFrame _live(
     isPlaying: playing,
     duration: current.duration ?? Duration.zero,
     mode: mode,
+    context: context,
   );
   return (snapshot: snapshot, position: position);
 }
@@ -85,9 +90,17 @@ void _expectCompleteShuffleRound(PlaybackSnapshot restored) {
 /// 记录写入口径的假 store（[persist] 为 true 时同时写真实存储，
 /// 用于验证 clear 与在途写入的先后）。
 class _RecordingSessionStore extends PlaybackSessionStore {
-  _RecordingSessionStore({this.persist = false});
+  _RecordingSessionStore({
+    this.persist = false,
+    super.repository,
+    super.clock,
+    this.notifySavedOnOverride = false,
+  });
 
   final bool persist;
+
+  /// 非持久化替身是否在 `save` 时同步触发 [onSaved]，用于断言 onSaved 副作用。
+  final bool notifySavedOnOverride;
 
   /// 写请求调用顺序（save / savePosition / clear）。
   final List<String> calls = [];
@@ -102,7 +115,11 @@ class _RecordingSessionStore extends PlaybackSessionStore {
   Future<void> save(PlaybackSession session) {
     calls.add('save');
     saves.add(session);
-    return persist ? super.save(session) : Future<void>.value();
+    if (!persist) {
+      if (notifySavedOnOverride) onSaved?.call();
+      return Future<void>.value();
+    }
+    return super.save(session);
   }
 
   @override
@@ -122,6 +139,65 @@ class _RecordingSessionStore extends PlaybackSessionStore {
   Future<void> clear() {
     calls.add('clear');
     return persist ? super.clear() : Future<void>.value();
+  }
+}
+
+/// 统计整份 payload 写入次数的真实仓库（验证批量补图只产生一次 MB 级写）。
+class _CountingSessionRepository extends PlaybackSessionRepository {
+  _CountingSessionRepository() : super(database: () => sharedSessionDatabase);
+
+  int saveAllEncodedCalls = 0;
+
+  @override
+  Future<bool> saveAllEncoded({
+    required Future<String?> payloadJson,
+    required int savedAt,
+    required int index,
+    required int positionMs,
+  }) {
+    saveAllEncodedCalls++;
+    return super.saveAllEncoded(
+      payloadJson: payloadJson,
+      savedAt: savedAt,
+      index: index,
+      positionMs: positionMs,
+    );
+  }
+}
+
+/// 模拟真实引擎在暂停态 play 时同帧推送封面元数据更新：用于验证显式
+/// play 命令的 force 提交与同帧展示元数据变化只写一次。
+class _ResumeWithMetadataFacade extends FakePlaybackFacade {
+  Track? artworkTrack;
+
+  @override
+  Future<void> play() async {
+    await super.play();
+    final current = snapshot.value;
+    final replacement = artworkTrack;
+    if (current.current == null || replacement == null) return;
+    Track swap(Track track) => track.id == replacement.id ? replacement : track;
+    emit(
+      PlaybackSnapshot(
+        current: swap(current.current!),
+        queue: [for (final track in current.queue) swap(track)],
+        currentIndex: current.currentIndex,
+        next: current.next == null ? null : swap(current.next!),
+        previous: current.previous == null ? null : swap(current.previous!),
+        previousOfPrevious: current.previousOfPrevious == null
+            ? null
+            : swap(current.previousOfPrevious!),
+        upNext: [for (final track in current.upNext) swap(track)],
+        upNextIndices: current.upNextIndices,
+        isPlaying: true,
+        isLoading: current.isLoading,
+        duration: current.duration,
+        mode: current.mode,
+        context: current.context,
+        quality: current.quality,
+        error: current.error,
+      ),
+    );
   }
 }
 
@@ -231,6 +307,7 @@ class _RecordingQueueCoordinator extends PlaybackSessionCoordinator {
     required super.settings,
     super.onRestoredTrack,
     super.powerPolicy,
+    super.displayMetadataDebounce,
   });
 
   final List<int> playedIndexes = [];
@@ -261,10 +338,19 @@ void main() {
     SettingsAccess? settings,
     PlaybackPowerPolicy? powerPolicy,
     bool recordQueueRouting = false,
+    Duration displayMetadataDebounce = const Duration(milliseconds: 1500),
+    PlaybackSessionRepository? repository,
+    DateTime Function()? clock,
+    bool notifySavedOnOverride = false,
   }) {
     backend = backendOverride ?? FakePlaybackFacade();
     facade = backend;
-    store = _RecordingSessionStore(persist: persistStore);
+    store = _RecordingSessionStore(
+      persist: persistStore,
+      repository: repository,
+      clock: clock,
+      notifySavedOnOverride: notifySavedOnOverride,
+    );
     final coordinator = recordQueueRouting
         ? _RecordingQueueCoordinator(
             facade: facade,
@@ -272,6 +358,7 @@ void main() {
             settings: settings ?? testSettingsRegistry(),
             onRestoredTrack: onRestoredTrack,
             powerPolicy: powerPolicy,
+            displayMetadataDebounce: displayMetadataDebounce,
           )
         : PlaybackSessionCoordinator(
             facade: facade,
@@ -279,6 +366,7 @@ void main() {
             settings: settings ?? testSettingsRegistry(),
             onRestoredTrack: onRestoredTrack,
             powerPolicy: powerPolicy,
+            displayMetadataDebounce: displayMetadataDebounce,
           );
     session = coordinator;
     addTearDown(session.dispose);
@@ -1713,5 +1801,601 @@ void main() {
     final persisted = await PlaybackSessionStore().load();
     expect(persisted!.current?.title, '新标题');
     expect(session.displaySnapshot.current?.title, '新标题');
+  });
+
+  test('展示元数据防抖：窗口内多次补图合并为一次写入且保留最新快照', () {
+    fakeAsync((async) {
+      build(displayMetadataDebounce: const Duration(milliseconds: 1500));
+      const context = PlaybackContext(name: '收藏', type: 'lx', uri: 'lx:收藏');
+      final a = _track('a');
+      final b = _track('b');
+      backend.emitFrame(
+        _live(
+          b,
+          queue: [a, b],
+          index: 1,
+          position: const Duration(seconds: 5),
+          mode: PlayMode.shuffle,
+          context: context,
+        ),
+      );
+      expect(store.saves, hasLength(1));
+
+      final aWithArt = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      final bWithArt = b.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/b.jpg')),
+      );
+      backend.emitFrame(
+        _live(
+          b,
+          queue: [aWithArt, b],
+          index: 1,
+          position: const Duration(seconds: 6),
+          mode: PlayMode.shuffle,
+          context: context,
+        ),
+      );
+      backend.emitFrame(
+        _live(
+          bWithArt,
+          queue: [aWithArt, bWithArt],
+          index: 1,
+          position: const Duration(seconds: 7),
+          mode: PlayMode.shuffle,
+          context: context,
+        ),
+      );
+      expect(store.saves, hasLength(1), reason: '窗口内展示元数据变化不立即重写');
+
+      async.elapse(const Duration(milliseconds: 1499));
+      expect(store.saves, hasLength(1));
+      async.elapse(const Duration(milliseconds: 1));
+      expect(store.saves, hasLength(2), reason: '窗口内多次补图只触发一次写入');
+      final saved = store.saves.last;
+      expect(saved.tracks.map((track) => track.artwork?.uri.toString()), [
+        'https://img.example/a.jpg',
+        'https://img.example/b.jpg',
+      ]);
+      expect(saved.tracks.map((track) => track.payload['songmid']), [
+        'mid_a',
+        'mid_b',
+      ]);
+      expect(saved.index, 1);
+      expect(saved.position, const Duration(seconds: 7));
+      expect(saved.mode, PlayMode.shuffle);
+      expect(saved.context?.name, '收藏');
+
+      async.elapse(const Duration(seconds: 2));
+      expect(store.saves, hasLength(2), reason: '冲刷后定时器不得再次写');
+    });
+  });
+
+  test('展示元数据待写时暂停立即冲刷，窗口结束后不重复写', () {
+    fakeAsync((async) {
+      build(displayMetadataDebounce: const Duration(milliseconds: 1500));
+      final a = _track('a');
+      backend.emitFrame(_live(a, position: const Duration(seconds: 5)));
+      expect(store.saves, hasLength(1));
+
+      final withArt = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      backend.emitFrame(
+        _live(withArt, position: const Duration(seconds: 9), playing: true),
+      );
+      expect(store.saves, hasLength(1));
+
+      var paused = false;
+      unawaited(session.pause().whenComplete(() => paused = true));
+      async.flushMicrotasks();
+      expect(paused, isTrue);
+      expect(store.saves, hasLength(2));
+      expect(
+        store.saves.last.current?.artwork?.uri.toString(),
+        'https://img.example/a.jpg',
+      );
+      expect(store.saves.last.position, const Duration(seconds: 9));
+
+      async.elapse(const Duration(seconds: 2));
+      expect(store.saves, hasLength(2), reason: '暂停冲刷后旧定时器不重复落盘');
+    });
+  });
+
+  test('展示元数据待写时队列结构 / 模式 / 上下文变化立即写并取消定时器', () {
+    fakeAsync((async) {
+      build(displayMetadataDebounce: const Duration(milliseconds: 1500));
+      final a = _track('a');
+      final b = _track('b');
+      backend.emitFrame(
+        _live(a, queue: [a, b], position: const Duration(seconds: 1)),
+      );
+      expect(store.saves, hasLength(1));
+
+      final aWithArt = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      backend.emitFrame(
+        _live(
+          aWithArt,
+          queue: [aWithArt, b],
+          position: const Duration(seconds: 2),
+        ),
+      );
+      expect(store.saves, hasLength(1));
+
+      // 队列结构变化（追加）立即写，包含待写封面元数据。
+      backend.emitFrame(
+        _live(
+          aWithArt,
+          queue: [aWithArt, b, _track('c')],
+          position: const Duration(seconds: 2),
+        ),
+      );
+      expect(store.saves, hasLength(2));
+      expect(store.saves.last.tracks, hasLength(3));
+      expect(
+        store.saves.last.tracks.first.artwork?.uri.toString(),
+        'https://img.example/a.jpg',
+      );
+
+      // 模式 / 上下文变化同样立即写，不被防抖吞掉。
+      final bWithArt = b.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/b.jpg')),
+      );
+      backend.emitFrame(
+        _live(
+          aWithArt,
+          queue: [aWithArt, bWithArt, _track('c')],
+          position: const Duration(seconds: 2),
+        ),
+      );
+      expect(store.saves, hasLength(2));
+      backend.emitFrame(
+        _live(
+          aWithArt,
+          queue: [aWithArt, bWithArt, _track('c')],
+          position: const Duration(seconds: 2),
+          mode: PlayMode.singleRepeat,
+        ),
+      );
+      expect(store.saves, hasLength(3));
+      expect(store.saves.last.mode, PlayMode.singleRepeat);
+      expect(
+        store.saves.last.tracks[1].artwork?.uri.toString(),
+        'https://img.example/b.jpg',
+      );
+
+      final aWithAlbum = aWithArt.copyWith(album: '新专辑');
+      backend.emitFrame(
+        _live(
+          aWithAlbum,
+          queue: [aWithAlbum, bWithArt, _track('c')],
+          position: const Duration(seconds: 2),
+          mode: PlayMode.singleRepeat,
+        ),
+      );
+      expect(store.saves, hasLength(3));
+      backend.emitFrame(
+        _live(
+          aWithAlbum,
+          queue: [aWithAlbum, bWithArt, _track('c')],
+          position: const Duration(seconds: 2),
+          mode: PlayMode.singleRepeat,
+          context: const PlaybackContext(name: '队列', type: 'lx', uri: 'lx:队列'),
+        ),
+      );
+      expect(store.saves, hasLength(4));
+      expect(store.saves.last.context?.name, '队列');
+      expect(store.saves.last.tracks.first.album, '新专辑');
+
+      async.elapse(const Duration(seconds: 2));
+      expect(store.saves, hasLength(4), reason: '立即写入后不再补写旧快照');
+    });
+  });
+
+  test('flushSession / 退后台 / pendingWrite 都立即冲刷待写展示元数据', () async {
+    final policy = PlaybackPowerPolicy();
+    addTearDown(policy.dispose);
+    build(
+      persistStore: true,
+      powerPolicy: policy,
+      displayMetadataDebounce: const Duration(milliseconds: 60),
+    );
+    final a = _track('a');
+    backend.emitFrame(_live(a, position: const Duration(seconds: 5)));
+    expect(store.calls, ['save']);
+
+    final withArt = a.copyWith(
+      artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+    );
+    backend.emitFrame(
+      _live(withArt, position: const Duration(seconds: 7), playing: true),
+    );
+    expect(store.calls, ['save'], reason: '展示元数据等待防抖');
+
+    // 退后台走 flushSession：立即冲刷并等落盘（生命周期回调无法 await）。
+    policy.markBackground();
+    expect(store.calls, ['save', 'save']);
+    await session.pendingWrite;
+    final persistedAfterBackground = await PlaybackSessionStore().load();
+    expect(
+      persistedAfterBackground!.current?.artwork?.uri.toString(),
+      'https://img.example/a.jpg',
+    );
+    expect(persistedAfterBackground.position, const Duration(seconds: 7));
+
+    // 再次进入待写状态：await pendingWrite 同样先冲刷，避免调用方排在
+    // 迟到的旧快照前面。
+    final retitled = withArt.copyWith(title: '新标题');
+    backend.emitFrame(
+      _live(retitled, position: const Duration(seconds: 8), playing: true),
+    );
+    expect(store.calls, ['save', 'save']);
+    await session.pendingWrite;
+    expect(store.calls, ['save', 'save', 'save']);
+    final persistedAfterPending = await PlaybackSessionStore().load();
+    expect(persistedAfterPending!.current?.title, '新标题');
+    expect(persistedAfterPending.position, const Duration(seconds: 8));
+
+    // 退出入口显式 flush：即使没有展示变更也刷新最新进度并等待写完。
+    backend.emitFrame(
+      _live(retitled, position: const Duration(seconds: 12), playing: true),
+    );
+    await session.flushSession();
+    expect(
+      (await PlaybackSessionStore().load())?.position,
+      const Duration(seconds: 12),
+    );
+  });
+
+  test('纯进度 tick 不取消待写展示元数据，最终落盘最新进度', () {
+    fakeAsync((async) {
+      build(displayMetadataDebounce: const Duration(milliseconds: 1500));
+      final a = _track('a');
+      backend.emitFrame(_live(a, position: const Duration(seconds: 1)));
+      expect(store.saves, hasLength(1));
+
+      final withArt = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      backend.emitFrame(_live(withArt, position: const Duration(seconds: 2)));
+      // 同一队列 + 新封面下的纯进度 tick：不触发写入、也不取消防抖。
+      backend.emitFrame(_live(withArt, position: const Duration(seconds: 3)));
+      expect(store.saves, hasLength(1));
+
+      async.elapse(const Duration(milliseconds: 1500));
+      expect(store.saves, hasLength(2));
+      expect(
+        store.saves.last.current?.artwork?.uri.toString(),
+        'https://img.example/a.jpg',
+      );
+      expect(store.saves.last.position, const Duration(seconds: 3));
+    });
+  });
+
+  test('同帧展示元数据 + 结构变化立即写一次，不走防抖', () {
+    fakeAsync((async) {
+      build(displayMetadataDebounce: const Duration(milliseconds: 1500));
+      final a = _track('a');
+      final b = _track('b');
+      backend.emitFrame(
+        _live(a, queue: [a, b], position: const Duration(seconds: 1)),
+      );
+      expect(store.saves, hasLength(1));
+
+      final aWithArt = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      backend.emitFrame(
+        _live(
+          aWithArt,
+          queue: [aWithArt, b, _track('c')],
+          position: const Duration(seconds: 2),
+        ),
+      );
+      expect(store.saves, hasLength(2));
+      expect(store.saves.last.tracks, hasLength(3));
+      expect(
+        store.saves.last.current?.artwork?.uri.toString(),
+        'https://img.example/a.jpg',
+      );
+
+      async.elapse(const Duration(seconds: 2));
+      expect(store.saves, hasLength(2));
+    });
+  });
+
+  test('暂停→播放同帧带展示元数据变化：自动续播立即落盘', () {
+    fakeAsync((async) {
+      build(displayMetadataDebounce: const Duration(milliseconds: 1500));
+      final a = _track('a');
+      backend.emitFrame(
+        _live(a, playing: false, position: const Duration(seconds: 5)),
+      );
+      expect(store.saves, hasLength(1));
+
+      final withArt = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      backend.emitFrame(
+        _live(withArt, playing: true, position: const Duration(seconds: 6)),
+      );
+      expect(store.saves, hasLength(2), reason: '暂停→播放同帧变化不等防抖');
+      expect(
+        store.saves.last.current?.artwork?.uri.toString(),
+        'https://img.example/a.jpg',
+      );
+      expect(store.saves.last.position, const Duration(seconds: 6));
+
+      async.elapse(const Duration(seconds: 2));
+      expect(store.saves, hasLength(2));
+    });
+  });
+
+  test('显式 play 同帧带展示元数据变化：只经 force 提交一次', () {
+    fakeAsync((async) {
+      final resumeFacade = _ResumeWithMetadataFacade();
+      build(
+        backendOverride: resumeFacade,
+        displayMetadataDebounce: const Duration(milliseconds: 1500),
+      );
+      final a = _track('a');
+      backend.emitFrame(
+        _live(a, playing: false, position: const Duration(seconds: 5)),
+      );
+      expect(store.saves, hasLength(1));
+
+      resumeFacade.artworkTrack = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      var played = false;
+      unawaited(session.play().whenComplete(() => played = true));
+      async.flushMicrotasks();
+      expect(played, isTrue);
+      expect(backend.calls, contains('play'));
+      expect(
+        store.saves,
+        hasLength(2),
+        reason: '同帧展示元数据与 play 的 force 提交合并为一次',
+      );
+      expect(
+        store.saves.last.current?.artwork?.uri.toString(),
+        'https://img.example/a.jpg',
+      );
+
+      async.elapse(const Duration(seconds: 2));
+      expect(store.saves, hasLength(2));
+    });
+  });
+
+  test('applyRemote / clearRemote 取消待写展示元数据且不触发本地 onSaved', () {
+    fakeAsync((async) {
+      build(
+        displayMetadataDebounce: const Duration(milliseconds: 1500),
+        notifySavedOnOverride: true,
+      );
+      var saved = 0;
+      store.onSaved = () => saved++;
+      final a = _track('a');
+      backend.emitFrame(_live(a, position: const Duration(seconds: 2)));
+      expect(store.calls, ['save']);
+      expect(saved, 1);
+
+      final withArt = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      backend.emitFrame(_live(withArt, position: const Duration(seconds: 4)));
+      expect(store.saves, hasLength(1));
+
+      var applied = false;
+      unawaited(
+        session
+            .applyRemote({
+              PlaybackSessionStore.savedAtKey: 9000,
+              'index': 0,
+              'positionMs': 1000,
+              'mode': 'sequential',
+              'tracks': [
+                {
+                  'sourceKey': 'fake',
+                  'id': 'remote',
+                  'title': 'Remote',
+                  'origin': 'lx',
+                  'payload': const <String, Object?>{},
+                },
+              ],
+            })
+            .whenComplete(() => applied = true),
+      );
+      async.flushMicrotasks();
+      expect(applied, isTrue);
+      expect(store.calls, [
+        'save',
+        'saveRaw',
+      ], reason: '远端覆盖优先：取消防抖，不产生额外本地 save');
+      expect(store.saves, hasLength(1));
+      expect(saved, 1, reason: '取消防抖不触发 onSaved 同步登记');
+
+      // 再产生一段待写展示元数据后远端删除：同样只清除、不先落本地。
+      final withArt2 = withArt.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a2.jpg')),
+      );
+      backend.emitFrame(_live(withArt2, position: const Duration(seconds: 5)));
+      var cleared = false;
+      unawaited(session.clearRemote().whenComplete(() => cleared = true));
+      async.flushMicrotasks();
+      expect(cleared, isTrue);
+      expect(store.calls, ['save', 'saveRaw', 'clear']);
+      expect(store.saves, hasLength(1));
+      expect(saved, 1);
+
+      async.elapse(const Duration(seconds: 2));
+      expect(store.calls, ['save', 'saveRaw', 'clear']);
+      expect(saved, 1);
+    });
+  });
+
+  test('applyRemote / clearRemote 排在在途本地保存之后：远端覆盖与删除生效', () async {
+    build(persistStore: true);
+    final a = _track('a');
+    backend.emitFrame(_live(a, position: const Duration(seconds: 1)));
+    final remoteFuture = session.applyRemote({
+      PlaybackSessionStore.savedAtKey: 9000,
+      'index': 0,
+      'positionMs': 1000,
+      'mode': 'sequential',
+      'tracks': [
+        {
+          'sourceKey': 'fake',
+          'id': 'remote',
+          'title': 'Remote',
+          'origin': 'lx',
+          'payload': const <String, Object?>{},
+        },
+      ],
+    });
+    expect(store.calls, ['save', 'saveRaw']);
+    await remoteFuture;
+    await session.pendingWrite;
+    final raw = await session.loadRaw();
+    expect(raw![PlaybackSessionStore.savedAtKey], 9000);
+    expect((raw['tracks'] as List).single['title'], 'Remote');
+
+    // 本地保存再次在途时远端删除：清除排在保存之后，不被旧写复活。
+    backend.emitFrame(_live(_track('c'), position: const Duration(seconds: 2)));
+    final clearFuture = session.clearRemote();
+    expect(store.calls, ['save', 'saveRaw', 'save', 'clear']);
+    await clearFuture;
+    await session.pendingWrite;
+    expect(await session.loadRaw(), isNull);
+  });
+
+  test('stopPlayback 取消待写展示元数据；stop 先冲刷再停', () {
+    fakeAsync((async) {
+      build(displayMetadataDebounce: const Duration(milliseconds: 1500));
+      final a = _track('a');
+      backend.emitFrame(_live(a, position: const Duration(seconds: 1)));
+      final withArt = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      backend.emitFrame(_live(withArt, position: const Duration(seconds: 2)));
+      expect(store.saves, hasLength(1));
+
+      var stopped = false;
+      unawaited(session.stopPlayback().whenComplete(() => stopped = true));
+      async.flushMicrotasks();
+      expect(stopped, isTrue);
+      expect(store.calls, ['save', 'clear']);
+      expect(store.saves, hasLength(1));
+
+      async.elapse(const Duration(seconds: 2));
+      expect(store.calls, ['save', 'clear']);
+    });
+
+    fakeAsync((async) {
+      build(displayMetadataDebounce: const Duration(milliseconds: 1500));
+      final a = _track('a');
+      backend.emitFrame(_live(a, position: const Duration(seconds: 1)));
+      final withArt = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      backend.emitFrame(_live(withArt, position: const Duration(seconds: 2)));
+      expect(store.saves, hasLength(1));
+
+      var stopped = false;
+      unawaited(session.stop().whenComplete(() => stopped = true));
+      async.flushMicrotasks();
+      expect(stopped, isTrue);
+      expect(store.calls, ['save', 'save']);
+      expect(
+        store.saves.last.current?.artwork?.uri.toString(),
+        'https://img.example/a.jpg',
+      );
+      expect(backend.calls.last, 'stop');
+
+      async.elapse(const Duration(seconds: 2));
+      expect(store.saves, hasLength(2));
+    });
+  });
+
+  test('大队列批量补图合并后 store 层 saveAllEncoded 只写一次', () async {
+    final repository = _CountingSessionRepository();
+    build(
+      persistStore: true,
+      repository: repository,
+      displayMetadataDebounce: const Duration(seconds: 10),
+    );
+    final tracks = [
+      for (var i = 0; i < 280; i++)
+        Track(
+          id: TrackId('fake', '$i'),
+          title: 'Title $i',
+          artists: [Artist(name: 'Artist $i')],
+          origin: TrackOrigin.lx,
+          payload: {'songmid': 'mid_$i', 'blob': 'x' * 4096},
+        ),
+    ];
+    backend.emitFrame(
+      _live(
+        tracks.first,
+        queue: tracks,
+        index: 0,
+        position: const Duration(seconds: 1),
+      ),
+    );
+    await session.pendingWrite;
+    expect(repository.saveAllEncodedCalls, 1);
+
+    repository.saveAllEncodedCalls = 0;
+    final firstWithArt = tracks[0].copyWith(
+      artwork: Artwork(uri: Uri.parse('https://img.example/0.jpg')),
+    );
+    final secondWithArt = tracks[1].copyWith(
+      artwork: Artwork(uri: Uri.parse('https://img.example/1.jpg')),
+    );
+    backend.emitFrame(
+      _live(
+        firstWithArt,
+        queue: [firstWithArt, ...tracks.sublist(1)],
+        index: 0,
+        position: const Duration(seconds: 2),
+      ),
+    );
+    backend.emitFrame(
+      _live(
+        firstWithArt,
+        queue: [firstWithArt, secondWithArt, ...tracks.sublist(2)],
+        index: 0,
+        position: const Duration(seconds: 3),
+      ),
+    );
+    expect(repository.saveAllEncodedCalls, 0, reason: '防抖窗口内不写 payload');
+
+    await session.pendingWrite;
+    expect(repository.saveAllEncodedCalls, 1, reason: '多次补图只产生一次 MB 级写');
+    final raw = await PlaybackSessionStore().loadRaw();
+    final savedTracks = (raw!['tracks'] as List).cast<Map>();
+    expect(savedTracks[0]['artwork'], 'https://img.example/0.jpg');
+    expect(savedTracks[1]['artwork'], 'https://img.example/1.jpg');
+    expect(raw['positionMs'], 3000);
+  });
+
+  test('dispose 清理展示元数据防抖定时器（拆线丢弃未写展示元数据）', () {
+    fakeAsync((async) {
+      build(displayMetadataDebounce: const Duration(milliseconds: 1500));
+      final a = _track('a');
+      backend.emitFrame(_live(a, position: const Duration(seconds: 1)));
+      final withArt = a.copyWith(
+        artwork: Artwork(uri: Uri.parse('https://img.example/a.jpg')),
+      );
+      backend.emitFrame(_live(withArt, position: const Duration(seconds: 2)));
+      expect(store.saves, hasLength(1));
+
+      session.dispose();
+      async.elapse(const Duration(seconds: 2));
+      expect(store.saves, hasLength(1), reason: '拆线后定时器不得触发写入');
+    });
   });
 }

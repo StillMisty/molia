@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/downloads/audio_title_editor.dart';
 import 'package:molia/data/local_title_store.dart';
 import 'package:molia/domain/models/download.dart';
+import 'package:molia/domain/models/playback.dart';
+import 'package:molia/domain/models/track.dart';
 import 'package:molia/services/download/download_records.dart';
 import 'package:molia/services/local/local_metadata_service.dart';
 import 'package:molia/services/playback_session_store.dart';
@@ -314,7 +316,8 @@ void main() {
       storage: storage,
       store: LocalTitleStore(database: () => db),
       records: records,
-      awaitSessionWrites: () => store.pendingWrite,
+      // 生产组合根接线：协调者 pendingWrite 会先冲刷展示元数据防抖。
+      awaitSessionWrites: () => coordinator.pendingWrite,
       onCommitted: (updated) {
         final track = updated.localTrack;
         if (track != null) coordinator.updateTrackMetadata(track);
@@ -322,7 +325,116 @@ void main() {
     );
     expect(await wired.editTitle(record, '新标题'), LocalTitleEditStatus.written);
     await Future<void>.delayed(Duration.zero);
-    await store.pendingWrite;
+    await coordinator.pendingWrite;
     expect(coordinator.displaySnapshot.current?.title, '新标题');
   });
+
+  test('组合根接线：本地标题直写前等待协调者冲刷待写展示元数据', () async {
+    // 会话库与 LocalTitleStore 使用同一个 db，模拟生产主库。
+    final store = testSessionStore(database: db);
+    final facade = FakePlaybackFacade();
+    final coordinator = buildTestSessionCoordinator(
+      facade: facade,
+      sessionStore: store,
+    );
+    addTearDown(coordinator.dispose);
+    final loaded = await store.load();
+    final tracks = loaded!.tracks;
+    final localTrack = tracks[0];
+    final onlineTrack = tracks[1];
+
+    // 先建立 live 队列（无封面），再推送仅展示字段变化（第二首补封面）。
+    facade.emit(
+      PlaybackSnapshot(
+        current: localTrack,
+        queue: tracks,
+        currentIndex: 0,
+        isPlaying: true,
+        duration: localTrack.duration ?? Duration.zero,
+      ),
+    );
+    await coordinator.pendingWrite;
+    final onlineWithArtwork = onlineTrack.copyWith(
+      artwork: Artwork(uri: Uri.parse('https://img.example/online.jpg')),
+    );
+    final pendingTracks = [localTrack, onlineWithArtwork];
+    facade.emit(
+      PlaybackSnapshot(
+        current: localTrack,
+        queue: pendingTracks,
+        currentIndex: 0,
+        isPlaying: true,
+        duration: localTrack.duration ?? Duration.zero,
+      ),
+    );
+
+    var sawPendingArtworkAtWrite = false;
+    final probeStore = _ProbeTitleStore(
+      database: () => db,
+      beforeApply: () async {
+        final row = await db
+            .customSelect(
+              'SELECT json FROM playback_session_payloads WHERE id = 1',
+            )
+            .getSingle();
+        final map = jsonDecode(row.data['json'] as String) as Map;
+        final saved = (map['tracks'] as List)[1] as Map;
+        sawPendingArtworkAtWrite =
+            saved['artwork'] == 'https://img.example/online.jpg';
+      },
+    );
+    final updates = <Future<void>>[];
+    final wired = LocalMetadataService(
+      storage: storage,
+      store: probeStore,
+      records: records,
+      awaitSessionWrites: () => coordinator.pendingWrite,
+      onCommitted: (updated) {
+        final track = updated.localTrack;
+        if (track != null) {
+          updates.add(coordinator.updateTrackMetadata(track));
+        }
+      },
+    );
+
+    expect(await wired.editTitle(record, '新标题'), LocalTitleEditStatus.written);
+    expect(
+      sawPendingArtworkAtWrite,
+      isTrue,
+      reason: '本地标题直写会话 JSON 前必须先冲刷协调者防抖写入',
+    );
+    await Future.wait(updates);
+    await coordinator.pendingWrite;
+
+    final row = await db
+        .customSelect('SELECT json FROM playback_session_payloads WHERE id = 1')
+        .getSingle();
+    final map = jsonDecode(row.data['json'] as String) as Map;
+    final savedTracks = (map['tracks'] as List).cast<Map>();
+    expect(savedTracks[0]['title'], '新标题');
+    expect(savedTracks[1]['artwork'], 'https://img.example/online.jpg');
+  });
+}
+
+/// 在真正写会话 JSON 前插入探针：断言协调者待写展示元数据已先落盘。
+class _ProbeTitleStore extends LocalTitleStore {
+  _ProbeTitleStore({required super.database, required this.beforeApply});
+
+  final Future<void> Function() beforeApply;
+
+  @override
+  Future<void> applyLocalTitle({
+    required String songId,
+    required String downloadSourceKey,
+    required String downloadSongId,
+    required String title,
+  }) async {
+    await beforeApply();
+    await super.applyLocalTitle(
+      songId: songId,
+      downloadSourceKey: downloadSourceKey,
+      downloadSongId: downloadSongId,
+      title: title,
+    );
+  }
 }

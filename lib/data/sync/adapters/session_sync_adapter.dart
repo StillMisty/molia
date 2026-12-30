@@ -351,6 +351,12 @@ class SessionSyncAdapter implements SyncAdapter {
       if (queueHash is! String || queueHash.isEmpty || savedAt <= 0) {
         return const SyncApplyOutcome(applied: 0, skipped: 1);
       }
+      // 游标合并会保留本地 tracks：先等协调者冲刷展示元数据防抖与在途写入，
+      // 再读底稿，避免用旧 tracks 把刚补到的封面 / 标题盖回去。
+      final port = _port;
+      if (port case final PlaybackSessionFlushSource flush) {
+        await flush.flushPendingWrites();
+      }
       final current = await _port.loadRaw();
       if (current == null) {
         return const SyncApplyOutcome(applied: 0, skipped: 1);

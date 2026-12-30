@@ -171,6 +171,39 @@ class Track {
     return '';
   }
 
+  /// 队列结构相等：只忽略明确列出的展示元数据字段。
+  ///
+  /// 展示字段：`title` / `artists` / `album` / `duration` / `artwork` /
+  /// `platformPageUrl` / `platformAlbumId`。其余字段（`id` / `origin` /
+  /// `qualities` / `payload` 以及**未来新增字段**）默认按结构字段比较：这里
+  /// 用双向「结构字段 + 对方展示字段」重拼后整对象比较，任何未列入展示清单
+  /// 的新字段一旦非默认值就会导致不相等（保守地立即落盘，不会被静默延迟）。
+  ///
+  /// `duration` 归展示字段：它只影响展示与恢复态 seek 夹取；恢复态夹取读
+  /// 的是恢复会话自身的 duration，不会被 live 快照的 duration 更新延迟，
+  /// 下一次恢复装载前展示字段变化仍会按防抖窗口落盘。
+  bool sameQueueStructureAs(Track other) {
+    if (identical(this, other) || this == other) return true;
+    return _withDisplayFieldsFrom(other) == other &&
+        other._withDisplayFieldsFrom(this) == this;
+  }
+
+  /// 保留本对象全部结构字段、只替换展示字段（直接构造，避免 copyWith 无法
+  /// 把可空展示字段置回 null）。
+  Track _withDisplayFieldsFrom(Track display) => Track(
+    id: id,
+    title: display.title,
+    artists: display.artists,
+    album: display.album,
+    duration: display.duration,
+    artwork: display.artwork,
+    origin: origin,
+    qualities: qualities,
+    payload: payload,
+    platformPageUrl: display.platformPageUrl,
+    platformAlbumId: display.platformAlbumId,
+  );
+
   /// 常规 copyWith（注意：无法把可空字段显式置回 null，领域内暂不需要该用法）。
   Track copyWith({
     TrackId? id,
