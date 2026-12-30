@@ -47,6 +47,9 @@ extension PlayModeTransportPresentation on PlayMode {
   };
 }
 
+/// 播放 / 暂停按钮的视觉态：获取音频时显示加载环，避免用户误以为已开始。
+enum _PlayPauseVisual { loading, playing, paused }
+
 /// 播放 / 暂停：无曲目（含冷启动恢复态）禁用，其余三面共用同一契约。
 ///
 /// [variant] / [size] / [visualSize] 是宿主唯一可调的外观差异：桌面底栏与
@@ -65,20 +68,31 @@ class PlaybackPlayPauseButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (hasTrack, isPlaying) = ref.watch(
+    final (hasTrack, isPlaying, isLoading) = ref.watch(
       playbackProvider.select(
-        (provider) => (provider.hasTrack, provider.isPlaying),
+        (provider) =>
+            (provider.hasTrack, provider.isPlaying, provider.isLoading),
       ),
     );
     final l10n = _l10n(context);
+    final visual = isLoading
+        ? _PlayPauseVisual.loading
+        : (isPlaying ? _PlayPauseVisual.playing : _PlayPauseVisual.paused);
     return _TransportIconButton(
       enabled: hasTrack,
-      icon: IconSwap<bool>(
-        value: isPlaying,
-        builder: (context, isPlaying) =>
-            Icon(isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+      icon: IconSwap<_PlayPauseVisual>(
+        value: visual,
+        builder: (context, visual) => switch (visual) {
+          _PlayPauseVisual.loading => const _PlayLoadingIndicator(),
+          _PlayPauseVisual.playing => const Icon(Icons.pause_rounded),
+          _PlayPauseVisual.paused => const Icon(Icons.play_arrow_rounded),
+        },
       ),
-      semanticLabel: isPlaying ? l10n.pause : l10n.play,
+      semanticLabel: switch (visual) {
+        _PlayPauseVisual.loading => l10n.loading,
+        _PlayPauseVisual.playing => l10n.pause,
+        _PlayPauseVisual.paused => l10n.play,
+      },
       onPressed: () {
         HapticsService.lightImpact();
         ref.read(playbackControllerProvider).togglePlayPause();
@@ -86,6 +100,27 @@ class PlaybackPlayPauseButton extends ConsumerWidget {
       variant: variant,
       size: size,
       visualSize: visualSize,
+    );
+  }
+}
+
+/// 图标按钮内的取音频加载环：尺寸 / 前景色跟随 [M3EIconButton] 注入的
+/// [IconTheme]，只露出外层按钮的「正在加载」语义。
+class _PlayLoadingIndicator extends StatelessWidget {
+  const _PlayLoadingIndicator();
+
+  @override
+  Widget build(BuildContext context) {
+    final iconTheme = IconTheme.of(context);
+    final iconSize = iconTheme.size ?? 24;
+    final color = iconTheme.color ?? Theme.of(context).colorScheme.onSurface;
+    return ExcludeSemantics(
+      child: M3EProgressIndicator.circular(
+        size: iconSize,
+        strokeWidth: iconSize >= 32 ? 3 : 2,
+        color: color,
+        showTrack: false,
+      ),
     );
   }
 }

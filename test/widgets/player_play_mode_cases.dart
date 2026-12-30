@@ -74,6 +74,55 @@ void main() {
     origin: TrackOrigin.builtin,
   );
 
+  testWidgets('获取音频时播放按钮显示加载环，就绪后恢复播放 / 暂停图标', (tester) async {
+    final l10n = lookupAppLocalizations(const Locale('zh'));
+    final semantics = tester.ensureSemantics();
+    final current = track('1');
+    backend.emit(
+      PlaybackSnapshot(
+        current: current,
+        queue: [current],
+        currentIndex: 0,
+        isLoading: true,
+      ),
+    );
+    await tester.pumpWidget(
+      host(const Center(child: PlaybackPlayPauseButton())),
+    );
+    await tester.pump();
+
+    expect(find.byType(M3EProgressIndicator), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+    expect(find.byIcon(Icons.pause_rounded), findsNothing);
+    expect(find.bySemanticsLabel(l10n.loading), findsOneWidget);
+
+    backend.emit(
+      PlaybackSnapshot(current: current, queue: [current], currentIndex: 0),
+    );
+    // 通知节流 + IconSwap 淡出可能跨多个计时器/帧，循环推进直到加载环退场。
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find.byType(M3EProgressIndicator).evaluate().isEmpty) break;
+    }
+    expect(find.byType(M3EProgressIndicator), findsNothing);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+
+    backend.emit(
+      PlaybackSnapshot(
+        current: current,
+        queue: [current],
+        currentIndex: 0,
+        isPlaying: true,
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find.byIcon(Icons.pause_rounded).evaluate().isNotEmpty) break;
+    }
+    expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('进度排常显播放模式，不再有「更多」菜单', (tester) async {
     final first = track('1');
     backend.emit(
