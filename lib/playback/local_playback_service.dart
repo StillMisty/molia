@@ -9,6 +9,7 @@ import 'package:logging/logging.dart';
 import '../app/perf/playback_start_trace.dart';
 import '../data/files/local_locator.dart';
 import '../domain/models/failure.dart';
+import '../domain/models/playback.dart' show PlaybackOutputVolume;
 import '../domain/ports/music_source.dart' show PlayableStream;
 import '../domain/models/play_mode.dart';
 import '../services/audio_cache_platform.dart';
@@ -25,6 +26,7 @@ import 'audio_output_policy.dart';
 import 'audio_session_lifecycle.dart';
 import 'fade_envelope.dart';
 import 'next_track_preloader.dart';
+import 'platform_audio_port.dart' show AppVolumeState;
 import 'platform_audio_port_factory.dart';
 import 'playback_order.dart';
 import 'local_playback_service_state.dart';
@@ -234,6 +236,8 @@ class LocalPlaybackService
 
   StreamSubscription<void>? _becomingNoisySubscription;
   StreamSubscription<AudioDevicesChangedEvent>? _audioDevicesSubscription;
+  StreamSubscription<bool>? _appAttachedSubscription;
+  StreamSubscription<AppVolumeState>? _appExternalVolumeSubscription;
 
   final List<SourceTrack> _queue = [];
   int _currentIndex = -1;
@@ -241,13 +245,30 @@ class LocalPlaybackService
   String? _contextName;
   PlayMode _mode = PlayMode.listLoop;
 
-  /// 用户音量（0..1）的**服务内副本**，只用于淡变乘法。
+  /// 用户音量（0..1）的**服务内副本**。
   ///
   /// 用户音量的所有者仍是 provider（持久化 / 静音 / UI 都读它）；这里不
-  /// 持久化、不暴露第二套音量 API，[volume] 也只回报这个基值。
+  /// 持久化、不暴露第二套音量 API，[volume] 只回报这个基值。桌面挂接了
+  /// 系统应用会话（Windows WASAPI / Linux sink-input）时由会话承载基值与
+  /// 静音，播放器只承载包络 × duck；未挂接时回退到播放器有效音量。
   double _baseVolume = 1.0;
 
-  /// 当前包络倍数（0..1）；播放器实际音量 = 基值 × 包络 × duck。
+  /// 独立静音位：不改 [_baseVolume]，只把有效用户增益压成 0。
+  bool _muted = false;
+
+  /// 当前是否已挂到系统应用音频会话（决定用户基值写会话还是播放器）。
+  bool _appSessionAttached = false;
+
+  /// 端口最近上报的挂接状态（与 [_appSessionAttached] 分开：挂接切换需要
+  /// 先写会话音量、等生效后才把播放器基值撤掉）。
+  bool _portAppAttached = false;
+  int _appAttachGeneration = 0;
+
+  /// 外部（系统混音器）改动应用音量 / 静音时向 provider 单向广播。
+  final StreamController<PlaybackOutputVolume> _outputVolumeChanges =
+      StreamController<PlaybackOutputVolume>.broadcast();
+
+  /// 当前包络倍数（0..1）；播放器实际音量 = 基值（挂接后不含）× 包络 × duck。
   double _envelope = 1.0;
 
   /// 系统语音提示压低音乐的倍数（正常 1.0，duck 中默认 0.2）。
@@ -607,12 +628,116 @@ class LocalPlaybackService
       debugPrint('[LocalPlayback] 音频会话启动失败: $e');
     }
     if (_playerDisposed) return;
+    if (_audioSession.supportsAppVolume) {
+      await _attachAppVolumeSession();
+      if (_playerDisposed) return;
+    }
     if (_audioSession.supported) {
       _attachFocusGuard(_audioSession.interruptions);
       _attachDeviceChanges(_audioSession.deviceChanges);
     }
     if (_audioSession.supported || _audioSession.emitsOutputLost) {
       _attachBecomingNoisy(_audioSession.outputLost);
+    }
+  }
+
+  /// 订阅系统应用会话的挂接状态与外部音量变化（只桌面 Windows / Linux）。
+  Future<void> _attachAppVolumeSession() async {
+    if (_disposed || _playerDisposed) return;
+    _appExternalVolumeSubscription ??= _audioSession.appVolumeChanges.listen(
+      _onExternalAppVolume,
+      onError: (Object e) => debugPrint('[LocalPlayback] 应用会话外部音量事件失败: $e'),
+    );
+    _appAttachedSubscription ??= _audioSession.appVolumeAttachedChanges.listen(
+      _onAppVolumeAttachedChanged,
+      onError: (Object e) => debugPrint('[LocalPlayback] 应用会话挂接事件失败: $e'),
+    );
+    _portAppAttached = _audioSession.appVolumeAttached;
+    if (_portAppAttached) {
+      await _handleAppVolumeAttachedChanged(true);
+    }
+  }
+
+  /// 系统应用会话挂接状态变化。
+  ///
+  /// 挂接：先把目标音量 / 静音写到会话，等真正落地后再撤掉播放器里的用户
+  /// 基值（先写会话、后撤播放器），避免两层叠加期间瞬间变响；断开：立即
+  /// 把用户基值 / 静音乘回播放器，保证始终可调、可静音。
+  Future<void> _onAppVolumeAttachedChanged(bool attached) async {
+    await _handleAppVolumeAttachedChanged(attached);
+  }
+
+  Future<void> _handleAppVolumeAttachedChanged(bool attached) async {
+    if (_disposed || _playerDisposed) return;
+    _portAppAttached = attached;
+    final generation = ++_appAttachGeneration;
+    if (!attached) {
+      if (!_appSessionAttached) return;
+      _appSessionAttached = false;
+      await _enqueueVolumeWrite(_effectiveVolume);
+      return;
+    }
+    await _writeAppVolumeTarget();
+    if (_disposed ||
+        _playerDisposed ||
+        generation != _appAttachGeneration ||
+        !_portAppAttached) {
+      return;
+    }
+    _appSessionAttached = true;
+    await _enqueueVolumeWrite(_effectiveVolume);
+  }
+
+  /// 把当前最新目标写到会话；等待期间基值 / 静音被外部事件或用户命令改变
+  /// 时继续重写，确保挂接完成时会话与实际状态一致（不会用旧目标挂接）。
+  Future<void> _writeAppVolumeTarget() async {
+    if (!_audioSession.supportsAppVolume) return;
+    while (!_disposed && !_playerDisposed) {
+      final volume = _baseVolume;
+      final muted = _muted;
+      await _safeSetAppVolume(volume);
+      if (_disposed || _playerDisposed) return;
+      await _safeSetAppMuted(muted);
+      if (_disposed || _playerDisposed) return;
+      if (volume == _baseVolume && muted == _muted) return;
+    }
+  }
+
+  Future<void> _safeSetAppVolume(double volume) async {
+    try {
+      await _audioSession.setAppVolume(volume);
+    } catch (e) {
+      debugPrint('[LocalPlayback] 写入应用会话音量失败: $e');
+    }
+  }
+
+  Future<void> _safeSetAppMuted(bool muted) async {
+    try {
+      await _audioSession.setAppMuted(muted);
+    } catch (e) {
+      debugPrint('[LocalPlayback] 写入应用会话静音失败: $e');
+    }
+  }
+
+  /// 外部（系统混音器）改动应用音量 / 静音：只更新服务内基值并上报
+  /// provider，不写回会话（provider 命令路径才是唯一写入口）。
+  void _onExternalAppVolume(AppVolumeState state) {
+    if (_disposed || _playerDisposed) return;
+    if (!state.volume.isFinite) return;
+    final volume = state.volume.clamp(0.0, 1.0);
+    final muted = state.muted;
+    if (volume == _baseVolume && muted == _muted) return;
+    _baseVolume = volume;
+    _muted = muted;
+    // 挂接切换窗口 / 未挂接回退路径：外部状态也必须同步到播放器音量，
+    // 否则播放器会继续用旧基值 / 旧静音态出声。
+    if (!_appSessionAttached) {
+      unawaited(_applyEffectiveVolume());
+    }
+    if (!_outputVolumeChanges.isClosed) {
+      _outputVolumeChanges.add(
+        PlaybackOutputVolume(volume: volume, muted: muted),
+      );
     }
   }
 
@@ -964,9 +1089,6 @@ class LocalPlaybackService
     // （在第一个 await 之前），此后新建的请求拿到更大令牌，不会被这里破坏。
     _playRequestId++;
     final old = _player;
-    // 用基值而不是当前播放器音量：回收可能落在淡出中途，新播放器必须
-    // 回到用户实际设置的音量。
-    final volume = _baseVolume;
     _playerStateSubscription?.cancel();
     _playerStateSubscription = null;
     _errorSubscription?.cancel();
@@ -984,11 +1106,14 @@ class LocalPlaybackService
     _player = factory();
     _playerStateSubscription = _player.playerStateStream.listen(_onPlayerState);
     _errorSubscription = _player.errorStream.listen(_onPlayerError);
+    _envelope = 1.0;
+    _resetDuck(apply: false);
+    // 用当前有效播放器音量（挂接后不含用户基值）而不是旧包络：回收可能落在
+    // 淡出中途，新播放器必须回到用户实际设置的音量。
+    final volume = _effectiveVolume;
     try {
       await _player.setVolume(volume);
     } catch (_) {}
-    _envelope = 1.0;
-    _resetDuck(apply: false);
     _lastWrittenVolume = volume;
     _lastProcessingState = ProcessingState.idle;
     _sourceRegistrations = 0;
@@ -1609,7 +1734,7 @@ class LocalPlaybackService
     final immediate =
         urgent ||
         fromInterruption ||
-        _baseVolume <= 0 ||
+        _userGain <= 0 ||
         _fadeDuration < kMinimumAudibleFade ||
         _envelope <= 0.001;
     if (immediate) {
@@ -1743,6 +1868,16 @@ class LocalPlaybackService
   /// 用户音量（0..1，构造默认 1.0）：只回报基值，不泄漏淡变中的包络。
   double get volume => _baseVolume;
 
+  /// 当前是否静音（独立于基值）。
+  bool get muted => _muted;
+
+  /// 当前是否已挂到系统应用音频会话。
+  bool get appSessionAttached => _appSessionAttached;
+
+  /// 系统混音器改动本应用音量 / 静音时发出的单向事件流。
+  Stream<PlaybackOutputVolume> get outputVolumeChanges =>
+      _outputVolumeChanges.stream;
+
   /// 当前淡入淡出时长（测试 / 断点观察用）。
   @visibleForTesting
   Duration get fadeDuration => _fadeDuration;
@@ -1751,14 +1886,32 @@ class LocalPlaybackService
   @visibleForTesting
   double get envelopeGain => _envelope;
 
-  /// 设置应用内音量：只更新基值，立即按当前包络 × duck 重算实际音量。
+  /// 写入应用输出音量与静音（provider 命令路径）。
   ///
-  /// 拖动滑杆 / 静音都走这里：淡变 / duck 进行中改音量不会重启它们，剩余
-  /// 段从新基值继续；静音（基值 0）在整个淡变里保持无声。
-  Future<void> setVolume(double volume) async {
-    _baseVolume = volume.clamp(0.0, 1.0);
-    await _applyEffectiveVolume();
+  /// 挂接了系统应用会话时写会话基值 / 静音，播放器只保留包络 × duck；未挂接
+  /// 时回退到播放器有效音量。淡变 / duck 进行中改音量不会重启它们，剩余段
+  /// 从新基值继续；静音在整个淡变里保持无声。
+  Future<void> setOutputVolume({
+    required double volume,
+    required bool muted,
+  }) async {
+    final clamped = volume.isFinite ? volume.clamp(0.0, 1.0) : _baseVolume;
+    final volumeChanged = clamped != _baseVolume;
+    final mutedChanged = muted != _muted;
+    _baseVolume = clamped;
+    _muted = muted;
+    if (_audioSession.supportsAppVolume) {
+      if (volumeChanged) await _safeSetAppVolume(clamped);
+      if (mutedChanged) await _safeSetAppMuted(muted);
+    }
+    if (!_appSessionAttached) {
+      await _applyEffectiveVolume();
+    }
   }
+
+  /// 兼容入口：未静音地写基值；provider 生产路径走 [setOutputVolume]。
+  Future<void> setVolume(double volume) =>
+      setOutputVolume(volume: volume, muted: false);
 
   /// 设置淡入淡出时长；进行中的淡变保持原时长。
   void setFadeDuration(Duration duration) {
@@ -1773,9 +1926,18 @@ class LocalPlaybackService
     _smartShuffleEnabled = enabled;
   }
 
-  /// 播放器实际应使用的音量：基值 × 淡变包络 × duck 倍数。
+  /// 用户有效增益：静音时 0，否则为基值。
+  double get _userGain => _muted ? 0.0 : _baseVolume;
+
+  /// 播放器实际应使用的音量。
+  ///
+  /// 挂接应用会话后用户基值 / 静音归系统会话，播放器只乘包络 × duck；
+  /// 未挂接时回退为（静音 ? 0 : 基值）× 包络 × duck。
   double get _effectiveVolume =>
-      (_baseVolume * _envelope * _duckGain).clamp(0.0, 1.0);
+      (_appSessionAttached
+              ? _envelope * _duckGain
+              : _userGain * _envelope * _duckGain)
+          .clamp(0.0, 1.0);
 
   /// 把「基值 × 包络 × duck」写给播放器；淡变进行中允许跳过中间步。
   Future<void> _applyEffectiveVolume() {
@@ -1879,15 +2041,14 @@ class LocalPlaybackService
     _cancelActiveRamp();
     _sleepFadeActive = false;
     _pauseIntentPending = false;
-    final base = _baseVolume;
-    if (base <= 0 || _fadeDuration < kMinimumAudibleFade) {
+    if (_userGain <= 0 || _fadeDuration < kMinimumAudibleFade) {
       _envelope = 1.0;
-      await _enqueueVolumeWrite(base * _duckGain);
+      await _enqueueVolumeWrite(_effectiveVolume);
       return false;
     }
     final from = _player.playing ? _envelope.clamp(0.0, 1.0) : 0.0;
     _envelope = from;
-    await _enqueueVolumeWrite(base * from * _duckGain);
+    await _enqueueVolumeWrite(_effectiveVolume);
     return true;
   }
 
@@ -1944,7 +2105,7 @@ class LocalPlaybackService
 
   /// 定时关闭的专用淡出：只降音量，不暂停（暂停由命令面单独下发）。
   void startSleepFade(Duration duration) {
-    if (_playerDisposed || _baseVolume <= 0) return;
+    if (_playerDisposed || _userGain <= 0) return;
     // 定时淡出会取代在途的暂停淡出：清掉暂停意图，否则下一次播放键会被
     // 误判成「反向淡入」。
     _pauseIntentPending = false;
@@ -2062,7 +2223,7 @@ class LocalPlaybackService
     final shouldFade =
         !_playerDisposed &&
         _player.playing &&
-        _baseVolume > 0 &&
+        _userGain > 0 &&
         _envelope > 0.001 &&
         _fadeDuration >= kMinimumAudibleFade;
     if (shouldFade) {
@@ -2376,8 +2537,18 @@ class LocalPlaybackService
     } catch (e) {
       debugPrint('[LocalPlayback] 退出前释放播放器失败: $e');
     }
+    _cancelAppVolumeSubscriptions();
     // 退出立即释放会话 / 焦点，并关掉端口（桌面 watcher 的收尾也走这里）。
     await _audioSession.dispose();
+  }
+
+  void _cancelAppVolumeSubscriptions() {
+    final attached = _appAttachedSubscription;
+    _appAttachedSubscription = null;
+    unawaited(attached?.cancel());
+    final external = _appExternalVolumeSubscription;
+    _appExternalVolumeSubscription = null;
+    unawaited(external?.cancel());
   }
 
   void dispose() {
@@ -2401,7 +2572,9 @@ class LocalPlaybackService
     _cacheWriters.clear();
     unawaited(_becomingNoisySubscription?.cancel());
     unawaited(_audioDevicesSubscription?.cancel());
+    _cancelAppVolumeSubscriptions();
     unawaited(_trackCompletions.close());
+    unawaited(_outputVolumeChanges.close());
     final guard = _focusGuard;
     if (guard != null) unawaited(guard.detach());
     // 生命周期同时持有端口：播放器 dispose 与退出收尾都走同一个幂等入口。

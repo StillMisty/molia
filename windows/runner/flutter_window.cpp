@@ -7,13 +7,16 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <iterator>
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "flutter/generated_plugin_registrant.h"
 #include "audio_output_watcher.h"
+#include "audio_session_volume.h"
 #include "utils.h"
 
 namespace {
@@ -24,6 +27,26 @@ constexpr char kWindowChannelName[] = "top.stillmisty.molia/window";
 // 桌面输出丢失通道：与 Dart 侧 `lib/playback/desktop_audio_output_port_io.dart`
 // 成对。原生只发 `outputLost`（无参数）。
 constexpr char kAudioOutputChannelName[] = "top.stillmisty.molia/audio_output";
+
+// 应用会话音量通道：与 Dart 侧 `desktop_audio_output_port_io.dart` 的
+// `desktopAppVolumeChannelName` 成对。Dart→原生 setVolume / setMuted /
+// getState；原生→Dart volumeChanged / attachmentChanged。
+constexpr char kAppVolumeChannelName[] = "top.stillmisty.molia/app_volume";
+
+double ReadEncodableDouble(const flutter::EncodableValue& value,
+                           double fallback) {
+  if (const double* v = std::get_if<double>(&value)) return *v;
+  if (const int32_t* v = std::get_if<int32_t>(&value)) return *v;
+  if (const int64_t* v = std::get_if<int64_t>(&value)) {
+    return static_cast<double>(*v);
+  }
+  return fallback;
+}
+
+bool ReadEncodableBool(const flutter::EncodableValue& value, bool fallback) {
+  if (const bool* v = std::get_if<bool>(&value)) return *v;
+  return fallback;
+}
 
 // 首帧没到达时的恢复兜底：避免 DWM cloak 残留导致窗口一直不可见。
 constexpr UINT_PTR kShowFallbackTimerId = 0x4D4F4C49;  // 'MOLI'
@@ -229,6 +252,90 @@ bool FlutterWindow::OnCreate() {
     audio_output_watcher_.reset();
   }
 
+  // 应用会话音量 / 静音（WASAPI ISimpleAudioVolume，ADR-0051）：Dart 写目标
+  // 音量 / 静音，原生把外部混音器改动与挂接状态回传 Dart。失败静默降级。
+  app_volume_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), kAppVolumeChannelName,
+          &flutter::StandardMethodCodec::GetInstance());
+  app_volume_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() == "setVolume") {
+          if (audio_session_volume_ != nullptr) {
+            const auto* args =
+                std::get_if<flutter::EncodableMap>(call.arguments());
+            if (args != nullptr) {
+              const auto it = args->find(flutter::EncodableValue("volume"));
+              if (it != args->end()) {
+                const double volume =
+                    ReadEncodableDouble(it->second,
+                                        audio_session_volume_->target_volume());
+                audio_session_volume_->SetVolume(volume);
+              }
+            }
+          }
+          result->Success();
+        } else if (call.method_name() == "setMuted") {
+          if (audio_session_volume_ != nullptr) {
+            const auto* args =
+                std::get_if<flutter::EncodableMap>(call.arguments());
+            if (args != nullptr) {
+              const auto it = args->find(flutter::EncodableValue("muted"));
+              if (it != args->end()) {
+                const bool muted = ReadEncodableBool(
+                    it->second, audio_session_volume_->target_muted());
+                audio_session_volume_->SetMuted(muted);
+              }
+            }
+          }
+          result->Success();
+        } else if (call.method_name() == "getState") {
+          flutter::EncodableMap payload;
+          payload[flutter::EncodableValue("attached")] =
+              flutter::EncodableValue(audio_session_volume_ != nullptr &&
+                                      audio_session_volume_->attached());
+          payload[flutter::EncodableValue("volume")] = flutter::EncodableValue(
+              audio_session_volume_ != nullptr
+                  ? audio_session_volume_->target_volume()
+                  : 1.0);
+          payload[flutter::EncodableValue("muted")] = flutter::EncodableValue(
+              audio_session_volume_ != nullptr &&
+              audio_session_volume_->target_muted());
+          result->Success(flutter::EncodableValue(payload));
+        } else {
+          result->NotImplemented();
+        }
+      });
+  audio_session_volume_ = std::make_unique<AudioSessionVolume>();
+  if (!audio_session_volume_->Start(
+          GetHandle(),
+          [this](bool attached) {
+            if (app_volume_channel_ != nullptr) {
+              flutter::EncodableMap payload;
+              payload[flutter::EncodableValue("attached")] =
+                  flutter::EncodableValue(attached);
+              app_volume_channel_->InvokeMethod(
+                  "attachmentChanged",
+                  std::make_unique<flutter::EncodableValue>(payload));
+            }
+          },
+          [this](double volume, bool muted) {
+            if (app_volume_channel_ != nullptr) {
+              flutter::EncodableMap payload;
+              payload[flutter::EncodableValue("volume")] =
+                  flutter::EncodableValue(volume);
+              payload[flutter::EncodableValue("muted")] =
+                  flutter::EncodableValue(muted);
+              app_volume_channel_->InvokeMethod(
+                  "volumeChanged",
+                  std::make_unique<flutter::EncodableValue>(payload));
+            }
+          })) {
+    audio_session_volume_.reset();
+  }
+
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -259,6 +366,10 @@ void FlutterWindow::OnDestroy() {
     audio_output_watcher_->Stop();
     audio_output_watcher_.reset();
   }
+  if (audio_session_volume_ != nullptr) {
+    audio_session_volume_->Stop();
+    audio_session_volume_.reset();
+  }
   // 通道先于引擎销毁，并显式摘掉处理函数：MethodChannel 的析构**不会**注销
   // 注册到 messenger 的回调（句柄归 messenger 所有，见 method_channel.h），
   // 不摘会在退出路径上回调到已析构的窗口。
@@ -269,6 +380,10 @@ void FlutterWindow::OnDestroy() {
   if (audio_output_channel_ != nullptr) {
     audio_output_channel_->SetMethodCallHandler(nullptr);
     audio_output_channel_.reset();
+  }
+  if (app_volume_channel_ != nullptr) {
+    app_volume_channel_->SetMethodCallHandler(nullptr);
+    app_volume_channel_.reset();
   }
   if (GetHandle() != nullptr) {
     ::KillTimer(GetHandle(), kShowFallbackTimerId);
@@ -352,6 +467,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message == AudioOutputWatcher::kOutputLostMessage) {
     if (audio_output_watcher_ != nullptr) {
       audio_output_watcher_->HandlePlatformMessage();
+    }
+    return 0;
+  }
+
+  // 应用会话事件已由 COM 回调投递到窗口线程：此刻才能安全枚举会话 / 调
+  // Flutter 通道（ADR-0051）。
+  if (message == AudioSessionVolume::kSessionMessage) {
+    if (audio_session_volume_ != nullptr) {
+      audio_session_volume_->HandlePlatformMessage();
     }
     return 0;
   }

@@ -244,6 +244,9 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
   /// 应用内音量持久化（设备本地键，见 [PlaybackVolumeStore]）。
   final PlaybackVolumeStore _volumeStore;
 
+  /// 系统混音器 → provider 的外部音量变化订阅（单向：不反向写会话）。
+  StreamSubscription<PlaybackOutputVolume>? _externalVolumeSubscription;
+
   /// 播放手感持久化（设备本地，见 [PlaybackFeelStore]）。
   final PlaybackFeelStore _feelStore;
 
@@ -333,6 +336,12 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     _positionChannel = _StateValueListenable<Duration>(_session.position);
     _volumeChannel = ValueNotifier<PlaybackVolumeState>(
       PlaybackVolumeState(volume: _volume, muted: _muted),
+    );
+    // 系统混音器改动应用会话：只回写状态 / 通道 / 防抖持久化，不调用 facade
+    // （否则应用 → 会话 → 应用形成回声环）。
+    _externalVolumeSubscription = _facade.outputVolumeChanges.listen(
+      _onExternalOutputVolume,
+      onError: (Object e) => _logger.warning('应用会话外部音量事件失败', e),
     );
     // 定时关闭：判定用真实播放通道（协调者的 live 投影；恢复态的展示快照 /
     // 保存进度不是真实播放进度）。到点暂停走命令面——与通知 / UI 暂停共享
@@ -682,21 +691,23 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     final clamped = value.clamp(0.0, 1.0);
     if (clamped == _volume) return;
     _volume = clamped;
-    await _applyEffectiveVolume();
-    _scheduleVolumePersist();
+    // 先发布状态并排防抖落盘，再等后端写：Linux 写会话音量有防抖与 pactl
+    // 进程延迟，UI / 快捷键必须先跟手，不能等后端返回才更新滑杆。
     _publishVolume();
+    _scheduleVolumePersist();
+    await _applyEffectiveVolume();
   }
 
-  /// 静音开关：切换后把有效音量（静音 = 0）应用到后端 → 持久化 → 通知。
-  ///
-  /// 离散动作，立即落盘（并取消在途的防抖写入，避免旧值后到）。
+  /// 静音开关：切换后先发布状态并立即落盘（取消在途防抖写入，避免旧值
+  /// 后到），再等待后端写落地。
   Future<void> toggleMute() async {
     _muted = !_muted;
-    await _applyEffectiveVolume();
     _volumePersistTimer?.cancel();
     _volumePersistTimer = null;
-    await _persistVolumeState();
     _publishVolume();
+    final persisted = _persistVolumeState();
+    await _applyEffectiveVolume();
+    await persisted;
   }
 
   void _publishVolume() {
@@ -714,9 +725,9 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     if (clamped == _volume && !_muted) return;
     _volume = clamped;
     _muted = false;
-    await _applyEffectiveVolume();
-    _scheduleVolumePersist();
     _publishVolume();
+    _scheduleVolumePersist();
+    await _applyEffectiveVolume();
   }
 
   /// 音量落盘防抖：拖动滑杆时每帧都调 [setVolume]，逐帧写 SharedPreferences
@@ -768,19 +779,31 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     _facade.setSmartShuffle(saved.smartShuffle);
   }
 
-  /// 有效音量：静音用 0 下发（跨平台最稳，不依赖后端的静音语义）。
-  double get _effectiveVolume => _muted ? 0.0 : _volume;
-
-  /// 把有效音量下发给后端；失败只记日志（本地状态与持久化照常）。
+  /// 把基值与独立静音位下发给后端；失败只记日志（本地状态与持久化照常）。
   ///
   /// 音量是设备本地状态（不进会话快照），不是会话命令：不需要阶段路由，
-  /// 也不该为此触发会话落盘。
+  /// 也不该为此触发会话落盘。系统应用会话可用时由服务写会话音量 / 静音，
+  /// 否则服务回退到播放器有效音量。
   Future<void> _applyEffectiveVolume() async {
     try {
-      await _facade.setVolume(_effectiveVolume);
+      await _facade.setOutputVolume(volume: _volume, muted: _muted);
     } catch (e) {
       _logger.warning('应用音量失败', e);
     }
+  }
+
+  /// 系统混音器改动应用会话：更新内存基值 / 静音、独立音量通道与防抖持久化。
+  ///
+  /// 不得调用 facade 写回会话；命令路径仍是唯一写入口。
+  void _onExternalOutputVolume(PlaybackOutputVolume state) {
+    if (_disposed) return;
+    if (!state.volume.isFinite) return;
+    final volume = state.volume.clamp(0.0, 1.0);
+    if (volume == _volume && state.muted == _muted) return;
+    _volume = volume;
+    _muted = state.muted;
+    _scheduleVolumePersist();
+    _publishVolume();
   }
 
   Future<void> _persistVolumeState() =>
@@ -1025,6 +1048,9 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     _lastShownFailureKey = null;
     _cancelPendingPlaybackFailure();
     _session.liveSnapshotChannel.removeListener(_onLiveSnapshot);
+    final externalVolume = _externalVolumeSubscription;
+    _externalVolumeSubscription = null;
+    unawaited(externalVolume?.cancel());
     sleepTimer.dispose();
     _sourceManager?.changes.removeListener(_onSourceManagerChanged);
     _dataSaver?.changes.removeListener(_onDataSaverChanged);

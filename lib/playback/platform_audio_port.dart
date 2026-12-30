@@ -7,6 +7,26 @@ library;
 
 import 'package:audio_session/audio_session.dart';
 
+/// 应用音频会话（系统混音器条目）的音量 / 静音状态。
+class AppVolumeState {
+  const AppVolumeState({required this.volume, required this.muted});
+
+  /// 线性音量 0..1。
+  final double volume;
+
+  final bool muted;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AppVolumeState && other.volume == volume && other.muted == muted;
+
+  @override
+  int get hashCode => Object.hash(volume, muted);
+
+  @override
+  String toString() => 'AppVolumeState($volume, muted: $muted)';
+}
+
 /// 平台音频端口：唯一允许触碰平台音频会话的地方。
 ///
 /// 事件流在 [start] 之后有效（移动端实现要等 `AudioSession.instance` 解析
@@ -26,6 +46,25 @@ abstract class PlatformAudioPort {
   Stream<AudioInterruptionEvent> get interruptions;
   Stream<void> get outputLost;
   Stream<AudioDevicesChangedEvent> get deviceChanges;
+
+  /// 是否支持系统应用音频会话音量 / 静音同步（Windows WASAPI 会话、
+  /// Linux PulseAudio / PipeWire-pulse sink-input）。移动端 / macOS / no-op 为
+  /// false：播放层继续只走播放器音量路径。
+  bool get supportsAppVolume;
+
+  /// 当前是否已挂接到本进程的应用音频会话（会话存在且可控）。
+  bool get appVolumeAttached;
+
+  /// 挂接状态变化（true 挂接 / false 断开 / 会话重建）。
+  Stream<bool> get appVolumeAttachedChanges;
+
+  /// 系统混音器改动本应用会话音量 / 静音时发出（不含自写回声）。
+  Stream<AppVolumeState> get appVolumeChanges;
+
+  /// 写应用会话音量（0..1）与静音；未挂接时端口应记住目标，等新会话出现
+  /// 时重放。失败静默。
+  Future<void> setAppVolume(double volume);
+  Future<void> setAppMuted(bool muted);
 
   /// 建立平台连接（移动端解析 `AudioSession` 单例）。幂等、失败只记日志。
   Future<void> start();
@@ -59,6 +98,24 @@ class NoopPlatformAudioPort implements PlatformAudioPort {
 
   @override
   Stream<AudioDevicesChangedEvent> get deviceChanges => const Stream.empty();
+
+  @override
+  bool get supportsAppVolume => false;
+
+  @override
+  bool get appVolumeAttached => false;
+
+  @override
+  Stream<bool> get appVolumeAttachedChanges => const Stream.empty();
+
+  @override
+  Stream<AppVolumeState> get appVolumeChanges => const Stream.empty();
+
+  @override
+  Future<void> setAppVolume(double volume) async {}
+
+  @override
+  Future<void> setAppMuted(bool muted) async {}
 
   @override
   Future<void> start() async {}

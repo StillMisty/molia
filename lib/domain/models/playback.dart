@@ -169,3 +169,26 @@ class PlaybackSnapshot {
     error,
   );
 }
+
+/// 应用输出音量状态：用户音量基值（0..1）与独立静音位。
+///
+/// 应用内滑杆 / 快捷键 / 静音与系统混音器（Windows 应用会话 / Linux
+/// sink-input）双向同步的共同口径；有效听感 = 用户音量（静音时 0）× 包络 × duck。
+class PlaybackOutputVolume {
+  const PlaybackOutputVolume({required this.volume, required this.muted});
+
+  final double volume;
+  final bool muted;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaybackOutputVolume &&
+      other.volume == volume &&
+      other.muted == muted;
+
+  @override
+  int get hashCode => Object.hash(volume, muted);
+
+  @override
+  String toString() => 'PlaybackOutputVolume($volume, muted: $muted)';
+}

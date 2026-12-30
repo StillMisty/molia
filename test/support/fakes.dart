@@ -75,6 +75,22 @@ class FakePlaybackFacade implements PlaybackFacade {
   /// 音量下发记录（provider 音量链路测试用；有效音量含静音时的 0）。
   final List<double> volumes = [];
 
+  /// 独立基值 / 静音写入记录（新输出音量语义：静音不压平基值）。
+  final List<PlaybackOutputVolume> outputVolumes = [];
+
+  final StreamController<PlaybackOutputVolume> _outputVolumeChanges =
+      StreamController<PlaybackOutputVolume>.broadcast();
+
+  /// 模拟系统混音器改动本应用音量 / 静音（单向回传 provider）。
+  void emitOutputVolume(double volume, {bool muted = false}) =>
+      _outputVolumeChanges.add(
+        PlaybackOutputVolume(volume: volume, muted: muted),
+      );
+
+  @override
+  Stream<PlaybackOutputVolume> get outputVolumeChanges =>
+      _outputVolumeChanges.stream;
+
   /// 推一帧快照；`position` 同时推进独立进度通道（先于快照通知，与真实
   /// 引擎的发布顺序一致：协调者处理快照时会读到同一时刻的进度）。
   void emit(PlaybackSnapshot snapshot, {Duration? position}) {
@@ -294,8 +310,19 @@ class FakePlaybackFacade implements PlaybackFacade {
   Future<void> reloadCurrentStream() async => calls.add('reloadCurrentStream');
 
   @override
+  Future<void> setOutputVolume({
+    required double volume,
+    required bool muted,
+  }) async {
+    // volumes 保留「有效音量」口径（静音时 0），旧断言不失效。
+    outputVolumes.add(PlaybackOutputVolume(volume: volume, muted: muted));
+    volumes.add(muted ? 0.0 : volume);
+  }
+
+  @override
   Future<void> setVolume(double value) async {
     // 只记专用列表：`calls` 保持「播放控制委托」语义，供既有测试断言。
+    outputVolumes.add(PlaybackOutputVolume(volume: value, muted: false));
     volumes.add(value);
   }
 
@@ -395,6 +422,7 @@ class FakePlaybackFacade implements PlaybackFacade {
 
   void dispose() {
     _trackCompletions.close();
+    _outputVolumeChanges.close();
     _position.dispose();
     _notifier.dispose();
   }

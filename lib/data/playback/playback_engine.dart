@@ -215,11 +215,19 @@ class PlaybackEngine implements PlaybackFacade {
     _publish();
   }
 
-  /// 应用内音量：委托 [LocalPlaybackService.setVolume]。
+  /// 应用内输出音量与静音：委托 [LocalPlaybackService.setOutputVolume]。
   ///
   /// 音量是设备本地状态，不属于播放快照：不发布快照、也不碰进度通道。
   @override
+  Future<void> setOutputVolume({required double volume, required bool muted}) =>
+      _service.setOutputVolume(volume: volume, muted: muted);
+
+  @override
   Future<void> setVolume(double value) => _service.setVolume(value);
+
+  @override
+  Stream<PlaybackOutputVolume> get outputVolumeChanges =>
+      _service.outputVolumeChanges;
 
   @override
   bool get pauseTransitioning => _service.pauseIntentPending;

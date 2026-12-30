@@ -3,12 +3,13 @@
 > 本文是**平台媒体事实的唯一维护处**：应用身份、系统媒体会话的当前后端、必需的权限 /
 > 后台模式 / entitlement、明确的禁用项，以及自动守卫与人工验证口径。其它文档只给指针，
 > 不重复权限清单。相关决策：ADR-0010（系统媒体会话）、ADR-0035（平台音频会话生命周期）、
-> ADR-0036（桌面媒体集成）、`docs/adr/0037-gapless-playback.md`（曲间无缝，已决定暂不实现）。
+> ADR-0036（桌面媒体集成）、ADR-0051（系统应用会话音量 / 静音同步）、
+> `docs/adr/0037-gapless-playback.md`（曲间无缝，已决定暂不实现）。
 
 要求以**可观察契约**表述（例如「锁屏后音频继续」），平台机制只是当前实现；换后端不应
 让契约失效。每行都标出状态与最后核对日期；没有真正跑过的真机项明确写「未复验」。
 
-最后核对：**2026-11-18**（静态配置与自动守卫；真机 / 设备观察项按各节标注）。
+最后核对：**2026-12-30**（静态配置与自动守卫；真机 / 设备观察项按各节标注）。
 
 ## 状态矩阵
 
@@ -17,8 +18,8 @@
 | Android | `top.stillmisty.molia`（manifest `package` / Gradle `namespace` / `applicationId`） | Media3 `MediaSessionService`（`flutter_media_session` 插件合并）：通知、锁屏、耳机键、播放顺序 / 收藏动作；Android Auto 媒体库（同一 `MediaLibraryService`） | `INTERNET`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`POST_NOTIFICATIONS`、`WAKE_LOCK`；下载服务另有 `FOREGROUND_SERVICE_DATA_SYNC`；Android Auto 另有 `com.google.android.gms.car.application` meta-data | 部分：`test/architecture/platform_config_test.dart` 钉住应用 manifest 与 Android Auto 声明；**合并后的 service 需人工核对** | 2026-11-29 静态；真机未复验 |
 | iOS | `top.stillmisty.molia`（`PRODUCT_BUNDLE_IDENTIFIER` → `CFBundleIdentifier`） | Now Playing / 远程控制（`MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`，`flutter_media_session`）；音频会话经 `audio_session` / `PlatformAudioPort` | `UIBackgroundModes = [audio]` | 是：后台模式与「无麦克风用途说明」 | 2026-11-18 静态；真机未复验 |
 | macOS | `top.stillmisty.molia`（`macos/Runner/Configs/AppInfo.xcconfig` → `CFBundleIdentifier`） | Now Playing / 远程控制（同一后端）；播放菜单；音频走 AVPlayer，不激活移动音频会话 | App Sandbox + `network.client` + `network.server`（两套 entitlement 都要）；无音频输入 entitlement | 是：两套 entitlement 与「无麦克风用途说明」 | 2026-11-18 静态；真机未复验 |
-| Windows | AUMID `top.stillmisty.molia`；显示名 `Molia` | SMTC（`flutter_media_session` 的 `ISystemMediaTransportControlsInterop`）；音频走 media_kit / libmpv | runner 注册 AUMID + 注册表身份；安装器每个快捷方式带同一 AUMID；`JustAudioMediaKit.title = 'Molia'` | 是：AUMID 三处一致 + media_kit 标题 | 2026-11-18 静态；真机未复验 |
-| Linux | `top.stillmisty.molia`（`.desktop` 文件名、CMake `APPLICATION_ID`、Dart MPRIS `DesktopEntry`、`StartupWMClass` 四处） | MPRIS 2（`flutter_media_session` 原生实现）；音频走 media_kit / libmpv | 桌面入口 `Name` / `Exec` / `Icon` / `StartupWMClass`；MPRIS `Identity` / `DesktopEntry` | 是：跨文件身份 + 名称 / 可执行文件；桌面入口自身键与图标归打包测试 | 2026-11-18 静态；真机未复验 |
+| Windows | AUMID `top.stillmisty.molia`；显示名 `Molia` | SMTC（`flutter_media_session` 的 `ISystemMediaTransportControlsInterop`）；音频走 media_kit / libmpv；应用会话音量走 WASAPI `ISimpleAudioVolume` | runner 注册 AUMID + 注册表身份；安装器每个快捷方式带同一 AUMID；`JustAudioMediaKit.title = 'Molia'` | 是：AUMID 三处一致 + media_kit 标题；应用会话音量同步有纯 Dart / 假通道单测 | 2026-12-30 静态；真机未复验 |
+| Linux | `top.stillmisty.molia`（`.desktop` 文件名、CMake `APPLICATION_ID`、Dart MPRIS `DesktopEntry`、`StartupWMClass` 四处） | MPRIS 2（`flutter_media_session` 原生实现）；音频走 media_kit / libmpv；应用会话音量走 `pactl` sink-input | 桌面入口 `Name` / `Exec` / `Icon` / `StartupWMClass`；MPRIS `Identity` / `DesktopEntry` | 是：跨文件身份 + 名称 / 可执行文件；桌面入口自身键与图标归打包测试；sink-input 解析 / 决策单测 | 2026-12-30 静态；真机未复验 |
 
 ## Android
 
@@ -270,10 +271,14 @@ network client、network server 为 `true`，并断言没有开启 `device.audio
 ### 媒体会话面
 
 - 契约：系统媒体浮层（任务栏 / 音量浮层）显示 Molia、曲目、封面与传输控件；硬件媒体键
-  可控；音量合成器把音频流归到 Molia 而不是绑定库。
+  可控；音量合成器把音频流归到 Molia 而不是绑定库；应用内滑杆 / 静音与音量合成器的
+  Molia 条目双向同步，淡变 / duck 不改变合成器显示值（ADR-0051）。
 - 当前实现：`flutter_media_session` 的 SMTC 后端；音频走 media_kit / libmpv；AUMID 在
   runner 启动路径设置并写入 `HKCU\Software\Classes\AppUserModelId\<AUMID>`。
-- 输出设备丢失监听（`IMMNotificationClient`）见 ADR-0036，本页只记录媒体身份。
+- 输出设备丢失监听（`IMMNotificationClient`）见 ADR-0036；应用会话音量 / 静音由
+  runner 的 `AudioSessionVolume`（默认 render 端点上按进程 PID 匹配的
+  `ISimpleAudioVolume` + `IAudioSessionEvents`，通道 `top.stillmisty.molia/app_volume`）
+  同步，未挂接时回退播放器音量（ADR-0051）。
 
 ### 必需声明
 
@@ -313,6 +318,17 @@ network client、network server 为 `true`，并断言没有开启 `device.audio
 3. `Get-Process molia | Select-Object Path` 与快捷方式目标一致；开始菜单 / 桌面快捷方式
    指向同一 exe，升级后不产生两个应用条目。
 4. 播放中拔有线耳机、关闭蓝牙耳机、拔 USB DAC：按 ADR-0036 暂停。
+5. 应用内拖动音量 / 点静音：音量合成器 Molia 条目的滑杆与静音图标同步变化；反向在
+   合成器拖动 / 静音：应用内滑杆、静音按钮与百分比同步更新，重启应用后保持最后值；
+   静音期间应用内调音量不解除系统静音。
+6. 播放中触发暂停淡出 / 恢复淡入 / 通知 duck：合成的实际听感变化但音量合成器显示的
+   Molia 音量不变。
+7. 播放中在系统声音设置切换默认输出设备 / 切换播放器重建流：新会话恢复为应用内目标
+   音量与静音状态，切歌 / 恢复播放无爆音、无瞬间满音量。
+8. 未起播（无应用音频会话）时拖动应用内音量 / 静音：起播后合成器显示对应值；退出时
+   音频结束后无残留通知或崩溃。
+9. 不可用场景（禁用唯一输出 / 会话未创建其间操作音量）：应用内仍可调、仍可静音，
+   不弹错误 UI。
 
 ### 已知限制与缓解
 
@@ -345,7 +361,10 @@ network client、network server 为 `true`，并断言没有开启 `device.audio
   `setAppId(linuxMediaSessionAppId, displayName: linuxMediaSessionDisplayName)`；无 session
   bus 时静默降级，播放不受影响。
 - 音频走 media_kit / libmpv；默认输出变化监听用 `pactl subscribe`（PulseAudio 与
-  PipeWire-pulse 共用），见 ADR-0036。
+  PipeWire-pulse 共用），见 ADR-0036。应用会话音量 / 静音按
+  `application.process.id == 当前进程 pid` 匹配 `pactl list sink-inputs`，写入
+  `pactl set-sink-input-volume/mute`，外部变化经共享 `pactl subscribe` 刷新回传；
+  淡变 / duck 只动播放器（ADR-0051）。
 
 ### 必需声明
 
@@ -386,6 +405,16 @@ Dart `linuxMediaSessionAppId`、`StartupWMClass` 四处相等；桌面入口 `Na
 5. `desktop-file-validate linux/packaging/share/applications/top.stillmisty.molia.desktop`
    返回 0。
 6. 无 session bus 的环境（容器 / 精简桌面）启动应用：播放正常，无错误弹窗。
+7. 分别以 PulseAudio 与 PipeWire-pulse 播放：应用内拖动音量 / 静音，`pavucontrol`
+   （或 `wpctl` / 系统混音器）里 Molia 的播放流滑杆与静音同步；反向在 `pavucontrol`
+   拖动 / 静音，应用内滑杆、静音按钮与百分比同步更新并防抖落盘，不回声抖动。
+8. 播放中触发暂停淡出 / 恢复淡入 / duck：实际听感变化但 `pavucontrol` 里该流音量
+   不变；暂停淡出后再 `pavucontrol` 调音量，恢复播放后使用新值。
+9. 切歌 / 重建播放流 / 切换默认 sink 后新 `sink-input` 恢复为应用内目标音量与静音，
+   无爆音或瞬间满音量。
+10. `pactl` 缺失（如 Flatpak 沙箱或 PATH 无 `pactl`）、无声音服务器 / 服务器重启：
+    应用内音量与静音仍可调、可静音（回退播放器音量），无错误弹窗；退出后无残留
+    `pactl subscribe` 子进程（`pgrep -a pactl` 为空）。
 
 ### 已知限制与缓解
 
@@ -395,7 +424,9 @@ Dart `linuxMediaSessionAppId`、`StartupWMClass` 四处相等；桌面入口 `Na
   应用内退出 / 托盘退出。上游跟踪另行处理，**本仓不维护 fork / vendored patch**。
 - MPRIS `LoopStatus` / `Shuffle` 的写入只触发不带目标值的媒体动作，应用无法得知目标模式，
   因此不映射成 toggle（ADR-0010）。
-- 没有 `pactl`（如 Flatpak 沙箱）时输出丢失检测静默停用；播放不受影响（ADR-0036）。
+- 没有 `pactl`（如 Flatpak 沙箱）时输出丢失检测与应用会话音量同步静默停用；播放不受影响，
+  应用内音量 / 静音回退播放器路径（ADR-0036 / ADR-0051）。mpv 不走 PulseAudio /
+  PipeWire 兼容层（例如直接 ALSA 输出）时同样没有可控 `sink-input`，自动回退。
 - D-Bus 不可用时 MPRIS 名字不被占用，播放链路照常，只在日志里降级。
 
 ## 已评估但暂不实现的缺口

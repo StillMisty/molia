@@ -227,11 +227,23 @@ class _FakeService extends LocalPlaybackService {
   }
 
   final List<double> volumes = [];
+  final List<PlaybackOutputVolume> outputVolumes = [];
 
   @override
   Future<void> setVolume(double volume) async {
     calls.add('setVolume');
     volumes.add(volume);
+    outputVolumes.add(PlaybackOutputVolume(volume: volume, muted: false));
+  }
+
+  @override
+  Future<void> setOutputVolume({
+    required double volume,
+    required bool muted,
+  }) async {
+    calls.add('setOutputVolume');
+    volumes.add(muted ? 0.0 : volume);
+    outputVolumes.add(PlaybackOutputVolume(volume: volume, muted: muted));
   }
 
   @override
@@ -790,6 +802,21 @@ void main() {
 
     expect(service.calls, contains('setVolume'));
     expect(service.volumes, [0.4]);
+    expect(snapshotNotifies, 0, reason: '音量不属于播放快照');
+  });
+
+  test('setOutputVolume 透传基值与静音位且不发布快照', () async {
+    var snapshotNotifies = 0;
+    engine.snapshot.addListener(() => snapshotNotifies++);
+
+    await engine.setOutputVolume(volume: 0.4, muted: true);
+
+    expect(service.calls, contains('setOutputVolume'));
+    expect(service.volumes, [0.0]);
+    expect(
+      service.outputVolumes.last,
+      const PlaybackOutputVolume(volume: 0.4, muted: true),
+    );
     expect(snapshotNotifies, 0, reason: '音量不属于播放快照');
   });
 
