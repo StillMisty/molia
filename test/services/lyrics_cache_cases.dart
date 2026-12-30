@@ -15,6 +15,9 @@ import '../support/memory_cache_storage.dart';
 
 /// 计数假 Provider：验证缓存命中时不会发起网络请求。
 class _CountingProvider extends LyricProvider {
+  _CountingProvider({this.empty = false});
+
+  final bool empty;
   int searchCalls = 0;
 
   @override
@@ -34,6 +37,7 @@ class _CountingProvider extends LyricProvider {
     int limit = 3,
   }) async {
     searchCalls++;
+    if (empty) return const [];
     return [SongMatch(songId: 'id', title: title, artist: artist)];
   }
 }
@@ -320,6 +324,25 @@ void main() {
       );
 
   int nowSeconds() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+  test('清空歌词缓存（分区 / 单曲）同步清掉进程内 provider 负缓存', () async {
+    final provider = _CountingProvider(empty: true);
+    final service = serviceWith(provider);
+
+    expect(await service.getLyrics('t', 'a', 'neg-clear:1'), isNull);
+    expect(provider.searchCalls, 1);
+
+    expect(await service.getLyrics('t', 'a', 'neg-clear:2'), isNull);
+    expect(provider.searchCalls, 1, reason: '真实空结果命中负缓存');
+
+    await cacheService.clear(CachePartition.lyrics);
+    expect(await service.getLyrics('t', 'a', 'neg-clear:3'), isNull);
+    expect(provider.searchCalls, 2, reason: '清空歌词分区后重新请求');
+
+    await cacheService.clearLyricsForTrack('neg-clear:3');
+    expect(await service.getLyrics('t', 'a', 'neg-clear:4'), isNull);
+    expect(provider.searchCalls, 3, reason: '清空单曲歌词缓存后重新请求');
+  });
 
   test('默认 TTL 30 天：新鲜缓存直接命中，不访问 Provider', () async {
     await seedFileCache('track1', '[00:00]cached', nowSeconds() - 60);

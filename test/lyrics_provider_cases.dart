@@ -7,6 +7,7 @@ import 'package:molia/providers/lyrics_display_provider.dart';
 import 'package:molia/providers/lyrics_provider.dart';
 import 'package:molia/services/lyrics_display/lyrics_display_settings.dart';
 import 'package:molia/services/lyrics_service.dart';
+import 'package:molia/services/lyrics/lyric_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fakes.dart';
@@ -31,6 +32,7 @@ class _FakeLyricsService extends LyricsService {
   final Map<String, Duration> delays = {};
   final List<String> requested = [];
   final List<bool> ignoreCacheCalls = [];
+  final List<bool> bypassNegativeCacheCalls = [];
   final List<({String trackId, String provider})> saved = [];
   bool manual = false;
 
@@ -41,9 +43,11 @@ class _FakeLyricsService extends LyricsService {
     String trackId, {
     Track? track,
     bool ignoreCache = false,
+    bool bypassNegativeCache = false,
   }) async {
     requested.add(trackId);
     ignoreCacheCalls.add(ignoreCache);
+    bypassNegativeCacheCalls.add(bypassNegativeCache);
     final delay = delays[trackId];
     if (delay != null) {
       await Future<void>.delayed(delay);
@@ -74,6 +78,7 @@ class _FlakyLyricsService extends LyricsService {
   final List<LyricsResult?> results;
   final List<String> requested = [];
   final List<bool> ignoreCacheCalls = [];
+  final List<bool> bypassNegativeCacheCalls = [];
   int _call = 0;
 
   @override
@@ -83,11 +88,46 @@ class _FlakyLyricsService extends LyricsService {
     String trackId, {
     Track? track,
     bool ignoreCache = false,
+    bool bypassNegativeCache = false,
   }) async {
     requested.add(trackId);
     ignoreCacheCalls.add(ignoreCache);
+    bypassNegativeCacheCalls.add(bypassNegativeCache);
     if (_call >= results.length) return null;
     return results[_call++];
+  }
+}
+
+/// 按调用步骤返回结果的真实 provider（null / payload / 抛错）。
+class _ScriptedLyricProvider extends LyricProvider {
+  _ScriptedLyricProvider(this._steps);
+
+  final List<Object?> _steps;
+  int calls = 0;
+
+  @override
+  String get name => 'scripted';
+
+  @override
+  Future<String?> fetchLyric(String songId) async => null;
+
+  @override
+  Future<SongMatch?> search(String title, String artist) async => null;
+
+  @override
+  Future<List<SongMatch>> searchMultiple(
+    String title,
+    String artist, {
+    int limit = 3,
+  }) async => [];
+
+  @override
+  Future<LyricsPayload?> getLyrics(String title, String artist) async {
+    final step = _steps[calls < _steps.length ? calls : _steps.length - 1];
+    calls++;
+    if (step == null) return null;
+    if (step is LyricsPayload) return step;
+    throw step;
   }
 }
 
@@ -371,7 +411,70 @@ void main() {
     expect(provider.currentState.status, LyricsStatus.ready);
     expect(provider.currentState.lines.single.text, 'ok');
     expect(service.requested.where((id) => id == 'fake:retry').length, 3);
-    expect(service.ignoreCacheCalls.last, isTrue, reason: '空结果手动重试绕过负缓存');
+    expect(service.ignoreCacheCalls.last, isFalse);
+    expect(
+      service.bypassNegativeCacheCalls.last,
+      isTrue,
+      reason: '空结果手动重试绕过负缓存但不跳过歌词缓存语义',
+    );
+  });
+
+  test('retry：loading 中重复点击合并，不重复扇出', () async {
+    final service = _FakeLyricsService();
+    final provider = buildLyricsProvider(service);
+    final track = _track('double');
+
+    await provider.ensureForTrack(track);
+    expect(provider.currentState.status, LyricsStatus.empty);
+    final before = service.requested.length;
+
+    await Future.wait([provider.retry(), provider.retry()]);
+    expect(service.requested.length, before + 1);
+    expect(provider.currentState.status, LyricsStatus.empty);
+  });
+
+  test('自动重试：真实空结果绕过服务层负缓存重新请求', () async {
+    SharedPreferences.setMockInitialValues({});
+    final provider = _ScriptedLyricProvider([
+      null,
+      const LyricsPayload(lyric: '[00:01.00]ok'),
+    ]);
+    final service = LyricsService(
+      providers: [provider],
+      trackLyricLoader: (t) async => null,
+    );
+    final lyrics = buildLyricsProvider(service);
+    final track = _track('auto-empty');
+
+    await lyrics.ensureForTrack(track);
+    expect(provider.calls, 1);
+    expect(lyrics.currentState.status, LyricsStatus.empty);
+
+    await lyrics.ensureForTrack(track);
+    expect(provider.calls, 2, reason: '自动重试应绕过空结果负缓存');
+    expect(lyrics.currentState.status, LyricsStatus.ready);
+  });
+
+  test('自动重试：provider 抛错后真实服务重新请求并命中', () async {
+    SharedPreferences.setMockInitialValues({});
+    final provider = _ScriptedLyricProvider([
+      StateError('boom'),
+      const LyricsPayload(lyric: '[00:01.00]ok'),
+    ]);
+    final service = LyricsService(
+      providers: [provider],
+      trackLyricLoader: (t) async => null,
+    );
+    final lyrics = buildLyricsProvider(service);
+    final track = _track('auto-throw');
+
+    await lyrics.ensureForTrack(track);
+    expect(provider.calls, 1);
+    expect(lyrics.currentState.status, LyricsStatus.empty);
+
+    await lyrics.ensureForTrack(track);
+    expect(provider.calls, 2);
+    expect(lyrics.currentState.status, LyricsStatus.ready);
   });
 
   test('ensure(null) 清空会话；无曲目重复通知不重置', () async {
