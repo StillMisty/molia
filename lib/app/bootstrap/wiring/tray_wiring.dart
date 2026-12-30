@@ -8,6 +8,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 
+import '../../../providers/local_library_provider.dart';
 import '../../../services/app_presence.dart';
 import '../../../services/diagnostics/diagnostics_service.dart';
 import '../playback_stack.dart';
@@ -21,6 +22,7 @@ import 'memory_wiring.dart';
 /// `AppLifecycleState`，这里补写同一份后台 / 前台标记。
 void wireTrayPresence({
   required PlaybackStack playback,
+  required LocalLibraryProvider localLibraryProvider,
   required VoidCallback flushDeferredWrites,
   required DiagnosticsService diagnostics,
 }) {
@@ -35,7 +37,15 @@ void wireTrayPresence({
           ? diagnostics.session.onResumed()
           : diagnostics.session.onHidden(),
     );
-    if (!presence.isVisible) flushDeferredWrites();
+    if (presence.isVisible) {
+      unawaited(localLibraryProvider.resumeFromBackground());
+    } else {
+      localLibraryProvider.pauseForBackground();
+      flushDeferredWrites();
+    }
   });
+  if (AppPresence.instance.isBackgrounded) {
+    localLibraryProvider.pauseForBackground();
+  }
   wireTrayTrim(playback: playback);
 }

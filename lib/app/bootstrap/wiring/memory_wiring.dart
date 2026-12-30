@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../providers/library_provider.dart';
+import '../../../providers/local_library_provider.dart';
 import '../../../providers/search_provider.dart';
 import '../../../services/app_presence.dart';
 import '../../../services/memory/app_memory_manager.dart';
@@ -37,8 +38,9 @@ void installMemoryPressureObserver() {
 /// 注册托盘 / 系统低内存时可释放的业务缓存与低内存落盘动作。
 ///
 /// 不动收藏、历史、脚本与当前播放队列：搜索结果是本次会话的瞬时数据；列表
-/// 曲目与目录分页页退出后按需重取；内置平台响应 / 原生取词取图 / 封面补取 /
-/// 统计导出都是可重读的派生缓存，同步轮次的收集与快照缓存也只在轮间复用。
+/// 曲目与目录分页页退出后按需重取；曲库聚合的浏览索引 / 智能列表行 / 统计榜
+/// 按事件重建；内置平台响应 / 原生取词取图 / 封面补取 / 统计导出都是可重读的
+/// 派生缓存，同步轮次的收集与快照缓存也只在轮间复用。
 void wireMemoryReclaim({
   required CatalogStack catalog,
   required LocalDataStack local,
@@ -47,9 +49,11 @@ void wireMemoryReclaim({
   required SyncStack sync,
   required LibraryProvider libraryProvider,
   required SearchProvider searchProvider,
+  required LocalLibraryProvider localLibraryProvider,
 }) {
   final reclaimableCaches = <void Function()>[
     libraryProvider.releaseBrowseCaches,
+    localLibraryProvider.releaseCaches,
     searchProvider.releaseSearchResults,
     catalog.catalogService.clearSearchCache,
     catalog.albumService.clearCache,

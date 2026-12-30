@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../playback/playback_power_policy.dart';
+import '../../../providers/local_library_provider.dart';
 import '../../../services/diagnostics/diagnostics_service.dart';
 import '../../../services/memory/app_memory_manager.dart';
 import '../../app_lifecycle_coordinator.dart';
@@ -30,12 +31,14 @@ class LifecycleWiring {
     required this.powerPolicy,
     required this.mobilePowerPolicy,
     required this.display,
+    required this.localLibraryProvider,
   });
 
   final AppLifecycleCoordinator coordinator;
   final PlaybackPowerPolicy powerPolicy;
   final bool mobilePowerPolicy;
   final LyricsDisplayStack display;
+  final LocalLibraryProvider localLibraryProvider;
 
   /// 连续滑杆 / 封面 seed 用的是防抖写：窗口不可见或退后台前补一次，
   /// 避免用户拖完就关窗口时丢掉最后一段（派生缓存丢得起，设置 JSON 不该丢）。
@@ -50,6 +53,7 @@ class LifecycleWiring {
   void onAppBackground({bool paused = false}) {
     flushDeferredWrites();
     if (mobilePowerPolicy) {
+      localLibraryProvider.pauseForBackground();
       powerPolicy.markBackground();
       // 移动端 30s 后回收图片缓存；快速切回时 onAppForeground 会取消。
       // 桌面托盘走 AppPresence，生命周期不触发这里。
@@ -71,6 +75,7 @@ class LifecycleWiring {
       onExitRequested: () async => desktop.handleExitRequest(),
       onResume: () {
         if (mobilePowerPolicy) {
+          unawaited(localLibraryProvider.resumeFromBackground());
           powerPolicy.markForeground();
           AppMemoryManager.instance.onAppForeground();
         }
@@ -114,7 +119,13 @@ LifecycleWiring buildLifecycleWiring({
   required PlaybackPowerPolicy powerPolicy,
   required bool mobilePowerPolicy,
   required DiagnosticsService diagnostics,
+  required LocalLibraryProvider localLibraryProvider,
 }) {
+  // 移动端后台冷启动时首帧前就可能处于后台：先把聚合重建暂停，等 onResume
+  // 补一次；桌面窗口可见性由 AppPresence 接线处理。
+  if (mobilePowerPolicy && !powerPolicy.isForeground) {
+    localLibraryProvider.pauseForBackground();
+  }
   final appLifecycle = AppLifecycleCoordinator()
     ..register(
       AppLifecycleParticipant(
@@ -157,5 +168,6 @@ LifecycleWiring buildLifecycleWiring({
     powerPolicy: powerPolicy,
     mobilePowerPolicy: mobilePowerPolicy,
     display: display,
+    localLibraryProvider: localLibraryProvider,
   );
 }

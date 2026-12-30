@@ -145,6 +145,14 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
   bool _again = false;
   bool _disposed = false;
 
+  /// 应用不可见（移动端退后台 / 桌面托盘或最小化）时暂停重建：事件只置
+  /// 失效标记，不排计时器；恢复可见后由 [resumeFromBackground] 合并补一次。
+  bool _paused = false;
+
+  /// 释放缓存时递增：释放前已开始的读取在 await 落地后作废，不能把旧结果
+  /// 或旧缓存写回刚释放的 provider。
+  int _cacheGeneration = 0;
+
   /// 已读入的输入：只有对应部分失效时才重读，其余直接复用。
   LibraryBrowseIndex? _browseIndex;
 
@@ -167,6 +175,11 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
 
   List<PlayStatTrackEntry> _stats = const [];
   List<PlayStatTrackEntry> _statsByTime = const [];
+
+  /// 上一次 neverPlayed 真正构建时的已播键集合与浏览索引。
+  /// 重复播放已在集合里的曲目 / 统计事件不改变集合时不重建全库行对象。
+  Set<String>? _neverPlayedPlayedKeys;
+  LibraryBrowseIndex? _neverPlayedIndex;
 
   /// 上一次聚合时看到的列表清单 / 历史引用，用来过滤资料库 provider 的
   /// 无关通知（加载态、收藏补丁、缓存释放都会 notify，但数据引用没变）。
@@ -208,9 +221,77 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
   }
 
   void _armTimer() {
+    if (_paused || _disposed) return;
     _timer?.cancel();
-    _timer = Timer(debounce, () => unawaited(refresh()));
+    _timer = Timer(debounce, () {
+      _timer = null;
+      unawaited(refresh());
+    });
   }
+
+  /// 应用不可见（退后台 / 托盘隐藏 / 最小化）时暂停聚合重建。
+  ///
+  /// 只取消待执行的计时器；之后到达的历史 / 统计 / 列表事件仍然记入失效
+  /// 标记，但不会排计时器或触发数据库读取。恢复可见时由
+  /// [resumeFromBackground] 补一次。
+  void pauseForBackground() {
+    if (_disposed || _paused) return;
+    _paused = true;
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// 恢复可见：结束后台暂停；后台期间累积的失效输入合并成一次刷新。
+  Future<void> resumeFromBackground() async {
+    if (_disposed || !_paused) return;
+    _paused = false;
+    if (!_hasPendingWork) return;
+    await refresh();
+  }
+
+  bool get _hasPendingWork =>
+      _browseDirty || _statsDirty || _smartDirtyDeps != 0 || _again;
+
+  /// 释放可重建缓存（托盘隐藏 / 系统低内存时由内存守卫调用）。
+  ///
+  /// 清空浏览输入 / 索引 / 快照 / 智能列表行 / 统计榜，并置全量失效标记；
+  /// 保留订阅、_mostPlayedMetric 以及仓库 / 资料库 / 历史真值。重新
+  /// [schedule] / [refresh] 后会按需重建等价快照与智能列表。
+  /// 在途读取以代际作废，避免释放后又被旧结果写回。
+  void releaseCaches() {
+    if (_disposed) return;
+    _cacheGeneration++;
+    _timer?.cancel();
+    _timer = null;
+    _browseSource = null;
+    _browseIndex = null;
+    _snapshot = null;
+    _smartRows = const {};
+    _smartRowsPublished = false;
+    _stats = const [];
+    _statsByTime = const [];
+    _neverPlayedPlayedKeys = null;
+    _neverPlayedIndex = null;
+    _seenHistory = null;
+    _seenPlaylists = null;
+    _browseDirty = true;
+    _browseNeedsFullReload = true;
+    _statsDirty = true;
+    _smartDirtyDeps = _SmartListDeps.all;
+    final nextState = LocalLibraryState(
+      snapshot: null,
+      smartRows: const {},
+      mostPlayedMetric: _mostPlayedMetric,
+    );
+    if (state.snapshot != null || state.smartRows.isNotEmpty) {
+      state = nextState;
+    }
+    // 可见时按需重建；后台暂停中不排计时器，等恢复可见后的那一次刷新。
+    _armTimer();
+  }
+
+  /// [releaseCaches] 的别名（内存 releaser 语义命名）。
+  void releaseMemory() => releaseCaches();
 
   void _onLibraryChange(LibraryChange change) {
     switch (change) {
@@ -308,11 +389,14 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
 
   Future<void> refresh() async {
     if (_disposed || repository == null || statistics == null) return;
+    if (_paused) return;
     if (_running) {
       _again = true;
       return;
     }
     _running = true;
+    _again = false;
+    final generation = _cacheGeneration;
     var needBrowse = false;
     var needBrowseFull = false;
     var needStats = false;
@@ -329,12 +413,14 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
       _smartDirtyDeps = 0;
       if (needBrowse) {
         if (needBrowseFull || _browseSource == null) {
-          await _reloadBrowse();
+          await _reloadBrowse(generation);
         } else {
-          await _rebuildBrowseFromSource();
+          await _rebuildBrowseFromSource(generation: generation);
         }
       }
-      if (needStats) await _reloadStats();
+      if (generation != _cacheGeneration) return;
+      if (needStats) await _reloadStats(generation);
+      if (generation != _cacheGeneration) return;
       if (needSmartDeps != 0 || needBrowse || needStats) {
         _publish(smartDeps: needSmartDeps);
       }
@@ -348,30 +434,34 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
       debugPrint('[Molia] 曲库聚合读取失败: $e');
     } finally {
       _running = false;
-      if (_again && !_disposed) {
+      if (_again && !_disposed && !_paused) {
         _again = false;
         _armTimer();
       }
     }
   }
 
-  Future<void> _reloadBrowse() async {
+  Future<void> _reloadBrowse(int generation) async {
     final browseTracks = await repository!.loadBrowseTracks();
+    if (generation != _cacheGeneration || _disposed) return;
     _browseSource = BrowseSource(
       favorites: browseTracks.favorites,
       playlists: browseTracks.playlists,
       downloads: downloads!.downloads,
     );
-    await _rebuildBrowseFromSource(sourcePath: 'sql');
+    await _rebuildBrowseFromSource(sourcePath: 'sql', generation: generation);
   }
 
   /// 只用缓存输入重建索引（单曲收藏切换路径，不查库）。
   Future<void> _rebuildBrowseFromSource({
     String sourcePath = 'incremental',
+    required int generation,
   }) async {
     final source = _browseSource;
     if (source == null) return;
-    _browseIndex = await _buildBrowseIndex(source, sourcePath: sourcePath);
+    final built = await _buildBrowseIndex(source, sourcePath: sourcePath);
+    if (generation != _cacheGeneration || _disposed) return;
+    _browseIndex = built;
   }
 
   /// 大库把去重 / 分组 / 排序移到 isolate；小库直接同步构建。
@@ -408,15 +498,17 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
     return count;
   }
 
-  Future<void> _reloadStats() async {
+  Future<void> _reloadStats(int generation) async {
     try {
       final (stats, statsByTime) = await (
         statistics!.topTracks(limit: 100),
         statistics!.topTracks(limit: 100, byListening: true),
       ).wait;
+      if (generation != _cacheGeneration || _disposed) return;
       _stats = stats;
       _statsByTime = statsByTime;
     } catch (e) {
+      if (generation != _cacheGeneration || _disposed) return;
       debugPrint('[Molia] 读取听歌统计失败（智能列表降级）: $e');
       _stats = const [];
       _statsByTime = const [];
@@ -450,12 +542,27 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
             nextRows[id] = old;
             continue;
           }
+          if (id == SmartListIds.neverPlayed &&
+              old != null &&
+              (dirtyDeps & _SmartListDeps.browse) == 0 &&
+              identical(_neverPlayedIndex, index)) {
+            final playedKeys = _playedKeysOf(sources);
+            if (_neverPlayedUnchanged(index, playedKeys)) {
+              nextRows[id] = old;
+              _neverPlayedPlayedKeys = Set.unmodifiable(playedKeys);
+              continue;
+            }
+          }
           final computed = _rowsFor(id, sources, downloadList);
           if (old != null && _sameSmartRows(old, computed)) {
             nextRows[id] = old;
           } else {
             nextRows[id] = UnmodifiableListView(computed);
             anyListChanged = true;
+          }
+          if (id == SmartListIds.neverPlayed) {
+            _neverPlayedPlayedKeys = Set.unmodifiable(_playedKeysOf(sources));
+            _neverPlayedIndex = index;
           }
         }
         final Map<String, List<CollectionRow>> nextMap =
@@ -488,6 +595,28 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
         'index_tracks': index.tracks.length,
       },
     );
+  }
+
+  static Set<String> _playedKeysOf(SmartListSources sources) => {
+    for (final entry in sources.stats) entry.key,
+    for (final entry in sources.history) '${entry.sourceKey}:${entry.songId}',
+  };
+
+  /// 已播键集合是否仍会得到同一份 neverPlayed：集合没变，或变动的键都
+  /// 不在当前浏览索引里（例如历史里一条不属于曲库的曲目）。
+  bool _neverPlayedUnchanged(LibraryBrowseIndex index, Set<String> playedKeys) {
+    final previous = _neverPlayedPlayedKeys;
+    if (previous == null) return false;
+    if (previous.length == playedKeys.length &&
+        previous.containsAll(playedKeys)) {
+      return true;
+    }
+    for (final track in index.tracks) {
+      if (previous.contains(track.key) != playedKeys.contains(track.key)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   List<CollectionRow> _rowsFor(

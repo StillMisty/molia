@@ -586,4 +586,300 @@ void main() {
     expect(repository.browseCalls, 0);
     expect(statistics.topTracksCalls, 0);
   });
+
+  test('后台暂停：历史 / 统计事件不触发重建；恢复后合并补一次', () async {
+    final favoritesId = await repository.createPlaylist('__favorites__');
+    await repository.addTracksToPlaylist(favoritesId, [
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        addedAt: 1,
+      ),
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib2',
+        title: '库内二',
+        addedAt: 2,
+      ),
+    ]);
+    await library.refreshPlaylists(force: true);
+    await library.refreshHistory(force: true);
+    final local = buildLocalLibrary(debounce: const Duration(milliseconds: 20));
+    await local.refresh();
+    // 首轮发布期间资料库 provider 的后续通知可能补排一次增量；先稳定下来。
+    await Future<void>.delayed(Duration.zero);
+    await local.refresh();
+    repository.browseCalls = 0;
+    statistics.topTracksCalls = 0;
+    final recentBefore = local.debugSmartListBuildCount(
+      SmartListIds.recentlyPlayed,
+    );
+
+    local.pauseForBackground();
+
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        playedAt: 1000,
+      ),
+    );
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: 'wy',
+        songId: 'lib2',
+        title: '库内二',
+        playedAt: 2000,
+      ),
+    );
+    local.schedule(browse: false, stats: true);
+    local.schedule(browse: false, stats: true);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(repository.browseCalls, 0, reason: '后台暂停期间不重读整库');
+    expect(statistics.topTracksCalls, 0, reason: '后台暂停期间不重读统计');
+    expect(
+      local.debugSmartListBuildCount(SmartListIds.recentlyPlayed),
+      recentBefore,
+      reason: '后台暂停期间不重建智能列表',
+    );
+    expect(
+      identical(local.smartRows[SmartListIds.recentlyPlayed], null),
+      isFalse,
+    );
+
+    await local.resumeFromBackground();
+
+    expect(repository.browseCalls, 0, reason: '历史 / 统计不触发整库重读');
+    expect(statistics.topTracksCalls, 2, reason: '多次统计事件合并为一次两榜查询');
+    expect(
+      local.debugSmartListBuildCount(SmartListIds.recentlyPlayed),
+      recentBefore + 1,
+      reason: '后台累积的多条历史只重建一次',
+    );
+    expect(
+      local.smartRows[SmartListIds.recentlyPlayed]!.map((row) => row.key),
+      containsAll(['wy:lib2', 'wy:lib1']),
+    );
+  });
+
+  test('releaseCaches 清空可重建数据、保留指标与真值，重新刷新发布等价结果', () async {
+    final favoritesId = await repository.createPlaylist('__favorites__');
+    await repository.addTracksToPlaylist(favoritesId, [
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        addedAt: 1,
+      ),
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib2',
+        title: '库内二',
+        addedAt: 2,
+      ),
+    ]);
+    downloads.replaceAll([
+      DownloadedTrack(
+        originSourceKey: 'wy',
+        originSongId: 'dl1',
+        title: '下载一',
+        filePath: '/music/dl1.mp3',
+        downloadedAt: 10,
+      ),
+    ]);
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        playedAt: 1000,
+      ),
+    );
+    await library.refreshPlaylists(force: true);
+    await library.refreshHistory(force: true);
+    await provider.refresh();
+    provider.setMostPlayedMetric(SmartListMetric.listeningTime);
+    await Future<void>.delayed(Duration.zero);
+    await provider.refresh();
+
+    final beforeTracks = [
+      for (final track in provider.snapshot!.index.tracks) track.key,
+    ];
+    final beforeRows = {
+      for (final id in SmartListIds.all)
+        id: [for (final row in provider.smartRows[id]!) row.key],
+    };
+
+    provider
+      ..releaseCaches()
+      ..releaseMemory();
+
+    expect(provider.snapshot, isNull);
+    expect(provider.smartRows, isEmpty);
+    expect(provider.state.mostPlayedMetric, SmartListMetric.listeningTime);
+    expect(
+      library.history.map((entry) => entry.key),
+      contains('wy:lib1'),
+      reason: '释放缓存不丢历史真值',
+    );
+    expect(
+      library.playlists.map((playlist) => playlist.id),
+      contains(favoritesId),
+    );
+    expect(downloads.downloads, hasLength(1), reason: '释放缓存不丢下载真值');
+
+    repository.browseCalls = 0;
+    statistics.topTracksCalls = 0;
+    provider.schedule();
+    await provider.refresh();
+
+    expect(repository.browseCalls, 1);
+    expect(statistics.topTracksCalls, 2);
+    expect([
+      for (final track in provider.snapshot!.index.tracks) track.key,
+    ], beforeTracks);
+    expect({
+      for (final id in SmartListIds.all)
+        id: [for (final row in provider.smartRows[id]!) row.key],
+    }, beforeRows);
+    expect(provider.state.mostPlayedMetric, SmartListMetric.listeningTime);
+  });
+
+  test('后台释放缓存：暂停期间不自动重建，恢复可见后一次补齐', () async {
+    final favoritesId = await repository.createPlaylist('__favorites__');
+    await repository.addTracksToPlaylist(favoritesId, [
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        addedAt: 1,
+      ),
+    ]);
+    await library.refreshPlaylists(force: true);
+    final local = buildLocalLibrary(debounce: const Duration(milliseconds: 20));
+    await local.refresh();
+    final beforeTracks = [
+      for (final track in local.snapshot!.index.tracks) track.key,
+    ];
+    repository.browseCalls = 0;
+    statistics.topTracksCalls = 0;
+
+    local.pauseForBackground();
+    local.releaseCaches();
+    local.schedule();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(local.snapshot, isNull);
+    expect(repository.browseCalls, 0);
+    expect(statistics.topTracksCalls, 0);
+
+    await local.resumeFromBackground();
+
+    expect(repository.browseCalls, 1);
+    expect(statistics.topTracksCalls, 2);
+    expect([
+      for (final track in local.snapshot!.index.tracks) track.key,
+    ], beforeTracks);
+  });
+
+  test('重复播放已听曲目 / 统计事件不改已播键时不重建 neverPlayed', () async {
+    final favoritesId = await repository.createPlaylist('__favorites__');
+    await repository.addTracksToPlaylist(favoritesId, [
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        addedAt: 1,
+      ),
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib2',
+        title: '库内二',
+        addedAt: 2,
+      ),
+    ]);
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        playedAt: 1000,
+      ),
+    );
+    await library.refreshPlaylists(force: true);
+    await library.refreshHistory(force: true);
+    await provider.refresh();
+
+    final neverBefore = provider.debugSmartListBuildCount(
+      SmartListIds.neverPlayed,
+    );
+    final recentBefore = provider.debugSmartListBuildCount(
+      SmartListIds.recentlyPlayed,
+    );
+    final neverRows = provider.smartRows[SmartListIds.neverPlayed];
+
+    // 重播同一首：历史 playedAt 变了，但已播键集合不变。
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        playedAt: 3000,
+      ),
+    );
+    await settle();
+
+    expect(
+      provider.debugSmartListBuildCount(SmartListIds.neverPlayed),
+      neverBefore,
+      reason: '重复播放不重建全库 neverPlayed 行对象',
+    );
+    expect(
+      identical(provider.smartRows[SmartListIds.neverPlayed], neverRows),
+      isTrue,
+    );
+    expect(
+      provider.debugSmartListBuildCount(SmartListIds.recentlyPlayed),
+      recentBefore + 1,
+    );
+
+    // 统计事件重读了榜，但已播键集合（统计 top100 键 + 历史键）不变。
+    final recentAfterReplay = provider.debugSmartListBuildCount(
+      SmartListIds.recentlyPlayed,
+    );
+    final mostBefore = provider.debugSmartListBuildCount(
+      SmartListIds.mostPlayed,
+    );
+    provider.schedule(browse: false, stats: true);
+    await provider.refresh();
+
+    expect(
+      provider.debugSmartListBuildCount(SmartListIds.neverPlayed),
+      neverBefore,
+      reason: '统计事件不改已播键时不重建 neverPlayed',
+    );
+    expect(
+      identical(provider.smartRows[SmartListIds.neverPlayed], neverRows),
+      isTrue,
+    );
+    expect(
+      provider.debugSmartListBuildCount(SmartListIds.mostPlayed),
+      mostBefore + 1,
+    );
+    expect(
+      provider.debugSmartListBuildCount(SmartListIds.recentlyPlayed),
+      recentAfterReplay,
+      reason: '统计事件不影响最近播放',
+    );
+  });
 }
