@@ -119,8 +119,13 @@ class LyricsProvider extends _$LyricsProvider {
   /// 取词（single-flight）：同曲目的在途请求共用同一个 Future。
   ///
   /// [ignoreCache] 用于登录后强制重取：绕过 single-flight 与歌词缓存，避免
-  /// 复用在途的跨平台请求或旧缓存。
-  Future<LyricsResult?> _fetch(Track track, {bool ignoreCache = false}) {
+  /// 复用在途的跨平台请求或旧缓存；[bypassNegativeCache] 只绕过服务层
+  /// provider 查找负缓存（仍读取歌词缓存）。
+  Future<LyricsResult?> _fetch(
+    Track track, {
+    bool ignoreCache = false,
+    bool bypassNegativeCache = false,
+  }) {
     final trackId = track.id.uri;
     Future<LyricsResult?> fetch() => DataPathTrace.async(
       'lyrics.fetch',
@@ -130,6 +135,7 @@ class LyricsProvider extends _$LyricsProvider {
         trackId,
         track: track,
         ignoreCache: ignoreCache,
+        bypassNegativeCache: bypassNegativeCache,
       ),
       fields: () => {'track': trackId},
     );
@@ -190,7 +196,7 @@ class LyricsProvider extends _$LyricsProvider {
       case LyricsStatus.empty:
         if (_retriedEmpty) return;
         _retriedEmpty = true;
-        await _load(track!, trackId);
+        await _load(track!, trackId, bypassNegativeCache: true);
     }
   }
 
@@ -200,7 +206,11 @@ class LyricsProvider extends _$LyricsProvider {
   Future<void> retry({bool ignoreCache = false}) async {
     final track = _currentTrack;
     if (track == null) return;
+    // 非强刷在加载中重复点击直接合并到在途请求，避免空结果双击重复扇出。
+    if (state.status == LyricsStatus.loading && !ignoreCache) return;
     _retriedEmpty = true;
+    final bypassNegativeCache =
+        ignoreCache || state.status == LyricsStatus.empty;
     if (ignoreCache) {
       // 等在途普通请求落盘后再强刷，避免旧结果后写覆盖 B 站字幕。
       final pending = _inFlight[track.id.uri];
@@ -212,7 +222,12 @@ class LyricsProvider extends _$LyricsProvider {
         }
       }
     }
-    await _load(track, track.id.uri, ignoreCache: ignoreCache);
+    await _load(
+      track,
+      track.id.uri,
+      ignoreCache: ignoreCache,
+      bypassNegativeCache: bypassNegativeCache,
+    );
   }
 
   /// B 站登录（本地扫码 / 同步到达）后刷新当前歌词。
@@ -252,10 +267,15 @@ class LyricsProvider extends _$LyricsProvider {
     Track track,
     String trackId, {
     bool ignoreCache = false,
+    bool bypassNegativeCache = false,
   }) async {
     final requestId = ++_requestId;
     _setState(LyricsState(trackId: trackId, status: LyricsStatus.loading));
-    final result = await _fetch(track, ignoreCache: ignoreCache);
+    final result = await _fetch(
+      track,
+      ignoreCache: ignoreCache,
+      bypassNegativeCache: bypassNegativeCache,
+    );
     if (requestId != _requestId) return; // 过期响应：丢弃
     _setState(stateFor(trackId, result));
   }

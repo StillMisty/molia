@@ -110,5 +110,6 @@ class _FakeLyricsService extends LyricsService {
     String trackId, {
     Track? track,
     bool ignoreCache = false,
+    bool bypassNegativeCache = false,
   }) async => result;
 }

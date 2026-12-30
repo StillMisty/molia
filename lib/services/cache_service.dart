@@ -511,9 +511,10 @@ class CacheService {
   Future<CacheUsage> lyricsUsageForTrack(String trackId) =>
       _lyricsCache.usageOf(trackId);
 
-  /// 清理单曲歌词缓存（规范键 + 历史重复键）。
+  /// 清理单曲歌词缓存（规范键 + 历史重复键），并通知歌词分区联动清理。
   Future<void> clearLyricsForTrack(String trackId) async {
     await _lyricsCache.remove(trackId);
+    _notifyCleared(CachePartition.lyrics);
     notifyCacheChanged();
   }
 

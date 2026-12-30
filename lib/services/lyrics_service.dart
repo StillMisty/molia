@@ -4,6 +4,7 @@ import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app/perf/data_path_trace.dart';
+import '../data/cache/request_cache.dart';
 import '../domain/models/track.dart';
 import '../domain/models/lyrics_result.dart';
 import 'cache_service.dart';
@@ -17,6 +18,23 @@ export '../domain/models/lyrics_result.dart';
 ///
 /// 返回值 [LyricsResult.provider] 为来源标签（如 `kw`/`kg`/脚本 key）。
 typedef TrackLyricLoader = Future<LyricsResult?> Function(Track track);
+
+/// 单个 provider 的请求结果：区分「正常返回空」与「抛错等失败」。
+class _ProviderAttempt {
+  const _ProviderAttempt({this.result}) : failed = false;
+  const _ProviderAttempt.failed() : result = null, failed = true;
+
+  final LyricsResult? result;
+  final bool failed;
+}
+
+/// 名字搜索聚合结果；[cacheableEmpty] 仅在所有 provider 正常完成且无词时为真。
+class _LookupOutcome {
+  const _LookupOutcome({this.result, this.cacheableEmpty = false});
+
+  final LyricsResult? result;
+  final bool cacheableEmpty;
+}
 
 class LyricsService {
   final Logger _logger = Logger('molia.lyrics_service');
@@ -37,10 +55,23 @@ class LyricsService {
 
   /// 同渠道名字搜索的优先预算。
   ///
-  /// 跨平台回退会同时发起全部请求，但只有曲目来源渠道能在预算内决定结果；
-  /// 超时后改用其它渠道的首个非空结果（此时通常已在途 / 已完成，不再额外
-  /// 等待网络）。没有同渠道 provider 的曲目保持原有并行竞速。
+  /// 有同渠道 provider 时先只请求它；预算内命中直接使用，超时后改用其它
+  /// 渠道的首个非空结果（晚到的同渠道结果仍参与兜底）。没有同渠道 provider
+  /// 的曲目保持并行竞速。
   final Duration sameSourceTimeout;
+
+  /// 同渠道慢于该延迟时先启动其它渠道对冲，避免预算耗尽后再等完整一轮。
+  ///
+  /// 预算内仍优先采用同渠道结果；默认 500ms，测试可注入更短值。
+  final Duration sameSourceHedgeDelay;
+
+  /// 真实空结果负缓存与并发 single-flight 的存活时间。
+  ///
+  /// 只有所有自动回退 provider 都**正常完成**且确实无歌词时才写入负缓存；
+  /// provider 抛错 / 同源超时等失败结论不入负缓存，避免瞬断后被长时间拦住。
+  /// 正结果由曲目缓存持久化，不在进程内查找缓存里长期保留。
+  final Duration _negativeCacheTtl;
+  final RequestCache _providerLookupCache;
 
   /// 自动回退来源由组合根注入（`LyricsSourceRegistry.autoProviders`）。
   ///
@@ -55,23 +86,46 @@ class LyricsService {
     this._networkFallbackAllowed,
     this._nativeLyricAvailable,
     this.sameSourceTimeout = const Duration(seconds: 3),
+    this.sameSourceHedgeDelay = const Duration(milliseconds: 500),
+    this._negativeCacheTtl = const Duration(minutes: 3),
+    DateTime Function()? clock,
   })
     // ignore: prefer_initializing_formals
     : _providers = providers,
-       _lyricsCache = lyricsCache ?? LyricsCache(prefs: prefs);
+       _lyricsCache = lyricsCache ?? LyricsCache(prefs: prefs),
+       _providerLookupCache = RequestCache(
+         maxEntries: 128,
+         ttl: _negativeCacheTtl,
+         clock: clock,
+       ) {
+    _cacheService?.addClearListener(_onCacheCleared);
+  }
+
+  void _onCacheCleared(CachePartition partition) {
+    if (partition == CachePartition.lyrics) clearLookupCache();
+  }
+
+  /// 清空进程内的 provider 查找 single-flight / 负缓存。
+  ///
+  /// 歌词缓存被清空（分区或单曲）时由 [CacheService] 清理监听自动调用；
+  /// 手动刷新 / 切换缓存策略等场景也可直接调用。
+  void clearLookupCache() => _providerLookupCache.clear();
 
   /// 获取歌词（原文 + 可选翻译 / 罗马音 / 逐字）。
   ///
   /// 顺序：缓存 → 曲目原生取词（精确平台 ID，需传入 [track]）→
   /// 本渠道名字搜索（同源预算内优先）→ 其它渠道并行竞速兜底。
   ///
-  /// [ignoreCache] 为 true 时跳过缓存读取（登录 / 手动刷新场景）。
+  /// [ignoreCache] 为 true 时跳过歌词缓存与进程内查找负缓存（登录 / 手动
+  /// 强刷场景）；[bypassNegativeCache] 只绕过 / 失效 provider 查找负缓存，
+  /// 仍读取歌词缓存（空结果自动重试场景）。
   Future<LyricsResult?> getLyrics(
     String songName,
     String artistName,
     String trackId, {
     Track? track,
     bool ignoreCache = false,
+    bool bypassNegativeCache = false,
   }) async {
     try {
       final cacheWatch = DataPathTrace.enabled && !ignoreCache
@@ -148,6 +202,7 @@ class LyricsService {
           songName,
           artistName,
           preferredChannelKey: track?.id.sourceKey,
+          bypassNegativeCache: ignoreCache || bypassNegativeCache,
         ),
       );
       if (result != null) {
@@ -245,47 +300,131 @@ class LyricsService {
     );
   }
 
-  /// 并行请求所有提供者：同渠道优先，其它渠道首个非空兜底。
+  /// 名字搜索入口：single-flight 合并同 key 在途请求，真实空结果短时负缓存。
   ///
-  /// 所有请求在进入方法时同时发起（预取），因此同渠道超时后通常不用再等
-  /// 一轮网络。判定规则：
-  /// - 没有同渠道 provider（B 站 / 脚本 / 本地）→ 保持首个非空即返回；
-  /// - 同渠道在 [sameSourceTimeout] 内返回非空 → 直接用它（即使其它渠道
-  ///   更早返回）；
-  /// - 同渠道为空 / 抛错 / 超时 → 用其它渠道的首个非空结果；
-  /// - 同渠道晚到的非空结果仍可作为兜底（已经包含在竞速里）。
+  /// key 使用 trim 后的「歌名 + 歌手 + 规范化同源渠道」：无匹配 provider 的
+  /// 来源渠道（B 站 / 脚本 / 本地等）统一按无同源处理，共享同一负缓存；
+  /// 换源成有匹配的来源时 channel 不同，自然重新尝试。
   Future<LyricsResult?> _getFromProviders(
     String title,
     String artist, {
     String? preferredChannelKey,
+    bool bypassNegativeCache = false,
   }) {
     if (_providers.isEmpty) return Future.value(null);
+    final normalizedTitle = title.trim();
+    final normalizedArtist = artist.trim();
+    final preferredChannel = _canonicalChannelKey(preferredChannelKey);
+    final key =
+        'lyrics:${preferredChannel ?? ''}\u0000$normalizedTitle\u0000$normalizedArtist';
+    if (bypassNegativeCache) _providerLookupCache.invalidate(key);
+    return _providerLookupCache
+        .getOrCreate<_LookupOutcome>(
+          key,
+          () => _lookupFromProviders(
+            normalizedTitle,
+            normalizedArtist,
+            preferredChannelKey: preferredChannel,
+          ),
+          // 正结果交给曲目缓存持久化；只有正常完成且确实为空才负缓存。
+          ttlFor: (outcome) => outcome.result == null && outcome.cacheableEmpty
+              ? _negativeCacheTtl
+              : Duration.zero,
+        )
+        .then((outcome) => outcome.result);
+  }
 
-    // provider → 在途请求；错误在这里统一归一为 null，竞速不再处理异常。
-    final pending = <LyricProvider, Future<LyricsResult?>>{
-      for (final provider in _providers)
-        provider: _fetchFromProvider(provider, title, artist).catchError((
-          Object e,
-        ) {
-          _logger.warning('从 ${provider.name} 获取歌词失败: $e');
-          return null;
-        }),
-    };
-    final firstAny = _firstNonEmpty(pending.values);
+  /// 曲目来源渠道对应的自动回退 provider 的规范 channel key。
+  ///
+  /// 没有匹配 provider 时返回 null：不同非渠道来源的查找结果语义完全相同，
+  /// key 里不应再按原始来源拆分。
+  String? _canonicalChannelKey(String? channelKey) {
+    final provider = _providerForChannel(channelKey);
+    if (provider == null) return null;
+    final trimmed = provider.channelKey.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
 
+  /// 实际请求 provider：有同渠道时先只跑同渠道，其余按需启动。
+  ///
+  /// 判定规则：
+  /// - 没有同渠道 provider（B 站 / 脚本 / 本地）→ 并行竞速首个非空；
+  /// - 同渠道在 [sameSourceTimeout] 内返回非空 → 直接用它；
+  /// - 同渠道为空 / 抛错 / 超时 → 用其它渠道首个非空（含同渠道晚到结果）；
+  /// - 同渠道超过 [sameSourceHedgeDelay] 仍未返回 → 先并行启动其它渠道，
+  ///   但预算内仍优先采用同渠道结果。
+  Future<_LookupOutcome> _lookupFromProviders(
+    String title,
+    String artist, {
+    String? preferredChannelKey,
+  }) {
     final preferred = _providerForChannel(preferredChannelKey);
-    if (preferred == null || _providers.length == 1) return firstAny;
+    if (preferred == null || _providers.length == 1) {
+      return _firstNonEmpty([
+        for (final provider in _providers)
+          _fetchSafely(provider, title, artist),
+      ]);
+    }
+    return _raceWithPreferred(preferred, title, artist);
+  }
 
-    return pending[preferred]!
-        .timeout(sameSourceTimeout, onTimeout: () => null)
-        .then((sameSource) {
-          if (sameSource != null) {
-            _logger.info('同源歌词命中: ${preferred.name}');
-            return sameSource;
-          }
-          _logger.info('同源歌词未命中 / 超时，使用跨平台回退: ${preferred.name}');
-          return firstAny;
-        });
+  Future<_LookupOutcome> _raceWithPreferred(
+    LyricProvider preferred,
+    String title,
+    String artist,
+  ) async {
+    final preferredFuture = _fetchSafely(preferred, title, artist);
+    var preferredTimedOut = false;
+    Future<_LookupOutcome>? fallbackFuture;
+    Future<_LookupOutcome> startFallback() {
+      return fallbackFuture ??= _firstNonEmpty([
+        preferredFuture,
+        for (final provider in _providers)
+          if (!identical(provider, preferred))
+            _fetchSafely(provider, title, artist),
+      ], uncacheable: () => preferredTimedOut);
+    }
+
+    final hedge = sameSourceTimeout < sameSourceHedgeDelay
+        ? sameSourceTimeout
+        : sameSourceHedgeDelay;
+    final hedgeTimer = Timer(hedge, () {
+      unawaited(startFallback());
+    });
+
+    _ProviderAttempt preferredAttempt;
+    try {
+      preferredAttempt = await preferredFuture.timeout(
+        sameSourceTimeout,
+        onTimeout: () {
+          preferredTimedOut = true;
+          return const _ProviderAttempt.failed();
+        },
+      );
+    } finally {
+      hedgeTimer.cancel();
+    }
+    final sameSource = preferredAttempt.result;
+    if (sameSource != null) {
+      _logger.info('同源歌词命中: ${preferred.name}');
+      return _LookupOutcome(result: sameSource);
+    }
+    _logger.info('同源歌词未命中 / 超时，使用跨平台回退: ${preferred.name}');
+    return startFallback();
+  }
+
+  Future<_ProviderAttempt> _fetchSafely(
+    LyricProvider provider,
+    String title,
+    String artist,
+  ) async {
+    try {
+      final result = await _fetchFromProvider(provider, title, artist);
+      return _ProviderAttempt(result: result);
+    } catch (e) {
+      _logger.warning('从 ${provider.name} 获取歌词失败: $e');
+      return const _ProviderAttempt.failed();
+    }
   }
 
   /// 曲目来源渠道对应的自动回退 provider（没有 / 已停用时为 null）。
@@ -298,28 +437,42 @@ class LyricsService {
     return null;
   }
 
-  /// 第一个非空结果；全部为空 / 失败时返回 null。
-  static Future<LyricsResult?> _firstNonEmpty(
-    Iterable<Future<LyricsResult?>> futures,
-  ) {
-    final completer = Completer<LyricsResult?>();
+  /// 第一个非空结果；全部为空 / 失败时返回不可负缓存的结果。
+  ///
+  /// [uncacheable] 在全部完成时求值（例如同源曾在预算内超时），为 true 时
+  /// 即使全部为空也不缓存。
+  static Future<_LookupOutcome> _firstNonEmpty(
+    Iterable<Future<_ProviderAttempt>> futures, {
+    bool Function()? uncacheable,
+  }) {
+    final completer = Completer<_LookupOutcome>();
     var remaining = 0;
+    var sawFailure = false;
     for (final future in futures) {
       remaining++;
       future
-          .then((result) {
+          .then((attempt) {
+            if (attempt.failed) sawFailure = true;
+            final result = attempt.result;
             if (result != null && !completer.isCompleted) {
-              completer.complete(result);
+              completer.complete(_LookupOutcome(result: result));
             }
           })
           .whenComplete(() {
             remaining--;
             if (remaining == 0 && !completer.isCompleted) {
-              completer.complete(null);
+              completer.complete(
+                _LookupOutcome(
+                  cacheableEmpty:
+                      !sawFailure && !(uncacheable?.call() ?? false),
+                ),
+              );
             }
           });
     }
-    if (remaining == 0) completer.complete(null);
+    if (remaining == 0) {
+      completer.complete(const _LookupOutcome());
+    }
     return completer.future;
   }
 
