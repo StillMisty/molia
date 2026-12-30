@@ -6,6 +6,7 @@ import 'package:molia/l10n/app_localizations.dart';
 import 'package:molia/providers/channel_selection.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/providers/search_provider.dart';
+import 'package:molia/widgets/ai_dj_carousel.dart';
 import 'package:molia/widgets/cross_fade_swap.dart';
 import 'package:molia/widgets/library_search_tab.dart';
 import 'package:molia/widgets/search_results_view.dart';
@@ -174,6 +175,70 @@ void main() {
       tester.widget<SearchResultsView>(find.byType(SearchResultsView)),
       same(resultsBefore),
       reason: '取消回弹归零后子树仍沿用同一实例',
+    );
+  });
+
+  testWidgets('预览浏览层：heightFactor 跟随进度、轮播实例稳定、归零卸载', (tester) async {
+    final progress = ValueNotifier<double>(0);
+    addTearDown(progress.dispose);
+    await pumpTab(tester, backPreview: progress);
+    await tester.enterText(find.byType(EditableText), '晴天');
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchSection), findsOneWidget);
+    expect(find.byType(AiDjCarousel), findsNothing);
+
+    Align browseAlign() => tester.widget<Align>(
+      find.byWidgetPredicate(
+        (widget) => widget is Align && widget.child is AiDjCarousel,
+      ),
+    );
+
+    progress.value = 0.35;
+    await tester.pump();
+    expect(find.byType(AiDjCarousel), findsOneWidget);
+    final carousel = tester.widget<AiDjCarousel>(find.byType(AiDjCarousel));
+    expect(browseAlign().heightFactor, closeTo(0.35, 0.001));
+
+    progress.value = 0.8;
+    await tester.pump();
+    expect(browseAlign().heightFactor, closeTo(0.8, 0.001));
+    expect(
+      tester.widget<AiDjCarousel>(find.byType(AiDjCarousel)),
+      same(carousel),
+      reason: '轮播子树不随进度重建',
+    );
+
+    progress.value = 1.0;
+    await tester.pump();
+    expect(browseAlign().heightFactor, closeTo(1, 0.001));
+    expect(
+      tester.widget<AiDjCarousel>(find.byType(AiDjCarousel)),
+      same(carousel),
+    );
+
+    // 取消回弹逐步归零：进度继续驱动裁剪，归零后浏览层卸载并恢复搜索态。
+    progress.value = 0.4;
+    await tester.pump();
+    expect(browseAlign().heightFactor, closeTo(0.4, 0.001));
+    progress.value = 0.15;
+    await tester.pump();
+    expect(browseAlign().heightFactor, closeTo(0.15, 0.001));
+    progress.value = 0;
+    await tester.pump();
+    expect(find.byType(AiDjCarousel), findsNothing);
+    expect(find.byType(SearchSection), findsOneWidget);
+    final normalOpacities = tester
+        .widgetList<Opacity>(
+          find.ancestor(
+            of: find.byType(SearchSection),
+            matching: find.byType(Opacity),
+          ),
+        )
+        .map((widget) => widget.opacity);
+    expect(
+      normalOpacities.any((opacity) => (opacity - 1).abs() < 0.01),
+      isTrue,
+      reason: '归零后正常内容完全恢复到不透明',
     );
   });
 }

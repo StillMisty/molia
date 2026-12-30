@@ -104,6 +104,13 @@ class FavoritesBodyData {
 }
 
 /// 列表 / 表格正文。表格列只在内容宽足够时出现（[columnSpec] 非空）。
+///
+/// [previewProgress] 与 [onRowsReady] 互斥：
+/// - 传入 [previewProgress] 时列表不再随进度重建，本函数不会调用
+///   [onRowsReady]；装配方必须在进度回调里按当前帧门控（仅 progress <= 0
+///   时触发），否则行就绪后的页面定位会被静默吞掉或提前消费。
+/// - 未传入时保留静态 [previewRetreat] 语义，retreat <= 0 时调用
+///   [onRowsReady]。
 Widget buildFavoritesCollectionBody(
   BuildContext context, {
   required AppLocalizations l10n,
@@ -129,13 +136,16 @@ Widget buildFavoritesCollectionBody(
   double previewRetreat = 0,
   ValueListenable<double>? previewProgress,
 }) {
+  assert(
+    previewProgress == null || onRowsReady == null,
+    'previewProgress 路径由装配方在进度回调里门控 onRowsReady，'
+    '不能同时传入静态 onRowsReady 回调',
+  );
   // 渐进式列档位：完整（720 / 812）→ 精简（652 / 700，隐藏专辑）→ 双行。
   // 收藏页仍不渲染表头（ADR-0028），行内列与行高只消费同一份解析结果。
-  final spec = view.isHistory
-      ? TrackRowColumnSpec.history
-      : TrackRowColumnSpec.standard;
-  final columnSpec = DesktopLayout.of(context).rowColumnsFor(spec);
-  final rowSurface = favoritesRowSurface(context, columnSpec);
+  final resolvedSurface = _resolveFavoritesRowSurface(context, view);
+  final columnSpec = resolvedSurface.columnSpec;
+  final rowSurface = resolvedSurface.surface;
   // 静态进度入口保留原行为；动态进度由装配方在构建回调里按当前帧门控。
   if (previewProgress == null && previewRetreat <= 0) {
     onRowsReady?.call(rows, rowSurface);
@@ -167,17 +177,21 @@ Widget buildFavoritesCollectionBody(
   );
 }
 
-/// 合集正文的行表面口径（与 [buildFavoritesCollectionBody] 内部解析同源）。
+/// 合集正文的行表面口径（与 [buildFavoritesCollectionBody] 共用同一解析）。
 TrackRowSurface favoritesCollectionRowSurface(
   BuildContext context,
   CollectionView view,
-) {
+) => _resolveFavoritesRowSurface(context, view).surface;
+
+({TrackRowColumnSpec? columnSpec, TrackRowSurface surface})
+_resolveFavoritesRowSurface(BuildContext context, CollectionView view) {
   final spec = view.isHistory
       ? TrackRowColumnSpec.history
       : TrackRowColumnSpec.standard;
-  return favoritesRowSurface(
-    context,
-    DesktopLayout.of(context).rowColumnsFor(spec),
+  final columnSpec = DesktopLayout.of(context).rowColumnsFor(spec);
+  return (
+    columnSpec: columnSpec,
+    surface: favoritesRowSurface(context, columnSpec),
   );
 }
 
@@ -244,21 +258,14 @@ Widget buildFavoritesRow(
   // 行需要布尔态或拖动柄透明度；搜索预览等路径保持整行实例稳定。
   final needsProgress =
       progress != null && (selected || data.selecting || data.reorderActive);
-  if (!needsProgress) {
-    final retreat = data.previewRetreat.clamp(0.0, 1.0);
-    return _buildFavoritesRowContent(
-      context,
-      data,
-      row,
-      index,
-      rowSurface,
-      retreat: retreat,
-      previewing: retreat > 0,
-      dragHandleProgress: null,
-    );
-  }
+  // 始终使用同一包装类型：多选进入 / 退出时 wrapper 的 runtimeType 不变，
+  // 下层的 RowActionsBuilder / CollectionTrackRow / CardListSurface 元素
+  // 原地复用，不丢圆角 morph、hover / focus 与隐式动画状态。
   return _FavoritesPreviewRow(
-    progress: progress,
+    progress: needsProgress ? progress : null,
+    staticRetreat: progress == null || needsProgress
+        ? data.previewRetreat.clamp(0.0, 1.0)
+        : 0,
     selected: selected,
     selecting: data.selecting,
     reorderActive: data.reorderActive,
@@ -270,23 +277,27 @@ Widget buildFavoritesRow(
       rowSurface,
       retreat: retreat,
       previewing: retreat > 0,
-      dragHandleProgress: data.reorderActive ? progress : null,
+      dragHandleProgress: needsProgress && data.reorderActive ? progress : null,
     ),
   );
 }
 
 /// 单行进度适配：只有选中行随进度逐帧更新；其余行仅在预览起止 /
 /// 排序退场阈值翻转时重建，拖动柄的透明度由更小的包装层单独驱动。
+/// 非进度行也走同一组件但不挂进度监听，保证多选切换时子树元素原地复用。
 class _FavoritesPreviewRow extends StatefulWidget {
   const _FavoritesPreviewRow({
     required this.progress,
+    required this.staticRetreat,
     required this.selected,
     required this.selecting,
     required this.reorderActive,
     required this.builder,
   });
 
-  final ValueListenable<double> progress;
+  /// 非空 = 订阅进度（选中行 / 多选 / 排序路径）；null = 静态呈现。
+  final ValueListenable<double>? progress;
+  final double staticRetreat;
   final bool selected;
   final bool selecting;
   final bool reorderActive;
@@ -304,27 +315,28 @@ class _FavoritesPreviewRowState extends State<_FavoritesPreviewRow> {
   @override
   void initState() {
     super.initState();
-    _sync(widget.progress.value);
-    widget.progress.addListener(_handleProgress);
+    _sync();
+    widget.progress?.addListener(_handleProgress);
   }
 
   @override
   void didUpdateWidget(covariant _FavoritesPreviewRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.progress != widget.progress) {
-      oldWidget.progress.removeListener(_handleProgress);
-      widget.progress.addListener(_handleProgress);
+      oldWidget.progress?.removeListener(_handleProgress);
+      widget.progress?.addListener(_handleProgress);
     }
-    _sync(widget.progress.value);
+    _sync();
   }
 
   @override
   void dispose() {
-    widget.progress.removeListener(_handleProgress);
+    widget.progress?.removeListener(_handleProgress);
     super.dispose();
   }
 
-  void _sync(double raw) {
+  void _sync() {
+    final raw = widget.progress?.value ?? widget.staticRetreat;
     final retreat = raw.clamp(0.0, 1.0);
     _retreat = retreat;
     _previewing = retreat > 0;
@@ -332,7 +344,9 @@ class _FavoritesPreviewRowState extends State<_FavoritesPreviewRow> {
   }
 
   void _handleProgress() {
-    final raw = widget.progress.value;
+    final progress = widget.progress;
+    if (progress == null) return;
+    final raw = progress.value;
     final retreat = raw.clamp(0.0, 1.0);
     final previewing = retreat > 0;
     final fullyRetreated = retreat >= 1;

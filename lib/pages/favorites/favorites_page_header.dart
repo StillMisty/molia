@@ -47,15 +47,8 @@ Widget buildFavoritesPageHeader({
     reorderActive: reorderActive,
     callbacks: headerCallbacks,
   );
-  // 进度回调只负责重排包装层；表头子树按模式只构造一次，预览起止时
-  // 切换引用而不是逐帧重建。
-  final idle = buildFavoritesIdleHeader(context, data);
-  final previewData = data.copyWith(previewing: true);
-  final idlePreview = buildFavoritesIdleHeader(context, previewData);
-  final normalPreview = buildFavoritesIdleHeader(
-    context,
-    previewData.copyWith(searching: false, reorderActive: false),
-  );
+  // 进度回调只负责重排包装层；表头子树在首次需要时惰性构造并缓存，
+  // 预览起止时切换引用而不是逐帧重建，未预览的页面 build 也不白建三套。
   final selecting = viewModel.state.selecting;
   final selectionBar = selecting
       ? buildFavoritesSelectionBar(
@@ -68,22 +61,43 @@ Widget buildFavoritesPageHeader({
           ),
         )
       : null;
+  FavoritesHeaderData? previewData;
+  Widget? idle;
+  Widget? idlePreview;
+  Widget? normalPreview;
+
+  FavoritesHeaderData previewingData() =>
+      previewData ??= data.copyWith(previewing: true);
 
   return ValueListenableBuilder<double>(
     valueListenable: backProgress,
     builder: (context, preview, _) {
       final clamped = preview.clamp(0.0, 1.0);
       if (clamped > 0 && !selecting) {
+        final current = idlePreview ??= buildFavoritesIdleHeader(
+          context,
+          previewingData(),
+        );
+        final target = normalPreview ??= buildFavoritesIdleHeader(
+          context,
+          previewingData().copyWith(searching: false, reorderActive: false),
+        );
         return FavoritesHeaderBlend(
           progress: clamped,
-          current: idlePreview,
-          target: normalPreview,
+          current: current,
+          target: target,
         );
       }
+      final current = clamped > 0
+          ? (idlePreview ??= buildFavoritesIdleHeader(
+              context,
+              previewingData(),
+            ))
+          : (idle ??= buildFavoritesIdleHeader(context, data));
       return FavoritesHeaderCrossFade(
         selecting: selecting,
         previewRetreat: clamped,
-        idle: clamped > 0 ? idlePreview : idle,
+        idle: current,
         selection: selectionBar,
       );
     },

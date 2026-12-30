@@ -239,9 +239,9 @@ class _FavoritesCollectionTabState extends State<_FavoritesCollectionTab> {
     final previewCounts =
         previewSmart?.versionCounts ?? viewModel.smartVersionCounts;
 
-    // 两个层只在装配时构造一次；进度回调只重排 Opacity / IgnorePointer /
-    // Stack 包装，基础层与预览层的列表实例、滚动控制器在跟手与回弹期间
-    // 保持同一元素，不会被每帧重建。
+    // 基础层在装配时构造一次，预览层按需惰性构造并缓存；进度回调只重排
+    // Opacity / IgnorePointer / Stack 包装，两层列表的实例与滚动控制器在
+    // 跟手与回弹期间保持同一元素，不会被每帧重建。
     final baseLayer = _buildLayer(
       context,
       layerView: view,
@@ -249,21 +249,17 @@ class _FavoritesCollectionTabState extends State<_FavoritesCollectionTab> {
       counts: viewModel.smartVersionCounts,
       layerController: widget.controller,
     );
-    final previewLayer = previewRows != null && previewView != null
-        ? _buildLayer(
-            context,
-            layerView: previewView,
-            layerRows: previewRows,
-            counts: previewCounts,
-            layerController: _previewController,
-          )
-        : null;
+    final previewViewForLayer = previewView;
+    final previewRowsForLayer = previewRows;
+    final hasPreviewSource =
+        previewViewForLayer != null && previewRowsForLayer != null;
     final canSearchPreview =
         !widget.selecting &&
         !widget.reorderActive &&
         viewModel.state.searching &&
-        previewLayer != null;
+        hasPreviewSource;
     final rowSurface = favoritesCollectionRowSurface(context, view);
+    Widget? previewLayer;
 
     return ValueListenableBuilder<double>(
       valueListenable: widget.backProgress,
@@ -289,7 +285,16 @@ class _FavoritesCollectionTabState extends State<_FavoritesCollectionTab> {
                 // 旧搜索结果层保持原样垫在下面；未过滤预览层按进度淡入（取消
                 // 时淡出露出原搜索结果），不会在进度刚 > 0 时把旧列表瞬间替换。
                 IgnorePointer(
-                  child: Opacity(opacity: retreat, child: previewLayer),
+                  child: Opacity(
+                    opacity: retreat,
+                    child: previewLayer ??= _buildLayer(
+                      context,
+                      layerView: previewViewForLayer,
+                      layerRows: previewRowsForLayer,
+                      counts: previewCounts,
+                      layerController: _previewController,
+                    ),
+                  ),
                 ),
             ],
           ),
