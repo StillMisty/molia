@@ -15,6 +15,7 @@
 | 模块布局 / 文件体积守卫 | `docs/adr/0034-module-layout-and-file-size-guardrails.md` | domain/models 唯一模型位置、lib/utils 纯工具、800 行棘轮、pages/widgets 禁止 data import |
 | 平台音频会话 / Android 混播焦点 | `docs/adr/0035-platform-audio-session-lifecycle.md` | 唯一激活 / 释放所有者、20 秒暂停宽限、iOS 启动释放、duck 音量 |
 | 桌面输出丢失 / Windows 身份 / macOS 播放菜单 / Linux 桌面入口 | `docs/adr/0036-desktop-media-integration.md` | 一个端口、只暂停消失的旧输出、三端检测与平台通道、刻意不声明文件关联 |
+| 系统应用会话音量 / 静音双向同步（Windows WASAPI / Linux sink-input） | `docs/adr/0051-system-app-volume-sync.md` | 系统应用会话是唯一用户音量层；未挂接回退播放器有效音量；外部变化单向回 provider |
 | 桌面单实例 / Windows 任务栏按钮与播放进度 | `docs/adr/0042-nativeapi-desktop.md` | nativeapi 锁 + 第二实例 IPC、`WindowTaskbar`、debug 跳过、每会话 / 旧 beta 兼容代价 |
 | 平台媒体身份 / 会话 / 权限 / entitlement / 验证口径 | `docs/platform_media_checklist.md` | 唯一维护处；跨文件身份由 `test/architecture/platform_config_test.dart` 守卫，真机 / 合并 manifest 仍为人工步骤 |
 | 曲间无缝（gapless） | `docs/adr/0037-gapless-playback.md` | 已决定暂不实现；若推进先做本地文件 / 完成缓存的窄路径 |

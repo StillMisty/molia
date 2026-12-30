@@ -84,6 +84,20 @@ class AudioSessionLifecycle {
   Stream<void> get outputLost => _port.outputLost;
   Stream<AudioDevicesChangedEvent> get deviceChanges => _port.deviceChanges;
 
+  /// 端口是否支持系统应用会话音量 / 静音同步（桌面 Windows / Linux）。
+  bool get supportsAppVolume => _port.supportsAppVolume;
+
+  /// 当前是否已挂接到本进程的应用音频会话。
+  bool get appVolumeAttached => _port.appVolumeAttached;
+
+  Stream<bool> get appVolumeAttachedChanges => _port.appVolumeAttachedChanges;
+
+  Stream<AppVolumeState> get appVolumeChanges => _port.appVolumeChanges;
+
+  Future<void> setAppVolume(double volume) => _port.setAppVolume(volume);
+
+  Future<void> setAppMuted(bool muted) => _port.setAppMuted(muted);
+
   /// 建立端口连接并订阅激活重试所需的结束事件。幂等。
   Future<void> start() => _startFuture ??= _start();
 

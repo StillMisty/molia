@@ -16,6 +16,7 @@ import 'package:molia/playback/audio_cache_completion_recorder.dart';
 import 'package:molia/playback/audio_cache_source.dart';
 import 'package:molia/playback/audio_cache_writer_registry.dart';
 import 'package:molia/playback/audio_session_lifecycle.dart';
+import 'package:molia/domain/models/playback.dart' show PlaybackOutputVolume;
 import 'package:molia/playback/local_playback_service.dart';
 import 'package:molia/playback/next_track_preloader.dart';
 import 'package:molia/playback/playing_track_cache_writer.dart';
@@ -328,10 +329,15 @@ void main() {
     void Function()? onActivate,
     bool failFirstPlay = false,
     bool sessionSupported = true,
+    bool supportsAppVolume = false,
+    bool appVolumeAttached = false,
   }) async {
     final player = _FakeAudioPlayer()..failPlay = failFirstPlay;
-    final port = FakePlatformAudioPort(supported: sessionSupported)
-      ..onActivate = onActivate;
+    final port = FakePlatformAudioPort(
+      supported: sessionSupported,
+      supportsAppVolume: supportsAppVolume,
+      appVolumeAttached: appVolumeAttached,
+    )..onActivate = onActivate;
     final settings = ValueNotifier<bool>(playWithOtherApps);
     final lifecycle = AudioSessionLifecycle(
       port: port,
@@ -1890,6 +1896,214 @@ void main() {
       service.dispose();
       settings.dispose();
       expect(port.disposeCalls, 1);
+    });
+  });
+
+  group('应用会话音量同步（端口 → 服务）', () {
+    test('未挂接回退播放器音量：基值与静音仍独立、可静音', () async {
+      final ctx = await startSession(supportsAppVolume: true);
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      expect(ctx.service.appSessionAttached, isFalse);
+      expect(ctx.port.appVolumes.last, closeTo(0.4, 1e-9));
+      expect(ctx.player.volumeCalls.last, closeTo(0.4, 1e-9));
+
+      await ctx.service.setOutputVolume(volume: 0.4, muted: true);
+      expect(ctx.service.volume, 0.4, reason: '静音不改基值');
+      expect(ctx.service.muted, isTrue);
+      expect(ctx.port.appMutes.last, isTrue);
+      expect(ctx.player.volumeCalls.last, 0.0, reason: '未挂接时静音必须压播放器到 0');
+
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      expect(ctx.player.volumeCalls.last, closeTo(0.4, 1e-9));
+    });
+
+    test('挂接切换顺序：先写会话目标并生效，再撤播放器基值（无瞬间变响）', () async {
+      final ctx = await startSession(supportsAppVolume: true);
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      expect(ctx.player.volumeCalls.last, closeTo(0.4, 1e-9));
+
+      final gate = Completer<void>();
+      final events = <String>[];
+      ctx.port.onSetAppVolume = () async {
+        events.add('sessionVolume:${ctx.player.volumeCalls.last}');
+        await gate.future;
+      };
+      ctx.port.onSetAppMuted = () async {
+        events.add('sessionMute:${ctx.player.volumeCalls.last}');
+      };
+      ctx.port.emitAppVolumeAttached(true);
+      await pumpEventQueue();
+
+      expect(ctx.port.appVolumes.last, closeTo(0.4, 1e-9));
+      expect(events, ['sessionVolume:0.4']);
+      expect(
+        ctx.player.volumeCalls.last,
+        closeTo(0.4, 1e-9),
+        reason: '会话写入未生效前不能撤掉播放器基值',
+      );
+      expect(ctx.service.appSessionAttached, isFalse);
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(events, ['sessionVolume:0.4', 'sessionMute:0.4']);
+      expect(ctx.service.appSessionAttached, isTrue);
+      expect(
+        ctx.player.volumeCalls.last,
+        closeTo(1.0, 1e-9),
+        reason: '挂接后播放器只承载包络 × duck，用户基值归会话',
+      );
+
+      // 断开：播放器立刻把用户基值 / 静音乘回去，保持始终可调可静音。
+      ctx.port.emitAppVolumeAttached(false);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isFalse);
+      expect(ctx.player.volumeCalls.last, closeTo(0.4, 1e-9));
+    });
+
+    test('挂接后写会话：淡变 / duck 只动播放器，不碰会话', () async {
+      final ctx = await startSession(
+        supportsAppVolume: true,
+        appVolumeAttached: true,
+      );
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isTrue);
+      expect(
+        ctx.player.volume,
+        closeTo(1.0, 1e-9),
+        reason: '挂接后播放器停在包络 × duck（默认 1.0），用户基值写会话',
+      );
+      ctx.port.appVolumes.clear();
+      ctx.port.appMutes.clear();
+      ctx.player.volumeCalls.clear();
+
+      ctx.service.setFadeDuration(const Duration(milliseconds: 120));
+      final pause = ctx.service.pause();
+      await pause;
+      expect(ctx.player.volumeCalls.last, 0.0);
+      expect(ctx.port.appVolumes, isEmpty, reason: '暂停淡出不能改系统会话音量');
+      expect(ctx.port.appMutes, isEmpty);
+
+      await ctx.service.toggle();
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      expect(ctx.player.volumeCalls.last, closeTo(1.0, 1e-6));
+      expect(ctx.port.appVolumes, isEmpty, reason: '淡入不能改系统会话音量');
+
+      ctx.port.emitInterruption(
+        AudioInterruptionEvent(true, AudioInterruptionType.duck),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(ctx.player.volumeCalls.last, closeTo(0.2, 0.01));
+      expect(ctx.port.appVolumes, isEmpty, reason: 'duck 不能改系统会话音量');
+      expect(ctx.port.appMutes, isEmpty);
+
+      ctx.port.emitInterruption(
+        AudioInterruptionEvent(false, AudioInterruptionType.duck),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(ctx.player.volumeCalls.last, closeTo(1.0, 1e-6));
+      expect(ctx.port.appVolumes, isEmpty);
+    });
+
+    test('外部音量 / 静音变化回传服务且不写回、不碰播放器', () async {
+      final ctx = await startSession(
+        supportsAppVolume: true,
+        appVolumeAttached: true,
+      );
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      await pumpEventQueue();
+      final events = <PlaybackOutputVolume>[];
+      final sub = ctx.service.outputVolumeChanges.listen(events.add);
+      addTearDown(sub.cancel);
+      ctx.port.appVolumes.clear();
+      ctx.port.appMutes.clear();
+      ctx.player.volumeCalls.clear();
+
+      ctx.port.emitExternalAppVolume(0.7, muted: true);
+      await pumpEventQueue();
+
+      expect(ctx.service.volume, closeTo(0.7, 1e-9));
+      expect(ctx.service.muted, isTrue);
+      expect(events, [const PlaybackOutputVolume(volume: 0.7, muted: true)]);
+      expect(ctx.port.appVolumes, isEmpty, reason: '外部变化不能反向写会话');
+      expect(ctx.port.appMutes, isEmpty, reason: '外部变化不能反向写静音');
+      expect(ctx.player.volumeCalls, isEmpty, reason: '挂接时外部变化不重写播放器');
+
+      ctx.port.emitExternalAppVolume(0.7, muted: true);
+      await pumpEventQueue();
+      expect(events, hasLength(1), reason: '重复一致状态不重复上报');
+    });
+
+    test('未挂接回退路径收到外部变化：同步更新播放器音量 / 静音', () async {
+      final ctx = await startSession(supportsAppVolume: true);
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      ctx.player.volumeCalls.clear();
+
+      ctx.port.emitExternalAppVolume(0.8, muted: false);
+      await pumpEventQueue();
+      expect(ctx.service.volume, closeTo(0.8, 1e-9));
+      expect(ctx.player.volumeCalls.last, closeTo(0.8, 1e-9));
+
+      ctx.port.emitExternalAppVolume(0.8, muted: true);
+      await pumpEventQueue();
+      expect(ctx.service.muted, isTrue);
+      expect(ctx.player.volumeCalls.last, 0.0, reason: '回退路径静音必须压播放器到 0');
+    });
+
+    test('挂接写入期间改了目标：以最新音量 / 静音完成挂接再撤播放器基值', () async {
+      final ctx = await startSession(supportsAppVolume: true);
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+
+      final gate = Completer<void>();
+      var firstCall = true;
+      ctx.port.onSetAppVolume = () async {
+        if (!firstCall) return;
+        firstCall = false;
+        await gate.future;
+      };
+      ctx.port.emitAppVolumeAttached(true);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isFalse);
+
+      // 挂接写会话的目标尚未完成时，用户 / 外部事件把状态改到 .7 + 静音。
+      await ctx.service.setOutputVolume(volume: 0.7, muted: true);
+      gate.complete();
+      await pumpEventQueue();
+
+      expect(ctx.service.appSessionAttached, isTrue);
+      expect(ctx.port.appVolumes.last, closeTo(0.7, 1e-9));
+      expect(ctx.port.appMutes.last, isTrue);
+      expect(ctx.service.volume, closeTo(0.7, 1e-9));
+      expect(ctx.service.muted, isTrue);
+      expect(
+        ctx.player.volumeCalls.last,
+        closeTo(1.0, 1e-9),
+        reason: '最新目标写好后才撤播放器基值',
+      );
+    });
+
+    test('会话重建：断开后改音量，新会话按最新目标重放且顺序连续', () async {
+      final ctx = await startSession(supportsAppVolume: true);
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      ctx.port.emitAppVolumeAttached(true);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isTrue);
+
+      ctx.port.emitAppVolumeAttached(false);
+      await pumpEventQueue();
+      await ctx.service.setOutputVolume(volume: 0.6, muted: true);
+      expect(ctx.player.volumeCalls.last, 0.0);
+
+      ctx.port.emitAppVolumeAttached(true);
+      await pumpEventQueue();
+      expect(ctx.port.appVolumes.last, closeTo(0.6, 1e-9));
+      expect(ctx.port.appMutes.last, isTrue);
+      expect(ctx.service.appSessionAttached, isTrue);
+      expect(
+        ctx.player.volumeCalls.last,
+        closeTo(1.0, 1e-9),
+        reason: '重放静音与音量后再回到包络 × duck',
+      );
     });
   });
 

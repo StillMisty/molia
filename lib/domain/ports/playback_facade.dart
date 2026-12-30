@@ -68,8 +68,21 @@ abstract interface class PlaybackFacade {
   Future<void> previous();
   Future<void> setMode(PlayMode mode);
 
-  /// 应用内音量 0..1（不含静音状态，静音由 provider 层表达）。
+  /// 应用内输出音量与静音：用户音量基值（0..1）+ 独立静音位。
+  ///
+  /// provider 是唯一写入口；桌面系统应用音频会话可用时写会话音量 / 静音，
+  /// 未挂接时回退到播放器有效音量（静音时为 0）。系统混音器改变本应用
+  /// 音量 / 静音时经 [outputVolumeChanges] 回到 provider，不反向写会话。
+  Future<void> setOutputVolume({required double volume, required bool muted});
+
+  /// 兼容旧调用的未静音基值写入；provider 生产路径一律走 [setOutputVolume]。
   Future<void> setVolume(double volume);
+
+  /// 系统混音器（应用音频会话）改动了本应用音量 / 静音时发出。
+  ///
+  /// 只由播放层向 provider 单向广播：provider 更新 UI 与持久化，不得再写回
+  /// 会话。移动端 / 不支持应用会话的桌面端口始终为空流。
+  Stream<PlaybackOutputVolume> get outputVolumeChanges;
 
   /// 暂停淡出是否还在进行（此时快照仍是 playing）。
   ///

@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "audio_output_watcher.h"
+#include "audio_session_volume.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -50,6 +51,12 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<AudioOutputWatcher> audio_output_watcher_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       audio_output_channel_;
+
+  // 应用会话音量 / 静音同步（WASAPI ISimpleAudioVolume）：
+  // Dart 侧 `desktop_audio_output_port_io.dart` 走 `app_volume` 通道。
+  std::unique_ptr<AudioSessionVolume> audio_session_volume_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      app_volume_channel_;
 
   // 已请求真正退出：之后的 WM_CLOSE 不再转发给 Dart 关闭策略，直接交给
   // 默认窗口过程销毁，避免退出路径被「关闭到托盘」再次拦截。

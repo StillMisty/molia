@@ -1,13 +1,29 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/settings/device_settings.dart';
+import 'package:molia/domain/models/playback.dart' show PlaybackOutputVolume;
 import 'package:molia/domain/ports/playback_facade.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/services/playback_volume_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fakes.dart';
+
+class _GatedFacade extends FakePlaybackFacade {
+  Completer<void>? gate;
+
+  @override
+  Future<void> setOutputVolume({
+    required double volume,
+    required bool muted,
+  }) async {
+    final pending = gate;
+    if (pending != null) await pending.future;
+    await super.setOutputVolume(volume: volume, muted: muted);
+  }
+}
 
 /// 应用内音量链路：provider 状态 → 播放引擎，以及设备本地持久化。
 void main() {
@@ -290,5 +306,133 @@ void main() {
 
     expect(provider.state.volume, 0.4);
     expect(snapshotNotifies, 0, reason: '音量不属于播放快照');
+  });
+
+  test('setVolume / toggleMute 下发独立基值与静音位', () async {
+    final harness = build();
+    await harness.provider.preferencesReady;
+
+    await harness.provider.setVolume(0.4);
+    expect(
+      harness.backend.outputVolumes.last,
+      const PlaybackOutputVolume(volume: 0.4, muted: false),
+    );
+    await harness.provider.toggleMute();
+    expect(
+      harness.backend.outputVolumes.last,
+      const PlaybackOutputVolume(volume: 0.4, muted: true),
+      reason: '静音保留基值 0.4，独立下发 muted=true',
+    );
+    await harness.provider.toggleMute();
+    expect(
+      harness.backend.outputVolumes.last,
+      const PlaybackOutputVolume(volume: 0.4, muted: false),
+    );
+  });
+
+  test('系统混音器外部变化更新状态 / 通道 / 防抖持久化且不反向写会话', () async {
+    final harness = build();
+    await harness.provider.preferencesReady;
+    final writesBefore = harness.backend.outputVolumes.length;
+    var notifies = 0;
+    var volumeNotifies = 0;
+    harness.provider.changes.addListener(() => notifies++);
+    harness.provider.volumeState.addListener(() => volumeNotifies++);
+
+    harness.backend.emitOutputVolume(0.35, muted: true);
+    await pumpEventQueue();
+
+    expect(harness.provider.state.volume, closeTo(0.35, 1e-9));
+    expect(harness.provider.state.muted, isTrue);
+    expect(harness.provider.volumeState.value.volume, closeTo(0.35, 1e-9));
+    expect(harness.provider.volumeState.value.muted, isTrue);
+    expect(volumeNotifies, 1);
+    expect(notifies, 0, reason: '外部音量走独立通道，不广播播放快照');
+    expect(
+      harness.backend.outputVolumes.length,
+      writesBefore,
+      reason: '外部变化只能回写状态，不能反向写会话',
+    );
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString(PlaybackVolumeStore.keyState),
+      isNull,
+      reason: '沿用防抖窗口，停手后才落盘',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    final afterDebounce = build();
+    await afterDebounce.provider.preferencesReady;
+    expect(afterDebounce.provider.state.volume, closeTo(0.35, 1e-9));
+    expect(afterDebounce.provider.state.muted, isTrue);
+    expect(afterDebounce.backend.volumes, [0.0]);
+  });
+
+  test('系统混音器静音 / 取消静音双向同步到 provider 状态', () async {
+    final harness = build();
+    await harness.provider.preferencesReady;
+    await harness.provider.setVolume(0.6);
+
+    harness.backend.emitOutputVolume(0.6, muted: true);
+    await pumpEventQueue();
+    expect(harness.provider.state.muted, isTrue);
+    expect(harness.provider.state.volume, closeTo(0.6, 1e-9));
+
+    harness.backend.emitOutputVolume(0.6, muted: false);
+    await pumpEventQueue();
+    expect(harness.provider.state.muted, isFalse);
+    expect(harness.provider.state.volume, closeTo(0.6, 1e-9));
+
+    final unchangedWrites = harness.backend.outputVolumes.length;
+    harness.backend.emitOutputVolume(0.6, muted: false);
+    await pumpEventQueue();
+    expect(
+      harness.provider.volumeState.value,
+      const PlaybackVolumeState(volume: 0.6, muted: false),
+    );
+    expect(harness.backend.outputVolumes.length, unchangedWrites);
+  });
+
+  test('后端写入挂起时状态与独立音量通道已立即更新（滑杆不等待 pactl）', () async {
+    final facade = _GatedFacade();
+    final provider = buildTestPlaybackProvider(
+      facade: facade,
+      volumePersistDebounce: const Duration(milliseconds: 20),
+    );
+    addTearDown(provider.dispose);
+    await provider.preferencesReady;
+
+    facade.gate = Completer<void>();
+    final setWrite = provider.setVolume(0.3);
+    await pumpEventQueue();
+    expect(provider.state.volume, 0.3);
+    expect(
+      provider.volumeState.value,
+      const PlaybackVolumeState(volume: 0.3, muted: false),
+    );
+    expect(
+      facade.outputVolumes.last,
+      const PlaybackOutputVolume(volume: 1.0, muted: false),
+      reason: '后端写入尚未完成',
+    );
+    facade.gate!.complete();
+    await setWrite;
+
+    facade.gate = Completer<void>();
+    final muteWrite = provider.toggleMute();
+    await pumpEventQueue();
+    expect(provider.state.muted, isTrue);
+    expect(provider.volumeState.value.muted, isTrue);
+    facade.gate!.complete();
+    await muteWrite;
+
+    facade.gate = Completer<void>();
+    final adjustWrite = provider.adjustVolume(-0.1);
+    await pumpEventQueue();
+    expect(provider.state.muted, isFalse);
+    expect(provider.state.volume, closeTo(0.2, 1e-9));
+    expect(provider.volumeState.value.volume, closeTo(0.2, 1e-9));
+    facade.gate!.complete();
+    await adjustWrite;
   });
 }

@@ -1,5 +1,5 @@
 /// 记录型平台音频端口：断言配置快照、激活 / 释放顺序与 notify 标志，
-/// 并让测试手动推送中断 / 耳机 / 设备事件（不触碰任何平台通道）。
+/// 并让测试手动推送中断 / 耳机 / 设备 / 应用会话音量事件（不触碰任何平台通道）。
 library;
 
 import 'dart:async';
@@ -8,13 +8,24 @@ import 'package:audio_session/audio_session.dart';
 import 'package:molia/playback/platform_audio_port.dart';
 
 class FakePlatformAudioPort implements PlatformAudioPort {
-  FakePlatformAudioPort({this.supported = true, this.emitsOutputLost = true});
+  FakePlatformAudioPort({
+    this.supported = true,
+    this.emitsOutputLost = true,
+    this.supportsAppVolume = false,
+    this.appVolumeAttached = false,
+  });
 
   @override
   bool supported;
 
   @override
   bool emitsOutputLost;
+
+  @override
+  bool supportsAppVolume;
+
+  @override
+  bool appVolumeAttached;
 
   final List<String> calls = [];
   final List<AudioSessionConfiguration> configurations = [];
@@ -26,10 +37,6 @@ class FakePlatformAudioPort implements PlatformAudioPort {
   int deactivateCalls = 0;
   int disposeCalls = 0;
 
-  /// 默认激活结果；[activateResults] 非空时按顺序消费（用于「先拒后允许」）。
-  bool activateResult = true;
-  final List<bool> activateResults = [];
-
   bool throwOnStart = false;
   bool throwOnConfigure = false;
   bool throwOnActivate = false;
@@ -38,11 +45,22 @@ class FakePlatformAudioPort implements PlatformAudioPort {
   /// 平台激活前的观察钩子（断言「激活早于播放器 play」）。
   void Function()? onActivate;
 
+  /// 应用会话音量写入记录（按调用顺序）与可选门闩（验证挂接切换顺序）。
+  final List<String> appVolumeCalls = [];
+  final List<double> appVolumes = [];
+  final List<bool> appMutes = [];
+  Future<void> Function()? onSetAppVolume;
+  Future<void> Function()? onSetAppMuted;
+
   final StreamController<AudioInterruptionEvent> _interruptions =
       StreamController<AudioInterruptionEvent>.broadcast();
   final StreamController<void> _outputLost = StreamController<void>.broadcast();
   final StreamController<AudioDevicesChangedEvent> _deviceChanges =
       StreamController<AudioDevicesChangedEvent>.broadcast();
+  final StreamController<bool> _appAttached =
+      StreamController<bool>.broadcast();
+  final StreamController<AppVolumeState> _appVolume =
+      StreamController<AppVolumeState>.broadcast();
 
   @override
   Stream<AudioInterruptionEvent> get interruptions => _interruptions.stream;
@@ -53,6 +71,12 @@ class FakePlatformAudioPort implements PlatformAudioPort {
   @override
   Stream<AudioDevicesChangedEvent> get deviceChanges => _deviceChanges.stream;
 
+  @override
+  Stream<bool> get appVolumeAttachedChanges => _appAttached.stream;
+
+  @override
+  Stream<AppVolumeState> get appVolumeChanges => _appVolume.stream;
+
   void emitInterruption(AudioInterruptionEvent event) =>
       _interruptions.add(event);
 
@@ -61,11 +85,33 @@ class FakePlatformAudioPort implements PlatformAudioPort {
   void emitDeviceChanges(AudioDevicesChangedEvent event) =>
       _deviceChanges.add(event);
 
+  void emitAppVolumeAttached(bool attached) {
+    appVolumeAttached = attached;
+    _appAttached.add(attached);
+  }
+
+  void emitExternalAppVolume(double volume, {bool muted = false}) =>
+      _appVolume.add(AppVolumeState(volume: volume, muted: muted));
+
   @override
   Future<void> start() async {
     startCalls++;
     calls.add('start');
     if (throwOnStart) throw StateError('start failed');
+  }
+
+  @override
+  Future<void> setAppVolume(double volume) async {
+    appVolumeCalls.add('setAppVolume:$volume');
+    appVolumes.add(volume);
+    await onSetAppVolume?.call();
+  }
+
+  @override
+  Future<void> setAppMuted(bool muted) async {
+    appVolumeCalls.add('setAppMuted:$muted');
+    appMutes.add(muted);
+    await onSetAppMuted?.call();
   }
 
   @override
@@ -86,6 +132,9 @@ class FakePlatformAudioPort implements PlatformAudioPort {
         ? activateResult
         : activateResults.removeAt(0);
   }
+
+  bool activateResult = true;
+  final List<bool> activateResults = [];
 
   @override
   Future<void> deactivate({required bool notifyOthers}) async {

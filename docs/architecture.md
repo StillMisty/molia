@@ -258,9 +258,12 @@
 - **平台音频会话与焦点**：`PlatformAudioPort`（`lib/playback/platform_audio_port.dart`）
   是平台音频的唯一边界：会话配置 / 激活 / 释放、中断 / 输出丢失 / 设备变化流、
   `start` / `dispose` 与能力位（`supported` 表示会话实现，`emitsOutputLost`
-  表示只提供输出丢失事件）；移动端包 `audio_session`，桌面由
+  表示只提供输出丢失事件，`supportsAppVolume` 表示 Windows WASAPI 应用会话 /
+  Linux sink-input 音量同步）；移动端包 `audio_session`，桌面由
   `desktop_audio_output_port_io.dart` 补 `outputLost`（Windows
-  `IMMNotificationClient` / macOS CoreAudio / Linux `pactl subscribe`，ADR-0036），
+  `IMMNotificationClient` / macOS CoreAudio / Linux `pactl subscribe`，ADR-0036）
+  与系统应用会话音量同步（Windows `IAudioSessionEvents` + `ISimpleAudioVolume`、
+  Linux 共享 `pactl subscribe` + `pactl list/set-sink-input-*`，ADR-0051），
   会话配置 / 激活 / 释放仍只走 `supported` 的移动端路径。
   `AudioSessionLifecycle`（`audio_session_lifecycle.dart`）是
   配置 / 激活 / 释放的唯一所有者：起播先激活，暂停 20 秒宽限后释放，停止 /
@@ -2056,8 +2059,18 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   规范化写回实际生效的可见页）。开启恢复时允许隐藏首页（首页只是无记录时的兜底），
   底部导航不锁定首页；关闭恢复后首页是实际启动落点，隐藏它仍被拒绝。上次页面记录
   在设备本地（`shell_last_destination_v1`），不随同步带到其它设备。
-  应用内音量（`PlaybackState.volume/muted`，经 `PlaybackProvider` 命令改；设备本地持久化、落盘防抖 400ms）
-  经 `PlaybackFacade.setVolume` 落到 just_audio（桌面 media_kit 同一播放器）。
+  应用内音量（`PlaybackState.volume/muted` 基值 + 独立静音位，经 `PlaybackProvider`
+  命令改；设备本地持久化、落盘防抖 400ms）经
+  `PlaybackFacade.setOutputVolume({volume, muted})` 落到播放层。Windows / Linux
+  挂接系统应用会话后，用户基值 / 静音由会话承载（Windows WASAPI
+  `ISimpleAudioVolume`、Linux `pactl` sink-input），播放器只承载
+  `包络 × duck`；淡变 / 睡眠淡出 / duck 只写播放器，不碰会话（ADR-0051）。
+  系统混音器改动经 `PlatformAudioPort.appVolumeChanges` → 服务 →
+  `PlaybackFacade.outputVolumeChanges` 单向回 provider（更新状态 / 独立通道 /
+  防抖持久化，不再写回会话）。未挂接（Windows 会话未建 / COM 失败、Linux 无
+  sink-input / 无 `pactl` / mpv 不走 Pulse 兼容层）时回退播放器写
+  `(muted ? 0 : base) × 包络 × duck`；挂接切换先写会话目标并等待生效再撤播放器
+  基值，断开立即乘回，避免瞬间变响 / 爆音。移动端 / macOS 保持原播放器音量路径。
   播放手感（`lib/services/playback_feel_store.dart` 单键 JSON，设备本地）：
   淡入淡出档位（关 / 0.15 / 0.2 / 0.3 秒，默认 0.2）与智能随机开关（默认开）
   由 provider 读取并推给 facade；`LocalPlaybackService` 只保留用户音量的私有

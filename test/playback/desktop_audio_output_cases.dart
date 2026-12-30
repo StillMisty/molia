@@ -1,8 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/playback/desktop_audio_output_port_io.dart';
 import 'package:molia/playback/pactl_sink_events.dart';
+import 'package:molia/playback/pactl_sink_input_sync.dart';
+import 'package:molia/playback/pactl_sink_input_watcher.dart';
+import 'package:molia/playback/pactl_sink_inputs.dart';
 import 'package:molia/playback/pactl_sink_tracker.dart';
+import 'package:molia/playback/pactl_subscribe_source.dart';
+import 'package:molia/playback/platform_audio_port.dart';
 
 /// 桌面输出监听的两块可测逻辑：`pactl` 行解析（纯函数）与平台通道端口
 /// （假 MethodChannel，不碰真实原生）。ADR-0036。
@@ -191,6 +198,235 @@ void main() {
     });
   });
 
+  group('Linux pactl sink-input 解析与决策', () {
+    const sample = '''
+Sink Input #42
+\tDriver: protocol-native.c
+\tSink: 0
+\tMute: no
+\tVolume: front-left: 32768 / 50% / -3.01 dB,   front-right: 32768 / 50% / -3.01 dB
+\t        balance 0.00
+\tProperties:
+\t\tapplication.name = "mpv"
+\t\tapplication.process.id = "1234"
+
+Sink Input #43
+\tMute: yes
+\tVolume: mono: 65536 / 100% / 0.00 dB
+\tProperties:
+\t\tapplication.process.id = "1234"
+
+Sink Input #44
+\tMute: no
+\tVolume: front-left: 16384 / 25% / -12.04 dB,   front-right: 49152 / 75% / -2.50 dB
+\tProperties:
+\t\tapplication.process.id = "9999"
+''';
+
+    test('解析 id / 多声道平均音量 / mute / 进程 pid（含 CRLF 与同 pid 多条）', () {
+      final parsed = parsePactlSinkInputs(sample.replaceAll('\n', '\r\n'));
+      expect(parsed, hasLength(3));
+      expect(parsed[0].id, 42);
+      expect(parsed[0].volume, closeTo(0.5, 1e-9));
+      expect(parsed[0].muted, isFalse);
+      expect(parsed[0].processId, 1234);
+      expect(parsed[1].id, 43);
+      expect(parsed[1].muted, isTrue);
+      expect(parsed[1].processId, 1234);
+      expect(parsed[2].id, 44);
+      expect(parsed[2].volume, closeTo(0.5, 1e-9));
+      expect(parsed[2].processId, 9999);
+    });
+
+    test('损坏行 / 空输出不抛异常，无 pid 的流仍可解析', () {
+      expect(parsePactlSinkInputs(''), isEmpty);
+      expect(parsePactlSinkInputs('garbage\n\tMute: yes'), isEmpty);
+      final parsed = parsePactlSinkInputs(
+        'Sink Input #7\n\tMute: no\n\tVolume: front-left: 65536 / 100% / 0.00 dB',
+      );
+      expect(parsed, hasLength(1));
+      expect(parsed.single.id, 7);
+      expect(parsed.single.processId, isNull);
+    });
+
+    test('量化 1/65536 与 mute 写入参数 1/0', () {
+      expect(pactlVolumeToRaw(0.4), 26214);
+      expect(pactlVolumeToRaw(1.0), 65536);
+      expect(pactlVolumeToRaw(0.0), 0);
+      expect(pactlVolumeFromRaw(26214), closeTo(0.4, 1e-4));
+      expect(
+        (pactlVolumeFromRaw(26214) - 0.4).abs(),
+        lessThan(pactlVolumeTolerance),
+      );
+      // pactl set-sink-input-mute 只接受 1|0|toggle，不是 yes/no。
+      expect(pactlMuteArgument(true), '1');
+      expect(pactlMuteArgument(false), '0');
+    });
+
+    test('sink-input 查询失败保留上一次挂接状态；成功空列表才断开', () async {
+      final source = PactlSubscribeSource();
+      addTearDown(source.dispose);
+      final attachedEvents = <bool>[];
+      final results = <ProcessResult>[
+        ProcessResult(
+          1,
+          0,
+          'Sink Input #42\n\tMute: no\n\tVolume: mono: 65536 / 100% / 0.00 dB\n\tProperties:\n\t\tapplication.process.id = "4242"\n',
+          '',
+        ),
+        ProcessResult(1, 1, '', 'Connection failure'),
+        ProcessResult(1, 0, '', ''),
+      ];
+      final watcher = PactlSinkInputWatcher(
+        source: source,
+        processId: 4242,
+        onAttachedChanged: attachedEvents.add,
+        onExternalVolume: (_, _) {},
+        listRunner: (_) async => results.removeAt(0),
+      );
+      addTearDown(watcher.dispose);
+
+      await watcher.start();
+      expect(watcher.attached, isTrue);
+      expect(attachedEvents, [true]);
+
+      // 瞬时查询失败不能把已挂接会话误判为断开回退播放器音量。
+      await watcher.refreshNow();
+      expect(watcher.attached, isTrue);
+      expect(attachedEvents, [true]);
+
+      // 成功解析到空列表（会话真的消失）才断开。
+      await watcher.refreshNow();
+      expect(watcher.attached, isFalse);
+      expect(attachedEvents, [true, false]);
+    });
+
+    test('新会话按目标写入，不把默认 100% 当外部变化；自写量化回声抑制', () {
+      final model = PactlSinkInputSyncModel(processId: 1234);
+      model.updateTarget(volume: 0.4, muted: false);
+      final first = model.applyInputs([
+        const PactlSinkInput(
+          id: 42,
+          volume: 1.0,
+          muted: false,
+          processId: 9999,
+        ),
+        const PactlSinkInput(
+          id: 43,
+          volume: 1.0,
+          muted: false,
+          processId: 1234,
+        ),
+      ]);
+      expect(first.attachedChanged, isTrue);
+      expect(first.external, isNull, reason: '新流默认 100% 是系统初始值，不是外部改动');
+      expect(model.attached, isTrue);
+      expect(model.inputIds, [43]);
+      expect(model.pendingWrite, isTrue);
+      expect(model.markWriteStarted(), isTrue);
+      expect(model.pendingWrite, isFalse);
+      model.markWriteFinished();
+
+      final echo = model.applyInputs([
+        PactlSinkInput(
+          id: 43,
+          volume: pactlVolumeFromRaw(26214),
+          muted: false,
+          processId: 1234,
+        ),
+      ]);
+      expect(echo.external, isNull, reason: '量化后的自写值不能当外部变化');
+      expect(echo.attachedChanged, isNull);
+      expect(model.pendingWrite, isFalse);
+    });
+
+    test('外部音量 / 静音变化回传并更新目标，不反向标记写入；同 pid 多条一起控制', () {
+      final model = PactlSinkInputSyncModel(processId: 1234);
+      model.updateTarget(volume: 0.4, muted: false);
+      model.applyInputs([
+        const PactlSinkInput(
+          id: 43,
+          volume: 0.4,
+          muted: false,
+          processId: 1234,
+        ),
+      ]);
+      model.markWriteStarted();
+      model.markWriteFinished();
+
+      final both = model.applyInputs([
+        const PactlSinkInput(
+          id: 43,
+          volume: 0.4,
+          muted: false,
+          processId: 1234,
+        ),
+        const PactlSinkInput(
+          id: 44,
+          volume: 1.0,
+          muted: false,
+          processId: 1234,
+        ),
+      ]);
+      expect(both.attachedChanged, isNull);
+      expect(both.external, isNull, reason: '新增流按新会话重放目标，不当外部变化');
+      expect(model.inputIds, [43, 44]);
+      expect(model.pendingWrite, isTrue);
+      model.markWriteStarted();
+      model.markWriteFinished();
+
+      final external = model.applyInputs([
+        const PactlSinkInput(id: 43, volume: 0.7, muted: true, processId: 1234),
+        const PactlSinkInput(id: 44, volume: 0.7, muted: true, processId: 1234),
+      ]);
+      expect(external.external, (volume: 0.7, muted: true));
+      expect(model.targetVolume, 0.7);
+      expect(model.targetMuted, isTrue);
+      expect(model.pendingWrite, isFalse, reason: '外部变化不得反向写回系统');
+      expect(model.updateTarget(volume: 0.7, muted: true), isFalse);
+
+      final stable = model.applyInputs([
+        const PactlSinkInput(id: 43, volume: 0.7, muted: true, processId: 1234),
+      ]);
+      expect(stable.external, isNull);
+      expect(stable.attachedChanged, isNull);
+      expect(model.inputIds, [43], reason: '同 pid 移除一条仍有其它流时不挂接断开');
+
+      final detached = model.applyInputs(const []);
+      expect(detached.attachedChanged, isFalse);
+      expect(model.attached, isFalse);
+    });
+
+    test('写入中 / 跨写入代次的刷新不做外部判定，latest-wins 保留最新目标', () {
+      final model = PactlSinkInputSyncModel(processId: 1234);
+      model.updateTarget(volume: 0.4, muted: false);
+      model.applyInputs([
+        const PactlSinkInput(id: 5, volume: 1.0, muted: false, processId: 1234),
+      ]);
+      final beforeWrite = model.writeGeneration;
+      expect(model.markWriteStarted(), isTrue);
+      expect(model.updateTarget(volume: 0.6, muted: true), isTrue);
+      expect(model.pendingWrite, isTrue);
+
+      final stale = model.applyInputs([
+        const PactlSinkInput(id: 5, volume: 0.4, muted: false, processId: 1234),
+      ], observedGeneration: beforeWrite);
+      expect(stale.external, isNull, reason: '写入进行中 / 旧代次读数不是外部变化');
+      model.markWriteFinished();
+      expect(model.pendingWrite, isTrue, reason: '写入期间的新目标留待下一批 latest-wins');
+      expect(model.targetVolume, 0.6);
+      expect(model.targetMuted, isTrue);
+
+      final observed = model.writeGeneration;
+      model.markWriteStarted();
+      model.markWriteFinished();
+      final mismatch = model.applyInputs([
+        const PactlSinkInput(id: 5, volume: 0.9, muted: false, processId: 1234),
+      ], observedGeneration: observed);
+      expect(mismatch.external, isNull, reason: '查询跨越写入代次时跳过外部判定');
+    });
+  });
+
   group('桌面输出端口（Windows / macOS 通道）', () {
     for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
       test('${platform.name}：outputLost 到达流，未知方法忽略', () async {
@@ -229,15 +465,99 @@ void main() {
       );
       expect(port.supported, isFalse);
       expect(port.emitsOutputLost, isTrue);
+      expect(port.supportsAppVolume, isTrue);
+    });
+
+    test('Linux 端口支持应用会话能力，macOS 不支持', () {
+      expect(
+        DesktopAudioOutputPort(platform: TargetPlatform.linux)
+            .supportsAppVolume,
+        isTrue,
+      );
+      expect(
+        DesktopAudioOutputPort(platform: TargetPlatform.macOS)
+            .supportsAppVolume,
+        isFalse,
+      );
+    });
+  });
+
+  group('Windows 应用会话音量通道', () {
+    test('start 查询状态 / 下发目标；外部事件与回声过滤；dispose 后失效', () async {
+      final channel = MethodChannel(
+        desktopAppVolumeChannelName,
+        const StandardMethodCodec(),
+      );
+      final outgoing = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            outgoing.add(call);
+            if (call.method == 'getState') {
+              return {'attached': true, 'volume': 1.0, 'muted': false};
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final port = DesktopAudioOutputPort(
+        channel: MethodChannel(desktopAudioOutputChannelName),
+        appVolumeChannel: channel,
+        platform: TargetPlatform.windows,
+      );
+      final attachedEvents = <bool>[];
+      final volumeEvents = <AppVolumeState>[];
+      final attachedSub = port.appVolumeAttachedChanges.listen(
+        attachedEvents.add,
+      );
+      final volumeSub = port.appVolumeChanges.listen(volumeEvents.add);
+      addTearDown(attachedSub.cancel);
+      addTearDown(volumeSub.cancel);
+      await port.start();
+      expect(port.appVolumeAttached, isTrue);
+      expect(attachedEvents, [true]);
+      expect(outgoing.map((call) => call.method), [
+        'getState',
+        'setVolume',
+        'setMuted',
+      ]);
+
+      await port.setAppVolume(0.4);
+      await port.setAppMuted(true);
+      expect(outgoing.last.arguments, {'muted': true});
+      outgoing.clear();
+
+      // 与最后目标一致的原生回调按自写回声丢弃。
+      await _send(channel, 'volumeChanged', {'volume': 0.4, 'muted': true});
+      await pumpEventQueue();
+      expect(volumeEvents, isEmpty);
+
+      await _send(channel, 'volumeChanged', {'volume': 0.7, 'muted': false});
+      await _send(channel, 'attachmentChanged', {'attached': false});
+      await _send(channel, 'unrelated');
+      await pumpEventQueue();
+      expect(volumeEvents, [const AppVolumeState(volume: 0.7, muted: false)]);
+      expect(attachedEvents, [true, false]);
+      expect(port.appVolumeAttached, isFalse);
+
+      await port.dispose();
+      await _send(channel, 'volumeChanged', {'volume': 0.2, 'muted': false});
+      await _send(channel, 'attachmentChanged', {'attached': true});
+      await pumpEventQueue();
+      expect(volumeEvents, hasLength(1));
+      expect(attachedEvents, [true, false]);
     });
   });
 }
 
-Future<void> _send(MethodChannel channel, String method) {
+Future<void> _send(MethodChannel channel, String method, [Object? arguments]) {
   return TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .handlePlatformMessage(
         channel.name,
-        const StandardMethodCodec().encodeMethodCall(MethodCall(method)),
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall(method, arguments),
+        ),
         (_) {},
       );
 }

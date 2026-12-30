@@ -32,6 +32,24 @@ class MobileAudioSessionPort implements PlatformAudioPort {
   Stream<AudioDevicesChangedEvent> get deviceChanges =>
       _session?.devicesChangedEventStream ?? const Stream.empty();
 
+  @override
+  bool get supportsAppVolume => false;
+
+  @override
+  bool get appVolumeAttached => false;
+
+  @override
+  Stream<bool> get appVolumeAttachedChanges => const Stream.empty();
+
+  @override
+  Stream<AppVolumeState> get appVolumeChanges => const Stream.empty();
+
+  @override
+  Future<void> setAppVolume(double volume) async {}
+
+  @override
+  Future<void> setAppMuted(bool muted) async {}
+
   Future<AudioSession> _open() {
     final existing = _session;
     if (existing != null) return Future.value(existing);

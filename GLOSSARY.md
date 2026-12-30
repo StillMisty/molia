@@ -204,8 +204,9 @@
   不同步）：淡入淡出档位与智能随机开关。`PlaybackProvider` 是唯一状态所有者，
   启动读取后推给 `PlaybackFacade`（`setFadeDuration` / `setSmartShuffle`）。
 - **Fade envelope（淡变包络）** — `lib/playback/fade_envelope.dart` 纯数值 +
-  `LocalPlaybackService` 的分步写入：播放器实际音量 = 用户基值 × 包络。基值仍归
-  provider；切歌 / 急停 / 退出不走包络，睡眠定时用独立的固定时长淡出。
+  `LocalPlaybackService` 的分步写入：挂接系统应用会话时播放器实际音量 =
+  包络 × duck，未挂接时回退为有效用户音量（静音 0）× 包络 × duck。基值仍归
+  provider / 系统会话；切歌 / 急停 / 退出不走包络，睡眠定时用独立的固定时长淡出。
 - **Smart shuffle（智能随机）** — `lib/playback/shuffle_order.dart` 的加权轮次
   （`shuffleWeightsFor`，最近听过权重 0.15、队列 < 10 或关闭时退化为均匀洗牌）+
   组合根注入的只读证据（`lib/services/playback_recent_tracks.dart`：统计优先、
@@ -498,7 +499,8 @@
 
 - **Startup page（启动首页）** — `kShellHomeDestination`（跟人走）+ `NavProvider.homeDestination` / `effectiveHomeDestination` / `setStartupDestination`：设置 › 通用 ›「启动时打开」是单一选择（「上次停留的页面」+ 可见一级页），投影到 `kShellRestoreLastDestination` 与 `kShellHomeDestination` 两个既有键，不新增存储形状。冷启动落在上次停留的一级页（若仍可见）或选定的启动页（默认播放页）。存储首页不可见时（跨设备同步推来的 hidden 列表）按导航顺序取第一个可见项兜底且**读取不改写存储**（避免同步回环）；界面显示生效兜底页，用户显式选择时规范化写回可见页。关闭恢复后本地隐藏「正在作为首页的目的地」被拒绝（锁定），开启时首页只是兜底、允许隐藏。
 
-- **App volume（应用内音量）** — `PlaybackProvider.volume` / `muted` / `setVolume` / `toggleMute`（设备本地持久化，不随同步：音量是设备能力）→ `PlaybackFacade.setVolume` → `LocalPlaybackService`（just_audio；桌面 media_kit 同一播放器）。静音以「有效音量 0」下发；音量不进 `PlaybackSnapshot`（低频快照契约不动）。
+- **App volume（应用内音量）** — `PlaybackProvider.volume` 基值 + `muted` 独立静音位（`setVolume` / `toggleMute` / `adjustVolume`；设备本地持久化，不随同步：音量是设备能力）→ `PlaybackFacade.setOutputVolume({volume, muted})` → `LocalPlaybackService`。Windows / Linux 挂接系统应用会话（WASAPI `ISimpleAudioVolume` / `pactl` sink-input）时系统会话承载用户基值 / 静音，播放器只承载包络 × duck；未挂接时回退播放器有效音量（静音为 0）。系统混音器改动经 `PlatformAudioPort.appVolumeChanges` → `PlaybackFacade.outputVolumeChanges` 单向回 provider，只更新状态 / 独立音量通道 / 防抖持久化，不反向写会话（ADR-0051）。音量不进 `PlaybackSnapshot`（低频快照契约不动）。
+- **System app audio session（系统应用音频会话）** — 系统混音器里的本应用条目：Windows 是默认 render 端点上按进程 PID 匹配的 WASAPI 会话（`ISimpleAudioVolume` + `IAudioSessionEvents`），Linux 是 `application.process.id == 当前进程 pid` 的 PulseAudio / PipeWire-pulse `sink-input`（`pactl`）。是桌面用户音量的唯一用户层；挂接 / 断开状态、外部变化与写入统一走 `PlatformAudioPort`（ADR-0051）。
 
 ## 色彩系统
 
