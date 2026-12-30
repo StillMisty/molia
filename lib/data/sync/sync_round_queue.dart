@@ -3,7 +3,7 @@
 /// 职责边界：
 /// - **排队**：待跑请求（触发原因 / 外发 / anti-entropy / 类别范围）与在途
 ///   轮次；请求落在在途轮次上时合并成至多一个补跑轮，绝不并发两轮；
-/// - **交付**：唯一的 delivered 判据（见 [SyncRoundQueue.classify]）与按类别
+/// - **交付**：唯一的 delivered 判据（见 [SyncRoundDelivery]）与按类别
 ///   清待发标记；
 /// - **调度器只管「何时」**：定时器 / 退避 / 重连阶梯仍在 `SyncScheduler`，
 ///   它把「跑一轮」交给宿主（生产 = `SyncEngine`），而宿主把请求交给本队列。
@@ -21,6 +21,17 @@ import '../../domain/ports/sync_transport.dart';
 typedef SyncRoundExecutor = Future<SyncRoundReport> Function(
   SyncQueuedRound round,
 );
+
+/// 一轮的实际执行结果：报告 + 队列对该轮的唯一交付判定。
+///
+/// 交付判定由队列在真正跑完这一轮后用本轮开始时的真实快照算出一次；调用方
+/// （引擎门面 / 调度器）只读结果，不再拿报告自行重算。
+class SyncRoundResult {
+  const SyncRoundResult({required this.report, required this.delivery});
+
+  final SyncRoundReport report;
+  final SyncRoundDelivery delivery;
+}
 
 /// 一轮的实际执行参数（首轮与补跑轮同形）。
 ///
@@ -108,8 +119,8 @@ class SyncRoundQueue {
   /// 在途轮次期间到达的请求：合并成一次补跑（见 [_PendingRound.mergedWith]）。
   _PendingRound? _pending;
 
-  /// 补跑请求的等待者：每个请求都在**补跑轮**跑完后拿到该轮报告。
-  final List<Completer<SyncRoundReport?>> _waiters = [];
+  /// 补跑请求的等待者：每个请求都在**补跑轮**跑完后拿到该轮结果。
+  final List<Completer<SyncRoundResult?>> _waiters = [];
 
   /// 是否已有一段轮次链在跑（同一时刻至多一段）。
   bool get running => _running;
@@ -159,10 +170,10 @@ class SyncRoundQueue {
 
   /// 发起一段轮次链；已有轮次在跑时改为加入补跑（绝不并发）。
   ///
-  /// 返回**这次请求所加入的那一轮**的报告：没有在途轮次时是这段链的最后一轮；
-  /// 有在途轮次时是补跑轮的报告。同步关闭 / 没有可跑轮次由调用方在进队列前
-  /// 判断并返回 null。
-  Future<SyncRoundReport?> run({
+  /// 返回**这次请求所加入的那一轮**的结果（报告 + 交付判定）：没有在途轮次时
+  /// 是这段链的最后一轮；有在途轮次时是补跑轮的结果。同步关闭 / 没有可跑
+  /// 轮次由调用方在进队列前判断并返回 null。
+  Future<SyncRoundResult?> run({
     required SyncTrigger trigger,
     required bool push,
     required bool antiEntropy,
@@ -180,11 +191,11 @@ class SyncRoundQueue {
     return _drain(request);
   }
 
-  /// 把请求并入下一次补跑，返回补跑轮的报告（供调用方等待）。
+  /// 把请求并入下一次补跑，返回补跑轮的结果（供调用方等待）。
   ///
   /// 没有在途轮次时抛 [StateError]：释放模式里 assert 不生效，静默排队会让
   /// 请求永远没有轮次来消费。
-  Future<SyncRoundReport?> enqueue({
+  Future<SyncRoundResult?> enqueue({
     required SyncTrigger trigger,
     required bool push,
     bool antiEntropy = false,
@@ -225,35 +236,15 @@ class SyncRoundQueue {
     );
   }
 
-  /// 唯一的交付判定：把一轮报告翻译成「哪些类别真的交付了」。
-  ///
-  /// [dirtyAtStart] 是本轮开始时的待发类别快照；非空时要求真实的推送 / 未变
-  /// 跳过证据（纯 `peersSeen` 不算），避免「看到了对端但没传任何东西」把待发
-  /// 标记清掉。成功证据只认**启用**传输；任何一路启用传输有失败 / 不可用证据，
-  /// 本轮整体不算交付（见 [SyncRoundDelivery]）。传输报告只有对端粒度（协议
-  /// 没有逐类别回执），因此「本轮类别范围」就是可得的最细粒度：范围外（例如
-  /// 蜂窝小类别轮之外的历史 / 统计）继续保留待发。
-  SyncRoundDelivery classify(
-    SyncRoundReport report, {
-    required bool push,
-    Set<SyncCategory>? onlyCategories,
-    Set<SyncCategory> dirtyAtStart = const {},
-  }) => _classifyInScope(
-    report,
-    push: push,
-    scope: _scopeOf(onlyCategories),
-    dirtyAtStart: dirtyAtStart,
-  );
-
-  Future<SyncRoundReport?> _drain(_PendingRound first) async {
+  Future<SyncRoundResult> _drain(_PendingRound first) async {
     var next = first;
-    SyncRoundReport? report;
-    List<Completer<SyncRoundReport?>>? roundWaiters;
+    late SyncRoundResult result;
+    List<Completer<SyncRoundResult?>>? roundWaiters;
     try {
       while (true) {
-        // 本轮开始前已排队的请求都归这一轮：轮次结束后用本轮报告完成它们。
+        // 本轮开始前已排队的请求都归这一轮：轮次结束后用本轮结果完成它们。
         // 本轮执行期间到达的请求进入下一轮（循环继续由 `_pending` 保证）。
-        roundWaiters = List<Completer<SyncRoundReport?>>.of(_waiters);
+        roundWaiters = List<Completer<SyncRoundResult?>>.of(_waiters);
         _waiters.clear();
         // 类别范围与待发快照都在轮次开始前取：轮内改开关 / 标脏不能用新值
         // 反推「本轮交付了什么」。
@@ -261,7 +252,7 @@ class SyncRoundQueue {
         final dirtyAtStart = Set<SyncCategory>.of(_dirty);
         final immediateAtStart = Set<SyncCategory>.of(_immediate);
         _changedDuringRound.clear();
-        report = await _runRound(
+        final report = await _runRound(
           SyncQueuedRound(
             trigger: next.trigger,
             push: next.push,
@@ -269,7 +260,7 @@ class SyncRoundQueue {
             onlyCategories: next.onlyCategories,
           ),
         );
-        final delivery = _classifyInScope(
+        final delivery = _classify(
           report,
           push: next.push,
           scope: scope,
@@ -280,10 +271,11 @@ class SyncRoundQueue {
         final clearable = delivery.categories.difference(_changedDuringRound);
         _dirty.removeAll(clearable.intersection(dirtyAtStart));
         _immediate.removeAll(clearable.intersection(immediateAtStart));
+        result = SyncRoundResult(report: report, delivery: delivery);
         final completed = roundWaiters;
         roundWaiters = null;
         for (final waiter in completed) {
-          if (!waiter.isCompleted) waiter.complete(report);
+          if (!waiter.isCompleted) waiter.complete(result);
         }
         final pending = _takePending();
         if (pending == null) break;
@@ -291,9 +283,9 @@ class SyncRoundQueue {
       }
     } catch (error, stackTrace) {
       // 轮次链异常：本轮等待者与轮内新到达的请求都不能永远挂着。
-      final failed = <Completer<SyncRoundReport?>>[
+      final failed = <Completer<SyncRoundResult?>>[
         ...?roundWaiters,
-        ...List<Completer<SyncRoundReport?>>.of(_waiters),
+        ...List<Completer<SyncRoundResult?>>.of(_waiters),
       ];
       roundWaiters = null;
       _waiters.clear();
@@ -307,12 +299,12 @@ class SyncRoundQueue {
       _changedDuringRound.clear();
       _onChanged?.call();
     }
-    return report;
+    return result;
   }
 
-  Future<SyncRoundReport?> _enqueue(_PendingRound request) {
+  Future<SyncRoundResult?> _enqueue(_PendingRound request) {
     _merge(request);
-    final waiter = Completer<SyncRoundReport?>();
+    final waiter = Completer<SyncRoundResult?>();
     _waiters.add(waiter);
     return waiter.future;
   }
@@ -329,7 +321,16 @@ class SyncRoundQueue {
     );
   }
 
-  SyncRoundDelivery _classifyInScope(
+  /// 唯一的交付判定：把一轮报告翻译成「哪些类别真的交付了」。
+  ///
+  /// 只在 [_drain] 里、用本轮开始前取到的真实快照 ([scope] / [dirtyAtStart])
+  /// 调用一次。[dirtyAtStart] 非空时要求真实的推送 / 未变跳过证据（纯
+  /// `peersSeen` 不算），避免「看到了对端但没传任何东西」把待发标记清掉。
+  /// 成功证据只认**启用**传输；任何一路启用传输有失败 / 不可用证据，本轮
+  /// 整体不算交付（见 [SyncRoundDelivery]）。传输报告只有对端粒度（协议
+  /// 没有逐类别回执），因此「本轮类别范围」就是可得的最细粒度：范围外（例如
+  /// 蜂窝小类别轮之外的历史 / 统计）继续保留待发。
+  SyncRoundDelivery _classify(
     SyncRoundReport report, {
     required bool push,
     required Set<SyncCategory> scope,

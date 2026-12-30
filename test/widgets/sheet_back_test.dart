@@ -29,7 +29,6 @@ import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/providers/search_provider.dart';
 import 'package:molia/providers/sources_provider.dart';
 import 'package:molia/services/ai/ai_settings_store.dart';
-import 'package:molia/services/back_claims.dart';
 import 'package:molia/widgets/adaptive_layout.dart';
 import 'package:molia/widgets/app_dialogs.dart';
 import 'package:molia/widgets/app_sheet.dart';
@@ -41,6 +40,8 @@ import 'package:molia/widgets/predictive_back.dart';
 import 'package:molia/widgets/settings/settings_subpage.dart';
 import 'package:molia/widgets/settings/tiles/settings_tiles_support.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/back_ownership_test_support.dart';
 
 import '../support/ai_dj_test_support.dart';
 import '../support/cover_test_support.dart';
@@ -113,7 +114,6 @@ void main() {
   testWidgets('收藏多选预测返回：跟手退场、取消保留、提交只退出一次', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     final backend = await pumpPerfApp(
       tester,
       desktopShell: false,
@@ -214,7 +214,6 @@ void main() {
   testWidgets('资料库搜索预测返回：跟手露出浏览态，取消保留查询，提交清空', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     SharedPreferences.setMockInitialValues({});
     final backend = FakeSourcesBackend(
       channels: const [
@@ -358,7 +357,6 @@ void main() {
   testWidgets('引导步骤预测返回：跟手回上一步，取消留当前步，提交只退一步', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     SharedPreferences.setMockInitialValues({});
     final backend = FakeSourcesBackend(initialized: false);
     final sources = SourcesProvider(backend);
@@ -408,7 +406,6 @@ void main() {
   testWidgets('播放页歌词整页预测返回：跟手恢复播放器，取消保留，提交恢复', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     await pumpPerfApp(
       tester,
       desktopShell: false,
@@ -451,28 +448,29 @@ void main() {
   testWidgets('直接 showAppSheet：首屏关闭、嵌套弹层返回且只关最上层', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     late BuildContext host;
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: M3EThemeData.fromMaterial(ThemeData.light()),
-        theme: ThemeData.light(),
-        locale: const Locale('zh'),
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-        ],
-        supportedLocales: const [Locale('zh')],
-        home: Scaffold(
-          body: Builder(
-            builder: (context) {
-              host = context;
-              return const SizedBox.shrink();
-            },
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: M3EThemeData.fromMaterial(ThemeData.light()),
+          theme: ThemeData.light(),
+          locale: const Locale('zh'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                host = context;
+                return const SizedBox.shrink();
+              },
+            ),
           ),
         ),
       ),
@@ -577,41 +575,42 @@ void main() {
   testWidgets('直接 showAppSheet 根弹层：顶栏关闭 / 系统返回 / 预测提交各只关当前层', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     late BuildContext pageContext;
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: M3EThemeData.fromMaterial(ThemeData.light()),
-        theme: ThemeData.light(),
-        locale: const Locale('zh'),
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-        ],
-        supportedLocales: const [Locale('zh')],
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => M3EButton.filled(
-              key: const Key('pushBasePage'),
-              onPressed: () {
-                Navigator.of(context).push(
-                  PageRouteBuilder<void>(
-                    pageBuilder: (_, _, _) => Scaffold(
-                      body: Builder(
-                        builder: (page) {
-                          pageContext = page;
-                          return const Center(child: Text('底层页面'));
-                        },
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: M3EThemeData.fromMaterial(ThemeData.light()),
+          theme: ThemeData.light(),
+          locale: const Locale('zh'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => M3EButton.filled(
+                key: const Key('pushBasePage'),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    PageRouteBuilder<void>(
+                      pageBuilder: (_, _, _) => Scaffold(
+                        body: Builder(
+                          builder: (page) {
+                            pageContext = page;
+                            return const Center(child: Text('底层页面'));
+                          },
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
-              child: const Text('进入底层页'),
+                  );
+                },
+                child: const Text('进入底层页'),
+              ),
             ),
           ),
         ),
@@ -663,7 +662,6 @@ void main() {
   testWidgets('设置弹层：固定首屏顶栏、子页返回、嵌套弹层只关最上层', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     await pumpPerfApp(
       tester,
       desktopShell: false,
@@ -772,7 +770,6 @@ void main() {
   testWidgets('宽屏设置弹窗使用同一顶栏，关闭 / 预测返回只关当前弹窗', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     await pumpPerfApp(
       tester,
       desktopShell: false,
@@ -802,7 +799,6 @@ void main() {
   testWidgets('弹层覆盖页面内状态：只关弹层，下层选择态不响应', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     await pumpPerfApp(
       tester,
       desktopShell: false,
@@ -834,7 +830,6 @@ void main() {
   testWidgets('收藏搜索态预测返回：取消保留查询，提交退出搜索', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     final backend = await pumpPerfApp(
       tester,
       desktopShell: false,
@@ -906,7 +901,6 @@ void main() {
   testWidgets('收藏搜索预览：旧结果与未过滤列表双层交叉淡化，取消完整恢复', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     final backend = await pumpPerfApp(
       tester,
       desktopShell: false,
@@ -967,7 +961,6 @@ void main() {
   testWidgets('收藏多选与搜索并存：预览只退多选，不切未过滤搜索列表', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     final backend = await pumpPerfApp(
       tester,
       desktopShell: false,
@@ -1025,28 +1018,29 @@ void main() {
   testWidgets('确认对话框预测返回：跟手预览、取消保留、提交只关一次', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     late BuildContext host;
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: M3EThemeData.fromMaterial(ThemeData.light()),
-        theme: ThemeData.light(),
-        locale: const Locale('zh'),
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-        ],
-        supportedLocales: const [Locale('zh')],
-        home: Scaffold(
-          body: Builder(
-            builder: (context) {
-              host = context;
-              return const SizedBox.shrink();
-            },
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: M3EThemeData.fromMaterial(ThemeData.light()),
+          theme: ThemeData.light(),
+          locale: const Locale('zh'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                host = context;
+                return const SizedBox.shrink();
+              },
+            ),
           ),
         ),
       ),
@@ -1098,7 +1092,6 @@ void main() {
   testWidgets('AI 推歌弹层：360dp + 放大字体顶栏布局、滚动固定、子页返回与嵌套弹层', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     SharedPreferences.setMockInitialValues({});
     final registry = testSettingsRegistry();
     await AiSettingsStore(settings: registry).saveConfig(
@@ -1336,7 +1329,6 @@ void main() {
   testWidgets('收藏排序态预测返回：拖拽柄退场、取消恢复、提交退出排序', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     final backend = await pumpPerfApp(
       tester,
       desktopShell: false,
@@ -1429,28 +1421,29 @@ void main() {
   testWidgets('预测返回取消：回弹逐步收敛到 0，新 start / dispose 清理回弹', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     final progress = ValueNotifier<double>(0);
     addTearDown(progress.dispose);
     final seen = <double>[];
     var cancels = 0;
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: M3EThemeData.fromMaterial(ThemeData.light()),
-        theme: ThemeData.light(),
-        locale: const Locale('zh'),
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-        ],
-        supportedLocales: const [Locale('zh')],
-        home: PredictiveBackRegion(
-          canHandle: () => true,
-          progress: progress,
-          onProgress: seen.add,
-          onCommit: () {},
-          onCancel: () => cancels++,
-          child: const Scaffold(body: Text('预览正文')),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: M3EThemeData.fromMaterial(ThemeData.light()),
+          theme: ThemeData.light(),
+          locale: const Locale('zh'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: PredictiveBackRegion(
+            canHandle: () => true,
+            progress: progress,
+            onProgress: seen.add,
+            onCommit: () {},
+            onCancel: () => cancels++,
+            child: const Scaffold(body: Text('预览正文')),
+          ),
         ),
       ),
     );
@@ -1495,7 +1488,6 @@ void main() {
   testWidgets('预测返回双 claim：取消回弹中另一 claim 接管立即完成旧收尾', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     final aProgress = ValueNotifier<double>(0);
     final bProgress = ValueNotifier<double>(0);
     addTearDown(aProgress.dispose);
@@ -1505,32 +1497,34 @@ void main() {
     var aCancels = 0;
     var bStarts = 0;
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: M3EThemeData.fromMaterial(ThemeData.light()),
-        theme: ThemeData.light(),
-        locale: const Locale('zh'),
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-        ],
-        supportedLocales: const [Locale('zh')],
-        home: Stack(
-          children: [
-            PredictiveBackRegion(
-              canHandle: () => aCanHandle,
-              progress: aProgress,
-              onCommit: () {},
-              onCancel: () => aCancels++,
-              child: const SizedBox.expand(),
-            ),
-            PredictiveBackRegion(
-              canHandle: () => bCanHandle,
-              progress: bProgress,
-              onCommit: () {},
-              onStart: () => bStarts++,
-              child: const SizedBox.expand(),
-            ),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: M3EThemeData.fromMaterial(ThemeData.light()),
+          theme: ThemeData.light(),
+          locale: const Locale('zh'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
           ],
+          supportedLocales: const [Locale('zh')],
+          home: Stack(
+            children: [
+              PredictiveBackRegion(
+                canHandle: () => aCanHandle,
+                progress: aProgress,
+                onCommit: () {},
+                onCancel: () => aCancels++,
+                child: const SizedBox.expand(),
+              ),
+              PredictiveBackRegion(
+                canHandle: () => bCanHandle,
+                progress: bProgress,
+                onCommit: () {},
+                onStart: () => bStarts++,
+                child: const SizedBox.expand(),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1561,7 +1555,6 @@ void main() {
   testWidgets('预测返回优先级切换立即生效且不漂移登记顺序', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     final aProgress = ValueNotifier<double>(0);
     final bProgress = ValueNotifier<double>(0);
     final aPriority = ValueNotifier<int>(0);
@@ -1571,36 +1564,38 @@ void main() {
     addTearDown(aPriority.dispose);
     addTearDown(bPriority.dispose);
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: M3EThemeData.fromMaterial(ThemeData.light()),
-        theme: ThemeData.light(),
-        locale: const Locale('zh'),
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-        ],
-        supportedLocales: const [Locale('zh')],
-        home: ValueListenableBuilder<int>(
-          valueListenable: aPriority,
-          builder: (context, priorityA, _) => ValueListenableBuilder<int>(
-            valueListenable: bPriority,
-            builder: (context, priorityB, _) => Stack(
-              children: [
-                PredictiveBackRegion(
-                  canHandle: () => true,
-                  priority: priorityA,
-                  progress: aProgress,
-                  onCommit: () {},
-                  child: const SizedBox.expand(),
-                ),
-                PredictiveBackRegion(
-                  canHandle: () => true,
-                  priority: priorityB,
-                  progress: bProgress,
-                  onCommit: () {},
-                  child: const SizedBox.expand(),
-                ),
-              ],
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: M3EThemeData.fromMaterial(ThemeData.light()),
+          theme: ThemeData.light(),
+          locale: const Locale('zh'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: ValueListenableBuilder<int>(
+            valueListenable: aPriority,
+            builder: (context, priorityA, _) => ValueListenableBuilder<int>(
+              valueListenable: bPriority,
+              builder: (context, priorityB, _) => Stack(
+                children: [
+                  PredictiveBackRegion(
+                    canHandle: () => true,
+                    priority: priorityA,
+                    progress: aProgress,
+                    onCommit: () {},
+                    child: const SizedBox.expand(),
+                  ),
+                  PredictiveBackRegion(
+                    canHandle: () => true,
+                    priority: priorityB,
+                    progress: bProgress,
+                    onCommit: () {},
+                    child: const SizedBox.expand(),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1638,28 +1633,29 @@ void main() {
   testWidgets('弹层子页：顶栏返回 / 系统返回 / 预测提交只退子页', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    addTearDown(BackClaims.reset);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     late BuildContext host;
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: M3EThemeData.fromMaterial(ThemeData.light()),
-        theme: ThemeData.light(),
-        locale: const Locale('zh'),
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-        ],
-        supportedLocales: const [Locale('zh')],
-        home: Scaffold(
-          body: Builder(
-            builder: (context) {
-              host = context;
-              return const SizedBox.shrink();
-            },
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: M3EThemeData.fromMaterial(ThemeData.light()),
+          theme: ThemeData.light(),
+          locale: const Locale('zh'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: const [Locale('zh')],
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                host = context;
+                return const SizedBox.shrink();
+              },
+            ),
           ),
         ),
       ),

@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/back_ownership.dart';
 import '../theme/page_deck_transition.dart';
 import 'responsive.dart';
 import 'adaptive_layout.dart';
@@ -66,7 +67,7 @@ Future<T?> showPageModalWithNavigator<T>({
   );
 }
 
-/// 弹层预测返回的手势归属，也是这两个状态位的唯一所有者。
+/// 弹层预测返回的手势归属状态。
 ///
 /// 为什么需要：框架把同一次手势派发给**所有**返回 true 的观察者，而
 /// `Route.isCurrent` 只看自己那个 Navigator——弹层开着时，内层子页在它自己的
@@ -78,8 +79,9 @@ Future<T?> showPageModalWithNavigator<T>({
 ///   页面过渡）；首屏手势为 true（弹层正常收缩）。值保持到下一次手势开始，
 ///   避免子页 pop 后弹层缩放突然跳变。
 /// - [predictiveBackActive]：内层路由真的接管了本次手势，dismiss guard 据此
-///   让行；[endPredictiveBack] 在整轮提交/取消分发之后异步清除。
-class ModalNavigatorBackCoordinator implements PageDeckBackGate {
+///   让行；[endPredictiveBack] 清除，重置时机（微任务）由 `BackOwnership`
+///   的手势观测通知统一持有。
+class ModalNavigatorBackCoordinator {
   bool get predictiveBackActive => _predictiveBackActive;
   bool get sheetShrinksOnPredictiveBack => _sheetShrinksOnPredictiveBack;
 
@@ -89,9 +91,8 @@ class ModalNavigatorBackCoordinator implements PageDeckBackGate {
   /// 预测返回手势开始：记录本次手势的归属。
   ///
   /// [canPopInnerRoute] 决定弹层是否跟手收缩；[handledByInnerRoute] 表示
-  /// 内层路由接管了本次手势（由 detector 判定）。没接管时保持 active 原值，
-  /// 避免同一次手势的多个观察者按注册顺序互相覆盖。
-  @override
+  /// 内层路由接管了本次手势。没接管时保持 active 原值，避免同一次手势的
+  /// 多个观察者按注册顺序互相覆盖。
   void beginPredictiveBack({
     required bool canPopInnerRoute,
     bool handledByInnerRoute = false,
@@ -102,15 +103,9 @@ class ModalNavigatorBackCoordinator implements PageDeckBackGate {
     }
   }
 
-  /// 内层路由已处理提交/取消。
-  ///
-  /// 重置必须排到整轮分发之后的微任务里：弹层宿主的 guard 与内层 detector
-  /// 的观察者注册顺序不保证，同步清除会让 guard 读不到本次手势的归属。
-  @override
+  /// 整轮提交 / 取消分发结束后清除归属（由 `BackOwnership` 微任务回调）。
   void endPredictiveBack() {
-    scheduleMicrotask(() {
-      _predictiveBackActive = false;
-    });
+    _predictiveBackActive = false;
   }
 }
 
@@ -157,11 +152,36 @@ class _ModalPageNavigatorShellState extends State<ModalPageNavigatorShell> {
   /// Navigator，Flutter 的 ModalRoute 会给每条路由装一个自己的
   /// PrimaryScrollController，会把弹层的控制器遮蔽掉（弹层拖拽随之失效）。
   M3EBottomSheetScrollController? _sheetScrollController;
+  BackOwnership? _ownership;
+  BackGestureObserver? _backObserver;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _sheetScrollController = M3EBottomSheet.scrollControllerOf(context);
+    if (_backObserver == null) {
+      _ownership = BackOwnership.of(context);
+      _backObserver = BackGestureObserver(
+        onStart: (event, owner) {
+          final inner = widget.navigatorKey.currentState;
+          final canPopInner = inner?.canPop() ?? false;
+          final handled = owner != null && identical(owner.navigator, inner);
+          widget.backCoordinator.beginPredictiveBack(
+            canPopInnerRoute: canPopInner,
+            handledByInnerRoute: handled,
+          );
+        },
+        onEnd: widget.backCoordinator.endPredictiveBack,
+      );
+      _ownership!.addGestureObserver(_backObserver!);
+    }
+  }
+
+  @override
+  void dispose() {
+    final observer = _backObserver;
+    if (observer != null) _ownership?.removeGestureObserver(observer);
+    super.dispose();
   }
 
   /// 内层页面过渡的承载表面色：与弹层 / 宽屏卡片一致，不能闪默认
@@ -187,7 +207,6 @@ class _ModalPageNavigatorShellState extends State<ModalPageNavigatorShell> {
           ...base.pageTransitionsTheme.builders,
           TargetPlatform.android: PageDeckTransitionsBuilder(
             scope: PageDeckSurfaceScope.modal,
-            backGate: widget.backCoordinator,
             navigatorKey: widget.navigatorKey,
             sheetRoute: sheetRoute,
             backgroundColor: surfaceColor,

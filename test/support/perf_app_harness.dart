@@ -36,7 +36,7 @@ import 'package:molia/providers/search_provider.dart';
 import 'package:molia/providers/sources_backend.dart';
 import 'package:molia/providers/sources_provider.dart';
 import 'package:molia/providers/theme_provider.dart';
-import 'package:molia/services/back_claims.dart';
+import 'package:molia/services/back_ownership.dart';
 import 'package:molia/services/artwork/artwork_cache.dart';
 import 'package:molia/services/cache_service.dart';
 import 'package:molia/services/covers/custom_cover_store.dart';
@@ -137,7 +137,6 @@ Future<FakePlaybackFacade> pumpPerfApp(
   await ShortcutSettings.instance.resetScope(ShortcutScope.inApp);
   await ShortcutSettings.instance.resetScope(ShortcutScope.global);
   EscapeClaims.reset();
-  BackClaims.reset();
 
   final repository = FakeLibraryRepository();
   addTearDown(repository.dispose);
@@ -292,28 +291,33 @@ Future<FakePlaybackFacade> pumpPerfApp(
     }
   }
 
+  final backOwnership = BackOwnership();
+  addTearDown(backOwnership.dispose);
   await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: (wrap ?? (child) => child)(
-        MaterialApp(
-          locale: const Locale('zh'),
-          localizationsDelegates: const [
-            AppLocalizations.delegate,
-            ...GlobalMaterialLocalizations.delegates,
-          ],
-          supportedLocales: const [Locale('zh')],
-          // 系统「减弱动效」：部分用例验证 spatial 导航动效的直达终态。
-          builder: disableAnimations
-              ? (context, child) => MediaQuery(
-                  data: MediaQuery.of(context)
-                      .copyWith(disableAnimations: true),
-                  child: child!,
-                )
-              : null,
-          home: MyApp(
-            desktopShell: desktopShell,
-            showOnboarding: showOnboarding,
+    BackOwnershipScope(
+      ownership: backOwnership,
+      child: UncontrolledProviderScope(
+        container: container,
+        child: (wrap ?? (child) => child)(
+          MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            supportedLocales: const [Locale('zh')],
+            // 系统「减弱动效」：部分用例验证 spatial 导航动效的直达终态。
+            builder: disableAnimations
+                ? (context, child) => MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(disableAnimations: true),
+                    child: child!,
+                  )
+                : null,
+            home: MyApp(
+              desktopShell: desktopShell,
+              showOnboarding: showOnboarding,
+            ),
           ),
         ),
       ),

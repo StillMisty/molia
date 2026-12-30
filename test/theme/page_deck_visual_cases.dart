@@ -10,11 +10,14 @@ import 'package:molia/theme/app_theme.dart';
 import 'package:molia/widgets/m3e_page_route.dart';
 import 'package:molia/widgets/modal_page_navigator.dart';
 
+import '../support/back_ownership_test_support.dart';
+
 /// 酷安式横滑预测返回的像素级回归（ADR-0050）：
 /// - 跟手时顶页透明，露出的父页真实可见，并按 0.5×(1−p) 主题 scrim 压暗；
 /// - 父页按 -direction×width×0.25×(1−p) 视差移动（像素标记验证）；
 /// - 程序化 push / pop 转换期间未覆盖边角不泄漏点击给下层，顶页自身仍可点；
 /// - 弹层内子页露出上一页并裁在弹层作用域内。
+
 void main() {
   const parentRed = Color(0xFFD00000);
   const markerYellow = Color(0xFFFFFF00);
@@ -45,14 +48,16 @@ void main() {
     final boundaryKey = GlobalKey();
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      RepaintBoundary(
-        key: boundaryKey,
-        child: M3EMaterialApp(
-          data: buildM3EThemeData(theme),
-          theme: theme,
-          darkTheme: theme,
-          navigatorKey: navigatorKey,
-          home: parentPattern('parent'),
+      scopedBackOwnership(
+        RepaintBoundary(
+          key: boundaryKey,
+          child: M3EMaterialApp(
+            data: buildM3EThemeData(theme),
+            theme: theme,
+            darkTheme: theme,
+            navigatorKey: navigatorKey,
+            home: parentPattern('parent'),
+          ),
         ),
       ),
     );
@@ -102,14 +107,16 @@ void main() {
     final innerNavigator = GlobalKey<NavigatorState>();
     final coordinator = ModalNavigatorBackCoordinator();
     await tester.pumpWidget(
-      RepaintBoundary(
-        key: boundaryKey,
-        child: M3EMaterialApp(
-          data: buildM3EThemeData(theme),
-          theme: theme,
-          darkTheme: theme,
-          navigatorKey: rootNavigator,
-          home: const Scaffold(body: SizedBox.expand()),
+      scopedBackOwnership(
+        RepaintBoundary(
+          key: boundaryKey,
+          child: M3EMaterialApp(
+            data: buildM3EThemeData(theme),
+            theme: theme,
+            darkTheme: theme,
+            navigatorKey: rootNavigator,
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
         ),
       ),
     );
@@ -175,15 +182,17 @@ void main() {
     var rootTaps = 0;
     var topTaps = 0;
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: navigatorKey,
-        home: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => rootTaps++,
-          child: const SizedBox.expand(),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: navigatorKey,
+          home: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => rootTaps++,
+            child: const SizedBox.expand(),
+          ),
         ),
       ),
     );

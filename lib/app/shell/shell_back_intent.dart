@@ -8,14 +8,21 @@ part of 'app_shell.dart';
 /// library 私有状态，行为与主文件内联完全一致。
 
 extension _ShellBackIntent on _MyAppState {
+  /// 读取应用根注入的返回归属登记表（生命周期由根宿主持有）。
+  void _initBackOwnership() {
+    _backOwnership = BackOwnership.of(context);
+  }
+
   /// 壳层的层级返回（Android back）：裁决在展示模块，本方法只执行恢复动画。
   ///
   /// 三个底栏目的地（资料 / 发现、播放、收藏）都是平级一级页：正常播放页
   /// 与其它一级页返回即退出应用。唯一页内层级是播放页的歌词整页（播放器
-  /// 高度 0），返回先恢复成正常播放页。页面级 `BackClaims` 优先也由模块统一
+  /// 高度 0），返回先恢复成正常播放页。页面级返回占用优先也由模块统一
   /// 判定。返回 false 表示「不再拦」，交给系统 pop。
   bool _handleShellBack() {
-    if (_presentation.handleBack(pageClaimsBack: BackClaims.any) !=
+    if (_presentation.handleBack(
+          pageClaimsBack: _backOwnership.pageClaimsAny,
+        ) !=
         ShellBackIntent.restorePlayer) {
       return false;
     }

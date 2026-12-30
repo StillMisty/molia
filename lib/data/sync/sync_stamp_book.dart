@@ -1,9 +1,10 @@
-/// 同步版本登记册：设置 / 脚本 / 自定义封面的变化检测登记与唯一发号器。
+/// 同步版本登记册：各类别的戳表（内容登记 / 墓碑 / 已知基线 / active 指针）
+/// 与唯一发号器。
 ///
 /// 为什么单独一层：这些表都是「本机写出的戳 + 内容哈希」的账本，取号、登记
 /// 与发号器基线必须一起更新（下一次提交要同时带上新戳与抬高后的基线）。
-/// `SyncStateStore` 只负责拼装持久化快照与决定提交时机；适配器仍经
-/// [SyncStampLedger] 看到同一组方法，落盘形状仍由
+/// `SyncStateStore` 只负责拼装持久化快照与决定提交时机；适配器经
+/// [SyncStampLedger.table] 拿到所属类别的表，落盘形状仍由
 /// `sync_state_codec.dart` 定义（本模块不认 JSON 键名）。
 library;
 
@@ -11,68 +12,47 @@ import '../../domain/models/device_sync.dart';
 import 'sync_book.dart';
 import 'sync_stamp.dart';
 
-/// 登记册类字段的持久化切片（对应 `SyncPersistedState` 的同名字段）。
-///
-/// 构造时复制集合：调用方可以把切片交给异步编码，之后的本地写入不会改到
-/// 正在落盘的内容。
+/// 单张戳表的不可变切片（构造时复制集合）。
+class SyncStampTableData {
+  SyncStampTableData({
+    Map<String, SyncStamp> stamps = const {},
+    Map<String, SyncStamp> tombstones = const {},
+    List<String> knownIds = const [],
+    this.active,
+  }) : stamps = Map.unmodifiable(stamps),
+       tombstones = Map.unmodifiable(tombstones),
+       knownIds = List.unmodifiable(knownIds);
+
+  /// 键 → 内容哈希 + 版本。
+  final Map<String, SyncStamp> stamps;
+
+  /// 键 → 删除墓碑。
+  final Map<String, SyncStamp> tombstones;
+
+  /// 本机已知 id 基线（脚本类别用于本地删除检测；其它类别为空）。
+  final List<String> knownIds;
+
+  /// 单例 active 指针的登记（脚本 / 会话 / AI 批次）。
+  final SyncStamp? active;
+}
+
+/// 登记册类字段的持久化切片（对应 `SyncPersistedState.stamps`）。
 class SyncStampBookState {
   SyncStampBookState({
     this.stampBaseline = SyncVersion.zero,
-    Map<String, SyncStamp> settingStamps = const {},
-    Map<String, SyncStamp> scriptTombstones = const {},
-    Map<String, SyncStamp> scriptStamps = const {},
-    List<String> knownScriptIds = const [],
-    this.activeScriptStamp,
-    this.sessionStamp,
-    Map<String, SyncStamp> coverStamps = const {},
-    Map<String, SyncStamp> coverTombstones = const {},
-    Map<String, SyncStamp> aiBatchStamps = const {},
-    Map<String, SyncStamp> aiBatchTombstones = const {},
-    this.activeAiBatchStamp,
-  }) : settingStamps = Map.unmodifiable(settingStamps),
-       scriptTombstones = Map.unmodifiable(scriptTombstones),
-       scriptStamps = Map.unmodifiable(scriptStamps),
-       knownScriptIds = List.unmodifiable(knownScriptIds),
-       coverStamps = Map.unmodifiable(coverStamps),
-       coverTombstones = Map.unmodifiable(coverTombstones),
-       aiBatchStamps = Map.unmodifiable(aiBatchStamps),
-       aiBatchTombstones = Map.unmodifiable(aiBatchTombstones);
+    Map<SyncStampTableKind, SyncStampTableData> tables = const {},
+  }) : tables = Map.unmodifiable(tables);
+
+  static final SyncStampTableData _empty = SyncStampTableData();
 
   /// 版本戳发号器基线（JSON 键 `stampSeq`）；重启后不倒退。
   final SyncVersion stampBaseline;
 
-  /// 设置键 → 登记哈希 + 版本。
-  final Map<String, SyncStamp> settingStamps;
+  /// 类别 → 戳表切片；缺失的类别按全空处理。
+  final Map<SyncStampTableKind, SyncStampTableData> tables;
 
-  /// 脚本 id → 删除墓碑。
-  final Map<String, SyncStamp> scriptTombstones;
-
-  /// 脚本 id → 内容哈希 + 版本（本地变化检测）。
-  final Map<String, SyncStamp> scriptStamps;
-
-  /// 上一轮收集到的脚本 id（本地删除检测的基线）。
-  final List<String> knownScriptIds;
-
-  /// 激活脚本指针的登记。
-  final SyncStamp? activeScriptStamp;
-
-  /// 上次播放会话的登记。
-  final SyncStamp? sessionStamp;
-
-  /// 自定义封面键 → 内容哈希 + 版本（本地变化检测）。
-  final Map<String, SyncStamp> coverStamps;
-
-  /// 自定义封面键 → 删除墓碑。
-  final Map<String, SyncStamp> coverTombstones;
-
-  /// AI 推荐批次 id → 内容哈希 + 版本（本地变化检测）。
-  final Map<String, SyncStamp> aiBatchStamps;
-
-  /// AI 推荐批次 id → 删除墓碑。
-  final Map<String, SyncStamp> aiBatchTombstones;
-
-  /// AI 推荐历史 active 指针的登记。
-  final SyncStamp? activeAiBatchStamp;
+  /// 取某张表的切片（缺失 = 全空）。
+  SyncStampTableData table(SyncStampTableKind kind) => tables[kind] ?? _empty;
 }
 
 /// 本机同步戳账本（内存状态；不做持久化）。
@@ -81,7 +61,12 @@ class SyncStampBook implements SyncStampLedger {
     required this._clock,
     required this._deviceId,
     required this._onChanged,
-  });
+  }) {
+    _tables = {
+      for (final kind in SyncStampTableKind.values)
+        kind: _StampTable(_onChanged),
+    };
+  }
 
   final int Function() _clock;
   final String Function() _deviceId;
@@ -89,17 +74,7 @@ class SyncStampBook implements SyncStampLedger {
   /// 有内存变更（由状态存储标脏；轮内不改磁盘）。
   final void Function() _onChanged;
 
-  final Map<String, SyncStamp> _settingStamps = {};
-  final Map<String, SyncStamp> _scriptTombstones = {};
-  final Map<String, SyncStamp> _scriptStamps = {};
-  final List<String> _knownScriptIds = [];
-  final Map<String, SyncStamp> _coverStamps = {};
-  final Map<String, SyncStamp> _coverTombstones = {};
-  final Map<String, SyncStamp> _aiBatchStamps = {};
-  final Map<String, SyncStamp> _aiBatchTombstones = {};
-  SyncStamp? _activeScriptStamp;
-  SyncStamp? _sessionStamp;
-  SyncStamp? _activeAiBatchStamp;
+  late final Map<SyncStampTableKind, _StampTable> _tables;
 
   SyncVersion _stampBaseline = SyncVersion.zero;
 
@@ -128,135 +103,7 @@ class SyncStampBook implements SyncStampLedger {
   int nowMs() => _clock();
 
   @override
-  Map<String, SyncStamp> get settingStamps => _settingStamps;
-
-  @override
-  Map<String, SyncStamp> get scriptTombstones => _scriptTombstones;
-
-  @override
-  Map<String, SyncStamp> get scriptStamps => _scriptStamps;
-
-  @override
-  List<String> get knownScriptIds => List.unmodifiable(_knownScriptIds);
-
-  @override
-  SyncStamp? get activeScriptStamp => _activeScriptStamp;
-
-  @override
-  SyncStamp? get sessionStamp => _sessionStamp;
-
-  @override
-  Map<String, SyncStamp> get coverStamps => _coverStamps;
-
-  @override
-  Map<String, SyncStamp> get coverTombstones => _coverTombstones;
-
-  @override
-  Map<String, SyncStamp> get aiBatchStamps => _aiBatchStamps;
-
-  @override
-  Map<String, SyncStamp> get aiBatchTombstones => _aiBatchTombstones;
-
-  @override
-  SyncStamp? get activeAiBatchStamp => _activeAiBatchStamp;
-
-  @override
-  void putSettingStamp(String key, SyncStamp stamp) {
-    _settingStamps[key] = stamp;
-    _onChanged();
-  }
-
-  @override
-  void putScriptTombstone(String id, SyncStamp stamp) {
-    _scriptTombstones[id] = stamp;
-    _onChanged();
-  }
-
-  @override
-  void putScriptStamp(String id, SyncStamp stamp) {
-    _scriptStamps[id] = stamp;
-    _onChanged();
-  }
-
-  @override
-  void removeScriptStamp(String id) {
-    if (_scriptStamps.remove(id) != null) _onChanged();
-  }
-
-  @override
-  void removeScriptTombstone(String id) {
-    if (_scriptTombstones.remove(id) != null) _onChanged();
-  }
-
-  @override
-  void setKnownScriptIds(Iterable<String> ids) {
-    _knownScriptIds
-      ..clear()
-      ..addAll(ids);
-    _onChanged();
-  }
-
-  @override
-  void setActiveScriptStamp(SyncStamp? stamp) {
-    _activeScriptStamp = stamp;
-    _onChanged();
-  }
-
-  @override
-  void setSessionStamp(SyncStamp? stamp) {
-    _sessionStamp = stamp;
-    _onChanged();
-  }
-
-  @override
-  void putCoverStamp(String key, SyncStamp stamp) {
-    _coverStamps[key] = stamp;
-    _onChanged();
-  }
-
-  @override
-  void removeCoverStamp(String key) {
-    if (_coverStamps.remove(key) != null) _onChanged();
-  }
-
-  @override
-  void putCoverTombstone(String key, SyncStamp stamp) {
-    _coverTombstones[key] = stamp;
-    _onChanged();
-  }
-
-  @override
-  void removeCoverTombstone(String key) {
-    if (_coverTombstones.remove(key) != null) _onChanged();
-  }
-
-  @override
-  void putAiBatchStamp(String id, SyncStamp stamp) {
-    _aiBatchStamps[id] = stamp;
-    _onChanged();
-  }
-
-  @override
-  void removeAiBatchStamp(String id) {
-    if (_aiBatchStamps.remove(id) != null) _onChanged();
-  }
-
-  @override
-  void putAiBatchTombstone(String id, SyncStamp stamp) {
-    _aiBatchTombstones[id] = stamp;
-    _onChanged();
-  }
-
-  @override
-  void removeAiBatchTombstone(String id) {
-    if (_aiBatchTombstones.remove(id) != null) _onChanged();
-  }
-
-  @override
-  void setActiveAiBatchStamp(SyncStamp? stamp) {
-    _activeAiBatchStamp = stamp;
-    _onChanged();
-  }
+  SyncStampTable table(SyncStampTableKind kind) => _tables[kind]!;
 
   /// 恢复 / 补入发号器基线（持久化残留、全库最大戳、导入备份最大戳）。
   void seed(SyncVersion known) => stampIssuer.seed(known);
@@ -264,17 +111,10 @@ class SyncStampBook implements SyncStampLedger {
   /// 当前内存状态的持久化切片（不可变；字段由 `sync_state_codec.dart` 编码）。
   SyncStampBookState snapshot() => SyncStampBookState(
     stampBaseline: _stampBaseline,
-    settingStamps: _settingStamps,
-    scriptTombstones: _scriptTombstones,
-    scriptStamps: _scriptStamps,
-    knownScriptIds: _knownScriptIds,
-    activeScriptStamp: _activeScriptStamp,
-    sessionStamp: _sessionStamp,
-    coverStamps: _coverStamps,
-    coverTombstones: _coverTombstones,
-    aiBatchStamps: _aiBatchStamps,
-    aiBatchTombstones: _aiBatchTombstones,
-    activeAiBatchStamp: _activeAiBatchStamp,
+    tables: {
+      for (final kind in SyncStampTableKind.values)
+        kind: _tables[kind]!.snapshot(),
+    },
   );
 
   /// 把解码出的切片写回内存（整体替换：状态 JSON 是完整视图，不是增量）。
@@ -282,32 +122,87 @@ class SyncStampBook implements SyncStampLedger {
   /// 不标脏：这是启动恢复，不是本地变更。
   void applyState(SyncStampBookState state) {
     _stampBaseline = state.stampBaseline;
-    _settingStamps
+    for (final kind in SyncStampTableKind.values) {
+      _tables[kind]!.replace(state.table(kind));
+    }
+  }
+}
+
+/// 单张戳表的可变实现：所有写入在此标脏，适配器只经 [SyncStampTable] 访问。
+class _StampTable implements SyncStampTable {
+  _StampTable(this._onChanged);
+
+  final void Function() _onChanged;
+  final Map<String, SyncStamp> _stamps = {};
+  final Map<String, SyncStamp> _tombstones = {};
+  final List<String> _knownIds = [];
+  SyncStamp? _active;
+
+  @override
+  Map<String, SyncStamp> get stamps => _stamps;
+
+  @override
+  Map<String, SyncStamp> get tombstones => _tombstones;
+
+  @override
+  List<String> get knownIds => List.unmodifiable(_knownIds);
+
+  @override
+  SyncStamp? get active => _active;
+
+  @override
+  void put(String key, SyncStamp stamp) {
+    _stamps[key] = stamp;
+    _onChanged();
+  }
+
+  @override
+  void remove(String key) {
+    if (_stamps.remove(key) != null) _onChanged();
+  }
+
+  @override
+  void putTombstone(String key, SyncStamp stamp) {
+    _tombstones[key] = stamp;
+    _onChanged();
+  }
+
+  @override
+  void removeTombstone(String key) {
+    if (_tombstones.remove(key) != null) _onChanged();
+  }
+
+  @override
+  void setKnownIds(Iterable<String> ids) {
+    _knownIds
       ..clear()
-      ..addAll(state.settingStamps);
-    _scriptTombstones
+      ..addAll(ids);
+    _onChanged();
+  }
+
+  @override
+  void setActive(SyncStamp? stamp) {
+    _active = stamp;
+    _onChanged();
+  }
+
+  SyncStampTableData snapshot() => SyncStampTableData(
+    stamps: _stamps,
+    tombstones: _tombstones,
+    knownIds: _knownIds,
+    active: _active,
+  );
+
+  void replace(SyncStampTableData data) {
+    _stamps
       ..clear()
-      ..addAll(state.scriptTombstones);
-    _scriptStamps
+      ..addAll(data.stamps);
+    _tombstones
       ..clear()
-      ..addAll(state.scriptStamps);
-    _knownScriptIds
+      ..addAll(data.tombstones);
+    _knownIds
       ..clear()
-      ..addAll(state.knownScriptIds);
-    _coverStamps
-      ..clear()
-      ..addAll(state.coverStamps);
-    _coverTombstones
-      ..clear()
-      ..addAll(state.coverTombstones);
-    _aiBatchStamps
-      ..clear()
-      ..addAll(state.aiBatchStamps);
-    _aiBatchTombstones
-      ..clear()
-      ..addAll(state.aiBatchTombstones);
-    _activeScriptStamp = state.activeScriptStamp;
-    _sessionStamp = state.sessionStamp;
-    _activeAiBatchStamp = state.activeAiBatchStamp;
+      ..addAll(data.knownIds);
+    _active = data.active;
   }
 }

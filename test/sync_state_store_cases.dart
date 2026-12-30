@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/credentials/credentials_database.dart';
 import 'package:molia/data/settings/settings_secret_store.dart';
+import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/domain/ports/sync_transport.dart';
@@ -139,23 +140,25 @@ void main() {
     final first = await freshStore();
     expect(first.categories[SyncCategory.covers], isTrue);
     expect(first.isCategoryEnabled(SyncCategory.covers), isTrue);
-    first.putCoverStamp(
+    final covers = first.table(SyncStampTableKind.covers);
+    covers.put(
       'wy:1',
       const SyncStamp(
         hash: 'h-cover',
         version: SyncVersion(physical: 2000, counter: 1),
       ),
     );
-    first.putCoverTombstone(
+    covers.putTombstone(
       'wy:2',
       const SyncStamp(version: SyncVersion(physical: 2001)),
     );
     await first.commit();
 
     final reloaded = await freshStore();
-    expect(reloaded.coverStamps['wy:1']!.hash, 'h-cover');
-    expect(reloaded.coverStamps['wy:1']!.version.physical, 2000);
-    expect(reloaded.coverTombstones['wy:2']!.version.physical, 2001);
+    final reloadedCovers = reloaded.table(SyncStampTableKind.covers);
+    expect(reloadedCovers.stamps['wy:1']!.hash, 'h-cover');
+    expect(reloadedCovers.stamps['wy:1']!.version.physical, 2000);
+    expect(reloadedCovers.tombstones['wy:2']!.version.physical, 2001);
     expect(
       reloaded.isCategoryEnabled(SyncCategory.covers),
       isTrue,

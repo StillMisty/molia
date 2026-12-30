@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/adapters/session_sync_adapter.dart';
+import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_journal.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
@@ -881,7 +882,11 @@ void main() {
     final isolated = SessionSyncAdapter(port: port, state: state);
 
     expect(await isolated.collect(), isEmpty, reason: '旧会话缺 savedAt 不上行');
-    expect(state.sessionStamp, isNull, reason: '不登记没有 savedAt 的会话');
+    expect(
+      state.table(SyncStampTableKind.session).active,
+      isNull,
+      reason: '不登记没有 savedAt 的会话',
+    );
     expect(port.calls, ['loadRaw']);
 
     final remote = SyncRecord(
@@ -920,12 +925,12 @@ void main() {
     await isolated.noteLocalSave();
     expect(port.calls, isEmpty, reason: '关闭时不做整份读取 / 哈希 / 编码');
     expect(isolatedJournal.changes, isEmpty);
-    expect(state.sessionStamp, isNull);
+    expect(state.table(SyncStampTableKind.session).active, isNull);
 
     enabled = true;
     await isolated.noteLocalSave();
     expect(port.calls, ['loadRaw']);
-    expect(state.sessionStamp, isNotNull);
+    expect(state.table(SyncStampTableKind.session).active, isNotNull);
   });
 
   test('关闭期间本地保存不读整份；重新启用后 collect 重新发整份', () async {

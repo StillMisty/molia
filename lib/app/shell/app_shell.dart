@@ -37,7 +37,7 @@ import '../../providers/nav_provider.dart';
 import '../../providers/sync_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../services/app_branding_service.dart';
-import '../../services/back_claims.dart';
+import '../../services/back_ownership.dart';
 import '../../services/haptics.dart';
 import '../../services/language_service.dart';
 import '../../services/onboarding_store.dart';
@@ -217,6 +217,9 @@ class _MyAppState extends ConsumerState<MyApp>
   /// 动画落定时把 `expanded` / `miniCapable` 回写进来。
   late final ShellPresentation _presentation;
 
+  /// 根作用域注入的全应用返回归属登记表。
+  late final BackOwnership _backOwnership;
+
   /// 当前展开 / 收起意图的目标态（同步写入，清空时回退到展示模块的
   /// `expanded`）。共享封面飞行不再锁按钮：飞行中再次点播放目的地 / 顶栏
   /// 按这个目标值取反，壳层取消当前飞行并反向起新飞行；同向重复请求不重飞。
@@ -261,6 +264,7 @@ class _MyAppState extends ConsumerState<MyApp>
   @override
   void initState() {
     super.initState();
+    _initBackOwnership();
     _bottomBarController = ShellBottomBarController(vsync: this);
     // 托盘休眠会卸载并重建整棵界面，重建时拿到的仍是启动时的
     // `showOnboarding`；本次进程已完成 / 跳过时不能再引导一次。

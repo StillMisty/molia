@@ -26,36 +26,23 @@ export 'page_deck_session.dart';
 ///
 /// 只覆盖 Android；其他平台继续沿用应用主题的默认 map（iOS Cupertino、
 /// 桌面 Zoom）。弹层内层传入 [scope] = [PageDeckSurfaceScope.modal]、
-/// [backGate] / [navigatorKey] / [sheetRoute] 与宿主表面色 [backgroundColor]。
+/// [navigatorKey] / [sheetRoute] 与宿主表面色 [backgroundColor]。
 class PageDeckTransitionsBuilder extends PageTransitionsBuilder {
   const PageDeckTransitionsBuilder({
     this.scope = PageDeckSurfaceScope.fullscreen,
-    this.backGate,
     this.navigatorKey,
     this.sheetRoute,
     this.backgroundColor,
   });
 
   final PageDeckSurfaceScope scope;
-  final PageDeckBackGate? backGate;
   final GlobalKey<NavigatorState>? navigatorKey;
   final ModalRoute<dynamic>? sheetRoute;
 
   /// 弹层内层承载表面色；根栈为空（沿用页面自身底色）。
   final Color? backgroundColor;
 
-  PageDeckGeometry get geometry => switch (scope) {
-    PageDeckSurfaceScope.fullscreen => PageDeckGeometry.fullscreen,
-    PageDeckSurfaceScope.modal => PageDeckGeometry.modal,
-  };
-
-  PageDeckTransitionConfig get config => PageDeckTransitionConfig(
-    scope: scope,
-    backGate: backGate,
-    navigatorKey: navigatorKey,
-    sheetRoute: sheetRoute,
-    backgroundColor: backgroundColor,
-  );
+  PageDeckGeometry get geometry => scope.geometry;
 
   /// 程序化推入 / 返回时长约 320ms。
   @override
@@ -101,11 +88,13 @@ class PageDeckTransitionsBuilder extends PageTransitionsBuilder {
     final session = navigator == null
         ? null
         : PageDeckSessionRegistry.of(navigator);
-    final PageDeckTransitionConfig config = this.config;
     final Widget routeTransition = PageDeckRouteTransition(
       route: route,
       animation: animation,
-      config: config,
+      scope: scope,
+      navigatorKey: navigatorKey,
+      sheetRoute: sheetRoute,
+      backgroundColor: backgroundColor,
       session: session,
       child: child,
     );

@@ -17,8 +17,9 @@ import '../../domain/models/device_sync.dart';
 import '../../utils/peer_address.dart';
 import '../../domain/models/sync_entry.dart';
 import 'sync_activity.dart';
-import 'sync_book.dart' show syncPeerLimit;
+import 'sync_book.dart' show SyncStampTableKind, syncPeerLimit;
 import 'sync_stamp.dart';
+import 'sync_stamp_book.dart';
 
 // WebDAV 配置 / 日志条目是领域值；这里保持旧 import 路径可用。
 export '../../domain/models/sync_entry.dart';
@@ -38,18 +39,7 @@ class SyncPersistedState {
     List<ManualPeer> manualPeers = const [],
     Set<String> notifiedPeers = const {},
     this.lanHttpPort = 0,
-    this.stampBaseline = SyncVersion.zero,
-    Map<String, SyncStamp> settingStamps = const {},
-    Map<String, SyncStamp> scriptTombstones = const {},
-    Map<String, SyncStamp> scriptStamps = const {},
-    List<String> knownScriptIds = const [],
-    this.activeScriptStamp,
-    this.sessionStamp,
-    Map<String, SyncStamp> coverStamps = const {},
-    Map<String, SyncStamp> coverTombstones = const {},
-    Map<String, SyncStamp> aiBatchStamps = const {},
-    Map<String, SyncStamp> aiBatchTombstones = const {},
-    this.activeAiBatchStamp,
+    SyncStampBookState? stamps,
     this.lastSyncAt = 0,
     Map<String, int> transportLastSuccess = const {},
     Map<String, int> snapshotPushSeq = const {},
@@ -67,14 +57,7 @@ class SyncPersistedState {
        transports = Set.unmodifiable(transports),
        manualPeers = List.unmodifiable(manualPeers),
        notifiedPeers = Set.unmodifiable(notifiedPeers),
-       settingStamps = Map.unmodifiable(settingStamps),
-       scriptTombstones = Map.unmodifiable(scriptTombstones),
-       scriptStamps = Map.unmodifiable(scriptStamps),
-       coverStamps = Map.unmodifiable(coverStamps),
-       coverTombstones = Map.unmodifiable(coverTombstones),
-       aiBatchStamps = Map.unmodifiable(aiBatchStamps),
-       aiBatchTombstones = Map.unmodifiable(aiBatchTombstones),
-       knownScriptIds = List.unmodifiable(knownScriptIds),
+       stamps = stamps ?? SyncStampBookState(),
        transportLastSuccess = Map.unmodifiable(transportLastSuccess),
        snapshotPushSeq = Map.unmodifiable(snapshotPushSeq),
        log = List.unmodifiable(log),
@@ -105,41 +88,8 @@ class SyncPersistedState {
   /// 本机局域网快照端点端口（0 = 尚未绑定过）。
   final int lanHttpPort;
 
-  /// 版本戳发号器基线（JSON 键 `stampSeq`）；重启后不倒退。
-  final SyncVersion stampBaseline;
-
-  /// 设置键 → 登记哈希 + 版本。
-  final Map<String, SyncStamp> settingStamps;
-
-  /// 脚本 id → 删除墓碑。
-  final Map<String, SyncStamp> scriptTombstones;
-
-  /// 脚本 id → 内容哈希 + 版本（本地变化检测）。
-  final Map<String, SyncStamp> scriptStamps;
-
-  /// 上一轮收集到的脚本 id（本地删除检测的基线）。
-  final List<String> knownScriptIds;
-
-  /// 激活脚本指针的登记。
-  final SyncStamp? activeScriptStamp;
-
-  /// 上次播放会话的登记。
-  final SyncStamp? sessionStamp;
-
-  /// 自定义封面键 → 内容哈希 + 版本（本地变化检测）。
-  final Map<String, SyncStamp> coverStamps;
-
-  /// 自定义封面键 → 删除墓碑。
-  final Map<String, SyncStamp> coverTombstones;
-
-  /// AI 推荐批次 id → 内容哈希 + 版本（本地变化检测）。
-  final Map<String, SyncStamp> aiBatchStamps;
-
-  /// AI 推荐批次 id → 删除墓碑。
-  final Map<String, SyncStamp> aiBatchTombstones;
-
-  /// AI 推荐历史 active 指针的登记。
-  final SyncStamp? activeAiBatchStamp;
+  /// 发号器基线与各类别戳表（JSON 键 `stampSeq` + 各登记表字段）。
+  final SyncStampBookState stamps;
 
   final int lastSyncAt;
 
@@ -180,71 +130,57 @@ abstract final class SyncStateCodec {
   ///
   /// 键名、写入顺序与条件字段（非空才写）是持久化契约：改这里等于改格式，
   /// 需要同时确认解码侧的默认值。
-  static Map<String, dynamic> encode(SyncPersistedState state) => {
-    'v': 2,
-    'deviceId': state.deviceId,
-    'deviceName': state.deviceName,
-    'categories': {
-      for (final entry in state.categories.entries) entry.key.name: entry.value,
-    },
-    'transports': state.transports.toList(),
-    'webdav': state.webdav.toJson(),
-    'cellularPolicy': state.cellularPolicy.name,
-    if (state.manualPeers.isNotEmpty)
-      'manualPeers': [for (final peer in state.manualPeers) peer.toJson()],
-    if (state.notifiedPeers.isNotEmpty)
-      'notifiedPeers': state.notifiedPeers.toList(),
-    if (state.lanHttpPort > 0) 'lanHttpPort': state.lanHttpPort,
-    // 设备身份同时写在独立键 deviceIdKey 里；这里保留一份让状态 JSON
-    // 自描述（读取时以独立键 / 状态里的非空值为准）。
-    'stampSeq': state.stampBaseline.toJson(),
-    'settings': {
-      for (final entry in state.settingStamps.entries)
-        entry.key: entry.value.toJson(),
-    },
-    'scriptTombstones': {
-      for (final entry in state.scriptTombstones.entries)
-        entry.key: entry.value.toJson(),
-    },
-    'scriptStamps': {
-      for (final entry in state.scriptStamps.entries)
-        entry.key: entry.value.toJson(),
-    },
-    'knownScripts': state.knownScriptIds,
-    if (state.activeScriptStamp != null)
-      'activeScript': state.activeScriptStamp!.toJson(),
-    if (state.sessionStamp != null)
-      'sessionStamp': state.sessionStamp!.toJson(),
-    'coverStamps': {
-      for (final entry in state.coverStamps.entries)
-        entry.key: entry.value.toJson(),
-    },
-    'coverTombstones': {
-      for (final entry in state.coverTombstones.entries)
-        entry.key: entry.value.toJson(),
-    },
-    'aiBatchStamps': {
-      for (final entry in state.aiBatchStamps.entries)
-        entry.key: entry.value.toJson(),
-    },
-    'aiBatchTombstones': {
-      for (final entry in state.aiBatchTombstones.entries)
-        entry.key: entry.value.toJson(),
-    },
-    if (state.activeAiBatchStamp != null)
-      'activeAiBatch': state.activeAiBatchStamp!.toJson(),
-    'lastSyncAt': state.lastSyncAt,
-    if (state.transportLastSuccess.isNotEmpty)
-      'transportLastSuccess': state.transportLastSuccess,
-    if (state.snapshotPushSeq.isNotEmpty) 'snapshotPush': state.snapshotPushSeq,
-    'log': [for (final entry in state.log) entry.toJson()],
-    'activity': [for (final entry in state.activity) entry.toJson()],
-    'peers': [for (final peer in state.peers) peer.toJson()],
-    if (state.lanEndpoints.isNotEmpty)
-      'lanEndpoints': [
-        for (final endpoint in state.lanEndpoints) endpoint.toJson(),
-      ],
-  };
+  static Map<String, dynamic> encode(SyncPersistedState state) {
+    final stamps = state.stamps;
+    final settings = stamps.table(SyncStampTableKind.settings);
+    final scripts = stamps.table(SyncStampTableKind.scripts);
+    final covers = stamps.table(SyncStampTableKind.covers);
+    final aiBatches = stamps.table(SyncStampTableKind.aiBatches);
+    final session = stamps.table(SyncStampTableKind.session);
+    return {
+      'v': 2,
+      'deviceId': state.deviceId,
+      'deviceName': state.deviceName,
+      'categories': {
+        for (final entry in state.categories.entries)
+          entry.key.name: entry.value,
+      },
+      'transports': state.transports.toList(),
+      'webdav': state.webdav.toJson(),
+      'cellularPolicy': state.cellularPolicy.name,
+      if (state.manualPeers.isNotEmpty)
+        'manualPeers': [for (final peer in state.manualPeers) peer.toJson()],
+      if (state.notifiedPeers.isNotEmpty)
+        'notifiedPeers': state.notifiedPeers.toList(),
+      if (state.lanHttpPort > 0) 'lanHttpPort': state.lanHttpPort,
+      // 设备身份同时写在独立键 deviceIdKey 里；这里保留一份让状态 JSON
+      // 自描述（读取时以独立键 / 状态里的非空值为准）。
+      'stampSeq': stamps.stampBaseline.toJson(),
+      'settings': _encodeStamps(settings.stamps),
+      'scriptTombstones': _encodeStamps(scripts.tombstones),
+      'scriptStamps': _encodeStamps(scripts.stamps),
+      'knownScripts': scripts.knownIds,
+      if (scripts.active != null) 'activeScript': scripts.active!.toJson(),
+      if (session.active != null) 'sessionStamp': session.active!.toJson(),
+      'coverStamps': _encodeStamps(covers.stamps),
+      'coverTombstones': _encodeStamps(covers.tombstones),
+      'aiBatchStamps': _encodeStamps(aiBatches.stamps),
+      'aiBatchTombstones': _encodeStamps(aiBatches.tombstones),
+      if (aiBatches.active != null) 'activeAiBatch': aiBatches.active!.toJson(),
+      'lastSyncAt': state.lastSyncAt,
+      if (state.transportLastSuccess.isNotEmpty)
+        'transportLastSuccess': state.transportLastSuccess,
+      if (state.snapshotPushSeq.isNotEmpty)
+        'snapshotPush': state.snapshotPushSeq,
+      'log': [for (final entry in state.log) entry.toJson()],
+      'activity': [for (final entry in state.activity) entry.toJson()],
+      'peers': [for (final peer in state.peers) peer.toJson()],
+      if (state.lanEndpoints.isNotEmpty)
+        'lanEndpoints': [
+          for (final endpoint in state.lanEndpoints) endpoint.toJson(),
+        ],
+    };
+  }
 
   /// 解码 `sync_state_v2`；载荷根本不是 JSON 对象时返回 null。
   ///
@@ -285,12 +221,6 @@ abstract final class SyncStateCodec {
     final storedNotifiedPeers = raw['notifiedPeers'];
     if (storedNotifiedPeers is List) {
       notifiedPeers.addAll(storedNotifiedPeers.whereType<String>());
-    }
-
-    final knownScriptIds = <String>[];
-    final storedKnownScripts = raw['knownScripts'];
-    if (storedKnownScripts is List) {
-      knownScriptIds.addAll(storedKnownScripts.whereType<String>());
     }
 
     // 名册按 deviceId 去重（后写覆盖前写，位置保持首次插入序），与运行时
@@ -335,18 +265,7 @@ abstract final class SyncStateCodec {
       manualPeers: manualPeers,
       notifiedPeers: notifiedPeers,
       lanHttpPort: _readInt(raw['lanHttpPort']),
-      stampBaseline: _readBaseline(raw['stampSeq']),
-      settingStamps: _readStamps(raw['settings']),
-      scriptTombstones: _readStamps(raw['scriptTombstones']),
-      scriptStamps: _readStamps(raw['scriptStamps']),
-      knownScriptIds: knownScriptIds,
-      activeScriptStamp: SyncStamp.fromJson(raw['activeScript']),
-      sessionStamp: SyncStamp.fromJson(raw['sessionStamp']),
-      coverStamps: _readStamps(raw['coverStamps']),
-      coverTombstones: _readStamps(raw['coverTombstones']),
-      aiBatchStamps: _readStamps(raw['aiBatchStamps']),
-      aiBatchTombstones: _readStamps(raw['aiBatchTombstones']),
-      activeAiBatchStamp: SyncStamp.fromJson(raw['activeAiBatch']),
+      stamps: _readStampsState(raw),
       lastSyncAt: _readInt(raw['lastSyncAt']),
       transportLastSuccess: _readIntMap(raw['transportLastSuccess']),
       snapshotPushSeq: _readIntMap(raw['snapshotPush']),
@@ -388,6 +307,46 @@ abstract final class SyncStateCodec {
   static SyncVersion _readBaseline(Object? raw) {
     if (raw is! Map) return SyncVersion.zero;
     return SyncVersion.fromJson(raw) ?? SyncVersion.zero;
+  }
+
+  /// 编码一张登记表：只写内容哈希 + 版本，空表仍是空对象（形状基线）。
+  static Map<String, dynamic> _encodeStamps(Map<String, SyncStamp> stamps) => {
+    for (final entry in stamps.entries) entry.key: entry.value.toJson(),
+  };
+
+  /// 解码发号器基线与各类别戳表；旧键名与字段一一对应，错误类型按空表处理。
+  static SyncStampBookState _readStampsState(Map raw) {
+    List<String> knownIds = const [];
+    final storedKnownScripts = raw['knownScripts'];
+    if (storedKnownScripts is List) {
+      knownIds = storedKnownScripts.whereType<String>().toList();
+    }
+    return SyncStampBookState(
+      stampBaseline: _readBaseline(raw['stampSeq']),
+      tables: {
+        SyncStampTableKind.settings: SyncStampTableData(
+          stamps: _readStamps(raw['settings']),
+        ),
+        SyncStampTableKind.scripts: SyncStampTableData(
+          stamps: _readStamps(raw['scriptStamps']),
+          tombstones: _readStamps(raw['scriptTombstones']),
+          knownIds: knownIds,
+          active: SyncStamp.fromJson(raw['activeScript']),
+        ),
+        SyncStampTableKind.covers: SyncStampTableData(
+          stamps: _readStamps(raw['coverStamps']),
+          tombstones: _readStamps(raw['coverTombstones']),
+        ),
+        SyncStampTableKind.aiBatches: SyncStampTableData(
+          stamps: _readStamps(raw['aiBatchStamps']),
+          tombstones: _readStamps(raw['aiBatchTombstones']),
+          active: SyncStamp.fromJson(raw['activeAiBatch']),
+        ),
+        SyncStampTableKind.session: SyncStampTableData(
+          active: SyncStamp.fromJson(raw['sessionStamp']),
+        ),
+      },
+    );
   }
 
   /// 登记表：键统一转字符串（JSON 键本来就是字符串），值无效则跳过该键。

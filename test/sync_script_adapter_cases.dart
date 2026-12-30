@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/adapters/script_sync_adapter.dart';
+import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/sources/lx/lx_script_info.dart';
@@ -58,7 +59,10 @@ void main() {
     await adapter.apply({
       SyncCategory.sources: [remote],
     });
-    expect(state.scriptStamps['a']!.version, version);
+    expect(
+      state.table(SyncStampTableKind.scripts).stamps['a']!.version,
+      version,
+    );
 
     // 脚本被直接改写（登记哈希与版本都没变）→ 同版本重放要修回去。
     await repository.add(
@@ -94,7 +98,7 @@ void main() {
       (record) => record.key == 'lx-a' && !record.deleted,
     );
     final scriptVersion = scriptRecord.version;
-    expect(state.knownScriptIds, ['lx-a']);
+    expect(state.table(SyncStampTableKind.scripts).knownIds, ['lx-a']);
 
     // 先收一条陈旧的远端删除（版本低于脚本版本）：不动脚本，但会种下墓碑。
     final staleDelete = SyncRecord.tombstone(
@@ -107,7 +111,14 @@ void main() {
     });
     expect(result.applied, 0);
     expect(repository.scripts, hasLength(1), reason: '陈旧删除不动脚本');
-    expect(state.scriptTombstones['lx-a']!.version.physical, 500);
+    expect(
+      state
+          .table(SyncStampTableKind.scripts)
+          .tombstones['lx-a']!
+          .version
+          .physical,
+      500,
+    );
 
     // 本地删除：必须取新戳（覆盖陈旧墓碑），否则这次删除会输给对端旧脚本。
     now = 2000;
@@ -123,7 +134,14 @@ void main() {
       ),
       isTrue,
     );
-    expect(state.scriptTombstones['lx-a']!.version.physical, 2000);
+    expect(
+      state
+          .table(SyncStampTableKind.scripts)
+          .tombstones['lx-a']!
+          .version
+          .physical,
+      2000,
+    );
 
     // 对端仍持有旧脚本（版本小于墓碑）回推：不落地、不复活。
     result = await adapter.apply({
@@ -137,14 +155,25 @@ void main() {
     });
     expect(result.applied, 0);
     expect(repository.scripts, isEmpty, reason: '旧脚本不复活');
-    expect(state.scriptTombstones['lx-a']!.version.physical, 2000);
+    expect(
+      state
+          .table(SyncStampTableKind.scripts)
+          .tombstones['lx-a']!
+          .version
+          .physical,
+      2000,
+    );
   });
 
   test('远端陈旧删除不覆盖本地较新的墓碑；更新的删除才覆盖', () async {
-    state.putScriptTombstone(
-      'lx-a',
-      const SyncStamp(version: SyncVersion(physical: 9000, deviceId: 'devA')),
-    );
+    state
+        .table(SyncStampTableKind.scripts)
+        .putTombstone(
+          'lx-a',
+          const SyncStamp(
+            version: SyncVersion(physical: 9000, deviceId: 'devA'),
+          ),
+        );
 
     final stale = await adapter.apply({
       SyncCategory.sources: [
@@ -157,7 +186,11 @@ void main() {
     });
     expect(stale.applied, 0);
     expect(
-      state.scriptTombstones['lx-a']!.version.physical,
+      state
+          .table(SyncStampTableKind.scripts)
+          .tombstones['lx-a']!
+          .version
+          .physical,
       9000,
       reason: '保留本地较新的删除',
     );
@@ -171,7 +204,14 @@ void main() {
         ),
       ],
     });
-    expect(state.scriptTombstones['lx-a']!.version.physical, 10000);
+    expect(
+      state
+          .table(SyncStampTableKind.scripts)
+          .tombstones['lx-a']!
+          .version
+          .physical,
+      10000,
+    );
   });
 
   test('删除被采纳时移除脚本且保留墓碑供继续传播', () async {
@@ -189,7 +229,17 @@ void main() {
     });
     expect(result.applied, 1);
     expect(repository.scripts, isEmpty);
-    expect(state.scriptTombstones['lx-a']!.version.physical, 5000);
-    expect(state.scriptStamps.containsKey('lx-a'), isFalse);
+    expect(
+      state
+          .table(SyncStampTableKind.scripts)
+          .tombstones['lx-a']!
+          .version
+          .physical,
+      5000,
+    );
+    expect(
+      state.table(SyncStampTableKind.scripts).stamps.containsKey('lx-a'),
+      isFalse,
+    );
   });
 }

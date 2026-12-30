@@ -231,7 +231,7 @@ class ShellPresentation implements SnapshotSource<ShellPresentationState> {
 
   /// 壳层级返回的裁决（实现见 [ShellPresentationState.handleBack]）。
   ///
-  /// [pageClaimsBack] 由调用方传入（生产为 `BackClaims.any`）：本模块不读
+  /// [pageClaimsBack] 由调用方传入（生产为 `BackOwnership.pageClaimsAny`）：本模块不读
   /// 进程级登记表，接口测试可以用布尔值覆盖优先级。
   ///
   /// 只做判定，不改展开态：页面在展开动画开始时才回写，提前清零会让恢复

@@ -1,14 +1,15 @@
 /// 页面内状态与自建路由预览的预测返回接入件。
 ///
 /// 业务页面不直接实现 `WidgetsBindingObserver`：统一把可取消 / 可跟手预览
-/// 的动作登记到 [PredictiveBackArbiter]，由它确保一次手势只有一个拥有者。
+/// 的动作登记到所属 [BackOwnership]，由它确保一次手势只有一个拥有者。
 library;
 
 import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:flutter/widgets.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 
-import '../services/predictive_back_arbiter.dart';
+import '../services/back_ownership.dart';
+import '../services/predictive_back_claim.dart';
 import '../theme/motion_policy.dart';
 
 /// 预测返回进度：0 = 原位，1 = 完全退回目标状态。
@@ -76,6 +77,7 @@ class _PredictiveBackRegionState extends State<PredictiveBackRegion>
       widget.progress ?? ValueNotifier<double>(0);
   late bool _ownsProgress = widget.progress == null;
   late final AnimationController _cancelRebound;
+  BackOwnership? _ownership;
   double _reboundFrom = 0;
   bool _rebounding = false;
 
@@ -99,7 +101,9 @@ class _PredictiveBackRegionState extends State<PredictiveBackRegion>
           )
           ..addListener(_handleReboundTick)
           ..addStatusListener(_handleReboundStatus);
-    PredictiveBackArbiter.instance.register(_claim);
+    // 脱离应用根（独立挂载的组件 / 渲染用例）只渲染预览，不登记全局归属。
+    _ownership = BackOwnershipScope.maybeOf(context);
+    _ownership?.registerPredictiveClaim(_claim);
   }
 
   @override
@@ -127,7 +131,7 @@ class _PredictiveBackRegionState extends State<PredictiveBackRegion>
 
   @override
   void dispose() {
-    PredictiveBackArbiter.instance.unregister(_claim);
+    _ownership?.unregisterPredictiveClaim(_claim);
     _rebounding = false;
     _cancelRebound
       ..stop()

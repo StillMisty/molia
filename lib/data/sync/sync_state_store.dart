@@ -204,39 +204,6 @@ class SyncStateStore
   /// 本机局域网快照端点端口（0 = 尚未绑定过；绑定后持久化，对端才能记住）。
   int get lanHttpPort => _lanHttpPort;
 
-  @override
-  Map<String, SyncStamp> get settingStamps => _stamps.settingStamps;
-
-  @override
-  Map<String, SyncStamp> get scriptTombstones => _stamps.scriptTombstones;
-
-  @override
-  Map<String, SyncStamp> get scriptStamps => _stamps.scriptStamps;
-
-  @override
-  List<String> get knownScriptIds => _stamps.knownScriptIds;
-
-  @override
-  SyncStamp? get activeScriptStamp => _stamps.activeScriptStamp;
-
-  @override
-  SyncStamp? get sessionStamp => _stamps.sessionStamp;
-
-  @override
-  Map<String, SyncStamp> get coverStamps => _stamps.coverStamps;
-
-  @override
-  Map<String, SyncStamp> get coverTombstones => _stamps.coverTombstones;
-
-  @override
-  Map<String, SyncStamp> get aiBatchStamps => _stamps.aiBatchStamps;
-
-  @override
-  Map<String, SyncStamp> get aiBatchTombstones => _stamps.aiBatchTombstones;
-
-  @override
-  SyncStamp? get activeAiBatchStamp => _stamps.activeAiBatchStamp;
-
   int get lastSyncAt => _activityLog.lastSyncAt;
   List<SyncLogEntry> get log => _activityLog.log;
 
@@ -274,6 +241,9 @@ class SyncStateStore
 
   @override
   int nowMs() => _stamps.nowMs();
+
+  @override
+  SyncStampTable table(SyncStampTableKind kind) => _stamps.table(kind);
 
   bool isCategoryEnabled(SyncCategory category) =>
       _categories[category] ?? category.defaultEnabled;
@@ -549,70 +519,6 @@ class SyncStateStore
     _roster.rememberLanEndpoint(endpoint);
   }
 
-  // 登记写入只在账本内改内存并标脏；适配器仍经本类的 SyncStampLedger 面
-  // 写入，落盘时机仍由本类的 commit() 统一决定。
-
-  @override
-  void putSettingStamp(String key, SyncStamp stamp) =>
-      _stamps.putSettingStamp(key, stamp);
-
-  @override
-  void putScriptTombstone(String id, SyncStamp stamp) =>
-      _stamps.putScriptTombstone(id, stamp);
-
-  @override
-  void putScriptStamp(String id, SyncStamp stamp) =>
-      _stamps.putScriptStamp(id, stamp);
-
-  @override
-  void removeScriptStamp(String id) => _stamps.removeScriptStamp(id);
-
-  @override
-  void removeScriptTombstone(String id) => _stamps.removeScriptTombstone(id);
-
-  @override
-  void setKnownScriptIds(Iterable<String> ids) =>
-      _stamps.setKnownScriptIds(ids);
-
-  @override
-  void setActiveScriptStamp(SyncStamp? stamp) =>
-      _stamps.setActiveScriptStamp(stamp);
-
-  @override
-  void setSessionStamp(SyncStamp? stamp) => _stamps.setSessionStamp(stamp);
-
-  @override
-  void putCoverStamp(String key, SyncStamp stamp) =>
-      _stamps.putCoverStamp(key, stamp);
-
-  @override
-  void removeCoverStamp(String key) => _stamps.removeCoverStamp(key);
-
-  @override
-  void putCoverTombstone(String key, SyncStamp stamp) =>
-      _stamps.putCoverTombstone(key, stamp);
-
-  @override
-  void removeCoverTombstone(String key) => _stamps.removeCoverTombstone(key);
-
-  @override
-  void putAiBatchStamp(String id, SyncStamp stamp) =>
-      _stamps.putAiBatchStamp(id, stamp);
-
-  @override
-  void removeAiBatchStamp(String id) => _stamps.removeAiBatchStamp(id);
-
-  @override
-  void putAiBatchTombstone(String id, SyncStamp stamp) =>
-      _stamps.putAiBatchTombstone(id, stamp);
-
-  @override
-  void removeAiBatchTombstone(String id) => _stamps.removeAiBatchTombstone(id);
-
-  @override
-  void setActiveAiBatchStamp(SyncStamp? stamp) =>
-      _stamps.setActiveAiBatchStamp(stamp);
-
   /// 记录一轮同步结果：日志条目（变更语义）+ 设备名册。
   ///
   /// 日志 / 活动 / 传输成功时间与名册各归其模块；两边都只改内存 + 标脏，
@@ -655,7 +561,6 @@ class SyncStateStore
   SyncPersistedState _snapshot() {
     final roster = _roster.snapshot();
     final activityLog = _activityLog.snapshot();
-    final stamps = _stamps.snapshot();
     return SyncPersistedState(
       deviceId: _deviceId,
       deviceName: _deviceName,
@@ -666,18 +571,7 @@ class SyncStateStore
       manualPeers: roster.manualPeers,
       notifiedPeers: roster.notifiedPeers,
       lanHttpPort: _lanHttpPort,
-      stampBaseline: stamps.stampBaseline,
-      settingStamps: stamps.settingStamps,
-      scriptTombstones: stamps.scriptTombstones,
-      scriptStamps: stamps.scriptStamps,
-      knownScriptIds: stamps.knownScriptIds,
-      activeScriptStamp: stamps.activeScriptStamp,
-      sessionStamp: stamps.sessionStamp,
-      coverStamps: stamps.coverStamps,
-      coverTombstones: stamps.coverTombstones,
-      aiBatchStamps: stamps.aiBatchStamps,
-      aiBatchTombstones: stamps.aiBatchTombstones,
-      activeAiBatchStamp: stamps.activeAiBatchStamp,
+      stamps: _stamps.snapshot(),
       lastSyncAt: activityLog.lastSyncAt,
       transportLastSuccess: activityLog.transportLastSuccess,
       snapshotPushSeq: activityLog.snapshotPushSeq,
@@ -701,22 +595,7 @@ class SyncStateStore
     _webdav = state.webdav;
     _cellularPolicy = state.cellularPolicy;
     _lanHttpPort = state.lanHttpPort;
-    _stamps.applyState(
-      SyncStampBookState(
-        stampBaseline: state.stampBaseline,
-        settingStamps: state.settingStamps,
-        scriptTombstones: state.scriptTombstones,
-        scriptStamps: state.scriptStamps,
-        knownScriptIds: state.knownScriptIds,
-        activeScriptStamp: state.activeScriptStamp,
-        sessionStamp: state.sessionStamp,
-        coverStamps: state.coverStamps,
-        coverTombstones: state.coverTombstones,
-        aiBatchStamps: state.aiBatchStamps,
-        aiBatchTombstones: state.aiBatchTombstones,
-        activeAiBatchStamp: state.activeAiBatchStamp,
-      ),
-    );
+    _stamps.applyState(state.stamps);
     _roster.applySnapshot(
       SyncRosterSnapshot(
         manualPeers: state.manualPeers,

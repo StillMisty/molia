@@ -3,10 +3,14 @@ import 'dart:ui' show Size, TextDirection;
 import 'package:flutter/painting.dart' show BorderRadius, Radius;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
+import 'package:material_ui/material_ui.dart'
+    show OverlayEntry, TransitionRoute;
 import 'package:molia/theme/page_deck_motion.dart';
+import 'package:molia/theme/page_deck_session.dart';
 
 /// 酷安式横滑预测返回纯运动模型回归（ADR-0050）。
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   // 与真机实测同口径：1272×2800，设备圆角 135（逻辑测试直接按像素值）。
   const viewport = Size(1272, 2800);
 
@@ -272,4 +276,399 @@ void main() {
       reason: '返回反向时 p 单调走向 1',
     );
   });
+
+  group('PageDeckRouteSession（host 驱动时机状态机）', () {
+    test('手势开始 / 跟手 / 提交：归属、速度采样与落定 tick', () {
+      final session = PageDeckSession();
+      final route = _FakeRoute();
+      final host = _RecordingHost(route);
+      var now = Duration.zero;
+      final machine = PageDeckRouteSession(
+        session: session,
+        host: host,
+        clock: () => now,
+      );
+
+      machine.gestureStart(
+        progress: 0.2,
+        frameworkProgress: 0.8,
+        direction: 1,
+        fromRight: true,
+        reduceMotion: false,
+      );
+      expect(machine.phase, PageDeckRoutePhase.gesture);
+      expect(machine.fromRight, isTrue);
+      expect(host.stopCount, greaterThan(0));
+      expect(host.startProgress, 0.8);
+      expect(session.owner, same(route));
+      expect(session.phase, PageDeckPhase.dragging);
+      expect(session.progress, 0.2);
+      expect(session.direction, 1);
+
+      machine.gestureUpdate(
+        progress: 0.3,
+        frameworkProgress: 0.7,
+        direction: 1,
+        reduceMotion: false,
+      );
+      expect(host.updateProgress, 0.7);
+      expect(session.progress, 0.3);
+
+      now = const Duration(milliseconds: 50);
+      machine.gestureUpdate(
+        progress: 0.4,
+        frameworkProgress: 0.6,
+        direction: 1,
+        reduceMotion: false,
+      );
+      expect(session.progress, 0.4);
+
+      machine.gestureCommit(reduceMotion: false);
+      expect(route.current, isFalse);
+      expect(host.commitCount, 1);
+      expect(host.settles, hasLength(1));
+      expect(host.settles.single.phase, PageDeckPhase.committing);
+      expect(host.settles.single.fromProgress, 0.4);
+      expect(session.phase, PageDeckPhase.committing);
+      expect(machine.phase, PageDeckRoutePhase.committing);
+
+      machine.motionTick(phase: PageDeckPhase.committing, progress: 0.9);
+      expect(session.progress, 0.9);
+      // 提交落定完成后保持终帧直到路由销毁。
+      host.completeLastSettle();
+      expect(machine.phase, PageDeckRoutePhase.committing);
+      expect(session.owner, same(route));
+    });
+
+    test('Pop 被拒绝时回退取消落定，带 clamp 后的松手速度', () {
+      final session = PageDeckSession();
+      final route = _FakeRoute();
+      final host = _RecordingHost(route)..rejectPop = true;
+      var now = Duration.zero;
+      final machine = PageDeckRouteSession(
+        session: session,
+        host: host,
+        clock: () => now,
+      );
+
+      machine.gestureStart(
+        progress: 0,
+        frameworkProgress: 0,
+        direction: 1,
+        fromRight: false,
+        reduceMotion: false,
+      );
+      machine.gestureUpdate(
+        progress: 0.2,
+        frameworkProgress: 0.2,
+        direction: 1,
+        reduceMotion: false,
+      );
+      now = const Duration(milliseconds: 10);
+      machine.gestureUpdate(
+        progress: 0,
+        frameworkProgress: 0,
+        direction: 1,
+        reduceMotion: false,
+      );
+      machine.gestureCommit(reduceMotion: false);
+
+      expect(route.current, isTrue);
+      expect(host.settles, hasLength(1));
+      expect(host.settles.single.phase, PageDeckPhase.canceling);
+      expect(host.settles.single.fromProgress, 0);
+      expect(host.settles.single.velocity, lessThan(0));
+      expect(host.settles.single.velocity, greaterThanOrEqualTo(-4.0));
+      expect(machine.phase, PageDeckRoutePhase.canceling);
+      expect(session.phase, PageDeckPhase.canceling);
+    });
+
+    test('取消落定：动画未回 1.0 时等 routeAnimationChanged，归零后交还会话', () {
+      final session = PageDeckSession();
+      final route = _FakeRoute();
+      final host = _RecordingHost(route);
+      final machine = PageDeckRouteSession(
+        session: session,
+        host: host,
+        clock: () => Duration.zero,
+      );
+
+      machine.gestureStart(
+        progress: 0.4,
+        frameworkProgress: 0.6,
+        direction: -1,
+        fromRight: false,
+        reduceMotion: false,
+      );
+      machine.gestureCancel(reduceMotion: false);
+      expect(host.settles.single.phase, PageDeckPhase.canceling);
+      expect(host.settles.single.fromProgress, 0.4);
+      expect(session.direction, -1);
+      final stopsBefore = host.stopCount;
+
+      host.animationValue = 0.5;
+      host.completeLastSettle();
+      expect(machine.phase, PageDeckRoutePhase.awaitingRoute);
+      expect(session.phase, PageDeckPhase.canceling);
+
+      host.animationValue = 0.8;
+      machine.routeAnimationChanged();
+      expect(machine.phase, PageDeckRoutePhase.awaitingRoute);
+
+      host.animationValue = 1.0;
+      machine.routeAnimationChanged();
+      expect(machine.phase, PageDeckRoutePhase.idle);
+      expect(session.owner, isNull);
+      expect(session.phase, PageDeckPhase.idle);
+      expect(host.stopCount, greaterThan(stopsBefore));
+    });
+
+    test('取消落定时动画已在 1.0 立即完成；旧落定回调按 settleId 丢弃', () {
+      final session = PageDeckSession();
+      final route = _FakeRoute();
+      final host = _RecordingHost(route);
+      final machine = PageDeckRouteSession(
+        session: session,
+        host: host,
+        clock: () => Duration.zero,
+      );
+
+      machine.gestureStart(
+        progress: 0.4,
+        frameworkProgress: 0.6,
+        direction: 1,
+        fromRight: false,
+        reduceMotion: false,
+      );
+      machine.gestureCancel(reduceMotion: false);
+      host.completeLastSettle();
+      expect(machine.phase, PageDeckRoutePhase.idle);
+      expect(session.owner, isNull);
+
+      // 旧提交落定回调在新手势开始后到达，必须被 settleId 丢弃。
+      route.current = true;
+      machine.gestureStart(
+        progress: 0.1,
+        frameworkProgress: 0.9,
+        direction: 1,
+        fromRight: false,
+        reduceMotion: false,
+      );
+      machine.gestureUpdate(
+        progress: 0.5,
+        frameworkProgress: 0.5,
+        direction: 1,
+        reduceMotion: false,
+      );
+      machine.gestureCommit(reduceMotion: false);
+      final staleCommit = host.settleCallbacks.last;
+      final oldSettleCount = host.settles.length;
+
+      route.current = true;
+      machine.gestureStart(
+        progress: 0.2,
+        frameworkProgress: 0.8,
+        direction: 1,
+        fromRight: false,
+        reduceMotion: false,
+      );
+      staleCommit();
+      expect(machine.phase, PageDeckRoutePhase.gesture);
+      expect(session.phase, PageDeckPhase.dragging);
+      expect(session.progress, 0.2);
+      expect(host.settles.length, oldSettleCount);
+    });
+
+    test('减弱动效：不写共享会话、不采样、不启动落定，提交 / 取消直达', () {
+      final session = PageDeckSession();
+      final route = _FakeRoute();
+      final host = _RecordingHost(route);
+      final machine = PageDeckRouteSession(
+        session: session,
+        host: host,
+        clock: () => Duration.zero,
+      );
+
+      machine.gestureStart(
+        progress: 0.5,
+        frameworkProgress: 0.5,
+        direction: 1,
+        fromRight: false,
+        reduceMotion: true,
+      );
+      expect(session.owner, isNull);
+      expect(host.stopCount, greaterThan(0));
+      expect(host.startProgress, 0.5);
+
+      machine.gestureUpdate(
+        progress: 0.7,
+        frameworkProgress: 0.3,
+        direction: 1,
+        reduceMotion: false,
+      );
+      expect(host.updateProgress, 0.3);
+      expect(session.owner, isNull);
+
+      machine.gestureCommit(reduceMotion: false);
+      expect(host.commitCount, 1);
+      expect(host.stopCount, greaterThan(0));
+      expect(host.settles, isEmpty);
+      expect(machine.phase, PageDeckRoutePhase.idle);
+      expect(session.owner, isNull);
+
+      // 跟手中途打开减弱动效：退出共享会话且提交不再落定。
+      host
+        ..commitCount = 0
+        ..cancelCount = 0
+        ..stopCount = 0;
+      machine.gestureStart(
+        progress: 0.2,
+        frameworkProgress: 0.8,
+        direction: 1,
+        fromRight: false,
+        reduceMotion: false,
+      );
+      expect(session.owner, same(route));
+      machine.gestureUpdate(
+        progress: 0.4,
+        frameworkProgress: 0.6,
+        direction: 1,
+        reduceMotion: true,
+      );
+      expect(session.owner, isNull);
+      expect(machine.phase, PageDeckRoutePhase.gesture);
+      machine.gestureCancel(reduceMotion: false);
+      expect(host.cancelCount, 1);
+      expect(host.settles, isEmpty);
+      expect(machine.phase, PageDeckRoutePhase.idle);
+    });
+
+    test('归属丢失：取消直接清理且不落定；dispose 作废旧回调', () {
+      final session = PageDeckSession();
+      final route = _FakeRoute();
+      final otherRoute = _FakeRoute();
+      final host = _RecordingHost(route);
+      final machine = PageDeckRouteSession(
+        session: session,
+        host: host,
+        clock: () => Duration.zero,
+      );
+
+      machine.gestureStart(
+        progress: 0.3,
+        frameworkProgress: 0.7,
+        direction: 1,
+        fromRight: false,
+        reduceMotion: false,
+      );
+      session.beginGesture(owner: otherRoute, direction: 1, progress: 0.6);
+      machine.gestureCancel(reduceMotion: false);
+      expect(host.settles, isEmpty);
+      expect(machine.phase, PageDeckRoutePhase.idle);
+      expect(session.owner, same(otherRoute));
+      expect(session.progress, 0.6);
+
+      session.finishOwner(otherRoute);
+      machine.gestureStart(
+        progress: 0.4,
+        frameworkProgress: 0.6,
+        direction: 1,
+        fromRight: false,
+        reduceMotion: false,
+      );
+      machine.gestureCommit(reduceMotion: false);
+      expect(host.settles, hasLength(1));
+      final pending = host.settleCallbacks.last;
+      machine.dispose();
+      expect(session.owner, isNull);
+      expect(machine.phase, PageDeckRoutePhase.idle);
+      pending();
+      expect(machine.phase, PageDeckRoutePhase.idle);
+    });
+  });
+}
+
+class _FakeRoute extends TransitionRoute<void> {
+  bool current = true;
+
+  @override
+  bool get isCurrent => current;
+
+  @override
+  bool get popGestureEnabled => true;
+
+  @override
+  bool get opaque => true;
+
+  @override
+  Duration get transitionDuration => Duration.zero;
+
+  @override
+  Duration get reverseTransitionDuration => Duration.zero;
+
+  @override
+  Iterable<OverlayEntry> createOverlayEntries() => const <OverlayEntry>[];
+}
+
+class _RecordingHost implements PageDeckRouteHost {
+  _RecordingHost(this.route);
+
+  @override
+  final _FakeRoute route;
+
+  bool rejectPop = false;
+  double animationValue = 1.0;
+  int stopCount = 0;
+  int commitCount = 0;
+  int cancelCount = 0;
+  double? startProgress;
+  double? updateProgress;
+  final List<({PageDeckPhase phase, double fromProgress, double velocity})>
+  settles = <({PageDeckPhase phase, double fromProgress, double velocity})>[];
+  final List<void Function()> settleCallbacks = <void Function()>[];
+
+  @override
+  bool get routeIsCurrent => route.current;
+
+  @override
+  double get routeAnimationValue => animationValue;
+
+  @override
+  void routeStartGesture({required double progress}) {
+    startProgress = progress;
+  }
+
+  @override
+  void routeUpdateGesture({required double progress}) {
+    updateProgress = progress;
+  }
+
+  @override
+  void routeCommitGesture() {
+    commitCount++;
+    if (!rejectPop) route.current = false;
+  }
+
+  @override
+  void routeCancelGesture() {
+    cancelCount++;
+  }
+
+  @override
+  void stopMotion() {
+    stopCount++;
+  }
+
+  @override
+  void startSettle({
+    required PageDeckPhase phase,
+    required double fromProgress,
+    required double velocity,
+    required void Function() onSettled,
+  }) {
+    settles.add((phase: phase, fromProgress: fromProgress, velocity: velocity));
+    settleCallbacks.add(onSettled);
+  }
+
+  void completeLastSettle() => settleCallbacks.last();
 }

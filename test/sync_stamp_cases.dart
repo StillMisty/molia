@@ -7,6 +7,7 @@ import 'package:molia/data/settings/settings_keys.dart';
 import 'package:molia/data/settings/settings_registry.dart';
 import 'package:molia/data/sync/adapters/prefs_sync_adapter.dart';
 import 'package:molia/data/sync/sync_backup.dart';
+import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_stamp.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
@@ -274,10 +275,9 @@ void main() {
       );
       await state.init();
       final version = state.stampIssuer.next();
-      state.putSettingStamp(
-        'theme_mode',
-        SyncStamp(hash: 'h', version: version),
-      );
+      state
+          .table(SyncStampTableKind.settings)
+          .put('theme_mode', SyncStamp(hash: 'h', version: version));
       await state.commit();
 
       final rebuilt = SyncStateStore(
@@ -287,8 +287,9 @@ void main() {
         deviceId: 'devA',
       );
       await rebuilt.init();
-      expect(rebuilt.settingStamps['theme_mode']?.hash, 'h');
-      expect(rebuilt.settingStamps['theme_mode']?.version, version);
+      final rebuiltSettings = rebuilt.table(SyncStampTableKind.settings);
+      expect(rebuiltSettings.stamps['theme_mode']?.hash, 'h');
+      expect(rebuiltSettings.stamps['theme_mode']?.version, version);
       expect(rebuilt.stampIssuer.baseline.physical, version.physical);
     });
 

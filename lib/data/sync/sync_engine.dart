@@ -370,6 +370,22 @@ class SyncEngine
     bool antiEntropy = false,
     Set<SyncCategory>? onlyCategories,
   }) async {
+    final result = await _requestRound(
+      trigger: trigger,
+      push: push,
+      antiEntropy: antiEntropy,
+      onlyCategories: onlyCategories,
+    );
+    return result?.report;
+  }
+
+  /// 入口闸门 + 把请求交给队列，拿到该请求所加入那一轮的报告与交付判定。
+  Future<SyncRoundResult?> _requestRound({
+    required SyncTrigger trigger,
+    required bool push,
+    required bool antiEntropy,
+    Set<SyncCategory>? onlyCategories,
+  }) async {
     if (!_initialized) await init();
     if (!_state.enabled) return null;
     if (_queue.running) {
@@ -400,7 +416,7 @@ class SyncEngine
     required bool antiEntropy,
     Set<SyncCategory>? onlyCategories,
   }) async {
-    final report = await syncNow(
+    final result = await _requestRound(
       trigger: trigger,
       push: push,
       antiEntropy: antiEntropy,
@@ -408,16 +424,12 @@ class SyncEngine
     );
     // 未初始化 / 同步关闭：本轮没有真正跑，按「不接触」之外的默认处理
     // （不触发重连阶梯——没有口令 / 传输关闭不是网络问题）。
-    if (report == null) return SyncRunOutcome.none;
-    // 交付判定与待发类别清理只在队列里定义；调度器只需要接触信息。
-    final delivery = _queue.classify(
-      report,
-      push: push,
-      onlyCategories: onlyCategories,
-    );
+    if (result == null) return SyncRunOutcome.none;
+    // 交付判定与待发类别清理只在队列里做一次；调度器只读本轮结果的接触信息。
+    final delivery = result.delivery;
     // 未设置口令是配置状态：重连阶梯解决不了，不能按「零对端 -> 5s 后重试」
     // 处理（否则每次切前后台都多跑几轮必然失败的同步）。
-    final retryable = report.error?.code != SyncIssueCode.noPassphrase;
+    final retryable = result.report.error?.code != SyncIssueCode.noPassphrase;
     return SyncRunOutcome(
       contacted: delivery.contacted,
       contactedLan: delivery.contactedLan,

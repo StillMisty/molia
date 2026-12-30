@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/sync_activity.dart';
+import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_state_codec.dart';
 import 'package:molia/data/sync/sync_stamp.dart';
+import 'package:molia/data/sync/sync_stamp_book.dart';
 import 'package:molia/domain/models/device_sync.dart';
 
 /// `sync_state_v2` 的持久化形状测试：完整状态往返、空 / 旧载荷默认值、
@@ -60,33 +62,38 @@ void main() {
     expect(value.lanHttpPort, 41234);
 
     expect(
-      value.stampBaseline,
+      value.stamps.stampBaseline,
       const SyncVersion(physical: 1770000000123, counter: 9),
     );
-    expect(value.settingStamps.keys, ['themeMode', 'language']);
-    expect(value.settingStamps['themeMode']!.hash, 'h-theme');
+    final settings = value.stamps.table(SyncStampTableKind.settings);
+    final scripts = value.stamps.table(SyncStampTableKind.scripts);
+    final covers = value.stamps.table(SyncStampTableKind.covers);
+    final aiBatches = value.stamps.table(SyncStampTableKind.aiBatches);
+    final session = value.stamps.table(SyncStampTableKind.session);
+    expect(settings.stamps.keys, ['themeMode', 'language']);
+    expect(settings.stamps['themeMode']!.hash, 'h-theme');
     expect(
-      value.settingStamps['themeMode']!.version,
+      settings.stamps['themeMode']!.version,
       const SyncVersion(physical: 1770000000200, counter: 1),
     );
-    expect(value.settingStamps['language']!.hash, '');
+    expect(settings.stamps['language']!.hash, '');
     expect(
-      value.scriptTombstones['user_script_1']!.version,
+      scripts.tombstones['user_script_1']!.version,
       const SyncVersion(physical: 1770000000400, counter: 2, deviceId: 'devB'),
     );
-    expect(value.scriptStamps['user_script_1']!.hash, 'h-script');
-    expect(value.knownScriptIds, ['user_script_1', 'user_script_2']);
-    expect(value.activeScriptStamp!.hash, 'h-active');
-    expect(value.activeScriptStamp!.version.counter, 3);
-    expect(value.sessionStamp!.version.counter, 4);
-    expect(value.coverStamps['wy:1']!.hash, 'h-cover');
-    expect(value.coverStamps['wy:1']!.version.counter, 5);
-    expect(value.coverTombstones['wy:2']!.version.physical, 1770000000450);
-    expect(value.aiBatchStamps['batch-1']!.hash, 'h-ai');
-    expect(value.aiBatchStamps['batch-1']!.version.counter, 6);
-    expect(value.aiBatchTombstones['batch-2']!.version.physical, 1770000000460);
-    expect(value.activeAiBatchStamp!.hash, 'batch-1');
-    expect(value.activeAiBatchStamp!.version.counter, 7);
+    expect(scripts.stamps['user_script_1']!.hash, 'h-script');
+    expect(scripts.knownIds, ['user_script_1', 'user_script_2']);
+    expect(scripts.active!.hash, 'h-active');
+    expect(scripts.active!.version.counter, 3);
+    expect(session.active!.version.counter, 4);
+    expect(covers.stamps['wy:1']!.hash, 'h-cover');
+    expect(covers.stamps['wy:1']!.version.counter, 5);
+    expect(covers.tombstones['wy:2']!.version.physical, 1770000000450);
+    expect(aiBatches.stamps['batch-1']!.hash, 'h-ai');
+    expect(aiBatches.stamps['batch-1']!.version.counter, 6);
+    expect(aiBatches.tombstones['batch-2']!.version.physical, 1770000000460);
+    expect(aiBatches.active!.hash, 'batch-1');
+    expect(aiBatches.active!.version.counter, 7);
     expect(value.lastSyncAt, 1770000000500);
     expect(value.transportLastSuccess, {
       'lan': 1770000000500,
@@ -170,18 +177,14 @@ void main() {
     expect(empty.manualPeers, isEmpty);
     expect(empty.notifiedPeers, isEmpty);
     expect(empty.lanHttpPort, 0);
-    expect(empty.stampBaseline, SyncVersion.zero);
-    expect(empty.settingStamps, isEmpty);
-    expect(empty.scriptTombstones, isEmpty);
-    expect(empty.scriptStamps, isEmpty);
-    expect(empty.knownScriptIds, isEmpty);
-    expect(empty.activeScriptStamp, isNull);
-    expect(empty.sessionStamp, isNull);
-    expect(empty.coverStamps, isEmpty);
-    expect(empty.coverTombstones, isEmpty);
-    expect(empty.aiBatchStamps, isEmpty);
-    expect(empty.aiBatchTombstones, isEmpty);
-    expect(empty.activeAiBatchStamp, isNull);
+    expect(empty.stamps.stampBaseline, SyncVersion.zero);
+    for (final kind in SyncStampTableKind.values) {
+      final table = empty.stamps.table(kind);
+      expect(table.stamps, isEmpty);
+      expect(table.tombstones, isEmpty);
+      expect(table.knownIds, isEmpty);
+      expect(table.active, isNull);
+    }
     expect(empty.lastSyncAt, 0);
     expect(empty.transportLastSuccess, isEmpty);
     expect(empty.snapshotPushSeq, isEmpty);
@@ -238,13 +241,15 @@ void main() {
       reason: '缺 covers 时按默认开启',
     );
     expect(sparse.categories.values.every((enabled) => enabled), isTrue);
-    expect(sparse.coverStamps, isEmpty);
-    expect(sparse.coverTombstones, isEmpty);
-    expect(sparse.settingStamps['themeMode']!.hash, 'hash');
-    expect(sparse.settingStamps['themeMode']!.version.physical, 10);
+    final sparseSettings = sparse.stamps.table(SyncStampTableKind.settings);
+    final sparseCovers = sparse.stamps.table(SyncStampTableKind.covers);
+    expect(sparseCovers.stamps, isEmpty);
+    expect(sparseCovers.tombstones, isEmpty);
+    expect(sparseSettings.stamps['themeMode']!.hash, 'hash');
+    expect(sparseSettings.stamps['themeMode']!.version.physical, 10);
     expect(sparse.peers.single.lastSuccessAt, 0);
     expect(sparse.lanHttpPort, 0);
-    expect(sparse.activeScriptStamp, isNull);
+    expect(sparse.stamps.table(SyncStampTableKind.scripts).active, isNull);
   });
 
   test('损坏载荷：非对象返回 null，坏字段 / 坏条目不抛异常', () {
@@ -290,12 +295,14 @@ void main() {
     expect(state.webdav.baseUrl, '');
     expect(state.cellularPolicy, SyncCellularPolicy.auto);
     expect(state.lanHttpPort, 0);
-    expect(state.stampBaseline, SyncVersion.zero);
-    expect(state.settingStamps, isEmpty);
-    expect(state.coverStamps, isEmpty);
-    expect(state.coverTombstones, isEmpty);
-    expect(state.activeScriptStamp, isNull);
-    expect(state.sessionStamp, isNull);
+    expect(state.stamps.stampBaseline, SyncVersion.zero);
+    for (final kind in SyncStampTableKind.values) {
+      final table = state.stamps.table(kind);
+      expect(table.stamps, isEmpty);
+      expect(table.tombstones, isEmpty);
+      expect(table.knownIds, isEmpty);
+      expect(table.active, isNull);
+    }
     expect(state.lastSyncAt, 0);
     expect(state.log, isEmpty);
     expect(state.peers, isEmpty);
@@ -423,58 +430,78 @@ SyncPersistedState _populatedState() => SyncPersistedState(
   ],
   notifiedPeers: {'devB', 'devC'},
   lanHttpPort: 41234,
-  stampBaseline: const SyncVersion(physical: 1770000000123, counter: 9),
-  settingStamps: {
-    'themeMode': const SyncStamp(
-      hash: 'h-theme',
-      version: SyncVersion(physical: 1770000000200, counter: 1),
-    ),
-    'language': const SyncStamp(version: SyncVersion(physical: 1770000000300)),
-  },
-  scriptTombstones: {
-    'user_script_1': const SyncStamp(
-      version: SyncVersion(
-        physical: 1770000000400,
-        counter: 2,
-        deviceId: 'devB',
+  stamps: SyncStampBookState(
+    stampBaseline: const SyncVersion(physical: 1770000000123, counter: 9),
+    tables: {
+      SyncStampTableKind.settings: SyncStampTableData(
+        stamps: {
+          'themeMode': const SyncStamp(
+            hash: 'h-theme',
+            version: SyncVersion(physical: 1770000000200, counter: 1),
+          ),
+          'language': const SyncStamp(
+            version: SyncVersion(physical: 1770000000300),
+          ),
+        },
       ),
-    ),
-  },
-  scriptStamps: {
-    'user_script_1': const SyncStamp(
-      hash: 'h-script',
-      version: SyncVersion(physical: 1770000000350, counter: 1),
-    ),
-  },
-  knownScriptIds: ['user_script_1', 'user_script_2'],
-  activeScriptStamp: const SyncStamp(
-    hash: 'h-active',
-    version: SyncVersion(physical: 1770000000300, counter: 3),
-  ),
-  sessionStamp: const SyncStamp(
-    version: SyncVersion(physical: 1770000000250, counter: 4),
-  ),
-  coverStamps: {
-    'wy:1': const SyncStamp(
-      hash: 'h-cover',
-      version: SyncVersion(physical: 1770000000350, counter: 5),
-    ),
-  },
-  coverTombstones: {
-    'wy:2': const SyncStamp(version: SyncVersion(physical: 1770000000450)),
-  },
-  aiBatchStamps: {
-    'batch-1': const SyncStamp(
-      hash: 'h-ai',
-      version: SyncVersion(physical: 1770000000350, counter: 6),
-    ),
-  },
-  aiBatchTombstones: {
-    'batch-2': const SyncStamp(version: SyncVersion(physical: 1770000000460)),
-  },
-  activeAiBatchStamp: const SyncStamp(
-    hash: 'batch-1',
-    version: SyncVersion(physical: 1770000000350, counter: 7),
+      SyncStampTableKind.scripts: SyncStampTableData(
+        stamps: {
+          'user_script_1': const SyncStamp(
+            hash: 'h-script',
+            version: SyncVersion(physical: 1770000000350, counter: 1),
+          ),
+        },
+        tombstones: {
+          'user_script_1': const SyncStamp(
+            version: SyncVersion(
+              physical: 1770000000400,
+              counter: 2,
+              deviceId: 'devB',
+            ),
+          ),
+        },
+        knownIds: const ['user_script_1', 'user_script_2'],
+        active: const SyncStamp(
+          hash: 'h-active',
+          version: SyncVersion(physical: 1770000000300, counter: 3),
+        ),
+      ),
+      SyncStampTableKind.session: SyncStampTableData(
+        active: const SyncStamp(
+          version: SyncVersion(physical: 1770000000250, counter: 4),
+        ),
+      ),
+      SyncStampTableKind.covers: SyncStampTableData(
+        stamps: {
+          'wy:1': const SyncStamp(
+            hash: 'h-cover',
+            version: SyncVersion(physical: 1770000000350, counter: 5),
+          ),
+        },
+        tombstones: {
+          'wy:2': const SyncStamp(
+            version: SyncVersion(physical: 1770000000450),
+          ),
+        },
+      ),
+      SyncStampTableKind.aiBatches: SyncStampTableData(
+        stamps: {
+          'batch-1': const SyncStamp(
+            hash: 'h-ai',
+            version: SyncVersion(physical: 1770000000350, counter: 6),
+          ),
+        },
+        tombstones: {
+          'batch-2': const SyncStamp(
+            version: SyncVersion(physical: 1770000000460),
+          ),
+        },
+        active: const SyncStamp(
+          hash: 'batch-1',
+          version: SyncVersion(physical: 1770000000350, counter: 7),
+        ),
+      ),
+    },
   ),
   lastSyncAt: 1770000000500,
   transportLastSuccess: {'lan': 1770000000500, 'webdav': 1770000000400},

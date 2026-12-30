@@ -25,82 +25,56 @@ abstract interface class SyncCommitter {
   Future<void> commit();
 }
 
-/// 适配器的登记面：变更检测、版本登记与增量日志追加所需的最小读写。
+/// 同步戳表的类别键：每类一张表，表结构见 [SyncStampTable]。
 ///
-/// 写入登记（`put*` / `set*`）只改内存并标脏，由轮末提交统一落盘；适配器
-/// 必须先确认日志追加成功再写登记（否则「已同步」的登记会掩盖丢失的变更）。
+/// 持久化键名与映射只在 `sync_state_codec.dart`（本模块不认 JSON 键名）；
+/// 新增类别只需在这里加一项并接入对应适配器与该映射，不扩接口面。
+enum SyncStampTableKind { settings, scripts, covers, aiBatches, session }
+
+/// 一类同步对象的戳表：内容登记、删除墓碑、本机已知 id 基线与单例指针。
+///
+/// 未使用的槽位保持为空（如 settings 只用 stamps，session 只用 active）。
+/// 写入只改内存并标脏，由轮末提交统一落盘；适配器必须先确认日志追加成功
+/// 再写登记（否则「已同步」的登记会掩盖丢失的变更）。
+abstract interface class SyncStampTable {
+  /// 键 → 内容哈希 + 版本。
+  Map<String, SyncStamp> get stamps;
+
+  /// 键 → 删除墓碑。
+  Map<String, SyncStamp> get tombstones;
+
+  /// 本机已知 id 基线（脚本类别用于本地删除检测；其它类别为空）。
+  List<String> get knownIds;
+
+  /// 单例 active 指针的登记（脚本 / 会话 / AI 批次）。
+  SyncStamp? get active;
+
+  void put(String key, SyncStamp stamp);
+
+  /// 仅在命中时标脏。
+  void remove(String key);
+
+  void putTombstone(String key, SyncStamp stamp);
+
+  /// 仅在命中时标脏。
+  void removeTombstone(String key);
+
+  /// 整体替换已知 id 基线；显式写入（即使为空）也标脏。
+  void setKnownIds(Iterable<String> ids);
+
+  /// 设置单例 active 指针；显式写成 null 也标脏。
+  void setActive(SyncStamp? stamp);
+}
+
+/// 适配器的登记面：变更检测、版本登记与增量日志追加所需的最小读写。
 abstract interface class SyncStampLedger {
   /// 本机所有同步戳的唯一发号器。
   SyncStampIssuer get stampIssuer;
 
-  /// 设置键 → 登记哈希 + 版本。
-  Map<String, SyncStamp> get settingStamps;
-
-  /// 脚本 id → 内容哈希 + 版本。
-  Map<String, SyncStamp> get scriptStamps;
-
-  /// 脚本 id → 删除墓碑。
-  Map<String, SyncStamp> get scriptTombstones;
-
-  /// 上轮收集到的脚本 id（本地删除检测的基线）。
-  List<String> get knownScriptIds;
-
-  /// 激活脚本指针的登记。
-  SyncStamp? get activeScriptStamp;
-
-  /// 上次播放会话的登记。
-  SyncStamp? get sessionStamp;
-
-  /// 自定义封面键 → 内容哈希 + 版本（本地变化检测）。
-  Map<String, SyncStamp> get coverStamps;
-
-  /// 自定义封面键 → 删除墓碑。
-  Map<String, SyncStamp> get coverTombstones;
-
-  /// AI 推荐批次 id → 内容哈希 + 版本（本地变化检测）。
-  Map<String, SyncStamp> get aiBatchStamps;
-
-  /// AI 推荐批次 id → 删除墓碑。
-  Map<String, SyncStamp> get aiBatchTombstones;
-
-  /// AI 推荐历史 active 指针的登记。
-  SyncStamp? get activeAiBatchStamp;
-
   int nowMs();
 
-  void putSettingStamp(String key, SyncStamp stamp);
-
-  void putScriptStamp(String id, SyncStamp stamp);
-
-  void removeScriptStamp(String id);
-
-  void putScriptTombstone(String id, SyncStamp stamp);
-
-  void removeScriptTombstone(String id);
-
-  void setKnownScriptIds(Iterable<String> ids);
-
-  void setActiveScriptStamp(SyncStamp? stamp);
-
-  void setSessionStamp(SyncStamp? stamp);
-
-  void putCoverStamp(String key, SyncStamp stamp);
-
-  void removeCoverStamp(String key);
-
-  void putCoverTombstone(String key, SyncStamp stamp);
-
-  void removeCoverTombstone(String key);
-
-  void putAiBatchStamp(String id, SyncStamp stamp);
-
-  void removeAiBatchStamp(String id);
-
-  void putAiBatchTombstone(String id, SyncStamp stamp);
-
-  void removeAiBatchTombstone(String id);
-
-  void setActiveAiBatchStamp(SyncStamp? stamp);
+  /// 取某类同步对象的戳表（同一实例，活视图）。
+  SyncStampTable table(SyncStampTableKind kind);
 }
 
 /// 发布台账的持久覆盖面（`sync_state_v2` 的 `snapshotPushSeq`）。

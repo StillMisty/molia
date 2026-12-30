@@ -39,6 +39,8 @@ class SessionSyncAdapter implements SyncAdapter {
   final PlaybackSessionSyncPort _port;
   final SyncStampLedger _state;
 
+  SyncStampTable get _session => _state.table(SyncStampTableKind.session);
+
   /// 增量日志（可选）：`savedAt` 变化（会话内容变化）时追加；首次登记
   /// 不算变更（初始视图由全量快照覆盖）。
   final SyncJournalAppender? _journal;
@@ -79,13 +81,13 @@ class SessionSyncAdapter implements SyncAdapter {
       _lastFullQueueHash = null;
       return const {};
     }
-    final stamp = _state.sessionStamp;
+    final stamp = _session.active;
     if (raw == null) {
       // 本地会话被清空（停止播放）：不回传删除；保持登记不变，
       // 远端版本更大的会话仍可在后续轮次重新填充。
       _lastFullQueueHash = null;
       if (stamp == null) {
-        _state.setSessionStamp(const SyncStamp());
+        _session.setActive(const SyncStamp());
       }
       return const {};
     }
@@ -133,7 +135,7 @@ class SessionSyncAdapter implements SyncAdapter {
       // 追加成功（或首次登记无需追加）后才记住整份底稿；失败时保持旧值，
       // 下一轮仍会退回整份而不是发一个对端无法适用的游标。
       if (full) _lastFullQueueHash = queueHash;
-      _state.setSessionStamp(effective);
+      _session.setActive(effective);
     } else {
       effective = stamp;
       if (full) _lastFullQueueHash = queueHash;
@@ -182,10 +184,10 @@ class SessionSyncAdapter implements SyncAdapter {
       _lastFullQueueHash = null;
       return;
     }
-    final stamp = _state.sessionStamp;
+    final stamp = _session.active;
     if (raw == null) {
       _lastFullQueueHash = null;
-      if (stamp == null) _state.setSessionStamp(const SyncStamp());
+      if (stamp == null) _session.setActive(const SyncStamp());
       return;
     }
     await _noteLoadedRaw(raw, now: now);
@@ -203,7 +205,7 @@ class SessionSyncAdapter implements SyncAdapter {
     }
     if (snapshot.savedAt <= 0) return;
     final hash = '${snapshot.savedAt}';
-    var stamp = _state.sessionStamp;
+    var stamp = _session.active;
     if (stamp != null && stamp.hash == hash) return;
     final full = _lastFullQueueHash != snapshot.queueHash;
     Map<String, dynamic> data;
@@ -222,7 +224,7 @@ class SessionSyncAdapter implements SyncAdapter {
         await _noteLoadedRaw(raw, now: now);
         return;
       }
-      stamp = _state.sessionStamp;
+      stamp = _session.active;
       if (stamp != null && stamp.hash == hash) return;
       data = raw;
     } else {
@@ -243,7 +245,7 @@ class SessionSyncAdapter implements SyncAdapter {
       );
     }
     if (full) _lastFullQueueHash = snapshot.queueHash;
-    _state.setSessionStamp(SyncStamp(hash: hash, version: version));
+    _session.setActive(SyncStamp(hash: hash, version: version));
     _lastImmediateAppendAt = now;
   }
 
@@ -251,7 +253,7 @@ class SessionSyncAdapter implements SyncAdapter {
     Map<String, dynamic> raw, {
     required int now,
   }) async {
-    final stamp = _state.sessionStamp;
+    final stamp = _session.active;
     final savedAt = (raw[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0;
     // 旧会话 / 缺 savedAt：无法排序也不该外发，等真实保存再来。
     if (savedAt <= 0) return;
@@ -277,7 +279,7 @@ class SessionSyncAdapter implements SyncAdapter {
       );
     }
     if (full) _lastFullQueueHash = queueHash;
-    _state.setSessionStamp(SyncStamp(hash: hash, version: version));
+    _session.setActive(SyncStamp(hash: hash, version: version));
     _lastImmediateAppendAt = now;
   }
 
@@ -317,7 +319,7 @@ class SessionSyncAdapter implements SyncAdapter {
 
     final data = record.data;
     final savedAt = (data?[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0;
-    final stamp = _state.sessionStamp;
+    final stamp = _session.active;
     if (stamp != null) {
       if (stamp.version.isNewerThan(record.version)) {
         return const SyncApplyOutcome(applied: 0, skipped: 1);
@@ -336,7 +338,7 @@ class SessionSyncAdapter implements SyncAdapter {
 
     if (record.deleted) {
       await _port.clearRemote();
-      _state.setSessionStamp(SyncStamp(version: record.version));
+      _session.setActive(SyncStamp(version: record.version));
       // 会话已清空：下一次本地保存必须重新发整份队列。
       _lastFullQueueHash = null;
     } else if (data != null && data['kind'] == _sessionCursorKind) {
@@ -363,9 +365,7 @@ class SessionSyncAdapter implements SyncAdapter {
       await _port.applyRemote(_mergeCursor(current, data));
       // 游标适用的前提就是双方队列一致：本地也具备了这个整份底稿。
       _lastFullQueueHash = queueHash;
-      _state.setSessionStamp(
-        SyncStamp(hash: '$savedAt', version: record.version),
-      );
+      _session.setActive(SyncStamp(hash: '$savedAt', version: record.version));
     } else {
       if (data == null || data.isEmpty || savedAt <= 0) {
         // 没有 savedAt 的远端会话无法排序（旧数据 / 损坏载荷）：跳过。
@@ -377,9 +377,7 @@ class SessionSyncAdapter implements SyncAdapter {
       _lastFullQueueHash = await playbackSessionQueueHashOfTracksInIsolate(
         filtered?['tracks'],
       );
-      _state.setSessionStamp(
-        SyncStamp(hash: '$savedAt', version: record.version),
-      );
+      _session.setActive(SyncStamp(hash: '$savedAt', version: record.version));
     }
     final changed = _onChanged;
     if (changed != null) await changed();

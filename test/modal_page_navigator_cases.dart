@@ -1,4 +1,3 @@
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +7,8 @@ import 'package:molia/theme/app_theme.dart';
 import 'package:molia/widgets/app_sheet.dart';
 import 'package:molia/widgets/m3e_page_route.dart';
 import 'package:molia/widgets/modal_page_navigator.dart';
+
+import 'support/back_ownership_test_support.dart';
 
 void main() {
   group('ModalNavigatorBackCoordinator', () {
@@ -52,49 +53,35 @@ void main() {
       expect(coordinator.predictiveBackActive, isFalse);
     });
 
-    test('end 在整轮分发后才重置 active，收缩归属保留到下一次手势', () {
-      fakeAsync((async) {
-        final coordinator = ModalNavigatorBackCoordinator();
-        coordinator.beginPredictiveBack(
-          canPopInnerRoute: true,
-          handledByInnerRoute: true,
-        );
+    test('end 清除 active，收缩归属保留到下一次手势', () {
+      final coordinator = ModalNavigatorBackCoordinator();
+      coordinator.beginPredictiveBack(
+        canPopInnerRoute: true,
+        handledByInnerRoute: true,
+      );
 
-        coordinator.endPredictiveBack();
+      coordinator.endPredictiveBack();
 
-        expect(
-          coordinator.predictiveBackActive,
-          isTrue,
-          reason: '提交期间 observer 注册顺序不保证，guard 仍需读到本次归属',
-        );
-        expect(coordinator.sheetShrinksOnPredictiveBack, isFalse);
-
-        async.flushMicrotasks();
-
-        expect(coordinator.predictiveBackActive, isFalse);
-        expect(
-          coordinator.sheetShrinksOnPredictiveBack,
-          isFalse,
-          reason: '子页 pop 后弹层不得突然跳回收缩态',
-        );
-      });
+      expect(coordinator.predictiveBackActive, isFalse);
+      expect(
+        coordinator.sheetShrinksOnPredictiveBack,
+        isFalse,
+        reason: '子页 pop 后弹层不得突然跳回收缩态',
+      );
     });
 
     test('下一次首屏手势重新固定收缩归属', () {
-      fakeAsync((async) {
-        final coordinator = ModalNavigatorBackCoordinator();
-        coordinator.beginPredictiveBack(
-          canPopInnerRoute: true,
-          handledByInnerRoute: true,
-        );
-        coordinator.endPredictiveBack();
-        async.flushMicrotasks();
+      final coordinator = ModalNavigatorBackCoordinator();
+      coordinator.beginPredictiveBack(
+        canPopInnerRoute: true,
+        handledByInnerRoute: true,
+      );
+      coordinator.endPredictiveBack();
 
-        coordinator.beginPredictiveBack(canPopInnerRoute: false);
+      coordinator.beginPredictiveBack(canPopInnerRoute: false);
 
-        expect(coordinator.sheetShrinksOnPredictiveBack, isTrue);
-        expect(coordinator.predictiveBackActive, isFalse);
-      });
+      expect(coordinator.sheetShrinksOnPredictiveBack, isTrue);
+      expect(coordinator.predictiveBackActive, isFalse);
     });
   });
 
@@ -106,15 +93,17 @@ void main() {
     );
     late M3EBottomSheetTheme base;
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        home: Builder(
-          builder: (context) {
-            base = M3ETheme.of(context).bottomSheetTheme;
-            return const SizedBox.shrink();
-          },
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          home: Builder(
+            builder: (context) {
+              base = M3ETheme.of(context).bottomSheetTheme;
+              return const SizedBox.shrink();
+            },
+          ),
         ),
       ),
     );
@@ -154,12 +143,14 @@ void main() {
       late ModalRoute<dynamic> subPageRoute;
 
       await tester.pumpWidget(
-        M3EMaterialApp(
-          data: buildM3EThemeData(theme),
-          theme: theme,
-          darkTheme: theme,
-          navigatorKey: rootNavigator,
-          home: const Scaffold(body: Text('home')),
+        scopedBackOwnership(
+          M3EMaterialApp(
+            data: buildM3EThemeData(theme),
+            theme: theme,
+            darkTheme: theme,
+            navigatorKey: rootNavigator,
+            home: const Scaffold(body: Text('home')),
+          ),
         ),
       );
 
@@ -257,12 +248,14 @@ void main() {
     final coordinator = ModalNavigatorBackCoordinator();
     late ModalRoute<dynamic> subPageRoute;
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: rootNavigator,
-        home: const Scaffold(body: Text('home')),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: rootNavigator,
+          home: const Scaffold(body: Text('home')),
+        ),
       ),
     );
     rootNavigator.currentState!.push(
@@ -330,12 +323,14 @@ void main() {
       final coordinator = ModalNavigatorBackCoordinator();
 
       await tester.pumpWidget(
-        M3EMaterialApp(
-          data: buildM3EThemeData(theme),
-          theme: theme,
-          darkTheme: theme,
-          navigatorKey: rootNavigator,
-          home: const Scaffold(body: Text('home')),
+        scopedBackOwnership(
+          M3EMaterialApp(
+            data: buildM3EThemeData(theme),
+            theme: theme,
+            darkTheme: theme,
+            navigatorKey: rootNavigator,
+            home: const Scaffold(body: Text('home')),
+          ),
         ),
       );
       final m3e = M3ETheme.of(tester.element(find.text('home')));
@@ -416,12 +411,14 @@ void main() {
     final innerNavigator = GlobalKey<NavigatorState>();
     final coordinator = ModalNavigatorBackCoordinator();
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: rootNavigator,
-        home: const Scaffold(body: SizedBox.expand()),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: rootNavigator,
+          home: const Scaffold(body: SizedBox.expand()),
+        ),
       ),
     );
     const logicalLeft = 50.0;

@@ -1,9 +1,10 @@
-/// 一轮同步的阶段编排：输入 / 每阶段产物都是显式值，阶段之间不共享可变上下文。
+/// 一轮同步的阶段编排：输入 / 每阶段产物是显式值，轮内共享状态只在本轮台账。
 ///
 /// 为什么拆成阶段：[SyncRoundRunner.runRound] 只顺序调用六个阶段并组装报告；
 /// 每个阶段返回一个结果值（[SyncRoundCollected] / [SyncRoundPulled] /
 /// [SyncRoundConsumed] / [SyncRoundApplied] / [SyncRoundPublished]），下一阶段
-/// 只读这些值，不读上一阶段写过的共享字段。阶段入口私有：生产与测试都只经
+/// 只读这些值与显式传入的 [SyncRoundLedger]（名册观测 / 失败集合 / 待提交游标 /
+/// 入站队列），不读上一阶段写过的 runner 字段。阶段入口私有：生产与测试都只经
 /// [SyncRoundRunner.runRound] 驱动，测试不能绕过「先 collect 后 apply」。
 /// 同步语义（应用成功才推进游标、forced delivery、缺口二次拉取、
 /// anti-entropy、入站轮、名册失败记账、报告五态）逐条由阶段实现。
@@ -70,33 +71,24 @@ class SyncRoundRunner {
     _transportExecutor = SyncRoundTransportExecutor(
       transports: transports,
       state: state,
-      onPeerSuccess: (deviceId, kind, peerFailures, push) =>
-          applySyncPeerSuccess(
-            peers: _peersById,
-            deviceId: deviceId,
-            kind: kind,
-            peerFailures: peerFailures,
-            nowMs: _nowMs,
-            push: push,
-          ),
-      onPeerFailure: (deviceId, kind, peerFailures, issue, pull) =>
+      onPeerSuccess: (deviceId, kind, ledger, push) => applySyncPeerSuccess(
+        peers: ledger.peers,
+        deviceId: deviceId,
+        kind: kind,
+        peerFailures: ledger.failures,
+        nowMs: _nowMs,
+        push: push,
+      ),
+      onPeerFailure: (deviceId, kind, ledger, issue, pull) =>
           applySyncPeerFailure(
-            peers: _peersById,
+            peers: ledger.peers,
             deviceId: deviceId,
             kind: kind,
-            peerFailures: peerFailures,
+            peerFailures: ledger.failures,
             nowMs: _nowMs,
             issue: issue,
             pull: pull,
           ),
-    );
-    _ingest = SyncRoundPayloadIngest(
-      state: state,
-      observeVersion: _stamps.observe,
-      peerOf: peerOf,
-      putPeer: (deviceId, peer) => _peersById[deviceId] = peer,
-      fingerprintDiffers: _fingerprintDiffers,
-      antiEntropyIntervalMs: antiEntropyIntervalMs,
     );
     // 发布台账由运行时自己建立：阶段测试直接构造 runner 也不会漏门控。
     for (final entry in transports.entries) {
@@ -129,7 +121,6 @@ class SyncRoundRunner {
 
   late final SyncRoundSnapshotService _snapshots;
   late final SyncRoundTransportExecutor _transportExecutor;
-  late final SyncRoundPayloadIngest _ingest;
 
   /// 上轮本地视图指纹（未注入日志时用于区分「本机没有变化」）。
   String? _localFingerprint;
@@ -144,12 +135,12 @@ class SyncRoundRunner {
   /// 每传输的发布台账。
   final Map<String, PublishLedger> _publishLedgers = {};
 
-  /// 入站快照队列（引擎的合流计时器把载荷放进来，轮次消费）。
+  /// 轮次之间的入站待处理队列；轮内由 [_activeLedger] 持有。
   final List<SyncEnvelope> _inbound = [];
 
-  /// 在途轮次的对端失败观测：阶段经参数拿到同一份观测，不从这里读；这里
-  /// 的非空状态同时供 `forgetPeer` 清观测与 `releaseIdleCaches` 判在途。
-  SyncRoundPeerFailures? _activePeerFailures;
+  /// 在途轮次的台账（名册观测 / 失败集合 / 游标 / 入站）；非空同时供
+  /// `forgetPeer` 清观测与 `releaseIdleCaches` 判在途。
+  SyncRoundLedger? _activeLedger;
 
   /// 上一次因配置缺失中止的原因码（成功轮清零）。
   ///
@@ -157,9 +148,6 @@ class SyncRoundRunner {
   /// 诊断日志堆满同样的记录。相同原因只告警一次，后续轮次的状态仍由
   /// `lastReport` / UI 持续暴露。
   String? _lastAbortCode;
-
-  /// 内存名册（本轮观测优先；落库状态在 [_allPeers] 里合并进来）。
-  final Map<String, SyncPeerState> _peersById = {};
 
   SyncEnvelope? _lastEnvelope;
 
@@ -177,7 +165,7 @@ class SyncRoundRunner {
   /// 读不到已构建的快照 / 聚合结果，且 `serveSnapshot` 可能与本轮 collect
   /// 并发改写同一批列表。幂等：重复调用只做置空。
   bool releaseIdleCaches() {
-    if (_activePeerFailures != null) return false;
+    if (_activeLedger != null) return false;
     _lastEnvelope = null;
     // 适配器自己还持有上一轮记录缓存（列表 / 历史 / 统计 / 封面 base64）：
     // 只清 runner 的聚合视图不会真正释放这些列表，必须让管道统一转告持有者。
@@ -195,18 +183,27 @@ class SyncRoundRunner {
 
   // 入站队列（引擎的合流计时器与轮次共享）
 
-  List<SyncEnvelope> get inbound => _inbound;
+  List<SyncEnvelope> get inbound => _activeLedger?.inbound ?? _inbound;
 
-  void enqueueInbound(SyncEnvelope envelope) => _inbound.add(envelope);
+  void enqueueInbound(SyncEnvelope envelope) {
+    final active = _activeLedger;
+    if (active != null) {
+      active.inbound.add(envelope);
+    } else {
+      _inbound.add(envelope);
+    }
+  }
 
-  List<SyncEnvelope> _takeInbound() {
+  List<SyncEnvelope> _takePendingInbound() {
     final snapshot = List<SyncEnvelope>.of(_inbound);
     _inbound.clear();
     return snapshot;
   }
 
-  void _restoreInbound(List<SyncEnvelope> envelopes) {
-    _inbound.insertAll(0, envelopes);
+  void _parkInbound(SyncRoundLedger ledger) {
+    if (ledger.inbound.isEmpty) return;
+    _inbound.insertAll(0, ledger.inbound);
+    ledger.inbound.clear();
   }
 
   // 服务端语义（局域网端点 / WebDAV 日志文件）
@@ -229,37 +226,27 @@ class SyncRoundRunner {
 
   void forgetPeer(String deviceId) {
     if (deviceId.isEmpty) return;
-    _peersById.remove(deviceId);
-    _activePeerFailures?.forget(deviceId);
+    _activeLedger?.forget(deviceId);
   }
 
   SyncPeerState peerOf(String deviceId) {
-    final existing = _peersById[deviceId];
-    if (existing != null) return existing;
+    final active = _activeLedger;
+    if (active != null) return active.peerOf(deviceId);
     for (final peer in _state.peers) {
       if (peer.deviceId == deviceId) return peer;
     }
     return SyncPeerState(deviceId: deviceId);
   }
 
-  Iterable<SyncPeerState> _allPeers() {
-    for (final peer in _state.peers) {
-      _peersById.putIfAbsent(peer.deviceId, () => peer);
-    }
-    return _peersById.values;
-  }
-
-  Future<List<SyncPeerState>> _roster() async {
+  Future<List<SyncPeerState>> _roster(SyncRoundLedger ledger) async {
     final journal = _journal;
     final head = journal == null ? 0 : await journal.headSeq();
     final recent = await mergeSyncRoster(
-      peers: _allPeers(),
+      peers: ledger.allPeers(),
       journal: journal,
       journalHead: head,
     );
-    _peersById
-      ..clear()
-      ..addEntries(recent.map((peer) => MapEntry(peer.deviceId, peer)));
+    ledger.replacePeers(recent);
     return recent;
   }
 
@@ -277,23 +264,27 @@ class SyncRoundRunner {
       onlyCategories: onlyCategories,
       startedAt: startedAt,
     );
-    final peerFailures = SyncRoundPeerFailures();
-    _activePeerFailures = peerFailures;
+    final ledger = SyncRoundLedger(
+      knownPeers: () => _state.peers,
+      inbound: _takePendingInbound(),
+    );
+    _activeLedger = ledger;
     try {
       final collected = await _collectStage(request);
-      final pulled = await _pullStage(request, collected, peerFailures);
-      final consumed = await _consumeStage(
+      final pulled = await _pullStage(request, collected, ledger);
+      final consumed = await _consumeStage(request, collected, pulled, ledger);
+      final applied = await _applyStage(
         request,
         collected,
         pulled,
-        peerFailures,
+        consumed,
+        ledger,
       );
-      final applied = await _applyStage(request, collected, pulled, consumed);
       final published = await _publishStage(
         request,
         collected,
         applied,
-        peerFailures,
+        ledger,
       );
       final report = await _reportStage(
         request,
@@ -301,6 +292,7 @@ class SyncRoundRunner {
         consumed,
         applied,
         published,
+        ledger,
       );
       _lastAbortCode = null;
       _logger.fine(() => '同步一轮完成：$report');
@@ -330,7 +322,8 @@ class SyncRoundRunner {
         error: SyncIssue(code: SyncIssueCode.internal, detail: '$e'),
       );
     } finally {
-      _activePeerFailures = null;
+      _parkInbound(ledger);
+      _activeLedger = null;
     }
   }
 
@@ -383,7 +376,7 @@ class SyncRoundRunner {
   Future<SyncRoundPulled> _pullStage(
     SyncRoundRequest request,
     SyncRoundCollected collected,
-    SyncRoundPeerFailures peerFailures,
+    SyncRoundLedger ledger,
   ) async {
     // 入站轮只消费收到的快照：不主动拉取任何对端。
     final inboundOnly = request.trigger == SyncTrigger.incoming;
@@ -395,7 +388,7 @@ class SyncRoundRunner {
     // 主动取一次全量快照修复静默分歧（LWW 只保证「有新数据时收敛」）。
     final fullFor = request.antiEntropy
         ? await selectAntiEntropyPeers(
-            peers: _allPeers(),
+            peers: ledger.allPeers(),
             local: collected.local,
             categories: collected.categories,
             clock: _nowMs,
@@ -411,20 +404,20 @@ class SyncRoundRunner {
         accumulators: collected.transports,
         request: SyncPullRequest(
           plan: buildSyncPullPlan(
-            peers: _allPeers(),
+            peers: ledger.allPeers(),
             fullPeers: fullFor,
             forceDiscovery: forceDiscovery,
           ),
           window: request.window,
         ),
         out: payloads,
-        peerFailures: peerFailures,
+        ledger: ledger,
       );
     }
 
     // 入站轮同样消费收到的快照；窗口缺口只对被推来「不完整窗口」的对端
     // 做定向 bootstrap，不是全量广播。
-    final inboundSnapshot = _takeInbound();
+    final inboundSnapshot = ledger.takeInbound();
     for (final envelope in inboundSnapshot) {
       payloads.add(SyncRoundPayload.inbound(envelope));
     }
@@ -441,23 +434,30 @@ class SyncRoundRunner {
     SyncRoundRequest request,
     SyncRoundCollected collected,
     SyncRoundPulled pulled,
-    SyncRoundPeerFailures peerFailures,
+    SyncRoundLedger ledger,
   ) async {
-    // 待提交的游标（应用成功后才落进名册 / ack）：apply 失败时不推进，
-    // 下轮按原游标重取，避免「未落地的变更被永久跳过」。
+    final ingest = SyncRoundPayloadIngest(
+      state: _state,
+      observeVersion: _stamps.observe,
+      peerOf: ledger.peerOf,
+      putPeer: ledger.putPeer,
+      fingerprintDiffers: _fingerprintDiffers,
+      antiEntropyIntervalMs: antiEntropyIntervalMs,
+    );
+    // 待提交的游标由本轮台账持有（应用成功后才落进名册 / ack）：
+    // apply 失败时不推进，下轮按原游标重取，避免「未落地的变更被永久跳过」。
     final remoteRecords = <SyncCategory, List<SyncRecord>>{};
     final forcedDelivery = <SyncKnownKey>{};
-    final pendingCursors = <String, int>{};
-    final fullPeers = await _ingest.consume(
+    final fullPeers = await ingest.consume(
       payloads: pulled.payloads,
       remoteRecords: remoteRecords,
       forcedDelivery: forcedDelivery,
-      pendingCursors: pendingCursors,
+      pendingCursors: ledger.pendingCursors,
       requestedFull: pulled.fullFor,
       antiEntropy: request.antiEntropy,
       local: collected.local,
       categories: collected.categories,
-      peerFailures: peerFailures,
+      peerFailures: ledger.failures,
       nowMs: _nowMs(),
     );
     var pullContact = pulled.pullContact;
@@ -468,30 +468,32 @@ class SyncRoundRunner {
       final contacted = await _transportExecutor.pull(
         accumulators: collected.transports,
         request: SyncPullRequest(
-          plan: buildSyncPullPlan(peers: _allPeers(), fullPeers: fullPeers),
+          plan: buildSyncPullPlan(
+            peers: ledger.allPeers(),
+            fullPeers: fullPeers,
+          ),
           window: request.window,
         ),
         out: secondPayloads,
-        peerFailures: peerFailures,
+        ledger: ledger,
       );
       pullContact = pullContact || contacted;
-      await _ingest.consume(
+      await ingest.consume(
         payloads: secondPayloads,
         remoteRecords: remoteRecords,
         forcedDelivery: forcedDelivery,
-        pendingCursors: pendingCursors,
+        pendingCursors: ledger.pendingCursors,
         requestedFull: fullPeers,
         antiEntropy: false,
         local: collected.local,
         categories: collected.categories,
-        peerFailures: peerFailures,
+        peerFailures: ledger.failures,
         nowMs: _nowMs(),
       );
     }
     return SyncRoundConsumed(
       remoteRecords: remoteRecords,
       forcedDelivery: forcedDelivery,
-      pendingCursors: pendingCursors,
       pullContact: pullContact,
     );
   }
@@ -502,6 +504,7 @@ class SyncRoundRunner {
     SyncRoundCollected collected,
     SyncRoundPulled pulled,
     SyncRoundConsumed consumed,
+    SyncRoundLedger ledger,
   ) async {
     var applied = 0;
     var applyFailures = 0;
@@ -520,12 +523,12 @@ class SyncRoundRunner {
       applyFailures = result.applyFailures;
     } catch (e) {
       // 入站快照是对端花网络推过来的：本轮失败不能丢，放回队列下轮消费。
-      _restoreInbound(pulled.inboundSnapshot);
+      ledger.restoreInbound(pulled.inboundSnapshot);
       rethrow;
     }
 
     if (applyFailures > 0) {
-      _restoreInbound(pulled.inboundSnapshot);
+      ledger.restoreInbound(pulled.inboundSnapshot);
     }
 
     // 游标只在**全部落地成功**后提交：失败轮不推进也不 ack（对端据此不会
@@ -535,10 +538,10 @@ class SyncRoundRunner {
     // 引擎在 `runRound` 返回后提交一次（UI 命令与传输绑定等生命周期事件仍
     // 可即时提交），避免活跃期 4s 去抖轮反复写整份 sync_state_v2。
     if (applyFailures == 0) {
-      for (final entry in consumed.pendingCursors.entries) {
-        final peer = _peersById[entry.key];
+      for (final entry in ledger.pendingCursors.entries) {
+        final peer = ledger.peers[entry.key];
         if (peer == null) continue;
-        _peersById[entry.key] = peer.copyWith(cursorSeq: entry.value);
+        ledger.putPeer(entry.key, peer.copyWith(cursorSeq: entry.value));
       }
     }
     return SyncRoundApplied(applied: applied, applyFailures: applyFailures);
@@ -549,7 +552,7 @@ class SyncRoundRunner {
     SyncRoundRequest request,
     SyncRoundCollected collected,
     SyncRoundApplied applied,
-    SyncRoundPeerFailures peerFailures,
+    SyncRoundLedger ledger,
   ) async {
     final journal = _journal;
     var journalBase = 0;
@@ -557,7 +560,7 @@ class SyncRoundRunner {
     if (journal != null) {
       final now = _nowMs();
       await journal.compact(
-        minAck: minPeerAck(peers: _allPeers(), nowMs: now) ?? 0,
+        minAck: minPeerAck(peers: ledger.allPeers(), nowMs: now) ?? 0,
         coverage: journalCoverage(
           ledgers: _publishLedgers.values,
           enabledKinds: _state.enabledTransports,
@@ -574,51 +577,26 @@ class SyncRoundRunner {
       }
     }
 
-    // 推送合并后的本地视图（重新收集，包含刚应用的远端记录）。
-    final refreshed = await pipeline.collect(collected.categories);
-    final pruned = _envelopeFrom(refreshed).pruneTombstones(
-      now: _nowMs(),
-      tombstoneRetentionMs: tombstoneRetentionMs,
-    );
-    // 内容指纹按实际外发的记录集（裁剪墓碑后）计算：对端探测应答与发布
-    // 台账的快照门控都拿它与自己已记下的值比较。
-    //
-    // 复用：日志头部未推进（没有任何本机写入）、本轮没有落地远端记录、
-    // 墓碑也没被裁掉时，记录集与上一轮完全相同——`_fingerprint` 是逐条
-    // jsonEncode 的 O(全库) 工作，空闲轮不必付。
-    final refreshedCount = countSyncRecords(refreshed);
-    final prunedCount = countSyncRecords(pruned.records);
-    final fingerprintReusable = isSyncSnapshotFingerprintReusable(
-      hasJournal: journal != null,
+    // 推送合并后的本地视图（重新收集，包含刚应用的远端记录）；收集 →
+    // 墓碑裁剪 → 指纹 → envelope 与 serve 共用同一实现。指纹按实际外发
+    // 记录集（裁剪墓碑后）计算，空闲轮复用上轮结果。
+    final build = await _snapshots.buildSnapshot(
+      categories: collected.categories,
+      fresh: false,
+      journalHead: collected.journalHead,
+      baseSeq: journalBase,
       previousSnapshotId: _snapshotFingerprintId,
       previousSnapshotHead: _snapshotFingerprintHead,
-      journalHead: collected.journalHead,
       applied: applied.applied,
-      refreshedCount: refreshedCount,
-      prunedCount: prunedCount,
     );
-    final snapshotId = fingerprintReusable
-        ? _snapshotFingerprintId!
-        : await _fingerprintOf(pruned.records);
-    _snapshotFingerprintId = snapshotId;
+    final outgoing = build.envelope;
+    _snapshotFingerprintId = outgoing.snapshotId;
     _snapshotFingerprintHead = collected.journalHead;
     _localJournalHead = collected.journalHead;
     // 未注入日志时保留整视图指纹：下一轮的变更判定用它。
     if (journal == null) {
-      _localFingerprint = await _fingerprintOf(refreshed);
+      _localFingerprint = await _fingerprintOf(build.refreshed);
     }
-    final outgoing = SyncEnvelope(
-      deviceId: pruned.deviceId,
-      deviceName: pruned.deviceName,
-      producedAt: pruned.producedAt,
-      records: pruned.records,
-      journalHead: collected.journalHead,
-      baseSeq: journalBase,
-      acks: _acks(),
-      // 本载荷覆盖的类别（蜂窝小类别轮只含小类别）：anti-entropy 按它
-      // 只在双方共享的类别上比对指纹。
-      categories: [for (final category in collected.categories) category.name],
-    ).withSnapshotId(snapshotId);
     _lastEnvelope = outgoing;
 
     // 增量窗口：只带变更（对端按自己的游标过滤应用）。窗口为空但 ack
@@ -647,10 +625,10 @@ class SyncRoundRunner {
           !_state.enabledTransports.contains(entry.key)) {
         continue;
       }
-      final ledger = _publishLedgers[entry.key]!;
+      final publishLedger = _publishLedgers[entry.key]!;
       // 1) 全量快照：首次引导 / 日志超硬上限重写时发布；未注入日志时
       //    始终外发全量。内容未变 / 已发布覆盖够到时跳过加密 + 上传。
-      if (ledger.plan(outgoing, snapshotSeq: snapshotSeq)) {
+      if (publishLedger.plan(outgoing, snapshotSeq: snapshotSeq)) {
         final result = await _transportExecutor.push(
           transport: transport,
           envelope: outgoing,
@@ -658,12 +636,12 @@ class SyncRoundRunner {
           window: request.window,
         );
         succeededPushes += result.succeededPeers;
-        await ledger.mark(result);
-        _transportExecutor.recordPushPeers(result, entry.key, peerFailures);
+        await publishLedger.mark(result);
+        _transportExecutor.recordPushPeers(result, entry.key, ledger);
       }
       // 2) 增量窗口：内容或 ack 有变化才推（对端未变不传、不解密）。
       final deltaEnvelope = await buildDelta();
-      if (deltaEnvelope != null && ledger.plan(deltaEnvelope)) {
+      if (deltaEnvelope != null && publishLedger.plan(deltaEnvelope)) {
         final result = await _transportExecutor.push(
           transport: transport,
           envelope: deltaEnvelope,
@@ -671,8 +649,8 @@ class SyncRoundRunner {
           window: request.window,
         );
         succeededPushes += result.succeededPeers;
-        await ledger.mark(result);
-        _transportExecutor.recordPushPeers(result, entry.key, peerFailures);
+        await publishLedger.mark(result);
+        _transportExecutor.recordPushPeers(result, entry.key, ledger);
       }
     }
 
@@ -693,6 +671,7 @@ class SyncRoundRunner {
     SyncRoundConsumed consumed,
     SyncRoundApplied applied,
     SyncRoundPublished published,
+    SyncRoundLedger ledger,
   ) async {
     final projection = projectSyncRoundResult(
       accumulators: collected.transports.values,
@@ -711,13 +690,16 @@ class SyncRoundRunner {
       applied: applied.applied,
       applyFailures: applied.applyFailures,
       transports: projection.transports,
-      peers: await _roster(),
+      peers: await _roster(ledger),
       remoteRecords: projection.remoteCount,
       error: projection.error,
     );
   }
 
-  Map<String, int> _acks() => syncPeerAcks(_allPeers());
+  Map<String, int> _acks() {
+    final active = _activeLedger;
+    return syncPeerAcks(active != null ? active.allPeers() : _state.peers);
+  }
 
   Future<bool> _fingerprintDiffers({
     required String peerSnapshotId,
@@ -733,14 +715,6 @@ class SyncRoundRunner {
     tombstoneRetentionMs: tombstoneRetentionMs,
     fingerprintOf: _fingerprintOf,
   );
-
-  SyncEnvelope _envelopeFrom(Map<SyncCategory, List<SyncRecord>> records) =>
-      SyncEnvelope(
-        deviceId: _state.deviceId,
-        deviceName: _state.deviceName,
-        producedAt: _nowMs(),
-        records: records,
-      );
 }
 
 class _RoundAbort implements Exception {

@@ -11,19 +11,19 @@ import 'sync_book.dart';
 import 'sync_round_report.dart';
 import 'sync_round_types.dart';
 
-/// 对端成功接触回调（成功时间 / 失败清除由轮次持有者落进名册）。
+/// 对端成功接触回调（成功时间 / 失败清除由轮次持有者按本轮台账落进名册）。
 typedef SyncRoundPeerSuccessHandler = void Function(
   String deviceId,
   String kind,
-  SyncRoundPeerFailures peerFailures,
+  SyncRoundLedger ledger,
   bool push,
 );
 
-/// 对端失败接触回调（失败原因与失败集合由轮次持有者落进名册）。
+/// 对端失败接触回调（失败原因与失败集合由轮次持有者按本轮台账落进名册）。
 typedef SyncRoundPeerFailureHandler = void Function(
   String deviceId,
   String kind,
-  SyncRoundPeerFailures peerFailures,
+  SyncRoundLedger ledger,
   SyncIssue issue,
   bool pull,
 );
@@ -45,7 +45,7 @@ class SyncRoundTransportExecutor {
     required Map<String, SyncTransportAccumulator> accumulators,
     required SyncPullRequest request,
     required List<SyncRoundPayload> out,
-    required SyncRoundPeerFailures peerFailures,
+    required SyncRoundLedger ledger,
   }) async {
     var contact = false;
     for (final entry in _transports.entries) {
@@ -82,18 +82,12 @@ class SyncRoundTransportExecutor {
       // lastSuccessAt：在线但长期没有内容变化的对端不该被误标失联。
       for (final id in result.seenIds) {
         if (result.failedIssues.containsKey(id)) continue;
-        _onPeerSuccess(id, entry.key, peerFailures, false);
+        _onPeerSuccess(id, entry.key, ledger, false);
       }
       // 失败只刷新「最近尝试」与 lastError，不动 lastSuccessAt；原因逐设备
       // 来自传输，不能拿整轮第一条错误顶替其它设备。
       for (final failure in result.failedIssues.entries) {
-        _onPeerFailure(
-          failure.key,
-          entry.key,
-          peerFailures,
-          failure.value,
-          true,
-        );
+        _onPeerFailure(failure.key, entry.key, ledger, failure.value, true);
       }
       for (final envelope in result.envelopes) {
         out.add(SyncRoundPayload(envelope: envelope, transport: entry.key));
@@ -131,16 +125,16 @@ class SyncRoundTransportExecutor {
   void recordPushPeers(
     SyncPushResult result,
     String kind,
-    SyncRoundPeerFailures peerFailures,
+    SyncRoundLedger ledger,
   ) {
     for (final id in result.succeededIds) {
-      _onPeerSuccess(id, kind, peerFailures, true);
+      _onPeerSuccess(id, kind, ledger, true);
     }
     for (final id in result.failedIds) {
       _onPeerFailure(
         id,
         kind,
-        peerFailures,
+        ledger,
         const SyncIssue(code: SyncIssueCode.pushFailed),
         false,
       );

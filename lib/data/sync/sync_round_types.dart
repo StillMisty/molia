@@ -117,12 +117,11 @@ class SyncRoundPulled {
   final bool pullContact;
 }
 
-/// consume 阶段的产物：待应用的远端记录、强制交付键与待提交游标。
+/// consume 阶段的产物：待应用的远端记录、强制交付键与是否接触远端。
 class SyncRoundConsumed {
   const SyncRoundConsumed({
     required this.remoteRecords,
     required this.forcedDelivery,
-    required this.pendingCursors,
     required this.pullContact,
   });
 
@@ -131,9 +130,6 @@ class SyncRoundConsumed {
   /// 请求全量的对端带来的记录：合并时剔除本地同版本记录，让权威视图胜出
   /// （同版本但内容不一致 = 本地被直接改写，不能按「先出现者胜」保留）。
   final Set<SyncKnownKey> forcedDelivery;
-
-  /// 待提交游标：应用成功后才落进名册，失败轮下轮按原游标重取。
-  final Map<String, int> pendingCursors;
 
   final bool pullContact;
 }
@@ -167,5 +163,70 @@ class SyncRoundPeerFailures {
   void forget(String deviceId) {
     pushFailures.remove(deviceId);
     pullFailures.remove(deviceId);
+  }
+}
+
+/// 一轮内显式共享的台账：对端观测、失败集合、待提交游标与入站队列。
+///
+/// 每轮由 `SyncRoundRunner.runRound` 创建并传给阶段：阶段之间仍通过结果值
+/// 传递数据，只有本轮内必须共享的可变记录集中在这里。跨轮缓存（最近快照、
+/// 发布台账、快照 / 本地视图指纹）仍归长期存在的 runner。
+class SyncRoundLedger {
+  SyncRoundLedger({required this.knownPeers, List<SyncEnvelope>? inbound})
+    : inbound = inbound ?? [];
+
+  final Iterable<SyncPeerState> Function() knownPeers;
+
+  /// 本轮观测覆盖层（接触成功 / 失败 / 载荷落地写这里）。
+  final Map<String, SyncPeerState> peers = {};
+
+  /// 本轮对端失败观测：跨 pull / consume / publish 共享。
+  final SyncRoundPeerFailures failures = SyncRoundPeerFailures();
+
+  /// 待提交游标：应用成功后才落进名册，失败轮下轮按原游标重取。
+  final Map<String, int> pendingCursors = {};
+
+  /// 本轮待消费的入站快照；应用失败时放回队列头部。
+  final List<SyncEnvelope> inbound;
+
+  SyncPeerState peerOf(String deviceId) {
+    final existing = peers[deviceId];
+    if (existing != null) return existing;
+    for (final peer in knownPeers()) {
+      if (peer.deviceId == deviceId) return peer;
+    }
+    return SyncPeerState(deviceId: deviceId);
+  }
+
+  void putPeer(String deviceId, SyncPeerState peer) {
+    peers[deviceId] = peer;
+  }
+
+  Iterable<SyncPeerState> allPeers() {
+    for (final peer in knownPeers()) {
+      peers.putIfAbsent(peer.deviceId, () => peer);
+    }
+    return peers.values;
+  }
+
+  void replacePeers(Iterable<SyncPeerState> next) {
+    peers
+      ..clear()
+      ..addEntries(next.map((peer) => MapEntry(peer.deviceId, peer)));
+  }
+
+  void forget(String deviceId) {
+    peers.remove(deviceId);
+    failures.forget(deviceId);
+  }
+
+  List<SyncEnvelope> takeInbound() {
+    final snapshot = List<SyncEnvelope>.of(inbound);
+    inbound.clear();
+    return snapshot;
+  }
+
+  void restoreInbound(List<SyncEnvelope> envelopes) {
+    inbound.insertAll(0, envelopes);
   }
 }

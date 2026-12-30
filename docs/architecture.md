@@ -2082,7 +2082,7 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   `NowPlaying.onExpansionChanged` / `onMiniCapableChanged` 回写展开态与布局
   能力，壳层 State 只负责跑弹簧、发共享封面飞行与搭骨架；
   `NowPlayingController` 只保留 tab / 队列 / 展开请求与 `activeTab`。页面级
-  临时状态（收藏多选 / 搜索 / 排序）经 `lib/services/back_claims.dart` 登记，
+  临时状态（收藏多选 / 搜索 / 排序）经 `lib/services/back_ownership.dart` 登记，
   裁定在 `ShellPresentation.handleBack` 里让位——`ModalRoute.onPopInvokedWithResult`
   会把一次返回广播给路由上所有 `PopScope`，没有这层仲裁会同时退页面状态与
   目的地。
@@ -2265,7 +2265,8 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   使用酷安式横滑预测返回（ADR-0050）：纯配方集中在
   `lib/theme/page_deck_motion.dart`（顶页 1:1 整屏横滑 + 设备圆角恒定，父页
   0.25W 视差 + 0.5×(1−p) 主题 scrim），程序化 push / pop 共用同一横滑模型
-  320ms，预测返回跟手 / 提交 / 取消由 `PageDeckSession` 快照同帧驱动顶页和父页
+  320ms，单条路由的手势 / 落定时机收在 `PageDeckRouteSession`（host / 时钟可注入），
+  预测返回跟手 / 提交 / 取消由 `PageDeckSession` 快照同帧驱动顶页和父页
   （提交约 300ms `emphasizedDecelerate` 满宽离场，取消 `expressiveSpatialDefault`
   弹簧回位），减弱动效取消预演与落定。歌词页行高亮 / 翻译展开是 effects
   （`medium1` / `short4` + emphasized 曲线），自动滚动用 `long4` +
@@ -2447,18 +2448,22 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   防止 push / pop 转换期间点击漏到下层；作用域裁在弹层 / 卡片内且最大圆角收小
   一档；只在 `内层路由 isCurrent && popGestureEnabled && 内层 Navigator 还能 pop &&
   弹层路由仍是顶层` 时接管。框架会把一次手势派发给**所有**返回 true 的观察者，
-  不做归属判定就会和内层子页 / 最上层 dialog 各退一级。归属结果经
-  `ModalNavigatorBackCoordinator` 传给弹层的动态 `M3EBottomSheetTheme`：
+  不做归属判定就会和内层子页 / 最上层 dialog 各退一级。弹层宿主把
+  `ModalNavigatorBackCoordinator` 作为 `BackGestureObserver` 登记到
+  `BackOwnership`，每轮手势开始与提交 / 取消后的微任务由登记表统一通知，
+  归属结果传给弹层的动态 `M3EBottomSheetTheme`：
   - 子页手势：弹层 `predictiveBackShrinkX/Y` 归 0，只显示与 push 一致的 Page Deck
     页面过渡；提交只退子页，弹层保留（guard 读 coordinator 返回 false）。
   - 首屏手势：弹层正常收缩，提交关闭弹层。
   协议本身由 `test/collection_test.dart` 直接覆盖
   （含微任务重置时机）。
-  页面内状态与自建路由预览统一接入 `PredictiveBackArbiter`
-  （`lib/services/predictive_back_arbiter.dart`）+ `PredictiveBackRegion` /
+  页面内状态、自建路由预览与 Page Deck 路由过渡统一接入根作用域注入的
+  `BackOwnership`（`lib/services/back_ownership.dart`）+ `PredictiveBackClaim`
+  （`lib/services/predictive_back_claim.dart`）+ `PredictiveBackRegion` /
   `PredictiveBackRoutePreview`（`lib/widgets/predictive_back.dart`，ADR-0047）：
-  它是页面级手势的唯一共享观察者，在每次 start 时按「当前能否接管」+ 优先级 +
-  登记顺序固定唯一拥有者，只有最上层、最当前的动作接收进度；提交只执行该动作一次，
+  它是页面级与路由级手势的唯一共享观察者，在每次 start 时按「当前能否接管」+
+  优先级 + 登记顺序固定唯一拥有者，只有最上层、最当前的动作接收进度；
+  提交只执行该动作一次，
   取消把预览进度归零并调用收尾，提交前不修改业务状态。资料库搜索、收藏多选 / 搜索 /
   排序、播放页歌词整页、引导非首步都经 `PredictiveBackRegion` 驱动视觉进度
   （搜索露出浏览态、收藏模式头部交叉退场、歌词整页驱动高度控制器、引导回上一步）；

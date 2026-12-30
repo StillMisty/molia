@@ -22,7 +22,8 @@ const Set<String> _generalDialogAllowlist = {
 };
 
 const Set<String> _predictiveBackFiles = {
-  'lib/services/predictive_back_arbiter.dart',
+  'lib/services/back_ownership.dart',
+  'lib/services/predictive_back_claim.dart',
   'lib/theme/page_deck_route_transition.dart',
 };
 
@@ -136,7 +137,8 @@ void main() {
       }
       if (claimConstruction.hasMatch(entry.value) &&
           entry.key != 'lib/widgets/predictive_back.dart' &&
-          entry.key != 'lib/services/predictive_back_arbiter.dart') {
+          entry.key != 'lib/services/predictive_back_claim.dart' &&
+          entry.key != 'lib/theme/page_deck_route_transition.dart') {
         violations.add('${entry.key}: 直接构造 PredictiveBackClaim');
       }
     }

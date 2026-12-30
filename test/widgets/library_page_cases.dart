@@ -14,7 +14,6 @@ import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/providers/search_provider.dart';
 import 'package:molia/providers/sources_provider.dart';
 import 'package:molia/sources/builtin/discover_source.dart';
-import 'package:molia/services/back_claims.dart';
 import 'package:molia/widgets/adaptive_layout.dart';
 import 'package:molia/widgets/channel_search_bar.dart';
 import 'package:molia/widgets/library_channel_selector.dart';
@@ -453,7 +452,6 @@ void main() {
     });
 
     testWidgets('搜索激活时系统返回先清搜索并失焦，不离开页面', (tester) async {
-      addTearDown(BackClaims.reset);
       final searchSources = _searchSources();
       addTearDown(searchSources.dispose);
       await pump(tester, 900, sourcesOverride: searchSources, visible: true);
@@ -467,7 +465,7 @@ void main() {
       final focusNode = field.focusNode;
       expect(focusNode.hasFocus, isTrue);
       expect(search.isSearchActive, isTrue);
-      expect(BackClaims.any, isTrue);
+      expect(scope.backOwnership.pageClaimsAny, isTrue);
       final popScope = tester.widget<PopScope<dynamic>>(
         find
             .descendant(
@@ -488,11 +486,10 @@ void main() {
         isEmpty,
       );
       expect(focusNode.hasFocus, isFalse);
-      expect(BackClaims.any, isFalse);
+      expect(scope.backOwnership.pageClaimsAny, isFalse);
     });
 
     testWidgets('搜索激活后切到榜单 tab：返回不被不可见搜索占用', (tester) async {
-      addTearDown(BackClaims.reset);
       final searchSources = _searchSources();
       addTearDown(searchSources.dispose);
       await pump(tester, 900, sourcesOverride: searchSources, visible: true);
@@ -505,12 +502,16 @@ void main() {
           .widget<EditableText>(find.byType(EditableText))
           .controller;
       expect(search.isSearchActive, isTrue);
-      expect(BackClaims.any, isTrue);
+      expect(scope.backOwnership.pageClaimsAny, isTrue);
 
       await tester.tap(tabIcon(Icons.leaderboard_rounded));
       await tester.pumpAndSettle();
       expect(search.isSearchActive, isTrue, reason: '切 tab 保留搜索会话');
-      expect(BackClaims.any, isFalse, reason: '搜索 tab 不可见时不占用返回');
+      expect(
+        scope.backOwnership.pageClaimsAny,
+        isFalse,
+        reason: '搜索 tab 不可见时不占用返回',
+      );
       final popScope = tester.widget<PopScope<dynamic>>(
         find
             .descendant(
@@ -528,7 +529,6 @@ void main() {
     });
 
     testWidgets('隐藏页的搜索不占用返回', (tester) async {
-      addTearDown(BackClaims.reset);
       final searchSources = _searchSources();
       addTearDown(searchSources.dispose);
       await pump(tester, 900, sourcesOverride: searchSources, visible: false);
@@ -536,7 +536,7 @@ void main() {
       search.updateSearchQuery('晴天');
       await tester.pump();
       expect(search.isSearchActive, isTrue);
-      expect(BackClaims.any, isFalse, reason: '隐藏页不能占用返回');
+      expect(scope.backOwnership.pageClaimsAny, isFalse, reason: '隐藏页不能占用返回');
 
       final popScope = tester.widget<PopScope<dynamic>>(
         find

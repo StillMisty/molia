@@ -13,6 +13,7 @@ import 'package:molia/app/bootstrap/runtime_providers.dart';
 import 'package:molia/data/settings/settings_registry.dart';
 import 'package:molia/providers/app_providers.dart';
 import 'package:molia/providers/theme_provider.dart';
+import 'package:molia/services/back_ownership.dart';
 import 'package:molia/services/artwork/artwork_cache.dart';
 import 'package:molia/services/cache_service.dart';
 
@@ -42,9 +43,11 @@ class ProviderTestScope {
       ],
     );
     addTearDown(container.dispose);
+    addTearDown(backOwnership.dispose);
   }
 
   final AppRuntime runtime = AppRuntime();
+  final BackOwnership backOwnership = BackOwnership();
   final SettingsRegistry registry;
   late final ProviderContainer container;
 
@@ -54,6 +57,8 @@ class ProviderTestScope {
   /// 主题 notifier（测试需要 await preferencesReady / 直接调命令）。
   ThemeProvider get theme => container.read(themeProvider.notifier);
 
-  Widget wrap(Widget child) =>
-      UncontrolledProviderScope(container: container, child: child);
+  Widget wrap(Widget child) => BackOwnershipScope(
+    ownership: backOwnership,
+    child: UncontrolledProviderScope(container: container, child: child),
+  );
 }

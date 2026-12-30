@@ -32,6 +32,8 @@ class AiDjSyncAdapter implements CategoryScopedSyncAdapter {
   final AiRecommendationStore _store;
   final SyncStampLedger _state;
 
+  SyncStampTable get _batches => _state.table(SyncStampTableKind.aiBatches);
+
   /// 增量日志（可选）：本地变化在 collect 时补写，让已连接的对端不必等
   /// 全量快照。
   final SyncJournalAppender? _journal;
@@ -71,7 +73,7 @@ class AiDjSyncAdapter implements CategoryScopedSyncAdapter {
     final records = <SyncRecord>[];
 
     // 上轮登记过、本轮索引里也没有 = 本地删除（含保留策略裁剪）。
-    for (final id in _state.aiBatchStamps.keys.toList()) {
+    for (final id in _batches.stamps.keys.toList()) {
       if (indexIds.contains(id)) continue;
       final version = _state.stampIssuer.next();
       newTombstones[id] = SyncStamp(version: version);
@@ -88,8 +90,8 @@ class AiDjSyncAdapter implements CategoryScopedSyncAdapter {
 
     for (final entry in current.entries) {
       final id = entry.key;
-      final stamp = _state.aiBatchStamps[id];
-      final tombstone = _state.aiBatchTombstones[id];
+      final stamp = _batches.stamps[id];
+      final tombstone = _batches.tombstones[id];
       final unchanged =
           tombstone == null && stamp != null && stamp.hash == entry.value.hash;
       final version = unchanged ? stamp.version : _state.stampIssuer.next();
@@ -109,10 +111,7 @@ class AiDjSyncAdapter implements CategoryScopedSyncAdapter {
     }
 
     // 仍然生效的墓碑（当前索引里没有同名批次）。
-    for (final entry in {
-      ..._state.aiBatchTombstones,
-      ...newTombstones,
-    }.entries) {
+    for (final entry in {..._batches.tombstones, ...newTombstones}.entries) {
       if (indexIds.contains(entry.key)) continue;
       records.add(
         SyncRecord.tombstone(
@@ -126,7 +125,7 @@ class AiDjSyncAdapter implements CategoryScopedSyncAdapter {
     // active 指针：首次为空用零值戳（新设备不能用自己的空值压掉对端）。
     final activeId = index.activeBatchId;
     final activeHash = activeId ?? '';
-    final storedActive = _state.activeAiBatchStamp;
+    final storedActive = _batches.active;
     final SyncStamp effectiveActive;
     var activeChanged = false;
     if (storedActive == null) {
@@ -164,21 +163,21 @@ class AiDjSyncAdapter implements CategoryScopedSyncAdapter {
       await journal.appendAll(changes);
     }
     for (final id in removedStamps) {
-      _state.removeAiBatchStamp(id);
+      _batches.remove(id);
     }
     for (final id in removedTombstones) {
-      _state.removeAiBatchTombstone(id);
+      _batches.removeTombstone(id);
     }
     for (final entry in registrations.entries) {
-      _state.putAiBatchStamp(entry.key, entry.value);
+      _batches.put(entry.key, entry.value);
     }
     for (final entry in newTombstones.entries) {
-      _state.putAiBatchTombstone(entry.key, entry.value);
+      _batches.putTombstone(entry.key, entry.value);
     }
     if (storedActive == null ||
         storedActive.hash != effectiveActive.hash ||
         storedActive.version != effectiveActive.version) {
-      _state.setActiveAiBatchStamp(effectiveActive);
+      _batches.setActive(effectiveActive);
     }
     return {SyncCategory.aiDj: records};
   }
@@ -240,18 +239,18 @@ class AiDjSyncAdapter implements CategoryScopedSyncAdapter {
     }
 
     for (final id in deleted) {
-      _state.removeAiBatchStamp(id);
+      _batches.remove(id);
       final stamp = tombstones[id];
-      if (stamp != null) _state.putAiBatchTombstone(id, stamp);
+      if (stamp != null) _batches.putTombstone(id, stamp);
     }
     for (final entry in batchStamps.entries) {
-      _state.putAiBatchStamp(entry.key, entry.value);
-      _state.removeAiBatchTombstone(entry.key);
+      _batches.put(entry.key, entry.value);
+      _batches.removeTombstone(entry.key);
     }
     if (activeSpecified && activeStamp != null) {
       // 登记最终 active：远端指向未落地批次时会落到 null，下一轮 collect
       // 用新版本把这个纠正发回去。
-      _state.setActiveAiBatchStamp(
+      _batches.setActive(
         SyncStamp(
           hash: result.activeBatchId ?? '',
           version: activeStamp.version,

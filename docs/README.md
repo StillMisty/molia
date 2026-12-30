@@ -39,7 +39,7 @@
 | Issue、标签、领域文档约定 | `docs/agents/` | GitHub issues 为规格来源 |
 | 界面版式 / 交互取舍（播放页 / 发现页 / 设置 / 收藏 / 移动壳 / 页面过渡） | `docs/adr/`（0023 / 0024 / 0026 / 0027 / 0028 / 0030 / 0033 / 0039 / 0043 / 0044 / 0047 / 0048 / 0049 / 0050） | 做 UI 审查或版式改动前先读；已定型的取舍优先于新审计意见 |
 | 移动底栏横滑切页 / 嵌套分页交接 / 底栏滚动隐藏 | `docs/adr/0046-shell-swipe-and-bottom-bar-hide.md` | 交互式共享轴过渡、目标页确认前隔离、嵌套边界同手势交接与底栏宿主占位决策 |
-| 弹层固定顶栏 / 全应用预测返回归属 | `docs/adr/0047-unified-sheet-chrome-and-predictive-back.md` | 共享 `AppSheetHeader` / `AppSheetPage`、当前层返回动作、`PredictiveBackArbiter` 单拥有者与页面内状态预览矩阵 |
+| 弹层固定顶栏 / 全应用预测返回归属 | `docs/adr/0047-unified-sheet-chrome-and-predictive-back.md` | 共享 `AppSheetHeader` / `AppSheetPage`、当前层返回动作、`BackOwnership` 单拥有者与页面内状态预览矩阵 |
 | Page Deck 页面导航 / 预测返回提交连续性 | `docs/adr/0048-page-deck-navigation.md` | 共享手势会话、按 Navigator 归属、弹层语义、提交连续性机制与守卫（视觉配方由 ADR-0049 / ADR-0050 取代） |
 | Android 16 官方预测返回 / FadeForwards 程序化过渡（历史） | `docs/adr/0049-android16-predictive-back-motion.md` | Shared Element 官方参数、父页 0.95 / 5%、FadeForwards 450ms 与共享会话冻结交接；视觉配方已由 ADR-0050 取代 |
 | 酷安式横滑预测返回 | `docs/adr/0050-coolapk-horizontal-predictive-slide.md` | 实测 1:1 整屏横滑、父页 0.25W 视差 + 0.5×(1−p) scrim、设备圆角恒定、300ms 提交 / 320ms 程序化横滑与共享会话连续性 |

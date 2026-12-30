@@ -29,7 +29,7 @@ Android 页面过渡此前沿用依赖包默认的 `PredictiveBackPageTransition
 
 - 静止页面仍全屏满幅；页面压栈表现为新页浮在父页上，父页后退；返回揭走最上层，
   父页回到前景。覆盖根栈页面与弹层 / 宽屏卡片内子页，不改 iOS Cupertino、桌面
-  默认过渡与页内状态预测返回（`PredictiveBackArbiter` / `PredictiveBackRegion`）。
+  默认过渡与页内状态预测返回（`BackOwnership` / `PredictiveBackRegion`）。
 - 纯运动模型集中在 `lib/theme/page_deck_motion.dart`（无 BuildContext 依赖）：
   - `progress` 0 = 顶页静止满幅、父页被盖住；1 = 顶页送出屏外、父页回到前景。
   - 顶页缩放 1 → 0.88、圆角 0 → `M3EShapes.extraLarge`（根栈）/ `M3EShapes.large`

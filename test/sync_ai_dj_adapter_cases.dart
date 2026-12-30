@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/adapters/ai_dj_sync_adapter.dart';
+import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_journal.dart';
 import 'package:molia/data/sync/sync_stamp_book.dart';
 import 'package:molia/domain/models/ai_dj.dart';
@@ -76,7 +77,10 @@ void main() {
     expect(byKey['b1']!.data!['id'], 'b1');
     expect(byKey[SyncRecordKeys.activeAiBatchKey]!.data, {'id': 'b1'});
     expect(journal.changes, hasLength(2), reason: '本地新增批次与 active 都要外发');
-    expect(stamps.aiBatchStamps['b1']!.hash, isNotEmpty);
+    expect(
+      stamps.table(SyncStampTableKind.aiBatches).stamps['b1']!.hash,
+      isNotEmpty,
+    );
 
     journal.changes.clear();
     final second = (await adapter.collect())[SyncCategory.aiDj]!;
@@ -125,11 +129,11 @@ void main() {
     expect(index.activeBatchId, 'remote');
     expect(await store.loadBatch('remote'), isNotNull);
     expect(
-      stamps.aiBatchStamps['remote']!.version,
+      stamps.table(SyncStampTableKind.aiBatches).stamps['remote']!.version,
       const SyncVersion(physical: 2000, deviceId: 'devB'),
     );
     expect(
-      stamps.activeAiBatchStamp!.version,
+      stamps.table(SyncStampTableKind.aiBatches).active!.version,
       const SyncVersion(physical: 2001, deviceId: 'devB'),
     );
 
@@ -153,8 +157,11 @@ void main() {
     });
     expect(outcome.applied, 1);
     expect((await store.loadIndex()).entries, isEmpty);
-    expect(stamps.aiBatchTombstones['b1']!.version, version);
-    expect(stamps.aiBatchStamps, isEmpty);
+    expect(
+      stamps.table(SyncStampTableKind.aiBatches).tombstones['b1']!.version,
+      version,
+    );
+    expect(stamps.table(SyncStampTableKind.aiBatches).stamps, isEmpty);
 
     final records = (await adapter.collect())[SyncCategory.aiDj]!;
     final gone = records.singleWhere((record) => record.key == 'b1');

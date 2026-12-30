@@ -7,7 +7,8 @@ ADR-0049（Android 16 官方预测返回规格）、
 ADR-0050（酷安式横滑预测返回，替代本文中弹层内 FadeForwards / 框架预测
 builder 的过渡实现描述）、
 `lib/widgets/app_sheet.dart`、`lib/widgets/predictive_back.dart`、
-`lib/services/predictive_back_arbiter.dart`、`lib/widgets/modal_page_navigator.dart`、
+`lib/services/back_ownership.dart`、`lib/services/predictive_back_claim.dart`、
+`lib/widgets/modal_page_navigator.dart`、
 `lib/pages/settings_page.dart`、`lib/pages/ai_dj_page.dart`、
 `lib/pages/favorites/favorites_page.dart`、`lib/pages/library.dart`、
 `lib/pages/nowplaying.dart`、`lib/pages/onboarding_flow.dart`、
@@ -50,11 +51,12 @@ builder 的过渡实现描述）、
 
 ### 2. 全应用预测返回由统一裁决器归属
 
-- `lib/services/predictive_back_arbiter.dart::PredictiveBackArbiter` 是全应用唯一的
-  页面内状态预测返回观察者。业务页面通过 `lib/widgets/predictive_back.dart` 的
-  `PredictiveBackRegion` 登记可接管条件、提交 / 取消动作；一次手势开始时按
-  「当前能否接管」+ 优先级 + 登记顺序固定唯一拥有者，只有它接收 update 并执行
-  commit / cancel。
+- `lib/services/back_ownership.dart::BackOwnership` 是全应用唯一的
+  页面内状态预测返回观察者（应用根经 `BackOwnershipHost` 注入；2026-12-30 合并
+  原 `PredictiveBackArbiter` 与 `BackClaims`）。业务页面通过
+  `lib/widgets/predictive_back.dart` 的 `PredictiveBackRegion` 登记可接管条件、
+  提交 / 取消动作；一次手势开始时按「当前能否接管」+ 优先级 + 登记顺序固定
+  唯一拥有者，只有它接收 update 并执行 commit / cancel。
 - 上层表面盖住时下层必须让位：页面内状态（资料库搜索、收藏多选 / 搜索 / 排序、
   播放页歌词整页、引导步骤）只在所属页面可见、所属路由仍是当前顶层时接管；弹层 /
   对话框 / 压栈页面在顶层时由对应宿主处理，下层不响应、不播放第二个退场动画。

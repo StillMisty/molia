@@ -30,6 +30,9 @@ class PrefsSyncAdapter implements SyncAdapter {
   final SyncStampLedger _state;
   final SettingsSyncSurface _settings;
 
+  SyncStampTable get _settingsTable =>
+      _state.table(SyncStampTableKind.settings);
+
   /// 增量日志（可选）：登记哈希发现本地修改时追加，对端按游标只拉变更。
   /// 首次登记（进程首次见到该键）不算变更——初始视图由全量快照覆盖。
   final SyncJournalAppender? _journal;
@@ -67,7 +70,7 @@ class PrefsSyncAdapter implements SyncAdapter {
       await journal.appendAll(changes);
     }
     for (final entry in registrations.entries) {
-      _state.putSettingStamp(entry.key, entry.value);
+      _settingsTable.put(entry.key, entry.value);
     }
     return records;
   }
@@ -87,7 +90,7 @@ class PrefsSyncAdapter implements SyncAdapter {
         (category: key.category, record: resolved.record),
       ]);
     }
-    _state.putSettingStamp(key.name, stamp);
+    _settingsTable.put(key.name, stamp);
   }
 
   /// 单个键的当前记录 + 是否发生了**本机修改**（登记哈希变化）。
@@ -102,7 +105,7 @@ class PrefsSyncAdapter implements SyncAdapter {
     Object? value,
   ) {
     final hash = _hash(value);
-    final stamp = _state.settingStamps[key.name];
+    final stamp = _settingsTable.stamps[key.name];
     if (stamp != null && stamp.hash == hash) {
       return (
         record: SyncRecord(
@@ -141,7 +144,7 @@ class PrefsSyncAdapter implements SyncAdapter {
           continue;
         }
         final value = record.data?['v'];
-        final stamp = _state.settingStamps[record.key];
+        final stamp = _settingsTable.stamps[record.key];
         if (stamp != null) {
           if (stamp.version.isNewerThan(record.version)) {
             skipped++;
@@ -160,7 +163,7 @@ class PrefsSyncAdapter implements SyncAdapter {
         // 远端值：不触发本机写入钩子（不标记待发、不追加日志），由
         // [SettingsSyncSurface] 登记待重载键。
         await _settings.applyRemote(key, value);
-        _state.putSettingStamp(
+        _settingsTable.put(
           record.key,
           SyncStamp(hash: _hash(value), version: record.version),
         );

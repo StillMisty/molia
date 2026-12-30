@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:molia/data/local_identity.dart';
 import 'package:molia/data/sync/adapters/cover_sync_adapter.dart';
+import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_journal.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
@@ -196,7 +197,10 @@ void main() {
     expect(journal.changes.single.category, SyncCategory.covers);
     expect(journal.changes.single.record.key, 'wy:1');
     expect(journal.changes.single.record.data!['hash'], after.data!['hash']);
-    expect(state.coverStamps['wy:1']!.hash, after.data!['hash']);
+    expect(
+      state.table(SyncStampTableKind.covers).stamps['wy:1']!.hash,
+      after.data!['hash'],
+    );
   });
 
   test('墓碑后重设：即使内容与删除前相同也取新版本并追加日志', () async {
@@ -208,7 +212,10 @@ void main() {
     final deleted = (await adapter.collect())[SyncCategory.covers]!.singleWhere(
       (record) => record.deleted,
     );
-    expect(state.coverTombstones['wy:1']!.version, deleted.version);
+    expect(
+      state.table(SyncStampTableKind.covers).tombstones['wy:1']!.version,
+      deleted.version,
+    );
 
     journal.changes.clear();
     // 重设成与删除前完全相同的内容：不能复用旧戳（会输给墓碑）。
@@ -218,7 +225,10 @@ void main() {
     expect(restored.deleted, isFalse);
     expect(restored.version.isNewerThan(deleted.version), isTrue);
     expect(restored.version, isNot(before.version));
-    expect(state.coverTombstones.containsKey('wy:1'), isFalse);
+    expect(
+      state.table(SyncStampTableKind.covers).tombstones.containsKey('wy:1'),
+      isFalse,
+    );
     expect(journal.changes, hasLength(1));
     expect(journal.changes.single.record.deleted, isFalse);
     expect(journal.changes.single.record.version, restored.version);
@@ -237,8 +247,14 @@ void main() {
       (record) => record.deleted && record.key == 'wy:1',
     );
     expect(tombstone.version.isNewerThan(image.version), isTrue);
-    expect(state.coverStamps.containsKey('wy:1'), isFalse);
-    expect(state.coverTombstones['wy:1']!.version, tombstone.version);
+    expect(
+      state.table(SyncStampTableKind.covers).stamps.containsKey('wy:1'),
+      isFalse,
+    );
+    expect(
+      state.table(SyncStampTableKind.covers).tombstones['wy:1']!.version,
+      tombstone.version,
+    );
     expect(journal.changes, hasLength(1));
     expect(journal.changes.single.record.deleted, isTrue);
     expect(journal.changes.single.record.deletedAt, tombstone.version.physical);
@@ -258,7 +274,10 @@ void main() {
     });
     expect(outcome.applied, 1);
     expect(await store.readTrackCover(trackId), jpeg(2));
-    expect(state.coverStamps['wy:1']!.version, newer);
+    expect(
+      state.table(SyncStampTableKind.covers).stamps['wy:1']!.version,
+      newer,
+    );
 
     // 同版本同内容重放：幂等跳过。
     outcome = await adapter.apply({
@@ -318,8 +337,14 @@ void main() {
     });
     expect(outcome.applied, 1);
     expect(await store.readTrackCover(trackId), isNull);
-    expect(state.coverStamps.containsKey('wy:1'), isFalse);
-    expect(state.coverTombstones['wy:1']!.version, newer);
+    expect(
+      state.table(SyncStampTableKind.covers).stamps.containsKey('wy:1'),
+      isFalse,
+    );
+    expect(
+      state.table(SyncStampTableKind.covers).tombstones['wy:1']!.version,
+      newer,
+    );
   });
 
   test('默认封面：记录键固定，远端替换与删除都落到同一 store', () async {
@@ -349,7 +374,12 @@ void main() {
     });
     expect(outcome.applied, 1);
     expect(await store.readDefaultCover(), isNull);
-    expect(state.coverTombstones[SyncRecordKeys.defaultCoverKey], isNotNull);
+    expect(
+      state
+          .table(SyncStampTableKind.covers)
+          .tombstones[SyncRecordKeys.defaultCoverKey],
+      isNotNull,
+    );
   });
 
   test('损坏 / 超限：接收跳过且不抛，本地大图仍可用但不同步', () async {
@@ -456,7 +486,11 @@ void main() {
     final off = (await adapter.collect())[SyncCategory.covers]!;
     expect(off, hasLength(1), reason: '手动备份仍需看到封面记录');
     expect(journal.changes, isEmpty, reason: '关闭期间封面字节不进增量窗口');
-    expect(state.coverStamps['wy:1'], isNotNull, reason: '关闭期间仍登记本地变化');
+    expect(
+      state.table(SyncStampTableKind.covers).stamps['wy:1'],
+      isNotNull,
+      reason: '关闭期间仍登记本地变化',
+    );
 
     // 开启后出现的真实变化追加日志，增量对端可收。
     enabled = true;
@@ -479,7 +513,11 @@ void main() {
     final first = (await adapter.collect())[SyncCategory.covers]!;
     expect(first, hasLength(1), reason: '快照 / 手动备份仍能看到已有封面');
     expect(journal.changes, isEmpty, reason: '开启后的首轮由全量快照携带已有封面，不逐张塞进增量');
-    expect(state.coverStamps['wy:1'], isNotNull, reason: '只登记，供后续变化检测');
+    expect(
+      state.table(SyncStampTableKind.covers).stamps['wy:1'],
+      isNotNull,
+      reason: '只登记，供后续变化检测',
+    );
 
     // 开启状态下首次登记的新封面仍追加日志。
     now = 2000;

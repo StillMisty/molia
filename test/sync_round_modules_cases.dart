@@ -209,9 +209,51 @@ void main() {
     expect(minPeerAck(peers: const [], nowMs: now), isNull);
   });
 
-  test('增量 envelope：按 baseSeq 取窗口并沿用外发快照身份 / acks', () async {
+  test('日志窗口 envelope：窗口读取之后才取日志头，窗口尾不越过头部', () async {
+    final journal = _WindowJournal(
+      head: 3,
+      headOnWindow: 7,
+      entries: const [
+        SyncJournalEntry(
+          seq: 2,
+          category: SyncCategory.settings,
+          record: SyncRecord(
+            key: 'a',
+            version: SyncVersion(physical: 1, deviceId: 'devA'),
+          ),
+        ),
+        SyncJournalEntry(
+          seq: 3,
+          category: SyncCategory.settings,
+          record: SyncRecord(
+            key: 'b',
+            version: SyncVersion(physical: 2, deviceId: 'devA'),
+          ),
+        ),
+      ],
+    );
+
+    final envelope = await buildSyncJournalWindowEnvelope(
+      journal: journal,
+      since: 1,
+      baseSeq: 1,
+      deviceId: 'devA',
+      deviceName: 'A',
+      producedAt: 42,
+      snapshotId: 'snap',
+      acks: const {'devB': 3},
+      categories: const ['settings'],
+    );
+
+    expect(envelope.journalHead, 7, reason: '头部在窗口读取后取得，包含窗口读取期间写入的条目');
+    expect(envelope.journalHead, greaterThanOrEqualTo(envelope.windowEnd));
+    expect(envelope.windowEnd, 3);
+  });
+
+  test('增量 envelope：按 baseSeq 取窗口、沿用身份并取窗口后的日志头', () async {
     final journal = _WindowJournal(
       head: 5,
+      headOnWindow: 6,
       entries: const [
         SyncJournalEntry(
           seq: 2,
@@ -236,7 +278,7 @@ void main() {
       deviceName: 'A',
       producedAt: 42,
       snapshotId: 'snap',
-      journalHead: 5,
+      journalHead: 1,
       baseSeq: 1,
       acks: {'devB': 3},
       categories: ['settings'],
@@ -248,7 +290,8 @@ void main() {
     expect(delta.deviceName, 'A');
     expect(delta.producedAt, 42);
     expect(delta.snapshotId, 'snap');
-    expect(delta.journalHead, 5);
+    expect(delta.journalHead, 6, reason: '不沿用外发快照里的旧头部，改取窗口读取后的日志头');
+    expect(delta.journalHead, isNot(outgoing.journalHead));
     expect(delta.baseSeq, 1);
     expect(delta.windowStart, 2);
     expect(delta.windowEnd, 3);
@@ -330,12 +373,21 @@ void main() {
 }
 
 class _WindowJournal extends FakeJournalStore {
-  _WindowJournal({required super.head, required this.entries});
+  _WindowJournal({
+    required super.head,
+    required this.entries,
+    this.headOnWindow,
+  });
 
   final List<SyncJournalEntry> entries;
 
+  /// 模拟窗口读取期间追加日志：读完窗口后头部前进到该值。
+  final int? headOnWindow;
+
   @override
   Future<List<SyncJournalEntry>> window({int since = -1, int limit = 0}) async {
+    final headOnWindow = this.headOnWindow;
+    if (headOnWindow != null) head = headOnWindow;
     final result = [
       for (final entry in entries)
         if (entry.seq > since) entry,

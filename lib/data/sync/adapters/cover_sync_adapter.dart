@@ -61,6 +61,8 @@ class CoverSyncAdapter
   final CustomCoverStore _store;
   final SyncStampLedger _state;
 
+  SyncStampTable get _covers => _state.table(SyncStampTableKind.covers);
+
   /// 增量日志（可选）：需要让增量对端立刻收到的变化才追加。
   final SyncJournalAppender? _journal;
 
@@ -148,7 +150,7 @@ class CoverSyncAdapter
 
     // 上轮登记过、本轮索引里消失 = 本地删除：一律取新戳（复用旧墓碑会让
     // 这次删除输给更陈旧的远端墓碑）。
-    for (final key in _state.coverStamps.keys.toList()) {
+    for (final key in _covers.stamps.keys.toList()) {
       if (current.containsKey(key)) continue;
       // 设备本地封面（导入曲目）：不产生远端墓碑，旧版本已经同步上去的
       // 记录不主动删除（可能是另一台设备的数据）。
@@ -172,8 +174,8 @@ class CoverSyncAdapter
       final key = entry.key;
       // 导入曲目的封面是设备本地数据：不导出、不参与 covers 类别。
       if (isDeviceLocalCoverKey(key)) continue;
-      final stamp = _state.coverStamps[key];
-      final tombstone = _state.coverTombstones[key];
+      final stamp = _covers.stamps[key];
+      final tombstone = _covers.tombstones[key];
       final data = await _recordData(key, entry.value);
       if (data == null) {
         // 读不到 / 超限 / 损坏：不产出记录。仍登记当前哈希，避免每轮重复
@@ -215,7 +217,7 @@ class CoverSyncAdapter
     }
 
     // 本轮之前就存在的墓碑继续外发；被本地重新设置封面的键不再发墓碑。
-    final allTombstones = {..._state.coverTombstones, ...newTombstones};
+    final allTombstones = {..._covers.tombstones, ...newTombstones};
     for (final entry in allTombstones.entries) {
       if (current.containsKey(entry.key)) continue;
       if (isDeviceLocalCoverKey(entry.key)) continue;
@@ -235,16 +237,16 @@ class CoverSyncAdapter
       await journal.appendAll(changes);
     }
     for (final key in removedStamps) {
-      _state.removeCoverStamp(key);
+      _covers.remove(key);
     }
     for (final key in removedTombstones) {
-      _state.removeCoverTombstone(key);
+      _covers.removeTombstone(key);
     }
     for (final entry in registrations.entries) {
-      _state.putCoverStamp(entry.key, entry.value);
+      _covers.put(entry.key, entry.value);
     }
     for (final entry in newTombstones.entries) {
-      _state.putCoverTombstone(entry.key, entry.value);
+      _covers.putTombstone(entry.key, entry.value);
     }
     return {SyncCategory.covers: records};
   }
@@ -362,8 +364,8 @@ class CoverSyncAdapter
           : isPlaylist
           ? _store.playlistEntry(record.key)
           : _store.trackEntry(record.key);
-      final stamp = _state.coverStamps[record.key];
-      final tombstone = _state.coverTombstones[record.key];
+      final stamp = _covers.stamps[record.key];
+      final tombstone = _covers.tombstones[record.key];
 
       if (record.deleted) {
         final outcome = await _applyTombstone(
@@ -410,11 +412,11 @@ class CoverSyncAdapter
       }
       if (current != null && current.hash == decoded.hash) {
         // 内容已经一致：只更新登记，不重写文件。
-        _state.putCoverStamp(
+        _covers.put(
           record.key,
           SyncStamp(hash: decoded.hash, version: record.version),
         );
-        if (tombstone != null) _state.removeCoverTombstone(record.key);
+        if (tombstone != null) _covers.removeTombstone(record.key);
         applied++;
         continue;
       }
@@ -425,11 +427,11 @@ class CoverSyncAdapter
       } else {
         await _store.applySyncedTrackCover(record.key, decoded.bytes);
       }
-      _state.putCoverStamp(
+      _covers.put(
         record.key,
         SyncStamp(hash: decoded.hash, version: record.version),
       );
-      if (tombstone != null) _state.removeCoverTombstone(record.key);
+      if (tombstone != null) _covers.removeTombstone(record.key);
       applied++;
     }
     return SyncApplyOutcome(applied: applied, skipped: skipped);
@@ -462,8 +464,8 @@ class CoverSyncAdapter
       }
       applied = 1;
     }
-    _state.removeCoverStamp(record.key);
-    _state.putCoverTombstone(record.key, SyncStamp(version: record.version));
+    _covers.remove(record.key);
+    _covers.putTombstone(record.key, SyncStamp(version: record.version));
     return SyncApplyOutcome(applied: applied, skipped: applied == 0 ? 1 : 0);
   }
 

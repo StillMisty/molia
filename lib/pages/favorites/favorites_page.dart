@@ -23,7 +23,7 @@ import '../../providers/library_collections.dart';
 import '../../providers/library_outcome.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/sync_provider.dart';
-import '../../services/back_claims.dart';
+import '../../services/back_ownership.dart';
 import '../../services/download/download_requests.dart';
 import '../../services/escape_claims.dart';
 import '../../services/haptics.dart';
@@ -107,6 +107,8 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
 
   /// 返回占用判定：壳层 PopScope 收到系统返回时据此让位（多选 / 搜索 /
   /// 排序这些临时状态由本页自己的 PopScope 处理）。
+  late final BackOwnership _backOwnership;
+
   bool _backClaim() => favoritesBackClaim(
     context: context,
     selecting: _selecting,
@@ -158,7 +160,8 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
       HardwareKeyboard.instance.addHandler(_keyHandler);
       EscapeClaims.add(_escapeClaim);
     }
-    BackClaims.add(_backClaim);
+    _backOwnership = BackOwnership.of(context);
+    _backOwnership.addPageClaim(_backClaim);
     _listController.addListener(_vm.saveFromScroll);
     _historyScrollController.addListener(_vm.saveFromScroll);
     _localSongsScrollController.addListener(_vm.saveFromScroll);
@@ -198,7 +201,7 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage> {
     // 无条件注销（未注册时为空操作）：平台在测试里可能被覆盖，initState 与
     // dispose 看到的平台未必一致，漏注销会把已释放的 State 留在键盘链上。
     EscapeClaims.remove(_escapeClaim);
-    BackClaims.remove(_backClaim);
+    _backOwnership.removePageClaim(_backClaim);
     HardwareKeyboard.instance.removeHandler(_keyHandler);
     widget.reselect?.changes.removeListener(_handleReselect);
     widget.locatePlaying?.changes.removeListener(_handleLocatePlaying);

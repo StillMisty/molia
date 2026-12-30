@@ -5,6 +5,7 @@ import 'package:molia/data/settings/settings_module.dart';
 import 'package:molia/data/settings/settings_registry.dart';
 import 'package:molia/data/settings/settings_sync_surface.dart';
 import 'package:molia/data/sync/adapters/prefs_sync_adapter.dart';
+import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_journal.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
@@ -122,7 +123,9 @@ void main() {
 
   test('同版本但值不同：修回远端值（全量快照的强制交付）', () async {
     await adapter.collect(); // 登记默认值
-    final stamp = state.settingStamps['theme_mode']!;
+    final stamp = state
+        .table(SyncStampTableKind.settings)
+        .stamps['theme_mode']!;
     final version = SyncVersion(physical: 9000, deviceId: 'devB');
     // 先应用一次远端值（登记版本 = 远端版本）。
     await adapter.apply({
@@ -131,7 +134,10 @@ void main() {
       ],
     });
     expect(prefs.getString('theme_mode'), 'dark');
-    expect(state.settingStamps['theme_mode']!.version, version);
+    expect(
+      state.table(SyncStampTableKind.settings).stamps['theme_mode']!.version,
+      version,
+    );
 
     // 值被直接改写（版本与登记都没变）→ 同版本重放要能修回去。
     await prefs.setString('theme_mode', 'tampered');
@@ -312,7 +318,9 @@ void main() {
       ),
     );
     await state.commit();
-    final persistedStamp = state.settingStamps['theme_mode']!;
+    final persistedStamp = state
+        .table(SyncStampTableKind.settings)
+        .stamps['theme_mode']!;
     expect(persistedStamp.version, SyncVersion.zero);
 
     now = 5000;
@@ -321,7 +329,7 @@ void main() {
     await expectLater(atomic.collect(), throwsStateError);
 
     expect(
-      state.settingStamps['theme_mode']!.version,
+      state.table(SyncStampTableKind.settings).stamps['theme_mode']!.version,
       persistedStamp.version,
       reason: '追加失败不能留下新登记',
     );
@@ -363,7 +371,10 @@ void main() {
       (r) => r.key == 'theme_mode',
     );
     expect(record.version.physical, 5000);
-    expect(reloaded.settingStamps['theme_mode']!.hash, isNot(''));
+    expect(
+      reloaded.table(SyncStampTableKind.settings).stamps['theme_mode']!.hash,
+      isNot(''),
+    );
   });
 
   test('StringList 类型往返（shell_nav_order 风格）', () async {

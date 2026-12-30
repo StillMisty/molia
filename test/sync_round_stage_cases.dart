@@ -152,7 +152,7 @@ void main() {
     expect(adapter.appliedKeys, ['theme_mode']);
     expect(report.applied, 1);
     expect(report.applyFailures, 0);
-    expect(runner.peerOf('devB').cursorSeq, 3, reason: '应用成功后游标才落进名册');
+    expect(report.peers.single.cursorSeq, 3, reason: '应用成功后游标才落进名册');
   });
 
   test('apply 失败：游标不推进，记录计入失败', () async {
@@ -164,7 +164,7 @@ void main() {
     expect(report.applyFailures, 1);
     expect(report.applied, 0);
     expect(
-      runner.peerOf('devB').cursorSeq,
+      report.peers.single.cursorSeq,
       SyncPullRequest.noCursor,
       reason: '未落地的载荷不能推进游标',
     );
@@ -334,7 +334,7 @@ void main() {
     expect(orderedTransport.pullCount, 0, reason: '入站轮不联系任何对端');
     expect(report.applyFailures, 1);
     expect(
-      runner.peerOf('devB').cursorSeq,
+      report.peers.single.cursorSeq,
       SyncPullRequest.noCursor,
       reason: '未落地的入站载荷不能推进游标',
     );
@@ -461,10 +461,10 @@ void main() {
       }
       ..pushSucceededIds = const ['devB'];
 
-    await run();
+    final report = await run();
 
     expect(orderedTransport.pushed, isNotEmpty, reason: '本轮确实推送成功');
-    final peer = runner.peerOf('devB');
+    final peer = report.peers.single;
     expect(
       peer.lastError?.code,
       SyncIssueCode.peerReadFailed,

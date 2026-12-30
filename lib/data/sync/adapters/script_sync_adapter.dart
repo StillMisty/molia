@@ -32,6 +32,8 @@ class ScriptSyncAdapter implements SyncAdapter {
   final LxScriptRepository _repository;
   final SyncStampLedger _state;
 
+  SyncStampTable get _scripts => _state.table(SyncStampTableKind.scripts);
+
   /// 增量日志（可选）：内容哈希发现脚本变化、本机删除、激活脚本切换时
   /// 追加；首次登记不算变更（初始视图由全量快照覆盖）。
   final SyncJournalAppender? _journal;
@@ -54,7 +56,7 @@ class ScriptSyncAdapter implements SyncAdapter {
     if (!ready) return const {};
     final scripts = _repository.scripts;
     final currentIds = [for (final script in scripts) script.id];
-    final knownIds = _state.knownScriptIds;
+    final knownIds = _scripts.knownIds;
     final changes = <SyncJournalChange>[];
     // 登记先暂存，日志追加成功后才写：追加失败时保留旧登记，下一轮仍能
     // 检测到删除 / 替换（否则轮末提交会把「已同步」的登记落盘，变更永失）。
@@ -79,7 +81,7 @@ class ScriptSyncAdapter implements SyncAdapter {
       for (final script in scripts)
         _scriptRecord(script, changes, registrations),
       // 本轮新删除的墓碑覆盖旧登记；其它墓碑沿用持久化值。
-      for (final entry in {..._state.scriptTombstones, ...tombstones}.entries)
+      for (final entry in {..._scripts.tombstones, ...tombstones}.entries)
         SyncRecord.tombstone(
           key: entry.key,
           version: entry.value.version,
@@ -89,7 +91,7 @@ class ScriptSyncAdapter implements SyncAdapter {
 
     // 激活脚本：值变化（含为空）时取新戳；首次非空值视为用户既有选择。
     final activeId = _repository.activeId ?? '';
-    final stamp = _state.activeScriptStamp;
+    final stamp = _scripts.active;
     SyncStamp effective;
     SyncStamp? activeRegistration;
     if (stamp == null || stamp.hash != activeId) {
@@ -124,18 +126,18 @@ class ScriptSyncAdapter implements SyncAdapter {
       await journal.appendAll(changes);
     }
     for (final id in removedStamps) {
-      _state.removeScriptStamp(id);
+      _scripts.remove(id);
     }
     for (final entry in registrations.entries) {
-      _state.putScriptStamp(entry.key, entry.value);
+      _scripts.put(entry.key, entry.value);
     }
     for (final entry in tombstones.entries) {
-      _state.putScriptTombstone(entry.key, entry.value);
+      _scripts.putTombstone(entry.key, entry.value);
     }
     if (activeRegistration != null) {
-      _state.setActiveScriptStamp(activeRegistration);
+      _scripts.setActive(activeRegistration);
     }
-    _state.setKnownScriptIds(currentIds);
+    _scripts.setKnownIds(currentIds);
     return {SyncCategory.sources: records};
   }
 
@@ -148,7 +150,7 @@ class ScriptSyncAdapter implements SyncAdapter {
     Map<String, SyncStamp> registrations,
   ) {
     final hash = _contentHash(script);
-    final stamp = _state.scriptStamps[script.id];
+    final stamp = _scripts.stamps[script.id];
     if (stamp != null && stamp.hash == hash) {
       return SyncRecord(
         key: script.id,
@@ -177,7 +179,7 @@ class ScriptSyncAdapter implements SyncAdapter {
     final script = _scriptOf(id);
     if (script == null) return;
     final hash = _contentHash(script);
-    final stamp = _state.scriptStamps[id];
+    final stamp = _scripts.stamps[id];
     if (stamp != null && stamp.hash == hash) return;
     final version = _state.stampIssuer.next();
     final journal = _journal;
@@ -190,9 +192,9 @@ class ScriptSyncAdapter implements SyncAdapter {
         ),
       ]);
     }
-    _state.putScriptStamp(id, SyncStamp(hash: hash, version: version));
-    _state.removeScriptTombstone(id);
-    _state.setKnownScriptIds([for (final s in _repository.scripts) s.id]);
+    _scripts.put(id, SyncStamp(hash: hash, version: version));
+    _scripts.removeTombstone(id);
+    _scripts.setKnownIds([for (final s in _repository.scripts) s.id]);
   }
 
   /// 本机删除脚本：**立即**取新戳写墓碑并追加日志（不依赖下一轮检测）。
@@ -209,9 +211,9 @@ class ScriptSyncAdapter implements SyncAdapter {
         ),
       ]);
     }
-    _state.putScriptTombstone(id, SyncStamp(version: version));
-    _state.removeScriptStamp(id);
-    _state.setKnownScriptIds([for (final s in _repository.scripts) s.id]);
+    _scripts.putTombstone(id, SyncStamp(version: version));
+    _scripts.remove(id);
+    _scripts.setKnownIds([for (final s in _repository.scripts) s.id]);
   }
 
   @override
@@ -227,7 +229,7 @@ class ScriptSyncAdapter implements SyncAdapter {
       if (_reservedKeys.contains(record.key)) continue;
 
       if (record.key == SyncRecordKeys.activeScriptKey) {
-        final stamp = _state.activeScriptStamp;
+        final stamp = _scripts.active;
         final rawId = record.data?['id'];
         final target = rawId is String && rawId.isNotEmpty ? rawId : null;
         if (stamp != null) {
@@ -247,7 +249,7 @@ class ScriptSyncAdapter implements SyncAdapter {
           await _repository.setActive(target);
           changed = true;
         }
-        _state.setActiveScriptStamp(
+        _scripts.setActive(
           SyncStamp(hash: target ?? '', version: record.version),
         );
         applied++;
@@ -257,23 +259,20 @@ class ScriptSyncAdapter implements SyncAdapter {
       if (record.deleted) {
         final existing = _scriptOf(record.key);
         final scriptVersion =
-            _state.scriptStamps[record.key]?.version ?? SyncVersion.zero;
+            _scripts.stamps[record.key]?.version ?? SyncVersion.zero;
         if (existing != null && record.version.isNewerThan(scriptVersion)) {
           await _repository.remove(record.key);
-          _state.removeScriptStamp(record.key);
+          _scripts.remove(record.key);
           changed = true;
           applied++;
         } else {
           skipped++;
         }
         // 墓碑只在确实更新时覆盖：陈旧远端删除不顶掉本地较新的删除。
-        final localTombstone = _state.scriptTombstones[record.key];
+        final localTombstone = _scripts.tombstones[record.key];
         if (localTombstone == null ||
             record.version.isNewerThan(localTombstone.version)) {
-          _state.putScriptTombstone(
-            record.key,
-            SyncStamp(version: record.version),
-          );
+          _scripts.putTombstone(record.key, SyncStamp(version: record.version));
         }
         continue;
       }
@@ -294,7 +293,7 @@ class ScriptSyncAdapter implements SyncAdapter {
         skipped++;
         continue;
       }
-      final stamp = _state.scriptStamps[info.id];
+      final stamp = _scripts.stamps[info.id];
       final hash = _contentHash(info);
       if (stamp != null) {
         if (stamp.version.isNewerThan(record.version)) {
@@ -311,7 +310,7 @@ class ScriptSyncAdapter implements SyncAdapter {
           }
         }
       }
-      final tombstone = _state.scriptTombstones[info.id];
+      final tombstone = _scripts.tombstones[info.id];
       if (tombstone != null && !record.version.isNewerThan(tombstone.version)) {
         // 比本地墓碑旧（或同版本）的脚本不落地：导入旧备份 / 陈旧对端都不能
         // 复活本机已删除的脚本。
@@ -321,17 +320,14 @@ class ScriptSyncAdapter implements SyncAdapter {
       await _repository.add(info);
       changed = true;
       applied++;
-      _state.putScriptStamp(
-        info.id,
-        SyncStamp(hash: hash, version: record.version),
-      );
+      _scripts.put(info.id, SyncStamp(hash: hash, version: record.version));
       if (tombstone != null) {
-        _state.removeScriptTombstone(info.id);
+        _scripts.removeTombstone(info.id);
       }
     }
 
     if (changed) {
-      _state.setKnownScriptIds([for (final s in _repository.scripts) s.id]);
+      _scripts.setKnownIds([for (final s in _repository.scripts) s.id]);
       final onChanged = _onScriptsChanged;
       if (onChanged != null) await onChanged();
     }

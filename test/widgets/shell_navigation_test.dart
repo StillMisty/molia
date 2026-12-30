@@ -14,7 +14,7 @@ import 'package:molia/domain/models/sync_nearby_pairing.dart';
 import 'package:molia/pages/favorites.dart';
 import 'package:molia/pages/library.dart';
 import 'package:molia/pages/nowplaying.dart';
-import 'package:molia/services/back_claims.dart';
+import 'package:molia/services/back_ownership.dart';
 import 'package:molia/services/onboarding_store.dart';
 import 'package:molia/widgets/now_playing_controller.dart';
 import 'package:molia/widgets/player.dart';
@@ -748,11 +748,14 @@ void main() {
     expect(find.byType(Library), findsOneWidget);
 
     // 合成一个页面级占用（真实登记方是收藏页多选 / 搜索 / 排序；本用例只
-    // 验证 PopScope 广播不裁决时壳层按 BackClaims 让位）。
+    // 验证 PopScope 广播不裁决时壳层按页面级返回占用让位）。
+    final ownership = BackOwnershipScope.maybeOf(
+      tester.element(find.byType(Library)),
+    )!;
     var pageClaimsBack = true;
     bool claim() => pageClaimsBack;
-    BackClaims.add(claim);
-    addTearDown(BackClaims.reset);
+    ownership.addPageClaim(claim);
+    addTearDown(() => ownership.removePageClaim(claim));
 
     await tester.binding.handlePopRoute();
     await pumpFrames(tester, frames: 30);

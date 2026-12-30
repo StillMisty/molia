@@ -77,8 +77,8 @@ ADR-0048 落地了 Page Deck 的共享手势会话、按 Navigator 归属、提�
 ### 3. 弹层作用域、渲染不变量与守卫
 
 - 保留 `ModalNavigatorBackCoordinator` 的 `beginPredictiveBack` /
-  `endPredictiveBack`（微任务重置）语义与首屏归 M3E 弹层宿主收缩、子页只退内层
-  页面的归属闸门；`ModalNavigatorBackCoordinator` 仍实现共享 `PageDeckBackGate`。
+  `endPredictiveBack` 与首屏归 M3E 弹层宿主收缩、子页只退内层页面的归属闸门；
+  其微任务重置由 `BackOwnership` 的手势观测通知统一持有（2026-12-30 修订）。
 - 保留弹层内层作用域裁剪与承载表面兜底：`ModalPageNavigatorShell` 外层
   `ClipRect` + `ColoredBox` 只铺一次承载表面色，每条路由过渡包装透明；父页
   scrim 在父页 `Transform.scale` 同一可视层内；顶页外层用不绘制像素的

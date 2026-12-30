@@ -79,11 +79,14 @@ int? minPeerAck({required Iterable<SyncPeerState> peers, required int nowMs}) {
 }
 
 /// 从日志窗口构造带窗口边界的 envelope；服务端应答与外发增量共用字段口径。
+///
+/// 窗口与日志头的读取顺序由这里拥有：先读窗口，再在窗口读取之后取日志头，
+/// 保证 `journalHead >= windowEnd`。调用方不传日志头，避免传入在窗口之前
+/// 捕获的旧头部拼出窗口尾越过日志头的不一致应答。
 Future<SyncEnvelope> buildSyncJournalWindowEnvelope({
   required SyncJournalStore journal,
   required int since,
   required int baseSeq,
-  required Future<int> Function() readJournalHead,
   required String deviceId,
   required String deviceName,
   required int producedAt,
@@ -93,9 +96,7 @@ Future<SyncEnvelope> buildSyncJournalWindowEnvelope({
 }) async {
   final entries = await journal.window(since: since);
   final bounds = journalWindowBounds(entries);
-  // 日志头在窗口读取之后取：应答窗口可以包含此前已写入的条目，头序号不会
-  // 小于窗口尾部；反过来先读头会拼出 windowEnd > journalHead 的不一致应答。
-  final journalHead = await readJournalHead();
+  final journalHead = await journal.headSeq();
   return SyncEnvelope(
     deviceId: deviceId,
     deviceName: deviceName,
@@ -112,6 +113,10 @@ Future<SyncEnvelope> buildSyncJournalWindowEnvelope({
 }
 
 /// 从增量日志与已构建的外发快照构造增量 envelope。
+///
+/// 沿用外发快照的身份 / ack / 类别字段；日志头由
+/// [buildSyncJournalWindowEnvelope] 在窗口读取后重新取得，不沿用外发快照
+/// 在 collect 阶段捕获的旧头部。
 Future<SyncEnvelope> buildSyncDeltaEnvelope(
   SyncJournalStore journal,
   SyncEnvelope outgoing,
@@ -119,7 +124,6 @@ Future<SyncEnvelope> buildSyncDeltaEnvelope(
   journal: journal,
   since: outgoing.baseSeq,
   baseSeq: outgoing.baseSeq,
-  readJournalHead: () async => outgoing.journalHead,
   deviceId: outgoing.deviceId,
   deviceName: outgoing.deviceName,
   producedAt: outgoing.producedAt,

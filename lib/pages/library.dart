@@ -8,7 +8,7 @@ import '../domain/models/source.dart' show SourceDescriptor;
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
 import '../providers/discover_provider.dart';
-import '../services/back_claims.dart';
+import '../services/back_ownership.dart';
 import '../widgets/predictive_back.dart';
 import '../widgets/responsive.dart';
 import '../widgets/scroll_to_top.dart';
@@ -30,7 +30,7 @@ import '../widgets/shell_reselect.dart';
 bool sourceSupportsAnySearch(SourceDescriptor source) =>
     source.capabilities.supportsAnySearch;
 
-/// 此刻系统返回是否由资料库页接管（壳层 `BackClaims` 与页面 `PopScope` 同源）。
+/// 此刻系统返回是否由资料库页接管（壳层 `BackOwnership` 与页面 `PopScope` 同源）。
 ///
 /// 只有页面可见、搜索激活且当前实际渲染的是搜索 tab 时才接管返回：否则
 /// 清掉看不见的搜索只会让返回看起来没有反应。隐藏页不接管（常驻挂载的登记
@@ -82,7 +82,7 @@ class _LibraryState extends ConsumerState<Library> {
   _LibraryTab _renderedTab = _LibraryTab.search;
 
   /// 当前实际渲染的是否搜索 tab（无渠道 / 无可见 tab 空态为 false）。
-  /// build 期写入，供 BackClaims 与 PopScope 判定同源。
+  /// build 期写入，供返回占用登记与 PopScope 判定同源。
   bool _searchTabRendered = false;
 
   /// 当前渠道是否具备任一搜索能力（build 期写入）：重复点击「资料库」时
@@ -107,6 +107,8 @@ class _LibraryState extends ConsumerState<Library> {
 
   /// 返回占用判定：壳层 PopScope 收到系统返回时据此让位（搜索态由本页
   /// 自己的 PopScope 处理）。
+  late final BackOwnership _backOwnership;
+
   bool _backClaim() => libraryBackClaim(
     context: context,
     searching: ref.read(searchProvider).isSearchActive,
@@ -116,7 +118,8 @@ class _LibraryState extends ConsumerState<Library> {
   @override
   void initState() {
     super.initState();
-    BackClaims.add(_backClaim);
+    _backOwnership = BackOwnership.of(context);
+    _backOwnership.addPageClaim(_backClaim);
     widget.reselect?.changes.addListener(_handleReselect);
     widget.showSearchRequest?.changes.addListener(_handleShowSearchRequest);
   }
@@ -146,7 +149,7 @@ class _LibraryState extends ConsumerState<Library> {
 
   @override
   void dispose() {
-    BackClaims.remove(_backClaim);
+    _backOwnership.removePageClaim(_backClaim);
     widget.reselect?.changes.removeListener(_handleReselect);
     widget.showSearchRequest?.changes.removeListener(_handleShowSearchRequest);
     _searchResultsController.dispose();

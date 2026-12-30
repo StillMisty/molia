@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_stamp.dart';
 import 'package:molia/data/sync/sync_stamp_book.dart';
 import 'package:molia/data/sync/sync_state_codec.dart';
@@ -62,109 +63,150 @@ void main() {
       hash: 'h',
       version: SyncVersion(physical: 1000, counter: 1),
     );
-    book.putSettingStamp('theme', stamp);
-    book.putScriptStamp('lx-a', stamp);
-    book.putScriptTombstone('lx-b', stamp);
-    book.putCoverStamp('wy:1', stamp);
-    book.putCoverTombstone('wy:2', stamp);
-    expect(book.settingStamps['theme'], stamp);
-    expect(book.scriptStamps['lx-a'], stamp);
-    expect(book.scriptTombstones['lx-b'], stamp);
-    expect(book.coverStamps['wy:1'], stamp);
-    expect(book.coverTombstones['wy:2'], stamp);
+    final settings = book.table(SyncStampTableKind.settings);
+    final scripts = book.table(SyncStampTableKind.scripts);
+    final covers = book.table(SyncStampTableKind.covers);
+    settings.put('theme', stamp);
+    scripts.put('lx-a', stamp);
+    scripts.putTombstone('lx-b', stamp);
+    covers.put('wy:1', stamp);
+    covers.putTombstone('wy:2', stamp);
+    expect(settings.stamps['theme'], stamp);
+    expect(scripts.stamps['lx-a'], stamp);
+    expect(scripts.tombstones['lx-b'], stamp);
+    expect(covers.stamps['wy:1'], stamp);
+    expect(covers.tombstones['wy:2'], stamp);
     expect(changes, 5);
 
-    book.removeScriptStamp('missing');
-    book.removeScriptTombstone('missing');
-    book.removeCoverStamp('missing');
-    book.removeCoverTombstone('missing');
+    scripts.remove('missing');
+    scripts.removeTombstone('missing');
+    covers.remove('missing');
+    covers.removeTombstone('missing');
     expect(changes, 5, reason: '未命中条目的移除不改状态');
 
-    book.removeScriptStamp('lx-a');
-    book.removeScriptTombstone('lx-b');
-    book.removeCoverStamp('wy:1');
-    book.removeCoverTombstone('wy:2');
-    expect(book.scriptStamps, isEmpty);
-    expect(book.scriptTombstones, isEmpty);
-    expect(book.coverStamps, isEmpty);
-    expect(book.coverTombstones, isEmpty);
+    scripts.remove('lx-a');
+    scripts.removeTombstone('lx-b');
+    covers.remove('wy:1');
+    covers.removeTombstone('wy:2');
+    expect(scripts.stamps, isEmpty);
+    expect(scripts.tombstones, isEmpty);
+    expect(covers.stamps, isEmpty);
+    expect(covers.tombstones, isEmpty);
     expect(changes, 9);
   });
 
   test('脚本 id 基线 / 激活脚本 / 会话登记：整体替换并标脏', () {
-    book.setKnownScriptIds(['lx-a', 'lx-b']);
-    expect(book.knownScriptIds, ['lx-a', 'lx-b']);
+    final scripts = book.table(SyncStampTableKind.scripts);
+    final session = book.table(SyncStampTableKind.session);
+    scripts.setKnownIds(['lx-a', 'lx-b']);
+    expect(scripts.knownIds, ['lx-a', 'lx-b']);
     expect(
-      () => book.knownScriptIds.add('lx-c'),
+      () => scripts.knownIds.add('lx-c'),
       throwsUnsupportedError,
       reason: '对外只暴露不可变视图',
     );
 
-    book.setKnownScriptIds(['lx-b']);
-    expect(book.knownScriptIds, ['lx-b']);
+    scripts.setKnownIds(['lx-b']);
+    expect(scripts.knownIds, ['lx-b']);
 
     const active = SyncStamp(
       hash: 'active',
       version: SyncVersion(physical: 1000, counter: 2),
     );
-    const session = SyncStamp(version: SyncVersion(physical: 1000, counter: 3));
-    book.setActiveScriptStamp(active);
-    book.setSessionStamp(session);
-    expect(book.activeScriptStamp, active);
-    expect(book.sessionStamp, session);
+    const sessionStamp = SyncStamp(
+      version: SyncVersion(physical: 1000, counter: 3),
+    );
+    scripts.setActive(active);
+    session.setActive(sessionStamp);
+    expect(scripts.active, active);
+    expect(session.active, sessionStamp);
 
-    book.setActiveScriptStamp(null);
-    book.setSessionStamp(null);
-    expect(book.activeScriptStamp, isNull);
-    expect(book.sessionStamp, isNull);
+    scripts.setActive(null);
+    session.setActive(null);
+    expect(scripts.active, isNull);
+    expect(session.active, isNull);
     expect(changes, 6, reason: 'set* 即使写成 null 也按显式变更标脏');
   });
 
   test('snapshot 复制集合：之后的本地写入不影响已取切片', () {
-    book.putSettingStamp('theme', const SyncStamp(hash: 'h'));
-    book.setKnownScriptIds(['lx-a']);
+    final settings = book.table(SyncStampTableKind.settings);
+    final scripts = book.table(SyncStampTableKind.scripts);
+    settings.put('theme', const SyncStamp(hash: 'h'));
+    scripts.setKnownIds(['lx-a']);
 
     final snapshot = book.snapshot();
-    book.putSettingStamp('language', const SyncStamp(hash: 'h2'));
-    book.setKnownScriptIds(['lx-b']);
+    settings.put('language', const SyncStamp(hash: 'h2'));
+    scripts.setKnownIds(['lx-b']);
 
-    expect(snapshot.settingStamps.keys, ['theme']);
-    expect(snapshot.knownScriptIds, ['lx-a']);
-    expect(book.settingStamps.keys, ['theme', 'language']);
-    expect(book.knownScriptIds, ['lx-b']);
+    expect(snapshot.table(SyncStampTableKind.settings).stamps.keys, ['theme']);
+    expect(snapshot.table(SyncStampTableKind.scripts).knownIds, ['lx-a']);
+    expect(settings.stamps.keys, ['theme', 'language']);
+    expect(scripts.knownIds, ['lx-b']);
   });
 
   test('applyState 整体替换且不标脏', () {
-    book.putSettingStamp('stale', const SyncStamp(hash: 'old'));
+    book
+        .table(SyncStampTableKind.settings)
+        .put('stale', const SyncStamp(hash: 'old'));
     final changesBefore = changes;
 
     book.applyState(
       SyncStampBookState(
         stampBaseline: const SyncVersion(physical: 2000, counter: 4),
-        settingStamps: {'theme': const SyncStamp(hash: 'new')},
-        scriptStamps: {'lx-a': const SyncStamp(hash: 'script')},
-        scriptTombstones: {
-          'lx-b': const SyncStamp(version: SyncVersion(physical: 2001)),
-        },
-        knownScriptIds: const ['lx-a'],
-        activeScriptStamp: const SyncStamp(hash: 'active'),
-        sessionStamp: const SyncStamp(version: SyncVersion(physical: 2002)),
-        coverStamps: {'wy:1': const SyncStamp(hash: 'cover')},
-        coverTombstones: {
-          'wy:2': const SyncStamp(version: SyncVersion(physical: 2003)),
+        tables: {
+          SyncStampTableKind.settings: SyncStampTableData(
+            stamps: {'theme': const SyncStamp(hash: 'new')},
+          ),
+          SyncStampTableKind.scripts: SyncStampTableData(
+            stamps: {'lx-a': const SyncStamp(hash: 'script')},
+            tombstones: {
+              'lx-b': const SyncStamp(version: SyncVersion(physical: 2001)),
+            },
+            knownIds: const ['lx-a'],
+            active: const SyncStamp(hash: 'active'),
+          ),
+          SyncStampTableKind.session: SyncStampTableData(
+            active: const SyncStamp(version: SyncVersion(physical: 2002)),
+          ),
+          SyncStampTableKind.covers: SyncStampTableData(
+            stamps: {'wy:1': const SyncStamp(hash: 'cover')},
+            tombstones: {
+              'wy:2': const SyncStamp(version: SyncVersion(physical: 2003)),
+            },
+          ),
+          SyncStampTableKind.aiBatches: SyncStampTableData(
+            stamps: {'batch-1': const SyncStamp(hash: 'ai')},
+            tombstones: {
+              'batch-2': const SyncStamp(version: SyncVersion(physical: 2004)),
+            },
+            active: const SyncStamp(
+              hash: 'batch-1',
+              version: SyncVersion(physical: 2005),
+            ),
+          ),
         },
       ),
     );
 
-    expect(book.settingStamps.keys, ['theme']);
-    expect(book.settingStamps.containsKey('stale'), isFalse);
-    expect(book.scriptStamps['lx-a']!.hash, 'script');
-    expect(book.scriptTombstones['lx-b']!.version.physical, 2001);
-    expect(book.knownScriptIds, ['lx-a']);
-    expect(book.activeScriptStamp!.hash, 'active');
-    expect(book.sessionStamp!.version.physical, 2002);
-    expect(book.coverStamps['wy:1']!.hash, 'cover');
-    expect(book.coverTombstones['wy:2']!.version.physical, 2003);
+    final settings = book.table(SyncStampTableKind.settings);
+    final scripts = book.table(SyncStampTableKind.scripts);
+    final covers = book.table(SyncStampTableKind.covers);
+    final aiBatches = book.table(SyncStampTableKind.aiBatches);
+    expect(settings.stamps.keys, ['theme']);
+    expect(settings.stamps.containsKey('stale'), isFalse);
+    expect(scripts.stamps['lx-a']!.hash, 'script');
+    expect(scripts.tombstones['lx-b']!.version.physical, 2001);
+    expect(scripts.knownIds, ['lx-a']);
+    expect(scripts.active!.hash, 'active');
+    expect(
+      book.table(SyncStampTableKind.session).active!.version.physical,
+      2002,
+    );
+    expect(covers.stamps['wy:1']!.hash, 'cover');
+    expect(covers.tombstones['wy:2']!.version.physical, 2003);
+    expect(aiBatches.stamps['batch-1']!.hash, 'ai');
+    expect(aiBatches.tombstones['batch-2']!.version.physical, 2004);
+    expect(aiBatches.active!.version.physical, 2005);
     expect(book.stampBaseline, const SyncVersion(physical: 2000, counter: 4));
     expect(changes, changesBefore, reason: '启动恢复不是本地变更');
   });
@@ -194,44 +236,67 @@ void main() {
   });
 
   test('编解码往返：账本快照经 SyncStateCodec 保持全部键与值', () {
-    book.putSettingStamp(
+    final settings = book.table(SyncStampTableKind.settings);
+    final scripts = book.table(SyncStampTableKind.scripts);
+    final covers = book.table(SyncStampTableKind.covers);
+    final aiBatches = book.table(SyncStampTableKind.aiBatches);
+    settings.put(
       'theme',
       const SyncStamp(
         hash: 'h-theme',
         version: SyncVersion(physical: 1000, counter: 1),
       ),
     );
-    book.putScriptStamp(
+    scripts.put(
       'lx-a',
       const SyncStamp(
         hash: 'h-script',
         version: SyncVersion(physical: 1000, counter: 2),
       ),
     );
-    book.putScriptTombstone(
+    scripts.putTombstone(
       'lx-b',
       const SyncStamp(version: SyncVersion(physical: 1000, counter: 3)),
     );
-    book.setKnownScriptIds(['lx-a']);
-    book.setActiveScriptStamp(
+    scripts.setKnownIds(['lx-a']);
+    scripts.setActive(
       const SyncStamp(
         hash: 'h-active',
         version: SyncVersion(physical: 1000, counter: 4),
       ),
     );
-    book.setSessionStamp(
-      const SyncStamp(version: SyncVersion(physical: 1000, counter: 5)),
-    );
-    book.putCoverStamp(
+    book
+        .table(SyncStampTableKind.session)
+        .setActive(
+          const SyncStamp(version: SyncVersion(physical: 1000, counter: 5)),
+        );
+    covers.put(
       'wy:1',
       const SyncStamp(
         hash: 'h-cover',
         version: SyncVersion(physical: 1000, counter: 6),
       ),
     );
-    book.putCoverTombstone(
+    covers.putTombstone(
       'wy:2',
       const SyncStamp(version: SyncVersion(physical: 1000, counter: 7)),
+    );
+    aiBatches.put(
+      'batch-1',
+      const SyncStamp(
+        hash: 'h-ai',
+        version: SyncVersion(physical: 1000, counter: 8),
+      ),
+    );
+    aiBatches.putTombstone(
+      'batch-2',
+      const SyncStamp(version: SyncVersion(physical: 1000, counter: 9)),
+    );
+    aiBatches.setActive(
+      const SyncStamp(
+        hash: 'batch-1',
+        version: SyncVersion(physical: 1000, counter: 10),
+      ),
     );
     final snapshot = book.snapshot();
 
@@ -249,6 +314,9 @@ void main() {
     expect(encoded['sessionStamp'], isNotNull);
     expect(encoded['coverStamps'], contains('wy:1'));
     expect(encoded['coverTombstones'], contains('wy:2'));
+    expect(encoded['aiBatchStamps'], contains('batch-1'));
+    expect(encoded['aiBatchTombstones'], contains('batch-2'));
+    expect(encoded['activeAiBatch'], isNotNull);
 
     final wire = jsonDecode(jsonEncode(encoded)) as Map<String, dynamic>;
     final decoded = SyncStateCodec.decode(wire)!;
@@ -258,42 +326,31 @@ void main() {
       onChanged: () {},
     )..applyState(_bookStateFrom(decoded));
 
+    final restoredSettings = restored.table(SyncStampTableKind.settings);
+    final restoredScripts = restored.table(SyncStampTableKind.scripts);
+    final restoredCovers = restored.table(SyncStampTableKind.covers);
+    final restoredAi = restored.table(SyncStampTableKind.aiBatches);
     expect(restored.stampBaseline, book.stampBaseline);
-    expect(restored.settingStamps['theme']!.hash, 'h-theme');
-    expect(restored.scriptStamps['lx-a']!.hash, 'h-script');
-    expect(restored.scriptTombstones['lx-b']!.version.counter, 3);
-    expect(restored.knownScriptIds, ['lx-a']);
-    expect(restored.activeScriptStamp!.hash, 'h-active');
-    expect(restored.sessionStamp!.version.counter, 5);
-    expect(restored.coverStamps['wy:1']!.hash, 'h-cover');
-    expect(restored.coverTombstones['wy:2']!.version.counter, 7);
+    expect(restoredSettings.stamps['theme']!.hash, 'h-theme');
+    expect(restoredScripts.stamps['lx-a']!.hash, 'h-script');
+    expect(restoredScripts.tombstones['lx-b']!.version.counter, 3);
+    expect(restoredScripts.knownIds, ['lx-a']);
+    expect(restoredScripts.active!.hash, 'h-active');
+    expect(
+      restored.table(SyncStampTableKind.session).active!.version.counter,
+      5,
+    );
+    expect(restoredCovers.stamps['wy:1']!.hash, 'h-cover');
+    expect(restoredCovers.tombstones['wy:2']!.version.counter, 7);
+    expect(restoredAi.stamps['batch-1']!.hash, 'h-ai');
+    expect(restoredAi.tombstones['batch-2']!.version.counter, 9);
+    expect(restoredAi.active!.version.counter, 10);
   });
 }
 
 /// 账本切片 → 持久化快照（存储层 `_snapshot()` 的同形映射）。
 SyncPersistedState _persistedFrom(SyncStampBookState stamps) =>
-    SyncPersistedState(
-      stampBaseline: stamps.stampBaseline,
-      settingStamps: stamps.settingStamps,
-      scriptTombstones: stamps.scriptTombstones,
-      scriptStamps: stamps.scriptStamps,
-      knownScriptIds: stamps.knownScriptIds,
-      activeScriptStamp: stamps.activeScriptStamp,
-      sessionStamp: stamps.sessionStamp,
-      coverStamps: stamps.coverStamps,
-      coverTombstones: stamps.coverTombstones,
-    );
+    SyncPersistedState(stamps: stamps);
 
 /// 持久化快照 → 账本切片（存储层 `_applyState()` 的同形映射）。
-SyncStampBookState _bookStateFrom(SyncPersistedState state) =>
-    SyncStampBookState(
-      stampBaseline: state.stampBaseline,
-      settingStamps: state.settingStamps,
-      scriptTombstones: state.scriptTombstones,
-      scriptStamps: state.scriptStamps,
-      knownScriptIds: state.knownScriptIds,
-      activeScriptStamp: state.activeScriptStamp,
-      sessionStamp: state.sessionStamp,
-      coverStamps: state.coverStamps,
-      coverTombstones: state.coverTombstones,
-    );
+SyncStampBookState _bookStateFrom(SyncPersistedState state) => state.stamps;

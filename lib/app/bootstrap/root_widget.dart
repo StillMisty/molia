@@ -7,6 +7,7 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../services/back_ownership.dart';
 import '../app_shell.dart';
 import 'app_dependencies.dart';
 
@@ -20,12 +21,14 @@ Widget buildRootWidget({
 }) {
   final aux = dependencies.aux;
 
-  return UncontrolledProviderScope(
-    container: dependencies.container,
-    child: MyThemedApp(
-      // 用户交互 → 同步调度器续期活跃窗口（最近交互判定）。
-      onUserInteraction: aux.sync.provider.notifyInteraction,
-      showOnboarding: !onboardingCompleted,
+  return BackOwnershipHost(
+    child: UncontrolledProviderScope(
+      container: dependencies.container,
+      child: MyThemedApp(
+        // 用户交互 → 同步调度器续期活跃窗口（最近交互判定）。
+        onUserInteraction: aux.sync.provider.notifyInteraction,
+        showOnboarding: !onboardingCompleted,
+      ),
     ),
   );
 }

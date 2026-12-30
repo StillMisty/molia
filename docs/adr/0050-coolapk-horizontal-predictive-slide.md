@@ -83,8 +83,9 @@ ADR-0048 已验证的共享会话提交连续性、归属仲裁、弹层语义�
 ### 3. 保留不变量与守卫
 
 - `PageDeckRouteTransition` 仍是唯一手势钩子实现；`ModalNavigatorBackCoordinator`
-  与 `PageDeckBackGate` 的 `beginPredictiveBack` / `endPredictiveBack` 微任务语义、
-  首屏归 M3E 弹层宿主、子页只退内层、上层表面让位全部保留。
+  的 `beginPredictiveBack` / `endPredictiveBack` 语义（经 `BackOwnership` 手势
+  观测通知在提交 / 取消后微任务收尾）、首屏归 M3E 弹层宿主、子页只退内层、
+  上层表面让位全部保留。
 - 路由过渡包装保持透明；`ModalPageNavigatorShell` 外层 `ColoredBox` 只铺一次
   承载表面兜底；父页 scrim 放在父页 `Transform.translate` 同一可视层内；顶页外层
   用不绘制像素的 `Listener(HitTestBehavior.opaque)` 命中遮挡，未覆盖边角不漏点击

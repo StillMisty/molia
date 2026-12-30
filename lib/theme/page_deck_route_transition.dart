@@ -10,19 +10,21 @@
 ///   带速度回 p=0；提交 / 取消由共享 [PageDeckSession] 同帧驱动顶页与父页，不受
 ///   框架提交时 `route.animation` 跳回影响。
 ///
-/// 手势钩子只在本共享实现内出现；动画帧只推动 Transform / ClipRRect 等轻量层，
-/// 页面内容通过 `child` 复用，不触发布局。
+/// 手势 / 落定时机收在 [PageDeckRouteSession]，本组件只做宿主适配：控制器、
+/// 布局 / 物理像素进度与路由调用。手势钩子只在本共享实现内出现；动画帧只推动
+/// Transform / ClipRRect 等轻量层，页面内容通过 `child` 复用，不触发布局。
 library;
 
 import 'dart:async';
 import 'dart:ui' show clampDouble;
 
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart' show PredictiveBackEvent, SwipeEdge;
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:motor/motor.dart';
 
+import '../services/back_ownership.dart';
+import '../services/predictive_back_claim.dart';
 import 'motion_policy.dart';
 import 'page_deck_motion.dart';
 import 'page_deck_session.dart';
@@ -32,14 +34,22 @@ class PageDeckRouteTransition extends StatefulWidget {
     super.key,
     required this.route,
     required this.animation,
-    required this.config,
+    this.scope = PageDeckSurfaceScope.fullscreen,
+    this.navigatorKey,
+    this.sheetRoute,
+    this.backgroundColor,
     required this.session,
     required this.child,
   });
 
   final PageRoute<dynamic> route;
   final Animation<double> animation;
-  final PageDeckTransitionConfig config;
+  final PageDeckSurfaceScope scope;
+  final GlobalKey<NavigatorState>? navigatorKey;
+  final ModalRoute<dynamic>? sheetRoute;
+
+  /// 弹层内层承载表面色；根栈为空（不额外铺底色）。
+  final Color? backgroundColor;
   final PageDeckSession? session;
   final Widget child;
 
@@ -48,45 +58,50 @@ class PageDeckRouteTransition extends StatefulWidget {
       PageDeckRouteTransitionState();
 }
 
-/// 顶页过渡状态：同时是当前路由的预测返回观察者。
+/// 顶页过渡状态：当前路由的预测返回登记项与 [PageDeckRouteHost] 适配器。
+///
+/// 将当前路由的接管条件与动作登记到所属 [BackOwnership]，由登记表统一裁决
+/// 唯一拥有者；本组件只处理控制器、布局与路由调用。
 class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
-    with TickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin
+    implements PageDeckRouteHost {
   /// 拖动期间传给 route 的动画值下界：避免 `secondaryAnimation` 在跟手到 1 时
   /// 变成 `isDismissed` 触发框架的 delegated 过渡回退分支。
   static const double _minFrameworkProgress = 0.0001;
 
   late final PageDeckSession _session;
+  late final PageDeckRouteSession _machine;
+  BackOwnership? _ownership;
+  late final PredictiveBackClaim _claim = PredictiveBackClaim(
+    canHandle: _canTakeGesture,
+    navigator: widget.route.navigator,
+    onStart: _claimStart,
+    onUpdate: _claimUpdate,
+    onCommit: _claimCommit,
+    onCancel: _claimCancel,
+    onInterrupted: _claimInterrupted,
+  );
   late Listenable _visualListenable;
   late final SingleMotionController _progressMotion;
   late final SingleMotionController _commitMotion;
 
-  bool _handling = false;
-  bool _gestureReduceMotion = false;
-  bool _drivingSettle = false;
-  bool _settleDone = false;
-  bool _waitingForRouteCompletion = false;
-  bool _disposed = false;
-  int _settleId = 0;
-  PageDeckPhase _settlePhase = PageDeckPhase.idle;
-
-  int _direction = 1;
-  bool _fromRight = false;
   BuildContext? _layoutContext;
   Size _viewportSize = Size.zero;
-  double _progressVelocity = 0;
-  Duration? _velocitySampleTime;
-  double _velocitySampleProgress = 0;
 
   @override
   void initState() {
     super.initState();
     _session = widget.session ?? PageDeckSession();
+    _machine = PageDeckRouteSession(session: _session, host: this);
     _visualListenable = Listenable.merge(<Listenable>[
       widget.animation,
       _session.changes,
     ]);
     widget.animation.addListener(_handleRouteAnimationChanged);
-    WidgetsBinding.instance.addObserver(this);
+    // 脱离应用根（独立挂载的组件 / 渲染用例）不参与全局预测返回归属；
+    // 生产树始终由 BackOwnershipHost 提供作用域。
+    _ownership = BackOwnershipScope.maybeOf(context);
+    _ownership?.registerPredictiveClaim(_claim);
     _progressMotion = SingleMotionController(
       motion: SpringMotion(M3EMotion.expressiveSpatialDefault.toDescription()),
       vsync: this,
@@ -117,155 +132,126 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
 
   @override
   void dispose() {
-    _disposed = true;
     _layoutContext = null;
-    _settleId++;
-    WidgetsBinding.instance.removeObserver(this);
+    _ownership?.unregisterPredictiveClaim(_claim);
     widget.animation.removeListener(_handleRouteAnimationChanged);
-    _drivingSettle = false;
-    _progressMotion
-      ..stop(canceled: true)
-      ..dispose();
-    _commitMotion
-      ..stop(canceled: true)
-      ..dispose();
-    _session.finishOwner(widget.route);
+    _machine.dispose();
+    _progressMotion.dispose();
+    _commitMotion.dispose();
     super.dispose();
   }
 
-  // Begin WidgetsBindingObserver.
+  // Begin PageDeckRouteHost.
 
   @override
-  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    final config = widget.config;
-    final route = widget.route;
-    bool takesGesture =
-        !backEvent.isButtonEvent && route.isCurrent && route.popGestureEnabled;
-    if (config.scope == PageDeckSurfaceScope.modal) {
-      final canPopInner = config.navigatorKey?.currentState?.canPop() ?? false;
-      takesGesture =
-          takesGesture && canPopInner && (config.sheetRoute?.isCurrent ?? true);
-      config.backGate?.beginPredictiveBack(
-        canPopInnerRoute: canPopInner,
-        handledByInnerRoute: takesGesture,
-      );
-    }
-    if (!takesGesture) return false;
+  PageRoute<dynamic> get route => widget.route;
 
-    _handling = true;
-    _settleId++;
-    _drivingSettle = false;
-    _settlePhase = PageDeckPhase.idle;
-    _settleDone = false;
-    _waitingForRouteCompletion = false;
+  @override
+  bool get routeIsCurrent => widget.route.isCurrent;
+
+  @override
+  double get routeAnimationValue => widget.animation.value;
+
+  @override
+  void routeStartGesture({required double progress}) =>
+      widget.route.handleStartBackGesture(progress: progress);
+
+  @override
+  void routeUpdateGesture({required double progress}) =>
+      widget.route.handleUpdateBackGestureProgress(progress: progress);
+
+  @override
+  void routeCommitGesture() => widget.route.handleCommitBackGesture();
+
+  @override
+  void routeCancelGesture() => widget.route.handleCancelBackGesture();
+
+  @override
+  void stopMotion() {
     _progressMotion.stop(canceled: true);
     _commitMotion.stop(canceled: true);
+  }
 
+  @override
+  void startSettle({
+    required PageDeckPhase phase,
+    required double fromProgress,
+    required double velocity,
+    required void Function() onSettled,
+  }) {
+    final MotionFuture future;
+    switch (phase) {
+      case PageDeckPhase.committing:
+        _commitMotion
+          ..stop(canceled: true)
+          ..motion = const CurvedMotion(
+            PageDeckGeometry.commitDuration,
+            PageDeckGeometry.motionCurve,
+          )
+          ..value = fromProgress;
+        future = _commitMotion.animateTo(1);
+      case PageDeckPhase.canceling:
+        _progressMotion
+          ..stop(canceled: true)
+          ..motion = SpringMotion(
+            M3EMotion.expressiveSpatialDefault.toDescription(),
+          )
+          ..value = fromProgress;
+        future = _progressMotion.animateTo(0, withVelocity: velocity);
+      default:
+        return;
+    }
+    unawaited(
+      future.then<void>(
+        (_) => onSettled(),
+        onError: (Object _, StackTrace _) {},
+      ),
+    );
+  }
+
+  // End PageDeckRouteHost.
+
+  bool _canTakeGesture() {
+    final route = widget.route;
+    if (!route.isCurrent || !route.popGestureEnabled) return false;
+    if (widget.scope != PageDeckSurfaceScope.modal) return true;
+    final canPopInner = widget.navigatorKey?.currentState?.canPop() ?? false;
+    return canPopInner && (widget.sheetRoute?.isCurrent ?? true);
+  }
+
+  void _claimStart(PredictiveBackEvent backEvent) {
     // 视觉退场方向只由布局方向决定；swipeEdge 只决定进度 p 从哪一侧归一化。
-    _fromRight = backEvent.swipeEdge == SwipeEdge.right;
-    _direction = PageDeckMotion.visualDirection(Directionality.of(context));
-    _gestureReduceMotion = reduceMotionOf(context);
-    _resetVelocitySamples();
-
-    final double progress = _progressFromEvent(backEvent);
-    route.handleStartBackGesture(progress: _frameworkProgress(backEvent));
-    if (!_gestureReduceMotion) {
-      _session.beginGesture(
-        owner: route,
-        direction: _direction,
-        progress: progress,
-      );
-    }
-    return true;
-  }
-
-  @override
-  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (!_handling) return;
-    final route = widget.route;
-    route.handleUpdateBackGestureProgress(
-      progress: _frameworkProgress(backEvent),
-    );
-    final bool reduceMotion = _gestureReduceMotion || reduceMotionOf(context);
-    _gestureReduceMotion = reduceMotion;
-    if (reduceMotion) {
-      if (identical(_session.owner, route)) {
-        _session.finishOwner(route);
-      }
-      return;
-    }
-
-    _direction = PageDeckMotion.visualDirection(Directionality.of(context));
-    final double progress = _progressFromEvent(backEvent);
-    _updateVelocity(progress: progress);
-    if (!identical(_session.owner, route) ||
-        _session.phase != PageDeckPhase.dragging) {
-      _session.beginGesture(
-        owner: route,
-        direction: _direction,
-        progress: progress,
-      );
-    } else {
-      _session.updateGesture(progress: progress, direction: _direction);
-    }
-  }
-
-  @override
-  void handleCommitBackGesture() {
-    if (!_handling) return;
-    _handling = false;
-    final config = widget.config;
-    final route = widget.route;
-    final bool reduceMotion = _gestureReduceMotion || reduceMotionOf(context);
-    if (reduceMotion) {
-      route.handleCommitBackGesture();
-      config.backGate?.endPredictiveBack();
-      _clearGesture(endSession: true);
-      return;
-    }
-
-    final double progressVelocity = _effectiveProgressVelocity();
-    route.handleCommitBackGesture();
-    config.backGate?.endPredictiveBack();
-
-    // Pop 被 PopScope 等拒绝时路由仍是 current：退回原位而不是把顶页留在终态。
-    if (route.isCurrent) {
-      _startCancelSettle(
-        progressVelocity: progressVelocity.clamp(-4.0, 2.0).toDouble(),
-      );
-      return;
-    }
-    if (!identical(_session.owner, route)) return;
-    _startCommitSettle();
-  }
-
-  @override
-  void handleCancelBackGesture() {
-    if (!_handling) return;
-    _handling = false;
-    final config = widget.config;
-    final route = widget.route;
-    final bool reduceMotion = _gestureReduceMotion || reduceMotionOf(context);
-    if (reduceMotion) {
-      route.handleCancelBackGesture();
-      config.backGate?.endPredictiveBack();
-      _clearGesture(endSession: true);
-      return;
-    }
-
-    final double progressVelocity = _effectiveProgressVelocity();
-    route.handleCancelBackGesture();
-    config.backGate?.endPredictiveBack();
-    if (!identical(_session.owner, route)) {
-      _clearGesture(endSession: true);
-      return;
-    }
-    _startCancelSettle(
-      progressVelocity: progressVelocity.clamp(-4.0, 2.0).toDouble(),
+    final bool fromRight = backEvent.swipeEdge == SwipeEdge.right;
+    _machine.gestureStart(
+      progress: _progressFromEvent(backEvent, fromRight: fromRight),
+      frameworkProgress: _frameworkProgress(backEvent),
+      direction: PageDeckMotion.visualDirection(Directionality.of(context)),
+      fromRight: fromRight,
+      reduceMotion: reduceMotionOf(context),
     );
   }
 
-  // End WidgetsBindingObserver.
+  void _claimUpdate(PredictiveBackEvent backEvent) {
+    if (!_machine.isGesturing) return;
+    _machine.gestureUpdate(
+      progress: _progressFromEvent(backEvent, fromRight: _machine.fromRight),
+      frameworkProgress: _frameworkProgress(backEvent),
+      direction: PageDeckMotion.visualDirection(Directionality.of(context)),
+      reduceMotion: reduceMotionOf(context),
+    );
+  }
+
+  void _claimCommit() {
+    if (!_machine.isGesturing) return;
+    _machine.gestureCommit(reduceMotion: reduceMotionOf(context));
+  }
+
+  void _claimCancel() {
+    if (!_machine.isGesturing) return;
+    _machine.gestureCancel(reduceMotion: reduceMotionOf(context));
+  }
+
+  void _claimInterrupted() {}
 
   double _frameworkProgress(PredictiveBackEvent backEvent) =>
       clampDouble(1 - backEvent.progress, _minFrameworkProgress, 1);
@@ -277,7 +263,10 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
   ///
   /// 左边缘：`(touchX - physicalLeft) / physicalWidth`；
   /// 右边缘：`(physicalLeft + physicalWidth - touchX) / physicalWidth`。
-  double _progressFromEvent(PredictiveBackEvent backEvent) {
+  double _progressFromEvent(
+    PredictiveBackEvent backEvent, {
+    required bool fromRight,
+  }) {
     final Offset? touch = backEvent.touchOffset;
     if (touch == null) return clampDouble(backEvent.progress, 0, 1);
     final double dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
@@ -295,174 +284,28 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
       touchPhysicalX: touch.dx,
       physicalLeft: logicalLeft * dpr,
       physicalWidth: logicalWidth * dpr,
-      fromRight: _fromRight,
+      fromRight: fromRight,
     );
   }
 
-  void _resetVelocitySamples() {
-    _progressVelocity = 0;
-    _velocitySampleTime = null;
-    _velocitySampleProgress = 0;
-  }
+  void _handleCancelMotionTick() => _machine.motionTick(
+    phase: PageDeckPhase.canceling,
+    progress: _progressMotion.value,
+  );
 
-  void _updateVelocity({required double progress}) {
-    final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
-    final last = _velocitySampleTime;
-    if (last == null) {
-      _velocitySampleTime = now;
-      _velocitySampleProgress = progress;
-      return;
-    }
-    if (now <= last) return;
-    final dt = (now - last).inMicroseconds / 1e6;
-    if (dt > 0.25) {
-      _velocitySampleTime = now;
-      _velocitySampleProgress = progress;
-      _progressVelocity = 0;
-      return;
-    }
-    if (dt < 0.004) return;
-    _progressVelocity = ((progress - _velocitySampleProgress) / dt).clamp(
-      -8.0,
-      8.0,
-    );
-    _velocitySampleTime = now;
-    _velocitySampleProgress = progress;
-  }
+  void _handleCommitMotionTick() => _machine.motionTick(
+    phase: PageDeckPhase.committing,
+    progress: _commitMotion.value,
+  );
 
-  double _effectiveProgressVelocity() {
-    final sample = _velocitySampleTime;
-    if (sample == null) return 0;
-    final age = SchedulerBinding.instance.currentSystemFrameTimeStamp - sample;
-    if (age > const Duration(milliseconds: 150)) return 0;
-    return _progressVelocity;
-  }
-
-  /// 提交：约 300ms M3 曲线把 p 从松手位置滑到 1（满宽离场），结束后保持终帧
-  /// 直到路由销毁（路由总时长 320ms）。
-  void _startCommitSettle() {
-    final int id = ++_settleId;
-    _commitMotion
-      ..stop(canceled: true)
-      ..motion = const CurvedMotion(
-        PageDeckGeometry.commitDuration,
-        PageDeckGeometry.motionCurve,
-      )
-      ..value = clampDouble(_session.progress, 0, 1);
-    _drivingSettle = true;
-    _settlePhase = PageDeckPhase.committing;
-    _settleDone = false;
-    _waitingForRouteCompletion = false;
-    _session.setPhase(PageDeckPhase.committing);
-    final MotionFuture future = _commitMotion.animateTo(1);
-    unawaited(
-      future.then<void>((_) {
-        if (_disposed || id != _settleId) return;
-        _handleSettled(PageDeckPhase.committing);
-      }, onError: (Object _, StackTrace _) {}),
-    );
-  }
-
-  /// 取消：平台弹簧把 p 从松手状态弹回 0，保留速度交接。
-  void _startCancelSettle({required double progressVelocity}) {
-    final int id = ++_settleId;
-    final SpringMotion spring = SpringMotion(
-      M3EMotion.expressiveSpatialDefault.toDescription(),
-    );
-    _progressMotion
-      ..stop(canceled: true)
-      ..motion = spring
-      ..value = clampDouble(_session.progress, 0, 1);
-    _drivingSettle = true;
-    _settlePhase = PageDeckPhase.canceling;
-    _settleDone = false;
-    _waitingForRouteCompletion = false;
-    _session.setPhase(PageDeckPhase.canceling);
-    final MotionFuture progressFuture = _progressMotion.animateTo(
-      0,
-      withVelocity: progressVelocity,
-    );
-    unawaited(
-      progressFuture.then<void>((_) {
-        if (_disposed || id != _settleId) return;
-        _handleSettled(PageDeckPhase.canceling);
-      }, onError: (Object _, StackTrace _) {}),
-    );
-  }
-
-  void _handleCancelMotionTick() {
-    if (_disposed || !_drivingSettle) return;
-    if (_settlePhase != PageDeckPhase.canceling) return;
-    if (!identical(_session.owner, widget.route)) return;
-    _session.setProgress(_progressMotion.value);
-  }
-
-  void _handleCommitMotionTick() {
-    if (_disposed || !_drivingSettle) return;
-    if (_settlePhase != PageDeckPhase.committing) return;
-    if (!identical(_session.owner, widget.route)) return;
-    _session.setProgress(_commitMotion.value);
-  }
-
-  void _handleSettled(PageDeckPhase phase) {
-    _settleDone = true;
-    if (phase == PageDeckPhase.committing) {
-      // 提交后等框架 reverse 结束销毁路由；期间保持终帧避免 route.animation
-      // 跳变导致顶页 / 父页回跳。
-      return;
-    }
-    if (widget.animation.value >= 1.0) {
-      _finishSession();
-    } else {
-      _waitingForRouteCompletion = true;
-    }
-  }
-
-  void _handleRouteAnimationChanged() {
-    if (_disposed) return;
-    if (_settlePhase == PageDeckPhase.canceling &&
-        _settleDone &&
-        _waitingForRouteCompletion &&
-        widget.animation.value >= 1.0) {
-      _finishSession();
-    }
-  }
-
-  void _finishSession() {
-    _drivingSettle = false;
-    _settlePhase = PageDeckPhase.idle;
-    _settleDone = false;
-    _waitingForRouteCompletion = false;
-    _settleId++;
-    _progressMotion.stop(canceled: true);
-    _commitMotion.stop(canceled: true);
-    _session.finishOwner(widget.route);
-  }
-
-  void _clearGesture({required bool endSession}) {
-    _handling = false;
-    _fromRight = false;
-    _gestureReduceMotion = false;
-    _resetVelocitySamples();
-    if (endSession) {
-      _drivingSettle = false;
-      _settlePhase = PageDeckPhase.idle;
-      _settleDone = false;
-      _waitingForRouteCompletion = false;
-      _settleId++;
-      _progressMotion.stop(canceled: true);
-      _commitMotion.stop(canceled: true);
-      _session.finishOwner(widget.route);
-    }
-  }
+  void _handleRouteAnimationChanged() => _machine.routeAnimationChanged();
 
   @override
   Widget build(BuildContext context) {
-    final config = widget.config;
-    final geometry = config.geometry;
-    final Widget content = config.backgroundColor == null
+    final PageDeckGeometry geometry = widget.scope.geometry;
+    final Widget content = widget.backgroundColor == null
         ? widget.child
-        : ColoredBox(color: config.backgroundColor!, child: widget.child);
+        : ColoredBox(color: widget.backgroundColor!, child: widget.child);
     final int programmaticDirection = PageDeckMotion.visualDirection(
       Directionality.of(context),
     );

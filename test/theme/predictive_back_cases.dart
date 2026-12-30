@@ -9,6 +9,8 @@ import 'package:molia/theme/page_deck_transition.dart';
 import 'package:molia/widgets/cover_hero.dart';
 import 'package:molia/widgets/m3e_page_route.dart';
 
+import '../support/back_ownership_test_support.dart';
+
 /// 酷安式横滑预测返回回归（ADR-0050）：
 /// - 顶页按 touchOffset 1:1 整屏横滑（300/600/900），无缩放 / 淡出 / 投影，
 ///   过渡期间恒定裁剪设备圆角或 32dp 回退圆角；
@@ -17,6 +19,7 @@ import 'package:molia/widgets/m3e_page_route.dart';
 /// - 按钮事件不预览、RTL/右边缘镜像、减弱动效、Hero + SnackBar；
 /// - 程序化 push / pop 共用同一横滑模型（320ms，无 FadeForwards 叠加），
 ///   混合路由栈 delegatedTransition 行为正确。
+
 void main() {
   test('主题在默认 map 上只覆盖 Android，程序化时长 320ms', () {
     final theme = buildAppThemeData(
@@ -67,16 +70,18 @@ void main() {
         }
 
         await tester.pumpWidget(
-          M3EMaterialApp(
-            data: buildM3EThemeData(theme),
-            theme: theme,
-            darkTheme: theme,
-            navigatorKey: navigatorKey,
-            home: Scaffold(
-              body: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [cover('hero', 56), const Text('first page')],
+          scopedBackOwnership(
+            M3EMaterialApp(
+              data: buildM3EThemeData(theme),
+              theme: theme,
+              darkTheme: theme,
+              navigatorKey: navigatorKey,
+              home: Scaffold(
+                body: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [cover('hero', 56), const Text('first page')],
+                  ),
                 ),
               ),
             ),
@@ -275,12 +280,14 @@ void main() {
     );
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: navigatorKey,
-        home: const Scaffold(body: Center(child: Text('root page'))),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: navigatorKey,
+          home: const Scaffold(body: Center(child: Text('root page'))),
+        ),
       ),
     );
     for (final name in const ['second page', 'third page']) {
@@ -323,12 +330,14 @@ void main() {
     );
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: navigatorKey,
-        home: const Scaffold(body: Center(child: Text('root page'))),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: navigatorKey,
+          home: const Scaffold(body: Center(child: Text('root page'))),
+        ),
       ),
     );
     navigatorKey.currentState!.push(
@@ -364,12 +373,14 @@ void main() {
     );
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: navigatorKey,
-        home: const Scaffold(body: Center(child: Text('root page'))),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: navigatorKey,
+          home: const Scaffold(body: Center(child: Text('root page'))),
+        ),
       ),
     );
     navigatorKey.currentState!.push(
@@ -431,14 +442,16 @@ void main() {
     );
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: navigatorKey,
-        appBuilder: (context, child) =>
-            Directionality(textDirection: TextDirection.rtl, child: child!),
-        home: const Scaffold(body: Center(child: Text('root page'))),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: navigatorKey,
+          appBuilder: (context, child) =>
+              Directionality(textDirection: TextDirection.rtl, child: child!),
+          home: const Scaffold(body: Center(child: Text('root page'))),
+        ),
       ),
     );
     navigatorKey.currentState!.push(
@@ -505,14 +518,16 @@ void main() {
     );
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: navigatorKey,
-        appBuilder: (context, child) =>
-            Directionality(textDirection: TextDirection.rtl, child: child!),
-        home: const Scaffold(body: Center(child: Text('root page'))),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: navigatorKey,
+          appBuilder: (context, child) =>
+              Directionality(textDirection: TextDirection.rtl, child: child!),
+          home: const Scaffold(body: Center(child: Text('root page'))),
+        ),
       ),
     );
     navigatorKey.currentState!.push(
@@ -557,16 +572,18 @@ void main() {
     );
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: navigatorKey,
-        appBuilder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).applyDisplayCornerRadii(deviceRadii),
-          child: child!,
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: navigatorKey,
+          appBuilder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).applyDisplayCornerRadii(deviceRadii),
+            child: child!,
+          ),
+          home: const Scaffold(body: Center(child: Text('root page'))),
         ),
-        home: const Scaffold(body: Center(child: Text('root page'))),
       ),
     );
     navigatorKey.currentState!.push(
@@ -611,12 +628,14 @@ void main() {
     final navigatorKey = GlobalKey<NavigatorState>();
     late ModalRoute<dynamic> pageRoute;
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: navigatorKey,
-        home: const Scaffold(body: Center(child: Text('root page'))),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: navigatorKey,
+          home: const Scaffold(body: Center(child: Text('root page'))),
+        ),
       ),
     );
     navigatorKey.currentState!.push(
@@ -685,12 +704,14 @@ void main() {
     );
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: navigatorKey,
-        home: const Scaffold(body: Center(child: Text('root page'))),
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: navigatorKey,
+          home: const Scaffold(body: Center(child: Text('root page'))),
+        ),
       ),
     );
     navigatorKey.currentState!.push(
@@ -778,16 +799,18 @@ void main() {
     );
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      M3EMaterialApp(
-        data: buildM3EThemeData(theme),
-        theme: theme,
-        darkTheme: theme,
-        navigatorKey: navigatorKey,
-        appBuilder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(disableAnimations: true),
-          child: child!,
+      scopedBackOwnership(
+        M3EMaterialApp(
+          data: buildM3EThemeData(theme),
+          theme: theme,
+          darkTheme: theme,
+          navigatorKey: navigatorKey,
+          appBuilder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: const Scaffold(body: Center(child: Text('root page'))),
         ),
-        home: const Scaffold(body: Center(child: Text('root page'))),
       ),
     );
     navigatorKey.currentState!.push(

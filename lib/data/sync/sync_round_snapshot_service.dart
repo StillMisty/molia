@@ -13,6 +13,17 @@ import 'sync_journal.dart';
 import 'sync_record_pipeline.dart';
 import 'sync_round_exchange.dart';
 
+/// 共享快照构建结果：外发 / 应答 envelope 与用于变更指纹的原始收集视图。
+class SyncRoundSnapshotBuild {
+  const SyncRoundSnapshotBuild({
+    required this.envelope,
+    required this.refreshed,
+  });
+
+  final SyncEnvelope envelope;
+  final Map<SyncCategory, List<SyncRecord>> refreshed;
+}
+
 class SyncRoundSnapshotService {
   SyncRoundSnapshotService({
     required this._state,
@@ -68,7 +79,6 @@ class SyncRoundSnapshotService {
       journal: journal,
       since: since,
       baseSeq: baseSeq,
-      readJournalHead: journal.headSeq,
       deviceId: _state.deviceId,
       deviceName: _state.deviceName,
       producedAt: _nowMs(),
@@ -78,35 +88,70 @@ class SyncRoundSnapshotService {
     );
   }
 
+  /// 收集 → 墓碑裁剪 → 指纹 → envelope 的唯一组装实现（publish 与 serve 共用）。
+  ///
+  /// [fresh] 由调用方决定：serve 的全量快照必须拿适配器整份视图（会话等类别
+  /// 在增量模式下可能返回不含 tracks 的游标记录，不能作为 bootstrap）；
+  /// publish 重新收集时沿用增量缓存。[previousSnapshotId] /
+  /// [previousSnapshotHead] / [applied] 只在 publish 传入，用于日志头未推进
+  /// 且没有落地远端记录时复用上轮指纹。
+  Future<SyncRoundSnapshotBuild> buildSnapshot({
+    required Set<SyncCategory> categories,
+    required bool fresh,
+    required int journalHead,
+    required int baseSeq,
+    String? previousSnapshotId,
+    int? previousSnapshotHead,
+    int applied = 0,
+  }) async {
+    final refreshed = await _pipeline.collect(categories, fresh: fresh);
+    final collected = SyncEnvelope(
+      deviceId: _state.deviceId,
+      deviceName: _state.deviceName,
+      producedAt: _nowMs(),
+      records: refreshed,
+    );
+    final pruned = collected.pruneTombstones(
+      now: _nowMs(),
+      tombstoneRetentionMs: _tombstoneRetentionMs,
+    );
+    final reusable = isSyncSnapshotFingerprintReusable(
+      hasJournal: _journal != null,
+      previousSnapshotId: previousSnapshotId,
+      previousSnapshotHead: previousSnapshotHead,
+      journalHead: journalHead,
+      applied: applied,
+      refreshedCount: countSyncRecords(refreshed),
+      prunedCount: countSyncRecords(pruned.records),
+    );
+    final snapshotId = reusable
+        ? previousSnapshotId!
+        : await _fingerprintOf(pruned.records);
+    final envelope = SyncEnvelope(
+      deviceId: pruned.deviceId,
+      deviceName: pruned.deviceName,
+      producedAt: pruned.producedAt,
+      records: pruned.records,
+      journalHead: journalHead,
+      baseSeq: baseSeq,
+      acks: _acks(),
+      categories: [for (final category in categories) category.name],
+    ).withSnapshotId(snapshotId);
+    return SyncRoundSnapshotBuild(envelope: envelope, refreshed: refreshed);
+  }
+
   Future<SyncEnvelope> _buildLiveSnapshot({
     required Set<SyncCategory> categories,
   }) async {
     final journal = _journal;
     final head = journal == null ? 0 : await journal.headSeq();
     final base = journal == null ? 0 : await journal.baseSeq();
-    // 全量快照必须拿适配器的整份视图：会话等类别在增量模式下可能返回
-    // 不含 tracks 的游标记录，不能作为新 / 落后对端的 bootstrap。
-    final records = await _pipeline.collect(categories, fresh: true);
-    final collected = SyncEnvelope(
-      deviceId: _state.deviceId,
-      deviceName: _state.deviceName,
-      producedAt: _nowMs(),
-      records: records,
-    );
-    final pruned = collected.pruneTombstones(
-      now: _nowMs(),
-      tombstoneRetentionMs: _tombstoneRetentionMs,
-    );
-    final snapshotId = await _fingerprintOf(pruned.records);
-    return SyncEnvelope(
-      deviceId: pruned.deviceId,
-      deviceName: pruned.deviceName,
-      producedAt: pruned.producedAt,
-      records: pruned.records,
+    final build = await buildSnapshot(
+      categories: categories,
+      fresh: true,
       journalHead: head,
       baseSeq: base,
-      acks: _acks(),
-      categories: [for (final category in categories) category.name],
-    ).withSnapshotId(snapshotId);
+    );
+    return build.envelope;
   }
 }

@@ -40,16 +40,15 @@ void main() {
       executor.contact = false;
       queue.markLocalChange(categories: {SyncCategory.settings});
 
-      final report = await queue.run(
+      final result = await queue.run(
         trigger: SyncTrigger.timer,
         push: true,
         antiEntropy: false,
       );
-      final delivery = queue.classify(report!, push: true);
 
-      expect(report.outcome, SyncOutcome.noPeers);
-      expect(delivery.delivered, isFalse);
-      expect(delivery.categories, isEmpty);
+      expect(result!.report.outcome, SyncOutcome.noPeers);
+      expect(result.delivery.delivered, isFalse);
+      expect(result.delivery.categories, isEmpty);
       expect(queue.dirtyCategories, {
         SyncCategory.settings,
       }, reason: '没有对端收到任何东西，不能清掉待发标记');
@@ -59,21 +58,21 @@ void main() {
       executor.pushCounts = false;
       queue.markLocalChange(categories: {SyncCategory.settings});
 
-      final report = await queue.run(
+      final result = await queue.run(
         trigger: SyncTrigger.timer,
         push: true,
         antiEntropy: false,
       );
 
-      expect(report!.outcome, SyncOutcome.ok);
-      expect(report.peersSeen, 1);
+      expect(result!.report.outcome, SyncOutcome.ok);
+      expect(result.report.peersSeen, 1);
+      expect(result.delivery.contacted, isTrue);
       expect(
-        queue
-            .classify(report, push: true, dirtyAtStart: {SyncCategory.settings})
-            .delivered,
+        result.delivery.delivered,
         isFalse,
         reason: '纯 peersSeen 没有证据说明本机改动已到达对端',
       );
+      expect(result.delivery.categories, isEmpty);
       expect(queue.dirtyCategories, {SyncCategory.settings});
     });
 
@@ -591,10 +590,14 @@ void main() {
         enabledCategories: () => SyncCategory.values.toSet(),
       );
 
-      final delivery = matrix.classify(report, push: true);
+      final result = await matrix.run(
+        trigger: SyncTrigger.timer,
+        push: true,
+        antiEntropy: false,
+      );
 
-      expect(delivery.delivered, isTrue);
-      expect(delivery.categories, SyncCategory.values.toSet());
+      expect(result!.delivery.delivered, isTrue);
+      expect(result.delivery.categories, SyncCategory.values.toSet());
     });
 
     test('类别范围外照旧保留待发：失败与成功都只作用于本轮范围', () async {
