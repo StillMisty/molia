@@ -33,53 +33,58 @@ Widget buildFavoritesPageHeader({
   required FavoritesSelectionCallbacks selectionCallbacks,
   required ValueListenable<double> backProgress,
 }) {
+  final data = buildFavoritesHeaderData(
+    context: context,
+    ref: ref,
+    l10n: l10n,
+    viewModel: viewModel,
+    searchController: searchController,
+    searchFocus: searchFocus,
+    view: view,
+    playlists: playlists,
+    favoritesId: favoritesId,
+    frame: frame,
+    reorderActive: reorderActive,
+    callbacks: headerCallbacks,
+  );
+  // 进度回调只负责重排包装层；表头子树按模式只构造一次，预览起止时
+  // 切换引用而不是逐帧重建。
+  final idle = buildFavoritesIdleHeader(context, data);
+  final previewData = data.copyWith(previewing: true);
+  final idlePreview = buildFavoritesIdleHeader(context, previewData);
+  final normalPreview = buildFavoritesIdleHeader(
+    context,
+    previewData.copyWith(searching: false, reorderActive: false),
+  );
+  final selecting = viewModel.state.selecting;
+  final selectionBar = selecting
+      ? buildFavoritesSelectionBar(
+          context,
+          buildFavoritesSelectionHeaderData(
+            l10n: l10n,
+            viewModel: viewModel,
+            view: view,
+            callbacks: selectionCallbacks,
+          ),
+        )
+      : null;
+
   return ValueListenableBuilder<double>(
     valueListenable: backProgress,
     builder: (context, preview, _) {
-      final data = buildFavoritesHeaderData(
-        context: context,
-        ref: ref,
-        l10n: l10n,
-        viewModel: viewModel,
-        searchController: searchController,
-        searchFocus: searchFocus,
-        view: view,
-        playlists: playlists,
-        favoritesId: favoritesId,
-        frame: frame,
-        reorderActive: reorderActive,
-        callbacks: headerCallbacks,
-      );
       final clamped = preview.clamp(0.0, 1.0);
-      final previewData = clamped > 0 ? data.copyWith(previewing: true) : data;
-      final idle = buildFavoritesIdleHeader(context, previewData);
-      if (clamped > 0 && !viewModel.state.selecting) {
-        final normalData = previewData.copyWith(
-          searching: false,
-          reorderActive: false,
-        );
-        final normal = buildFavoritesIdleHeader(context, normalData);
+      if (clamped > 0 && !selecting) {
         return FavoritesHeaderBlend(
-          progress: preview.clamp(0.0, 1.0),
-          current: idle,
-          target: normal,
+          progress: clamped,
+          current: idlePreview,
+          target: normalPreview,
         );
       }
       return FavoritesHeaderCrossFade(
-        selecting: viewModel.state.selecting,
+        selecting: selecting,
         previewRetreat: clamped,
-        idle: idle,
-        selection: viewModel.state.selecting
-            ? buildFavoritesSelectionBar(
-                context,
-                buildFavoritesSelectionHeaderData(
-                  l10n: l10n,
-                  viewModel: viewModel,
-                  view: view,
-                  callbacks: selectionCallbacks,
-                ),
-              )
-            : null,
+        idle: clamped > 0 ? idlePreview : idle,
+        selection: selectionBar,
       );
     },
   );

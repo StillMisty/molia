@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -56,6 +57,7 @@ class FavoritesBodyData {
     required this.onImportLocal,
     required this.onClearSearch,
     this.previewRetreat = 0,
+    this.previewProgress,
   });
 
   final AppLocalizations l10n;
@@ -91,8 +93,14 @@ class FavoritesBodyData {
   /// 清除合集内搜索过滤（搜索无结果空态的主要脱困动作）。
   final VoidCallback onClearSearch;
 
-  /// 预测返回预览退出当前模式的进度（0 = 模式原状，1 = 正常列表）。
+  /// 预测返回预览退出当前模式的静态进度（0 = 模式原状，1 = 正常列表）。
+  ///
+  /// 兼容直接构造数据的调用方；页面内预览改走 [previewProgress]，
+  /// 由行内按需订阅进度，避免整张列表随每帧回调重建。
   final double previewRetreat;
+
+  /// 预测返回预览退出当前模式的进度通道；传入后行内按需局部订阅。
+  final ValueListenable<double>? previewProgress;
 }
 
 /// 列表 / 表格正文。表格列只在内容宽足够时出现（[columnSpec] 非空）。
@@ -117,9 +125,9 @@ Widget buildFavoritesCollectionBody(
   rowActionsFor,
   required VoidCallback onImportLocal,
   required VoidCallback onClearSearch,
-  required void Function(List<CollectionRow> rows, TrackRowSurface surface)
-  onRowsReady,
+  void Function(List<CollectionRow> rows, TrackRowSurface surface)? onRowsReady,
   double previewRetreat = 0,
+  ValueListenable<double>? previewProgress,
 }) {
   // 渐进式列档位：完整（720 / 812）→ 精简（652 / 700，隐藏专辑）→ 双行。
   // 收藏页仍不渲染表头（ADR-0028），行内列与行高只消费同一份解析结果。
@@ -128,8 +136,10 @@ Widget buildFavoritesCollectionBody(
       : TrackRowColumnSpec.standard;
   final columnSpec = DesktopLayout.of(context).rowColumnsFor(spec);
   final rowSurface = favoritesRowSurface(context, columnSpec);
-  // 预测返回预览期间不触发行就绪后的页面定位消费。
-  if (previewRetreat <= 0) onRowsReady(rows, rowSurface);
+  // 静态进度入口保留原行为；动态进度由装配方在构建回调里按当前帧门控。
+  if (previewProgress == null && previewRetreat <= 0) {
+    onRowsReady?.call(rows, rowSurface);
+  }
   return buildFavoritesBody(
     context,
     FavoritesBodyData(
@@ -152,7 +162,22 @@ Widget buildFavoritesCollectionBody(
       onImportLocal: onImportLocal,
       onClearSearch: onClearSearch,
       previewRetreat: previewRetreat,
+      previewProgress: previewProgress,
     ),
+  );
+}
+
+/// 合集正文的行表面口径（与 [buildFavoritesCollectionBody] 内部解析同源）。
+TrackRowSurface favoritesCollectionRowSurface(
+  BuildContext context,
+  CollectionView view,
+) {
+  final spec = view.isHistory
+      ? TrackRowColumnSpec.history
+      : TrackRowColumnSpec.standard;
+  return favoritesRowSurface(
+    context,
+    DesktopLayout.of(context).rowColumnsFor(spec),
   );
 }
 
@@ -213,9 +238,147 @@ Widget buildFavoritesRow(
   int index,
   TrackRowSurface rowSurface,
 ) {
+  final selected = data.isSelected(row.key);
+  final progress = data.previewProgress;
+  // 只有真正依赖进度的行才订阅：选中行需要跟手更新选择态，多选 / 排序
+  // 行需要布尔态或拖动柄透明度；搜索预览等路径保持整行实例稳定。
+  final needsProgress =
+      progress != null && (selected || data.selecting || data.reorderActive);
+  if (!needsProgress) {
+    final retreat = data.previewRetreat.clamp(0.0, 1.0);
+    return _buildFavoritesRowContent(
+      context,
+      data,
+      row,
+      index,
+      rowSurface,
+      retreat: retreat,
+      previewing: retreat > 0,
+      dragHandleProgress: null,
+    );
+  }
+  return _FavoritesPreviewRow(
+    progress: progress,
+    selected: selected,
+    selecting: data.selecting,
+    reorderActive: data.reorderActive,
+    builder: (context, retreat) => _buildFavoritesRowContent(
+      context,
+      data,
+      row,
+      index,
+      rowSurface,
+      retreat: retreat,
+      previewing: retreat > 0,
+      dragHandleProgress: data.reorderActive ? progress : null,
+    ),
+  );
+}
+
+/// 单行进度适配：只有选中行随进度逐帧更新；其余行仅在预览起止 /
+/// 排序退场阈值翻转时重建，拖动柄的透明度由更小的包装层单独驱动。
+class _FavoritesPreviewRow extends StatefulWidget {
+  const _FavoritesPreviewRow({
+    required this.progress,
+    required this.selected,
+    required this.selecting,
+    required this.reorderActive,
+    required this.builder,
+  });
+
+  final ValueListenable<double> progress;
+  final bool selected;
+  final bool selecting;
+  final bool reorderActive;
+  final Widget Function(BuildContext context, double retreat) builder;
+
+  @override
+  State<_FavoritesPreviewRow> createState() => _FavoritesPreviewRowState();
+}
+
+class _FavoritesPreviewRowState extends State<_FavoritesPreviewRow> {
+  late double _retreat;
+  late bool _previewing;
+  late bool _fullyRetreated;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync(widget.progress.value);
+    widget.progress.addListener(_handleProgress);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FavoritesPreviewRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.progress != widget.progress) {
+      oldWidget.progress.removeListener(_handleProgress);
+      widget.progress.addListener(_handleProgress);
+    }
+    _sync(widget.progress.value);
+  }
+
+  @override
+  void dispose() {
+    widget.progress.removeListener(_handleProgress);
+    super.dispose();
+  }
+
+  void _sync(double raw) {
+    final retreat = raw.clamp(0.0, 1.0);
+    _retreat = retreat;
+    _previewing = retreat > 0;
+    _fullyRetreated = retreat >= 1;
+  }
+
+  void _handleProgress() {
+    final raw = widget.progress.value;
+    final retreat = raw.clamp(0.0, 1.0);
+    final previewing = retreat > 0;
+    final fullyRetreated = retreat >= 1;
+    final changed = widget.selected
+        ? retreat != _retreat
+        : previewing != _previewing ||
+              (widget.reorderActive && fullyRetreated != _fullyRetreated);
+    _retreat = retreat;
+    _previewing = previewing;
+    _fullyRetreated = fullyRetreated;
+    if (changed) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _retreat);
+}
+
+/// 排序拖拽柄的退场透明度：只重建 Opacity 包装层，图标子树保持稳定。
+class _RetreatDragHandle extends StatelessWidget {
+  const _RetreatDragHandle({required this.progress, required this.child});
+
+  final ValueListenable<double> progress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<double>(
+      valueListenable: progress,
+      child: child,
+      builder: (context, raw, child) =>
+          Opacity(opacity: 1 - raw.clamp(0.0, 1.0), child: child),
+    );
+  }
+}
+
+Widget _buildFavoritesRowContent(
+  BuildContext context,
+  FavoritesBodyData data,
+  CollectionRow row,
+  int index,
+  TrackRowSurface rowSurface, {
+  required double retreat,
+  required bool previewing,
+  required ValueListenable<double>? dragHandleProgress,
+}) {
   final l10n = data.l10n;
-  final double retreat = data.previewRetreat.clamp(0.0, 1.0);
-  final bool previewing = retreat > 0;
   final hasTimeColumn = data.columnSpec?.hasTimeColumn ?? false;
   final playedAtText = row is HistoryCollectionRow
       ? syncTimeText(row.playedAt)
@@ -234,63 +397,80 @@ Widget buildFavoritesRow(
         (data.reorderActive || (data.selecting && !previewing))
         ? const <RowAction>[]
         : data.rowActionsFor(rowContext, row),
-    builder: (rowContext, actions) => CollectionTrackRow(
-      row: TrackRowModel(
-        title: row.title,
-        artist: switch (row) {
-          LocalSongCollectionRow(:final song) when song.isMissing =>
-            row.artist.isEmpty
-                ? l10n.localFileMissing
-                : '${row.artist} · ${l10n.localFileMissing}',
-          // 有播放时间列（完整或精简历史档）时歌手与时间各归其列；双行
-          // 档把播放时间塞进副标题，信息不丢。
-          HistoryCollectionRow() when hasTimeColumn => row.artist,
-          HistoryCollectionRow() =>
-            row.artist.isEmpty ? playedAtText : '${row.artist} · $playedAtText',
-          _ => row.artist,
-        },
-        coverUrl: row.artworkUrl,
-        album: row.album,
-        // 播放时间 = 毫秒时间戳的紧凑文案（与同步日志同一格式）；只有
-        // 历史表格档渲染这一列，其余合集 / 双行档不读。
-        time: playedAtText,
-        durationMs: row.durationMs,
-        // 收藏键与播放 TrackId 同源（`sourceKey:songId`）；本地下载副本用
-        // local 源键，缓存行 / 历史行保留原曲键。
-        trackId: TrackId(row.favoriteKey.sourceKey, row.favoriteKey.songId),
-        selected: data.isSelected(row.key),
-        selectionRetreat: retreat,
-      ),
-      surface: rowSurface,
-      trailing: data.reorderActive
+    builder: (rowContext, actions) {
+      final trailing = data.reorderActive
           ? (retreat >= 1
                 ? null
-                : Opacity(
-                    opacity: 1 - retreat,
-                    child: Icon(
-                      Icons.drag_handle_rounded,
-                      color: Theme.of(rowContext).colorScheme.onSurfaceVariant,
-                    ),
-                  ))
-          : versionTrailing,
-      position: calculateCardPosition(index, data.rows.length),
-      onTap: data.reorderActive || data.isMissingRow(row)
-          ? null
-          : () => data.onRowTap(index),
-      onTapWithModifiers: (data.reorderActive || !isDesktopPlatform())
-          ? null
-          : (ctrl, shift) =>
-                data.onRowTapWithModifiers(index, ctrl: ctrl, shift: shift),
-      onLongPress: data.reorderActive
-          ? null
-          : () => data.onRowLongPress(row.key),
-      // 多选时长按 = 选中锚点到这一行的区间；读屏通过自定义动作拿到同一
-      // 语义（普通长按进入多选时不给这个动作，避免两种含义混在一起）。
-      longPressSemanticLabel: data.selecting && !previewing
-          ? l10n.selectionRangeToHere
-          : null,
-      actions: actions.isEmpty ? null : actions,
-    ),
+                : (dragHandleProgress != null
+                      ? _RetreatDragHandle(
+                          progress: dragHandleProgress,
+                          child: Icon(
+                            Icons.drag_handle_rounded,
+                            color: Theme.of(rowContext)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                        )
+                      : Opacity(
+                          opacity: 1 - retreat,
+                          child: Icon(
+                            Icons.drag_handle_rounded,
+                            color: Theme.of(rowContext)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                        )))
+          : versionTrailing;
+      return CollectionTrackRow(
+        row: TrackRowModel(
+          title: row.title,
+          artist: switch (row) {
+            LocalSongCollectionRow(:final song) when song.isMissing =>
+              row.artist.isEmpty
+                  ? l10n.localFileMissing
+                  : '${row.artist} · ${l10n.localFileMissing}',
+            // 有播放时间列（完整或精简历史档）时歌手与时间各归其列；双行
+            // 档把播放时间塞进副标题，信息不丢。
+            HistoryCollectionRow() when hasTimeColumn => row.artist,
+            HistoryCollectionRow() =>
+              row.artist.isEmpty
+                  ? playedAtText
+                  : '${row.artist} · $playedAtText',
+            _ => row.artist,
+          },
+          coverUrl: row.artworkUrl,
+          album: row.album,
+          // 播放时间 = 毫秒时间戳的紧凑文案（与同步日志同一格式）；只有
+          // 历史表格档渲染这一列，其余合集 / 双行档不读。
+          time: playedAtText,
+          durationMs: row.durationMs,
+          // 收藏键与播放 TrackId 同源（`sourceKey:songId`）；本地下载副本用
+          // local 源键，缓存行 / 历史行保留原曲键。
+          trackId: TrackId(row.favoriteKey.sourceKey, row.favoriteKey.songId),
+          selected: data.isSelected(row.key),
+          selectionRetreat: retreat,
+        ),
+        surface: rowSurface,
+        trailing: trailing,
+        position: calculateCardPosition(index, data.rows.length),
+        onTap: data.reorderActive || data.isMissingRow(row)
+            ? null
+            : () => data.onRowTap(index),
+        onTapWithModifiers: (data.reorderActive || !isDesktopPlatform())
+            ? null
+            : (ctrl, shift) =>
+                  data.onRowTapWithModifiers(index, ctrl: ctrl, shift: shift),
+        onLongPress: data.reorderActive
+            ? null
+            : () => data.onRowLongPress(row.key),
+        // 多选时长按 = 选中锚点到这一行的区间；读屏通过自定义动作拿到同一
+        // 语义（普通长按进入多选时不给这个动作，避免两种含义混在一起）。
+        longPressSemanticLabel: data.selecting && !previewing
+            ? l10n.selectionRangeToHere
+            : null,
+        actions: actions.isEmpty ? null : actions,
+      );
+    },
   );
 }
 

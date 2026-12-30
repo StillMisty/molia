@@ -15,6 +15,7 @@ import 'package:molia/l10n/app_localizations.dart';
 import 'package:molia/pages/ai_dj_history_page.dart';
 import 'package:molia/pages/ai_dj_page.dart';
 import 'package:molia/pages/ai_dj_preferences_page.dart';
+import 'package:molia/pages/favorites/favorites_header.dart';
 import 'package:molia/pages/favorites/favorites_page.dart';
 import 'package:molia/pages/font_cover_settings_page.dart';
 import 'package:molia/pages/library.dart';
@@ -33,6 +34,7 @@ import 'package:molia/widgets/adaptive_layout.dart';
 import 'package:molia/widgets/app_dialogs.dart';
 import 'package:molia/widgets/app_sheet.dart';
 import 'package:molia/widgets/card_list_surface.dart';
+import 'package:molia/widgets/collection_track_list.dart';
 import 'package:molia/widgets/cover_picker_sheet.dart';
 import 'package:molia/widgets/modal_page_navigator.dart';
 import 'package:molia/widgets/player.dart';
@@ -209,6 +211,60 @@ void main() {
     expect(find.byKey(const Key('favoritesSelectionBar')), findsNothing);
     expect(find.byKey(const Key('favoritesTitleSwitcher')), findsOneWidget);
     expect(find.byType(FavoritesPage), findsOneWidget);
+  });
+
+  testWidgets('收藏多选预测返回进度只重排包装层，不重建列表与表头子树', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await pumpPerfApp(
+      tester,
+      desktopShell: false,
+      favoritesCount: 5,
+      size: const Size(500, 900),
+    );
+    await tester.longPress(find.text('Performance Track 1'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final listBefore = tester
+        .widgetList<Widget>(
+          find.byWidgetPredicate((widget) => widget is CollectionTrackList),
+        )
+        .single;
+    final headerBefore = tester.widget<FavoritesHeaderCrossFade>(
+      find.byType(FavoritesHeaderCrossFade),
+    );
+
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.15);
+    final headerPreview = tester.widget<FavoritesHeaderCrossFade>(
+      find.byType(FavoritesHeaderCrossFade),
+    );
+    expect(headerPreview.selection, same(headerBefore.selection));
+    for (final progress in const <double>[0.3, 0.5, 0.7]) {
+      await _gestureUpdate(tester, progress);
+      expect(
+        tester
+            .widgetList<Widget>(
+              find.byWidgetPredicate((widget) => widget is CollectionTrackList),
+            )
+            .single,
+        same(listBefore),
+        reason: '进度 $progress 时收藏列表不能逐帧重建',
+      );
+      final headerNow = tester.widget<FavoritesHeaderCrossFade>(
+        find.byType(FavoritesHeaderCrossFade),
+      );
+      expect(
+        headerNow.idle,
+        same(headerPreview.idle),
+        reason: '进度 $progress 时表头子树不能逐帧重建',
+      );
+      expect(headerNow.selection, same(headerBefore.selection));
+      expect(find.text('Performance Track 1'), findsOneWidget);
+    }
+    await _gestureCancel(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
   });
 
   testWidgets('资料库搜索预测返回：跟手露出浏览态，取消保留查询，提交清空', (tester) async {
@@ -937,6 +993,35 @@ void main() {
       reason: '预览层按进度淡入而不是从 0 透明瞬间替换',
     );
     expect(tester.takeException(), isNull, reason: '两层不共用同一 ScrollController');
+
+    final listsBefore = tester
+        .widgetList<Widget>(
+          find.byWidgetPredicate((widget) => widget is CollectionTrackList),
+        )
+        .toList();
+    final blendBefore = tester.widget<FavoritesHeaderBlend>(
+      find.byType(FavoritesHeaderBlend),
+    );
+    expect(listsBefore, hasLength(2));
+    await _gestureUpdate(tester, 0.6);
+    final listsAfter = tester
+        .widgetList<Widget>(
+          find.byWidgetPredicate((widget) => widget is CollectionTrackList),
+        )
+        .toList();
+    expect(listsAfter, hasLength(2));
+    for (var i = 0; i < 2; i++) {
+      expect(
+        listsAfter[i],
+        same(listsBefore[i]),
+        reason: '双层交叉淡化第 $i 层列表在进度推进时不能重建',
+      );
+    }
+    final blendAfter = tester.widget<FavoritesHeaderBlend>(
+      find.byType(FavoritesHeaderBlend),
+    );
+    expect(blendAfter.current, same(blendBefore.current));
+    expect(blendAfter.target, same(blendBefore.target));
 
     await tester.tap(find.text('Performance Track 0'), warnIfMissed: false);
     await tester.pump();
