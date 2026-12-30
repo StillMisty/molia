@@ -65,7 +65,10 @@ Future<AuxStacks> buildAuxStacks({
   final local = core.local;
   final library = core.library;
   final playback = core.playback;
-  final localLibraryNotifier = container.read(localLibraryProvider.notifier);
+  // 曲库聚合 provider 保持惰性：前台启动不在首帧前构造 / 排 150ms 重建
+  // 计时器；只有真正暂停 / 恢复 / 释放的回调触发时才从容器读取。
+  LocalLibraryProvider localLibrary() =>
+      container.read(localLibraryProvider.notifier);
 
   // 热键注册与前面的装配并行；runApp 前确保就绪（含冷启动恢复态）。
   await core.hotkeysFuture;
@@ -99,7 +102,7 @@ Future<AuxStacks> buildAuxStacks({
     sync: sync,
     libraryProvider: core.libraryProvider,
     searchProvider: core.searchProvider,
-    localLibraryProvider: localLibraryNotifier,
+    localLibraryProvider: localLibrary,
   );
   // ⑪ 应用内更新（纯构造；包信息 / 偏好 / 平台信息读取后移到首帧）。
   final update = buildUpdateStack(
@@ -171,11 +174,11 @@ Future<AuxStacks> buildAuxStacks({
     powerPolicy: platform.powerPolicy,
     mobilePowerPolicy: platform.mobilePowerPolicy,
     diagnostics: platform.diagnostics.service,
-    localLibraryProvider: localLibraryNotifier,
+    localLibraryProvider: localLibrary,
   );
   wireTrayPresence(
     playback: playback,
-    localLibraryProvider: localLibraryNotifier,
+    localLibraryProvider: localLibrary,
     flushDeferredWrites: lifecycle.flushDeferredWrites,
     diagnostics: platform.diagnostics.service,
   );

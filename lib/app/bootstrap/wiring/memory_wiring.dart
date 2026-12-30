@@ -49,11 +49,12 @@ void wireMemoryReclaim({
   required SyncStack sync,
   required LibraryProvider libraryProvider,
   required SearchProvider searchProvider,
-  required LocalLibraryProvider localLibraryProvider,
+  required LocalLibraryProvider Function() localLibraryProvider,
 }) {
   final reclaimableCaches = <void Function()>[
     libraryProvider.releaseBrowseCaches,
-    localLibraryProvider.releaseCaches,
+    // 惰性解析：只有托盘隐藏 / 系统低内存真正释放时才构造曲库聚合 provider。
+    () => localLibraryProvider().releaseCaches(),
     searchProvider.releaseSearchResults,
     catalog.catalogService.clearSearchCache,
     catalog.albumService.clearCache,
@@ -84,7 +85,8 @@ void wireMemoryReclaim({
 ///
 /// 桌面托盘 / 最小化不一定走 `AppLifecycleState`：窗口层置位 [AppPresence]
 /// 时补一次；`minimized` 同样算不可见（用户随时可能从任务栏恢复）。
-void wireTrayTrim({required PlaybackStack playback}) {
+void wireTrayTrim({required PlaybackStack playback, AppPresence? presence}) {
+  final targetPresence = presence ?? AppPresence.instance;
   // 托盘内暂停后补一次 trim：播放中暂停会让音频 / 解码线程把页重新触回
   // 工作集，暂停稳定后再归还；播放恢复 / 窗口可见时取消。
   Future<void> releaseIdlePlayer() =>
@@ -101,20 +103,20 @@ void wireTrayTrim({required PlaybackStack playback}) {
     if (playingChanged) {
       if (playing) {
         AppMemoryManager.instance.cancelTrayPausedTrim();
-      } else if (AppPresence.instance.isTrayHidden) {
+      } else if (targetPresence.isTrayHidden) {
         AppMemoryManager.instance.scheduleTrayPausedTrim(
           onIdle: releaseIdlePlayer,
         );
       }
     }
-    if (trackChanged && AppPresence.instance.isTrayHidden) {
+    if (trackChanged && targetPresence.isTrayHidden) {
       AppMemoryManager.instance.scheduleTrayTrackChangeTrim();
     }
   }
 
   playback.playbackProvider.changes.addListener(syncTrayTrimTimers);
-  AppPresence.instance.addListener(() {
-    if (AppPresence.instance.isTrayHidden) {
+  targetPresence.addListener(() {
+    if (targetPresence.isTrayHidden) {
       if (!playback.playbackProvider.snapshot.isPlaying) {
         AppMemoryManager.instance.scheduleTrayPausedTrim(
           onIdle: releaseIdlePlayer,

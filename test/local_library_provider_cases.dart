@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:molia/app/bootstrap/playback_stack.dart';
+import 'package:molia/app/bootstrap/wiring/tray_wiring.dart';
 import 'package:molia/data/library_repository.dart';
 import 'package:molia/data/molia_database.dart';
 import 'package:molia/data/play_statistics_repository.dart';
@@ -11,7 +15,16 @@ import 'package:molia/domain/models/smart_lists.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/local_library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
+import 'package:molia/playback/playback_session_coordinator.dart';
+import 'package:molia/data/settings/settings_registry.dart';
+import 'package:molia/domain/ports/playback_facade.dart';
+import 'package:molia/services/app_presence.dart';
+import 'package:molia/services/audio_focus_settings.dart';
+import 'package:molia/services/diagnostics/diagnostics_service.dart';
+import 'package:molia/services/diagnostics/diagnostics_session_store.dart';
 import 'package:molia/services/download/download_records.dart';
+import 'package:molia/services/playback_observer.dart';
+import 'package:molia/services/playback_session_store.dart';
 
 import 'support/fakes.dart';
 import 'support/provider_test_scope.dart';
@@ -25,10 +38,18 @@ class _CountingLibraryRepository extends LibraryRepository {
 
   int browseCalls = 0;
 
+  /// 可注入的读取闸门：下一次 loadBrowseTracks 会等它完成（测在途竞态）。
+  Completer<void>? loadGate;
+
   @override
   Future<({List<BrowseTrack> favorites, List<BrowsePlaylist> playlists})>
-  loadBrowseTracks() {
+  loadBrowseTracks() async {
     browseCalls++;
+    final gate = loadGate;
+    if (gate != null) {
+      loadGate = null;
+      await gate.future;
+    }
     return super.loadBrowseTracks();
   }
 }
@@ -65,6 +86,48 @@ class _CountingStatisticsRepository extends PlayStatisticsRepository {
     playedKeysCalls++;
     return super.playedTrackKeys();
   }
+}
+
+mixin _StubObject {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('测试不应调用 ${invocation.memberName}');
+}
+
+class _StubSettings with _StubObject implements SettingsRegistry {}
+
+class _StubFacade with _StubObject implements PlaybackFacade {}
+
+class _StubObserver with _StubObject implements PlaybackObserver {}
+
+class _StubSessionStore with _StubObject implements PlaybackSessionStore {}
+
+class _StubSessionCoordinator
+    with _StubObject
+    implements PlaybackSessionCoordinator {}
+
+class _StubAudioFocus with _StubObject implements AudioFocusSettings {}
+
+class _FakeDiagnosticSession extends DiagnosticSessionTracker {
+  int resumed = 0;
+  int hidden = 0;
+
+  @override
+  Future<void> onResumed() async {
+    resumed++;
+  }
+
+  @override
+  Future<void> onHidden() async {
+    hidden++;
+  }
+}
+
+class _StubDiagnostics with _StubObject implements DiagnosticsService {
+  _StubDiagnostics(this.session);
+
+  @override
+  final DiagnosticSessionTracker session;
 }
 
 void main() {
@@ -667,7 +730,7 @@ void main() {
     );
   });
 
-  test('releaseCaches 清空可重建数据、保留指标与真值，重新刷新发布等价结果', () async {
+  test('前台低内存 releaseCaches：清内部缓存但保留可见快照，重建后替换', () async {
     final favoritesId = await repository.createPlaylist('__favorites__');
     await repository.addTracksToPlaylist(favoritesId, [
       PlaylistTrack(
@@ -709,8 +772,10 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     await provider.refresh();
 
+    final beforeState = provider.state;
+    final beforeSnapshot = provider.snapshot;
     final beforeTracks = [
-      for (final track in provider.snapshot!.index.tracks) track.key,
+      for (final track in beforeSnapshot!.index.tracks) track.key,
     ];
     final beforeRows = {
       for (final id in SmartListIds.all)
@@ -721,8 +786,9 @@ void main() {
       ..releaseCaches()
       ..releaseMemory();
 
-    expect(provider.snapshot, isNull);
-    expect(provider.smartRows, isEmpty);
+    expect(provider.state, same(beforeState), reason: '前台释放不闪空可见页面');
+    expect(provider.snapshot, same(beforeSnapshot));
+    expect(provider.smartRows, same(beforeState.smartRows));
     expect(provider.state.mostPlayedMetric, SmartListMetric.listeningTime);
     expect(
       library.history.map((entry) => entry.key),
@@ -737,11 +803,11 @@ void main() {
 
     repository.browseCalls = 0;
     statistics.topTracksCalls = 0;
-    provider.schedule();
     await provider.refresh();
 
     expect(repository.browseCalls, 1);
     expect(statistics.topTracksCalls, 2);
+    expect(provider.snapshot, isNot(same(beforeSnapshot)));
     expect([
       for (final track in provider.snapshot!.index.tracks) track.key,
     ], beforeTracks);
@@ -788,6 +854,255 @@ void main() {
     expect([
       for (final track in local.snapshot!.index.tracks) track.key,
     ], beforeTracks);
+  });
+
+  test('后台冷启动：构造后立即暂停，防抖计时器不会触发读取', () async {
+    final local = buildLocalLibrary(debounce: const Duration(milliseconds: 20));
+    local.pauseForBackground();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(repository.browseCalls, 0);
+    expect(statistics.topTracksCalls, 0);
+
+    await local.resumeFromBackground();
+
+    expect(repository.browseCalls, 1);
+    expect(statistics.topTracksCalls, 2);
+    expect(local.snapshot, isNotNull);
+  });
+
+  test('进入后台后已开始的在途 refresh 不发布；恢复后按最新数据重建', () async {
+    final favoritesId = await repository.createPlaylist('__favorites__');
+    await repository.addTracksToPlaylist(favoritesId, [
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        addedAt: 1,
+      ),
+    ]);
+    await library.refreshPlaylists(force: true);
+    await library.refreshHistory(force: true);
+    await provider.refresh();
+    await Future<void>.delayed(Duration.zero);
+    await provider.refresh();
+    final beforeState = provider.state;
+    final beforeRecent = provider.smartRows[SmartListIds.recentlyPlayed];
+    repository.browseCalls = 0;
+    statistics.topTracksCalls = 0;
+
+    final gate = Completer<void>();
+    repository.loadGate = gate;
+    provider.schedule(browse: true, stats: false);
+    final inFlight = provider.refresh();
+    expect(repository.browseCalls, 1, reason: '读取已进入在途');
+
+    provider.pauseForBackground();
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        playedAt: 1000,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    gate.complete();
+    await inFlight;
+
+    expect(provider.state, same(beforeState), reason: '后台不发布在途结果');
+    expect(
+      identical(provider.smartRows[SmartListIds.recentlyPlayed], beforeRecent),
+      isTrue,
+    );
+
+    await provider.resumeFromBackground();
+
+    expect(repository.browseCalls, 2, reason: '恢复后补跑被作废的整库读取');
+    expect(provider.smartRows[SmartListIds.recentlyPlayed]!.map((r) => r.key), [
+      'wy:lib1',
+    ]);
+  });
+
+  test('resume 遇到在途 refresh：等在途结束立即补跑，不等 150ms 防抖', () async {
+    final favoritesId = await repository.createPlaylist('__favorites__');
+    await repository.addTracksToPlaylist(favoritesId, [
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        addedAt: 1,
+      ),
+    ]);
+    await library.refreshPlaylists(force: true);
+    await library.refreshHistory(force: true);
+    await provider.refresh();
+    await Future<void>.delayed(Duration.zero);
+    await provider.refresh();
+    repository.browseCalls = 0;
+    statistics.topTracksCalls = 0;
+
+    final gate = Completer<void>();
+    repository.loadGate = gate;
+    provider.schedule(browse: true, stats: false);
+    final inFlight = provider.refresh();
+    expect(repository.browseCalls, 1);
+
+    provider.pauseForBackground();
+    await repository.toggleFavorite(
+      sourceKey: 'wy',
+      songId: 'lib2',
+      title: '库内二',
+    );
+    await Future<void>.delayed(Duration.zero);
+    var resumeDone = false;
+    final resumeFuture = provider.resumeFromBackground().then((_) {
+      resumeDone = true;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(resumeDone, isFalse, reason: '在途刷新未结束前 resume 等待它');
+    expect(repository.browseCalls, 1);
+
+    gate.complete();
+    await inFlight;
+    await resumeFuture;
+
+    expect(resumeDone, isTrue);
+    expect(repository.browseCalls, 2, reason: '在途结束后立即补跑，不等防抖');
+    expect(
+      provider.snapshot!.index.tracks.map((track) => track.key),
+      contains('wy:lib2'),
+    );
+  });
+
+  test('releaseCaches 使释放前的在途 refresh 作废，不覆盖释放后的状态', () async {
+    final favoritesId = await repository.createPlaylist('__favorites__');
+    await repository.addTracksToPlaylist(favoritesId, [
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        addedAt: 1,
+      ),
+    ]);
+    await library.refreshPlaylists(force: true);
+    await library.refreshHistory(force: true);
+    await provider.refresh();
+    await Future<void>.delayed(Duration.zero);
+    await provider.refresh();
+    final beforeState = provider.state;
+    final beforeSnapshot = provider.snapshot;
+    repository.browseCalls = 0;
+    statistics.topTracksCalls = 0;
+
+    final gate = Completer<void>();
+    repository.loadGate = gate;
+    provider.schedule(browse: true, stats: false);
+    final inFlight = provider.refresh();
+    expect(repository.browseCalls, 1);
+
+    provider.releaseCaches();
+    expect(provider.state, same(beforeState), reason: '前台释放保留已发布快照');
+    gate.complete();
+    await inFlight;
+
+    expect(provider.state, same(beforeState), reason: '释放代际作废旧读取，不发布 / 不改状态');
+    expect(provider.snapshot, same(beforeSnapshot));
+
+    repository.browseCalls = 0;
+    statistics.topTracksCalls = 0;
+    await provider.refresh();
+
+    expect(repository.browseCalls, 1, reason: '释放后的显式刷新重新读取');
+    expect(statistics.topTracksCalls, 2);
+    expect(provider.snapshot, isNot(same(beforeSnapshot)));
+    expect(provider.snapshot, isNotNull);
+  });
+
+  test('neverPlayed 语义：新增未播 / 取消收藏 / 删历史 / 清统计 / 跨来源键', () async {
+    List<String> neverKeys() => [
+      for (final row in provider.smartRows[SmartListIds.neverPlayed]!) row.key,
+    ];
+    await repository.createPlaylist('__favorites__');
+    await library.refreshPlaylists(force: true);
+    await library.refreshHistory(force: true);
+    await provider.refresh();
+
+    // 同一 songId 的不同来源是两个键；新增未播收藏应进入 neverPlayed。
+    await repository.toggleFavorite(
+      sourceKey: 'wy',
+      songId: 'same',
+      title: 'wy 版',
+    );
+    await repository.toggleFavorite(
+      sourceKey: 'tx',
+      songId: 'same',
+      title: 'tx 版',
+    );
+    await settle();
+    expect(neverKeys(), containsAll(['wy:same', 'tx:same']));
+
+    // 播放 wy:same 只排除该来源键，tx:same 仍是未播。
+    await repository.addHistoryEntry(
+      PlayHistoryEntry(
+        sourceKey: 'wy',
+        songId: 'same',
+        title: 'wy 版',
+        playedAt: 1000,
+      ),
+    );
+    await settle();
+    expect(neverKeys(), isNot(contains('wy:same')));
+    expect(neverKeys(), contains('tx:same'));
+
+    // 取消收藏 tx:same 后从曲库与 neverPlayed 一起消失。
+    await repository.toggleFavorite(
+      sourceKey: 'tx',
+      songId: 'same',
+      title: 'tx 版',
+    );
+    await settle();
+    expect(neverKeys(), isNot(contains('tx:same')));
+
+    // 新增另一首未播收藏进入 neverPlayed。
+    await repository.toggleFavorite(
+      sourceKey: 'wy',
+      songId: 'fresh',
+      title: '新收藏',
+    );
+    await settle();
+    expect(neverKeys(), contains('wy:fresh'));
+
+    // 删除历史后 wy:same 回到 neverPlayed。
+    await repository.deleteHistoryEntry('wy', 'same');
+    await library.refreshHistory(force: true);
+    await settle();
+    expect(neverKeys(), contains('wy:same'));
+
+    // 统计榜中的已播曲目也会排除出 neverPlayed；清空统计后重新出现。
+    final eventId = await statistics.startEvent(
+      sourceKey: 'wy',
+      songId: 'fresh',
+      title: '新收藏',
+      durationMs: 180000,
+      startedAt: 1000,
+    );
+    await statistics.finishEvent(
+      eventId,
+      reason: PlayEventEndReason.completed,
+      listenedMs: 180000,
+      maxPositionMs: 180000,
+      endedAt: 2000,
+    );
+    await settle();
+    expect(neverKeys(), isNot(contains('wy:fresh')));
+
+    await statistics.clearAll();
+    await settle();
+    expect(neverKeys(), contains('wy:fresh'));
   });
 
   test('重复播放已听曲目 / 统计事件不改已播键时不重建 neverPlayed', () async {
@@ -881,5 +1196,84 @@ void main() {
       recentAfterReplay,
       reason: '统计事件不影响最近播放',
     );
+  });
+
+  test('wireTrayPresence：可见启动不解析 provider；最小化暂停，恢复可见补跑', () async {
+    final favoritesId = await repository.createPlaylist('__favorites__');
+    await repository.addTracksToPlaylist(favoritesId, [
+      PlaylistTrack(
+        playlistId: favoritesId,
+        sourceKey: 'wy',
+        songId: 'lib1',
+        title: '库内一',
+        addedAt: 1,
+      ),
+    ]);
+    await library.refreshPlaylists(force: true);
+    final scope = ProviderTestScope(
+      overrides: [
+        localLibraryDebounceProvider.overrideWithValue(
+          const Duration(milliseconds: 20),
+        ),
+      ],
+    );
+    scope.put<LibraryRepository>(repository);
+    scope.put<PlayStatisticsRepository>(statistics);
+    scope.put<DownloadRecords>(downloads);
+    scope.put<LibraryProvider>(library);
+    var reads = 0;
+    LocalLibraryProvider readLocalLibrary() {
+      reads++;
+      return scope.container.read(localLibraryProvider.notifier);
+    }
+
+    final presence = AppPresence();
+    final session = _FakeDiagnosticSession();
+    var flushes = 0;
+    final stack = (
+      settings: _StubSettings(),
+      localPlaybackService: null,
+      facade: _StubFacade(),
+      observer: _StubObserver(),
+      playbackProvider: playback,
+      audioHandler: null,
+      sessionStore: _StubSessionStore(),
+      sessionCoordinator: _StubSessionCoordinator(),
+      audioFocusSettings: _StubAudioFocus(),
+      audioSessionLifecycle: null,
+    );
+    wireTrayPresence(
+      playback: stack as PlaybackStack,
+      localLibraryProvider: readLocalLibrary,
+      flushDeferredWrites: () => flushes++,
+      diagnostics: _StubDiagnostics(session),
+      presence: presence,
+    );
+
+    expect(reads, 0, reason: '前台可见启动保持惰性，不构造 provider');
+    expect(flushes, 0);
+
+    presence.markMinimized();
+    expect(reads, 1, reason: '首次不可见才解析 provider 并暂停');
+    expect(flushes, 1);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(repository.browseCalls, 0, reason: '最小化暂停后防抖计时器不触发读取');
+    expect(statistics.topTracksCalls, 0);
+    expect(session.hidden, 1);
+
+    presence.markVisible();
+    expect(reads, 2);
+    for (
+      var i = 0;
+      i < 100 && scope.container.read(localLibraryProvider).snapshot == null;
+      i++
+    ) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(repository.browseCalls, 1);
+    expect(statistics.topTracksCalls, 2);
+    expect(scope.container.read(localLibraryProvider).snapshot, isNotNull);
+    await Future<void>.delayed(Duration.zero);
+    expect(session.resumed, 1);
   });
 }
