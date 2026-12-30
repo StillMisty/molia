@@ -11,8 +11,8 @@
 /// 边界：本类型是 data 层内部实现，只为 `LibraryRepository` 与测试所用；
 /// 对外端口（`LibraryStore` / `LibrarySyncStore`）与变更事件形状不变。
 /// 仓库的同步面（应用远端记录）**不走**五步仪式（不发号、不追 journal、
-/// 版本由远端给），只复用 [recordTombstone] / [clearHistoryTombstone] /
-/// [ensurePlaylistSyncIds] 三个原语，避免墓碑行形状与 syncId 补齐口径各写一份。
+/// 版本由远端给），批量算法在 `sync/library_sync_apply.dart`；本类保留
+/// [recordTombstone] / [clearHistoryTombstone] / [ensurePlaylistSyncIds] 原语。
 library;
 
 import 'dart:async';
@@ -25,6 +25,7 @@ import '../domain/models/device_sync.dart';
 import '../domain/models/library.dart';
 import '../domain/models/playlist_folders.dart';
 import 'molia_database.dart';
+import 'sync/library_sync_apply.dart';
 import 'sync/sync_journal.dart';
 import 'sync/sync_stamp.dart';
 
@@ -1293,15 +1294,8 @@ class LibraryWriteEngine {
   ///
   /// **不发版本戳**：导出前的就地补齐靠 syncId 计数条款补偿（见
   /// `syncFingerprints`）；改动属同步协议议题。
-  Future<void> ensurePlaylistSyncIds(DatabaseConnectionUser executor) async {
-    final rows = await (executor.select(
-      _db.playlists,
-    )..where((t) => t.syncId.isNull() | t.syncId.equals(''))).get();
-    for (final row in rows) {
-      await (executor.update(_db.playlists)..where((t) => t.id.equals(row.id)))
-          .write(PlaylistsCompanion(syncId: Value(_newSyncId(row.name))));
-    }
-  }
+  Future<void> ensurePlaylistSyncIds(DatabaseConnectionUser executor) =>
+      ensurePlaylistSyncIdsBatched(executor, _db, newSyncId: _newSyncId);
 
   // 仪式零件（五步的内部实现）
 

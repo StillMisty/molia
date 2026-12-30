@@ -13,7 +13,102 @@ import 'package:molia/services/playback_session_store.dart';
 ///
 /// 生产库的执行器只走 `MoliaDatabase.openAt`（见 lib/data/molia_database.dart）；
 /// `NativeDatabase.memory()` 仅测试使用。关闭由调用方负责（`await db.close()`）。
-MoliaDatabase openMemoryDatabase() => MoliaDatabase(NativeDatabase.memory());
+/// 传入 [interceptor] 可在测试中统计 SQL 往返次数（见 [QueryCounter]）。
+MoliaDatabase openMemoryDatabase({QueryInterceptor? interceptor}) {
+  final executor = NativeDatabase.memory();
+  return MoliaDatabase(
+    interceptor == null ? executor : executor.interceptWith(interceptor),
+  );
+}
+
+/// 统计 drift executor 调用次数的拦截器（批量路径断言用）。
+///
+/// 这是拦截器级代理指标，不是实际 SQLite 网络 / 进程往返计数：drift 后台
+/// isolate 可能再合并或拆分调用；一次 `runBatched` 只记一次 executor 调用
+/// （内部多条语句记入 [batchedStatements]），单条 select / insert / update /
+/// delete / custom 各记一次。用于断言批量路径不随入站行数线性增长。
+class QueryCounter extends QueryInterceptor {
+  int selects = 0;
+  int inserts = 0;
+  int updates = 0;
+  int deletes = 0;
+  int batches = 0;
+  int customs = 0;
+  int batchedStatements = 0;
+
+  int get roundTrips =>
+      selects + inserts + updates + deletes + batches + customs;
+
+  void reset() {
+    selects = 0;
+    inserts = 0;
+    updates = 0;
+    deletes = 0;
+    batches = 0;
+    customs = 0;
+    batchedStatements = 0;
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    selects++;
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    inserts++;
+    return super.runInsert(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    updates++;
+    return super.runUpdate(executor, statement, args);
+  }
+
+  @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    deletes++;
+    return super.runDelete(executor, statement, args);
+  }
+
+  @override
+  Future<void> runBatched(
+    QueryExecutor executor,
+    BatchedStatements statements,
+  ) {
+    batches++;
+    batchedStatements += statements.arguments.length;
+    return super.runBatched(executor, statements);
+  }
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    customs++;
+    return super.runCustom(executor, statement, args);
+  }
+}
 
 MoliaDatabase? _sharedSessionDatabase;
 
