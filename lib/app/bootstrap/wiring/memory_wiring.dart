@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../providers/library_provider.dart';
+import '../../../providers/local_library_provider.dart';
 import '../../../providers/search_provider.dart';
 import '../../../services/app_presence.dart';
 import '../../../services/memory/app_memory_manager.dart';
@@ -37,8 +38,9 @@ void installMemoryPressureObserver() {
 /// 注册托盘 / 系统低内存时可释放的业务缓存与低内存落盘动作。
 ///
 /// 不动收藏、历史、脚本与当前播放队列：搜索结果是本次会话的瞬时数据；列表
-/// 曲目与目录分页页退出后按需重取；内置平台响应 / 原生取词取图 / 封面补取 /
-/// 统计导出都是可重读的派生缓存，同步轮次的收集与快照缓存也只在轮间复用。
+/// 曲目与目录分页页退出后按需重取；曲库聚合的浏览索引 / 智能列表行 / 统计榜
+/// 按事件重建；内置平台响应 / 原生取词取图 / 封面补取 / 统计导出都是可重读的
+/// 派生缓存，同步轮次的收集与快照缓存也只在轮间复用。
 void wireMemoryReclaim({
   required CatalogStack catalog,
   required LocalDataStack local,
@@ -47,9 +49,12 @@ void wireMemoryReclaim({
   required SyncStack sync,
   required LibraryProvider libraryProvider,
   required SearchProvider searchProvider,
+  required LocalLibraryProvider Function() localLibraryProvider,
 }) {
   final reclaimableCaches = <void Function()>[
     libraryProvider.releaseBrowseCaches,
+    // 惰性解析：只有托盘隐藏 / 系统低内存真正释放时才构造曲库聚合 provider。
+    () => localLibraryProvider().releaseCaches(),
     searchProvider.releaseSearchResults,
     catalog.catalogService.clearSearchCache,
     catalog.albumService.clearCache,
@@ -80,7 +85,8 @@ void wireMemoryReclaim({
 ///
 /// 桌面托盘 / 最小化不一定走 `AppLifecycleState`：窗口层置位 [AppPresence]
 /// 时补一次；`minimized` 同样算不可见（用户随时可能从任务栏恢复）。
-void wireTrayTrim({required PlaybackStack playback}) {
+void wireTrayTrim({required PlaybackStack playback, AppPresence? presence}) {
+  final targetPresence = presence ?? AppPresence.instance;
   // 托盘内暂停后补一次 trim：播放中暂停会让音频 / 解码线程把页重新触回
   // 工作集，暂停稳定后再归还；播放恢复 / 窗口可见时取消。
   Future<void> releaseIdlePlayer() =>
@@ -97,20 +103,20 @@ void wireTrayTrim({required PlaybackStack playback}) {
     if (playingChanged) {
       if (playing) {
         AppMemoryManager.instance.cancelTrayPausedTrim();
-      } else if (AppPresence.instance.isTrayHidden) {
+      } else if (targetPresence.isTrayHidden) {
         AppMemoryManager.instance.scheduleTrayPausedTrim(
           onIdle: releaseIdlePlayer,
         );
       }
     }
-    if (trackChanged && AppPresence.instance.isTrayHidden) {
+    if (trackChanged && targetPresence.isTrayHidden) {
       AppMemoryManager.instance.scheduleTrayTrackChangeTrim();
     }
   }
 
   playback.playbackProvider.changes.addListener(syncTrayTrimTimers);
-  AppPresence.instance.addListener(() {
-    if (AppPresence.instance.isTrayHidden) {
+  targetPresence.addListener(() {
+    if (targetPresence.isTrayHidden) {
       if (!playback.playbackProvider.snapshot.isPlaying) {
         AppMemoryManager.instance.scheduleTrayPausedTrim(
           onIdle: releaseIdlePlayer,

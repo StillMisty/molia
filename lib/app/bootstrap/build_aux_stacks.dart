@@ -8,11 +8,13 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/diagnostics/database_counts.dart';
 import '../../data/diagnostics/settings_snapshot.dart';
 import '../../data/diagnostics/source_snapshot.dart';
 import '../../playback/desktop_audio_init.dart' show desktopAudioAvailable;
+import '../../providers/local_library_provider.dart';
 import '../../providers/sync_ui_state.dart';
 import '../../services/data_saver_service.dart';
 import '../../services/diagnostics/app_info.dart';
@@ -57,11 +59,16 @@ Future<AuxStacks> buildAuxStacks({
   required PlatformBootstrap platform,
   required CoreStacks core,
   required FeatureStacks features,
+  required ProviderContainer container,
 }) async {
   final catalog = core.catalog;
   final local = core.local;
   final library = core.library;
   final playback = core.playback;
+  // 曲库聚合 provider 保持惰性：前台启动不在首帧前构造 / 排 150ms 重建
+  // 计时器；只有真正暂停 / 恢复 / 释放的回调触发时才从容器读取。
+  LocalLibraryProvider localLibrary() =>
+      container.read(localLibraryProvider.notifier);
 
   // 热键注册与前面的装配并行；runApp 前确保就绪（含冷启动恢复态）。
   await core.hotkeysFuture;
@@ -95,6 +102,7 @@ Future<AuxStacks> buildAuxStacks({
     sync: sync,
     libraryProvider: core.libraryProvider,
     searchProvider: core.searchProvider,
+    localLibraryProvider: localLibrary,
   );
   // ⑪ 应用内更新（纯构造；包信息 / 偏好 / 平台信息读取后移到首帧）。
   final update = buildUpdateStack(
@@ -166,9 +174,11 @@ Future<AuxStacks> buildAuxStacks({
     powerPolicy: platform.powerPolicy,
     mobilePowerPolicy: platform.mobilePowerPolicy,
     diagnostics: platform.diagnostics.service,
+    localLibraryProvider: localLibrary,
   );
   wireTrayPresence(
     playback: playback,
+    localLibraryProvider: localLibrary,
     flushDeferredWrites: lifecycle.flushDeferredWrites,
     diagnostics: platform.diagnostics.service,
   );

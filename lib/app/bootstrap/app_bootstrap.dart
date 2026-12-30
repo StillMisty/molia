@@ -59,6 +59,7 @@ Future<void> runMoliaApp() async {
     platform: platform,
     core: core,
     features: features,
+    container: container,
   );
   wireAuxRuntime(runtime, platform: platform, aux: aux);
   final dependencies = AppDependencies(
