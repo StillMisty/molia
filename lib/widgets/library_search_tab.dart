@@ -142,89 +142,73 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
         final shortViewport = AdaptiveLayoutScope.of(context).isShortViewport;
         final gutter = discoverGutterOf(context);
 
-        Widget buildContent(double preview) {
-          final Widget normal = Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: gutter),
-                child: SearchAssistPanel(controller: _assist),
+        // 稳定的内容子树只在搜索态 / 布局 / AI 开关变化时构造一次；
+        // 预测返回进度回调只重排透明度、裁剪与只读包装。
+        final Widget normal = Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: gutter),
+              child: SearchAssistPanel(controller: _assist),
+            ),
+            // 浏览态：AI 推歌推荐流（搜索激活时让位给结果区；短横屏不渲染，
+            // 见上方 shortViewport 的纵向预算说明）。
+            //
+            // 用 AnimatedSize 收起而不是直接拔掉：轮播占 198 + 间距，搜索激活
+            // 时整块突然消失会让下方输入区向上跳约 256dp。减弱动效时
+            // `effectDurationOf` 归零，等价于原来的硬切。
+            if (!shortViewport)
+              AnimatedSize(
+                duration: effectDurationOf(context, M3EMotion.short4),
+                curve: M3EMotion.emphasized,
+                alignment: Alignment.topCenter,
+                clipBehavior: Clip.hardEdge,
+                child: isSearchActive
+                    ? const SizedBox(width: double.infinity)
+                    : const AiDjCarousel(),
               ),
-              // 浏览态：AI 推歌推荐流（搜索激活时让位给结果区；短横屏不渲染，
-              // 见上方 shortViewport 的纵向预算说明）。
-              //
-              // 用 AnimatedSize 收起而不是直接拔掉：轮播占 198 + 间距，搜索激活
-              // 时整块突然消失会让下方输入区向上跳约 256dp。减弱动效时
-              // `effectDurationOf` 归零，等价于原来的硬切。
-              if (!shortViewport)
-                AnimatedSize(
-                  duration: effectDurationOf(context, M3EMotion.short4),
-                  curve: M3EMotion.emphasized,
-                  alignment: Alignment.topCenter,
-                  clipBehavior: Clip.hardEdge,
+            Expanded(
+              child: RepaintBoundary(
+                // 浏览态 ↔ 结果态是整块内容换身份：CrossFadeSwap 保留旧层
+                // 做离场，不会出现中间一帧空白。
+                child: CrossFadeSwap(
+                  value: isSearchActive,
                   child: isSearchActive
-                      ? const SizedBox(width: double.infinity)
-                      : const AiDjCarousel(),
-                ),
-              Expanded(
-                child: RepaintBoundary(
-                  // 浏览态 ↔ 结果态是整块内容换身份：CrossFadeSwap 保留旧层
-                  // 做离场，不会出现中间一帧空白。
-                  child: CrossFadeSwap(
-                    value: isSearchActive,
-                    child: isSearchActive
-                        ? SearchSection(
-                            controller: widget.controller,
-                            assist: _assist,
-                          )
-                        : (aiDjEnabled && !shortViewport
-                              ? const SizedBox.shrink()
-                              : _buildIdle(context)),
-                  ),
+                      ? SearchSection(
+                          controller: widget.controller,
+                          assist: _assist,
+                        )
+                      : (aiDjEnabled && !shortViewport
+                            ? const SizedBox.shrink()
+                            : _buildIdle(context)),
                 ),
               ),
-            ],
-          );
-          final Widget browse = Column(
-            children: [
-              if (!shortViewport)
-                ClipRect(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    heightFactor: preview,
-                    child: const AiDjCarousel(),
-                  ),
-                ),
-              Expanded(
-                child: RepaintBoundary(
-                  child: aiDjEnabled && !shortViewport
-                      ? const SizedBox.shrink()
-                      : _buildIdle(context),
+            ),
+          ],
+        );
+        final backPreview = widget.backPreview;
+        final Widget browse = Column(
+          children: [
+            if (!shortViewport)
+              ClipRect(
+                child: _PreviewHeightFactor(
+                  progress: backPreview,
+                  child: const AiDjCarousel(),
                 ),
               ),
-            ],
-          );
-          // 结构恒定：预览层只在 progress > 0 时追加，正常内容始终位于同一
-          // 条路径上（搜索列表的滚动控制器不会在子树搬家的一帧里挂到两个
-          // scroll view 上）。
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Opacity(opacity: 1 - preview, child: normal),
-              if (preview > 0)
-                IgnorePointer(
-                  ignoring: true,
-                  child: Opacity(opacity: preview, child: browse),
-                ),
-            ],
-          );
-        }
-
-        Widget buildWithPreview(double rawPreview) {
-          final double preview = rawPreview.clamp(0.0, 1.0);
-          final bool previewing = preview > 0;
-          // 预测预览期间搜索框与结果 / 浏览层都不可交互：不聚焦、不编辑、
-          // 不点播；提交前不改查询或会话状态。
-          return IgnorePointer(
+            Expanded(
+              child: RepaintBoundary(
+                child: aiDjEnabled && !shortViewport
+                    ? const SizedBox.shrink()
+                    : _buildIdle(context),
+              ),
+            ),
+          ],
+        );
+        // 预测预览期间搜索框与结果 / 浏览层都不可交互：不聚焦、不编辑、
+        // 不点播；提交前不改查询或会话状态。
+        return _PreviewingBuilder(
+          progress: backPreview,
+          builder: (context, previewing) => IgnorePointer(
             ignoring: previewing,
             child: Focus(
               canRequestFocus: false,
@@ -250,24 +234,26 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
                       // 渠道控件留在页面顶部，搜索 tab 切来切去不会多出一个入口。
                       showChannelChip: false,
                       onSubmitted: (value) {
-                        if (previewing) return;
+                        if ((widget.backPreview?.value ?? 0) > 0) return;
                         _searchProvider.submitSearch(value);
                         _searchFocusNode.unfocus();
                       },
                     ),
                   ),
-                  Expanded(child: buildContent(preview)),
+                  Expanded(
+                    // 结构恒定：预览层只在 progress > 0 时追加，正常内容始终位于
+                    // 同一条路径上（搜索列表的滚动控制器不会在子树搬家的一帧里
+                    // 挂到两个 scroll view 上）。
+                    child: _PreviewContentStack(
+                      progress: backPreview,
+                      normal: normal,
+                      browse: browse,
+                    ),
+                  ),
                 ],
               ),
             ),
-          );
-        }
-
-        final backPreview = widget.backPreview;
-        if (backPreview == null) return buildWithPreview(0);
-        return ValueListenableBuilder<double>(
-          valueListenable: backPreview,
-          builder: (context, preview, _) => buildWithPreview(preview),
+          ),
         );
       },
     );
@@ -292,6 +278,122 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 只在预览状态跨过 0 时重建外层只读 / 屏蔽壳，不跟随每帧进度刷新。
+class _PreviewingBuilder extends StatefulWidget {
+  const _PreviewingBuilder({required this.progress, required this.builder});
+
+  final ValueListenable<double>? progress;
+  final Widget Function(BuildContext context, bool previewing) builder;
+
+  @override
+  State<_PreviewingBuilder> createState() => _PreviewingBuilderState();
+}
+
+class _PreviewingBuilderState extends State<_PreviewingBuilder> {
+  late bool _previewing;
+
+  static bool _read(ValueListenable<double>? progress) =>
+      (progress?.value ?? 0) > 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _previewing = _read(widget.progress);
+    widget.progress?.addListener(_handleProgress);
+  }
+
+  @override
+  void didUpdateWidget(covariant _PreviewingBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.progress != widget.progress) {
+      oldWidget.progress?.removeListener(_handleProgress);
+      widget.progress?.addListener(_handleProgress);
+    }
+    _previewing = _read(widget.progress);
+  }
+
+  @override
+  void dispose() {
+    widget.progress?.removeListener(_handleProgress);
+    super.dispose();
+  }
+
+  void _handleProgress() {
+    final next = _read(widget.progress);
+    if (next == _previewing) return;
+    setState(() => _previewing = next);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _previewing);
+}
+
+/// 两层内容的进度交叉淡化包装；正常的搜索结果与浏览空态子树保持同一实例。
+class _PreviewContentStack extends StatelessWidget {
+  const _PreviewContentStack({
+    required this.progress,
+    required this.normal,
+    required this.browse,
+  });
+
+  final ValueListenable<double>? progress;
+  final Widget normal;
+  final Widget browse;
+
+  Widget _buildStack(double preview) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Opacity(opacity: 1 - preview, child: normal),
+        if (preview > 0)
+          IgnorePointer(
+            ignoring: true,
+            child: Opacity(opacity: preview, child: browse),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = progress;
+    if (listenable == null) return _buildStack(0);
+    return ValueListenableBuilder<double>(
+      valueListenable: listenable,
+      builder: (context, raw, _) => _buildStack(raw.clamp(0.0, 1.0)),
+    );
+  }
+}
+
+/// 浏览层轮播的纵向收裁：只为 heightFactor 订阅进度，轮播子树不重建。
+class _PreviewHeightFactor extends StatelessWidget {
+  const _PreviewHeightFactor({required this.progress, required this.child});
+
+  final ValueListenable<double>? progress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = progress;
+    if (listenable == null) {
+      return Align(
+        alignment: Alignment.topCenter,
+        heightFactor: 0,
+        child: child,
+      );
+    }
+    return ValueListenableBuilder<double>(
+      valueListenable: listenable,
+      child: child,
+      builder: (context, raw, child) => Align(
+        alignment: Alignment.topCenter,
+        heightFactor: raw.clamp(0.0, 1.0),
+        child: child,
       ),
     );
   }

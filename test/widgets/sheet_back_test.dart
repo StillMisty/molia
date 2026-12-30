@@ -15,6 +15,7 @@ import 'package:molia/l10n/app_localizations.dart';
 import 'package:molia/pages/ai_dj_history_page.dart';
 import 'package:molia/pages/ai_dj_page.dart';
 import 'package:molia/pages/ai_dj_preferences_page.dart';
+import 'package:molia/pages/favorites/favorites_header.dart';
 import 'package:molia/pages/favorites/favorites_page.dart';
 import 'package:molia/pages/font_cover_settings_page.dart';
 import 'package:molia/pages/library.dart';
@@ -33,10 +34,12 @@ import 'package:molia/widgets/adaptive_layout.dart';
 import 'package:molia/widgets/app_dialogs.dart';
 import 'package:molia/widgets/app_sheet.dart';
 import 'package:molia/widgets/card_list_surface.dart';
+import 'package:molia/widgets/collection_track_list.dart';
 import 'package:molia/widgets/cover_picker_sheet.dart';
 import 'package:molia/widgets/modal_page_navigator.dart';
 import 'package:molia/widgets/player.dart';
 import 'package:molia/widgets/predictive_back.dart';
+import 'package:molia/widgets/row_actions.dart';
 import 'package:molia/widgets/settings/settings_subpage.dart';
 import 'package:molia/widgets/settings/tiles/settings_tiles_support.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -120,12 +123,35 @@ void main() {
       favoritesCount: 5,
       size: const Size(500, 900),
     );
+    final selectedRow = find.byKey(const ValueKey<String>('perf:song-1'));
+    Element rowElement() => tester.element(
+      find.descendant(
+        of: selectedRow,
+        matching: find.byType(CollectionTrackRow),
+      ),
+    );
+    Element actionsElement() => tester.element(
+      find.descendant(
+        of: selectedRow,
+        matching: find.byType(RowActionsBuilder),
+      ),
+    );
+    Element surfaceElement() => tester.element(
+      find
+          .descendant(of: selectedRow, matching: find.byType(CardListSurface))
+          .first,
+    );
+    final rowBefore = rowElement();
+    final actionsBefore = actionsElement();
+    final surfaceBefore = surfaceElement();
+
     await tester.longPress(find.text('Performance Track 1'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
+    expect(rowElement(), same(rowBefore), reason: '进入多选不能重挂行元素');
+    expect(actionsElement(), same(actionsBefore), reason: '行动作包装层原地复用');
+    expect(surfaceElement(), same(surfaceBefore), reason: '行表面元素原地复用');
     final callsBefore = List<String>.of(backend.calls);
-
-    final selectedRow = find.byKey(const ValueKey<String>('perf:song-1'));
     AnimatedOpacity checkFade() => tester.widget<AnimatedOpacity>(
       find
           .ancestor(
@@ -209,6 +235,114 @@ void main() {
     expect(find.byKey(const Key('favoritesSelectionBar')), findsNothing);
     expect(find.byKey(const Key('favoritesTitleSwitcher')), findsOneWidget);
     expect(find.byType(FavoritesPage), findsOneWidget);
+    expect(rowElement(), same(rowBefore), reason: '退出多选后行元素仍原地复用');
+    expect(actionsElement(), same(actionsBefore));
+    expect(surfaceElement(), same(surfaceBefore));
+  });
+
+  testWidgets('收藏预览期间不消费行就绪定位，回弹归零后触发', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await pumpPerfApp(
+      tester,
+      desktopShell: false,
+      favoritesCount: 5,
+      size: const Size(500, 900),
+    );
+    await tester.longPress(find.text('Performance Track 1'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.4);
+
+    // 预览期间长按底栏收藏：定位请求挂起并触发页面重建，但预览中不消费。
+    await tester.longPress(
+      find.byKey(const Key('shellNavLongPress-favorites')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(
+      find.text(l10n.favoritesLocateMissing),
+      findsNothing,
+      reason: '预览期间不触发 onRowsReady 的定位消费',
+    );
+
+    await _gestureCancel(tester);
+    await _pumpFrames(tester, frames: 40);
+    await tester.pump();
+    expect(
+      find.text(l10n.favoritesLocateMissing),
+      findsOneWidget,
+      reason: '回弹归零后立即消费挂起的行就绪定位',
+    );
+  });
+
+  testWidgets('收藏多选预测返回进度只重排包装层，不重建列表与表头子树', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await pumpPerfApp(
+      tester,
+      desktopShell: false,
+      favoritesCount: 5,
+      size: const Size(500, 900),
+    );
+    await tester.longPress(find.text('Performance Track 1'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final listBefore = tester
+        .widgetList<Widget>(
+          find.byWidgetPredicate((widget) => widget is CollectionTrackList),
+        )
+        .single;
+    final headerBefore = tester.widget<FavoritesHeaderCrossFade>(
+      find.byType(FavoritesHeaderCrossFade),
+    );
+
+    await _gestureStart(tester);
+    await _gestureUpdate(tester, 0.15);
+    final headerPreview = tester.widget<FavoritesHeaderCrossFade>(
+      find.byType(FavoritesHeaderCrossFade),
+    );
+    expect(headerPreview.selection, same(headerBefore.selection));
+    final unselectedRowFinder = find.byKey(
+      const ValueKey<String>('perf:song-0'),
+    );
+    CollectionTrackRow unselectedRow() => tester.widget<CollectionTrackRow>(
+      find.descendant(
+        of: unselectedRowFinder,
+        matching: find.byType(CollectionTrackRow),
+      ),
+    );
+    final unselectedRowBefore = unselectedRow();
+    for (final progress in const <double>[0.3, 0.5, 0.7]) {
+      await _gestureUpdate(tester, progress);
+      expect(
+        tester
+            .widgetList<Widget>(
+              find.byWidgetPredicate((widget) => widget is CollectionTrackList),
+            )
+            .single,
+        same(listBefore),
+        reason: '进度 $progress 时收藏列表不能逐帧重建',
+      );
+      expect(
+        unselectedRow(),
+        same(unselectedRowBefore),
+        reason: '进度 $progress 时未选中行实例不能重建',
+      );
+      final headerNow = tester.widget<FavoritesHeaderCrossFade>(
+        find.byType(FavoritesHeaderCrossFade),
+      );
+      expect(
+        headerNow.idle,
+        same(headerPreview.idle),
+        reason: '进度 $progress 时表头子树不能逐帧重建',
+      );
+      expect(headerNow.selection, same(headerBefore.selection));
+      expect(find.text('Performance Track 1'), findsOneWidget);
+    }
+    await _gestureCancel(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('favoritesSelectionBar')), findsOneWidget);
   });
 
   testWidgets('资料库搜索预测返回：跟手露出浏览态，取消保留查询，提交清空', (tester) async {
@@ -938,6 +1072,35 @@ void main() {
     );
     expect(tester.takeException(), isNull, reason: '两层不共用同一 ScrollController');
 
+    final listsBefore = tester
+        .widgetList<Widget>(
+          find.byWidgetPredicate((widget) => widget is CollectionTrackList),
+        )
+        .toList();
+    final blendBefore = tester.widget<FavoritesHeaderBlend>(
+      find.byType(FavoritesHeaderBlend),
+    );
+    expect(listsBefore, hasLength(2));
+    await _gestureUpdate(tester, 0.6);
+    final listsAfter = tester
+        .widgetList<Widget>(
+          find.byWidgetPredicate((widget) => widget is CollectionTrackList),
+        )
+        .toList();
+    expect(listsAfter, hasLength(2));
+    for (var i = 0; i < 2; i++) {
+      expect(
+        listsAfter[i],
+        same(listsBefore[i]),
+        reason: '双层交叉淡化第 $i 层列表在进度推进时不能重建',
+      );
+    }
+    final blendAfter = tester.widget<FavoritesHeaderBlend>(
+      find.byType(FavoritesHeaderBlend),
+    );
+    expect(blendAfter.current, same(blendBefore.current));
+    expect(blendAfter.target, same(blendBefore.target));
+
     await tester.tap(find.text('Performance Track 0'), warnIfMissed: false);
     await tester.pump();
     await tester.tap(
@@ -1391,6 +1554,38 @@ void main() {
       reason: '排序行尾拖拽柄随返回进度退场',
     );
     expect(find.text(l10n.playlistReorderHint), findsOneWidget);
+    final dragHandleIconBefore = tester.widget<Icon>(
+      find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is Icon && widget.icon == Icons.drag_handle_rounded,
+          )
+          .first,
+    );
+    CollectionTrackRow sortRow() => tester.widget<CollectionTrackRow>(
+      find
+          .ancestor(
+            of: find.text('Sort Track 0'),
+            matching: find.byType(CollectionTrackRow),
+          )
+          .first,
+    );
+    final sortRowBefore = sortRow();
+    await _gestureUpdate(tester, 0.75);
+    expect(dragHandleFade().opacity, closeTo(0.25, 0.01));
+    expect(
+      tester.widget<Icon>(
+        find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Icon && widget.icon == Icons.drag_handle_rounded,
+            )
+            .first,
+      ),
+      same(dragHandleIconBefore),
+      reason: '排序拖拽柄图标实例跨进度稳定',
+    );
+    expect(sortRow(), same(sortRowBefore), reason: '排序未选中行跨进度稳定');
 
     // 预览期间点「完成」/ 点行都不退出排序也不点播。
     await tester.tap(find.byIcon(Icons.done_rounded), warnIfMissed: false);

@@ -368,11 +368,13 @@ class CollectionTrackRow extends StatelessWidget {
       onSecondaryTap: rowActionsAtPointer(context, rowActions),
     );
     final longPressLabel = longPressSemanticLabel;
-    if (longPressLabel == null || onLongPress == null) return rowWidget;
+    // 结构恒定：多选进入 / 退出时语义动作在空与非空之间切换，但外层
+    // Semantics 始终在位，避免 TrackRow / CardListSurface 被重挂而丢失
+    // 圆角 morph、hover / focus 与隐式动画状态。
     return Semantics(
-      customSemanticsActions: {
-        CustomSemanticsAction(label: longPressLabel): onLongPress!,
-      },
+      customSemanticsActions: longPressLabel == null || onLongPress == null
+          ? null
+          : {CustomSemanticsAction(label: longPressLabel): onLongPress!},
       child: rowWidget,
     );
   }
