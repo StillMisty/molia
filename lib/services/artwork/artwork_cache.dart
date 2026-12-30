@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file/file.dart' show File;
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:flutter/widgets.dart' show ImageProvider, VoidCallback;
 // flutter_cache_manager 是 cached_network_image 的传递依赖；封面缓存门面
@@ -15,6 +14,9 @@ import 'package:logging/logging.dart';
 import '../covers/local_image_provider.dart';
 import '../cache_service.dart';
 import 'artwork_cache_fs.dart';
+import 'artwork_cache_repository.dart';
+
+export 'artwork_cache_repository.dart' show wrapArtworkRepository;
 
 /// 缓存相对路径归一化：`p.relative` 在 Windows 返回 `\`，而
 /// flutter_cache_manager 的 `relativePath` 可能写 `/`；比较前两边统一成 `/`。
@@ -30,7 +32,8 @@ String _normalizeRelativePath(String path) => path.replaceAll('\\', '/');
 /// - **策略即时生效**：封面淘汰统一由 [CacheService.enforceArtworkPolicy]
 ///   的 sweep 执行（manager 的 repo 内部淘汰查询已置空，避免创建时固化
 ///   的配置与运行期策略打架）；启动与策略变更立即 sweep，纯缓存命中不再
-///   扫描目录，仅新增写入累计达到阈值或距上次 sweep 满 24 小时才再 sweep；
+///   扫描目录，仅新增 key 累计达到阈值（按容量缩放、带最小间隔）或距上次
+///   成功 sweep 满 24 小时才再 sweep；失败不推进日界；
 /// - **无持久目录时**：目录解析失败（权限 / 平台异常）回退
 ///   flutter_cache_manager 默认的临时目录 FileSystem（`IOFileSystem`）。
 class ArtworkCache {
@@ -40,9 +43,10 @@ class ArtworkCache {
     CacheInfoRepository? repoOverride,
     this.networkImageBlocked,
     DateTime Function()? clock,
-  }) : _repoOverride = repoOverride,
-       _clock = clock ?? DateTime.now {
-    _repo = repoOverride;
+  }) : _clock = clock ?? DateTime.now {
+    _repo = repoOverride == null
+        ? null
+        : ArtworkCacheMetadataRepository(repoOverride);
     _cacheService.addPolicyListener(_onPolicyChanged);
     _cacheService.addClearListener(_onPartitionCleared);
   }
@@ -67,26 +71,46 @@ class ArtworkCache {
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 
-  /// 累计新增写入达到该数量触发一次 sweep（纯缓存命中不累计）。
+  /// 新增 key 写入的阈值下限；实际阈值随封面容量缩放。
   static const int sweepWriteThreshold = 32;
+  static const int _sweepWriteThresholdMax = 256;
 
-  /// 距上次 sweep 超过该间隔后，下一次使用触发的兜底 sweep。
+  /// 写入触发 sweep 的最小间隔，避免短时批量写入反复全目录扫描。
+  static const Duration sweepWriteMinInterval = Duration(minutes: 1);
+
+  /// 上次 sweep 失败后的重试间隔（成功后才推进兜底日界）。
+  static const Duration sweepFailureRetryInterval = Duration(minutes: 5);
+
+  /// 距上次成功 sweep 超过该间隔后，下一次使用触发的兜底 sweep。
   static const Duration sweepMaxInterval = Duration(hours: 24);
+
+  /// 写入触发阈值随封面容量缩放：约 1/8，夹在 [32, 256]。
+  static int sweepWriteThresholdFor(int maxObjects) {
+    if (maxObjects <= 0) return sweepWriteThreshold;
+    final scaled = maxObjects ~/ 8;
+    if (scaled < sweepWriteThreshold) return sweepWriteThreshold;
+    if (scaled > _sweepWriteThresholdMax) return _sweepWriteThresholdMax;
+    return scaled;
+  }
 
   final CacheService _cacheService;
   final CacheManager? _managerOverride;
-  final CacheInfoRepository? _repoOverride;
   final DateTime Function() _clock;
   final Logger _logger = Logger('molia.artwork_cache');
 
   /// 真实 repo（索引）：sweep / clear 直接删文件后用它清理失效条目。
-  CacheInfoRepository? _repo;
+  ArtworkCacheMetadataRepository? _repo;
 
   Future<CacheManager>? _managerFuture;
   Future<CacheManager?>? _managerOrNullFuture;
   CacheManager? _resolvedManager;
   DateTime _lastSweep = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastSweepAttempt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _lastAttemptFailed = false;
+  int _maxObjectsForSweep = CacheService.defaultArtworkMaxObjects;
   int _writesSinceSweep = 0;
+  bool _sweepPending = false;
+  bool _sweepPendingForcePrune = false;
   Future<void>? _sweepInFlight;
 
   /// 等待 manager 解析与启动 sweep 完成（测试 / 诊断入口）。
@@ -142,8 +166,10 @@ class ArtworkCache {
     } catch (_) {
       // 平台通道不可用（测试）→ 使用默认实现。
     }
-    final repo = _repoOverride ?? createArtworkRepository(cacheKey);
-    _repo = repo;
+    final repo = _repo ??= ArtworkCacheMetadataRepository(
+      createArtworkRepository(cacheKey),
+    );
+    _maxObjectsForSweep = maxObjects;
     final config = Config(
       cacheKey,
       stalePeriod: Duration(
@@ -154,7 +180,7 @@ class ArtworkCache {
           : CacheService.defaultArtworkMaxObjects,
       // 内部淘汰查询置空：封面淘汰统一由 CacheService 的 sweep 按运行期
       // 策略执行（manager 配置在创建时固化，策略变更后两者会互相打架）。
-      repo: _PolicyNeutralRepository(repo),
+      repo: repo,
       fileSystem: createArtworkFileSystem(cacheKey, directoryPath),
     );
     final manager = ArtworkCacheManager(
@@ -399,51 +425,91 @@ class ArtworkCache {
   Future<void> _handleArtworkPolicyChanged() async {
     // 淘汰统一由 sweep 按最新策略执行；manager 的 repo 已禁用内部淘汰，
     // 因此无需重建（避免同 key DB 双写竞态）。
+    _maxObjectsForSweep = await _cacheService.artworkMaxObjects();
     await _sweepNow();
   }
 
-  /// 图片使用后的兜底 sweep：仅当距上次 sweep 已满 [sweepMaxInterval]。
-  ///
-  /// 纯缓存命中不扫描目录；新增写入由 [_onCacheWritten] 按数量触发。
-  void _maybeSweep() {
-    if (_clock().difference(_lastSweep) < sweepMaxInterval) return;
-    unawaited(_sweepNow());
+  int get _writeSweepThreshold => sweepWriteThresholdFor(_maxObjectsForSweep);
+
+  bool _attemptAllowed(DateTime now) {
+    final gap = _lastAttemptFailed
+        ? sweepFailureRetryInterval
+        : sweepWriteMinInterval;
+    return now.difference(_lastSweepAttempt) >= gap;
   }
 
-  /// 新增封面写入（网络下载 / `putBytes`）累计到阈值后 sweep 一次。
-  void _onCacheWritten() {
+  /// 图片使用后的兜底 sweep：满 [sweepMaxInterval] 且允许重试时触发。
+  /// 纯缓存命中不扫描目录；新增 key 写入由 [_onCacheWritten] 触发。
+  void _maybeSweep() {
+    final now = _clock();
+    if (now.difference(_lastSweep) >= sweepMaxInterval &&
+        _attemptAllowed(now)) {
+      unawaited(_sweepNow());
+      return;
+    }
+    _maybeTriggerWriteSweep(now);
+  }
+
+  /// 新增 key 写入累计到阈值后按最小间隔触发 sweep；覆盖 / 派生写入不计数。
+  void _onCacheWritten(bool isNewKey) {
+    if (!isNewKey) return;
     _writesSinceSweep++;
-    if (_writesSinceSweep < sweepWriteThreshold) return;
+    _maybeTriggerWriteSweep();
+  }
+
+  void _maybeTriggerWriteSweep([DateTime? at]) {
+    if (_sweepInFlight != null) return;
+    if (_writesSinceSweep < _writeSweepThreshold) return;
+    if (!_attemptAllowed(at ?? _clock())) return;
     unawaited(_sweepNow());
   }
 
   /// 执行一次 sweep。
   ///
-  /// sweep 正常扫描时会带回存活文件集合，直接据此对齐索引（一次目录扫描
-  /// 替代对索引逐条 `exists()`）；外部（系统 / 其它进程）删掉的文件也在
-  /// 这里一并修复，不再依赖「本次删了文件」。
-  ///
-  /// 仅当扫描不完整（目录不可用 / 读取失败）时：[forcePrune] 的显式入口
-  /// 退回逐条探测兜底；自动触发（启动 / 节流 / 策略变更）跳过，避免把
-  /// 「没扫到」误判成「全部缺失」清空索引。分区被 UI 清理走
-  /// [_onPartitionCleared]。
+  /// 正常运行期间通过队列串行补跑在途请求（策略变更 / 显式 forcePrune /
+  /// 扫描期间达到阈值的写入）；失败不推进 `_lastSweep`、不清空写入计数，
+  /// 后续由 [_attemptAllowed] 节流重试，避免紧凑循环。仅当扫描不完整且
+  /// [forcePrune] 为 true 时退回逐条探测，自动触发跳过以保护索引。
   Future<void> _sweepNow({bool forcePrune = false}) {
     final inFlight = _sweepInFlight;
-    if (inFlight != null) return inFlight;
-    final future = _runSweep(forcePrune: forcePrune);
+    if (inFlight != null) {
+      _sweepPending = true;
+      if (forcePrune) _sweepPendingForcePrune = true;
+      return inFlight;
+    }
+    final future = _driveSweep(initialForcePrune: forcePrune);
     _sweepInFlight = future;
-    return future.whenComplete(() {
-      if (identical(_sweepInFlight, future)) _sweepInFlight = null;
-      // sweep 进行期间累计的新增写入可能已再次达到阈值：补跑一轮。
-      if (_writesSinceSweep >= sweepWriteThreshold) {
-        unawaited(_sweepNow());
-      }
-    });
+    return future;
   }
 
-  Future<void> _runSweep({required bool forcePrune}) async {
+  Future<void> _driveSweep({required bool initialForcePrune}) async {
+    try {
+      var forcePrune = initialForcePrune;
+      while (true) {
+        final succeeded = await _runSweepOnce(forcePrune: forcePrune);
+        if (_sweepPending) {
+          forcePrune = _sweepPendingForcePrune;
+          _sweepPending = false;
+          _sweepPendingForcePrune = false;
+          continue;
+        }
+        if (!succeeded) break;
+        if (_writesSinceSweep >= _writeSweepThreshold &&
+            _attemptAllowed(_clock())) {
+          forcePrune = false;
+          continue;
+        }
+        break;
+      }
+    } finally {
+      _sweepInFlight = null;
+    }
+  }
+
+  Future<bool> _runSweepOnce({required bool forcePrune}) async {
     final writesAtStart = _writesSinceSweep;
-    _lastSweep = _clock();
+    _lastSweepAttempt = _clock();
+    var succeeded = false;
     try {
       final result = await _cacheService.enforceArtworkPolicy();
       final surviving = result.remainingRelativePaths;
@@ -451,13 +517,21 @@ class ArtworkCache {
         // sweep 直接删文件（不经过 manager）：同步清理索引中的失效条目，
         // 否则命中会返回指向缺失文件的 FileInfo（封面失败且不再回源）。
         await _pruneMissingEntries(surviving: surviving);
+        succeeded = true;
       } else if (forcePrune) {
         await _pruneMissingEntries();
       }
+    } catch (e) {
+      _logger.warning('封面缓存 sweep 执行失败: $e');
     } finally {
-      // 只冲抵本轮开始时已累计的写入，保留扫描期间新增的计数。
-      _writesSinceSweep -= writesAtStart;
+      _lastAttemptFailed = !succeeded;
+      if (succeeded) {
+        _lastSweep = _clock();
+        // 只冲抵本轮开始时已累计的写入，保留扫描期间新增的计数。
+        _writesSinceSweep -= writesAtStart;
+      }
     }
+    return succeeded;
   }
 
   /// 清理索引中「文件已不存在」的条目（sweep / clear 之后的索引修复）。
@@ -467,6 +541,9 @@ class ArtworkCache {
   /// - 集合外的条目再 `exists()` 复核一次——扫描快照之后 manager 可能刚下载
   ///   并写入新索引，其文件不在快照里，直接按缺失删除会误伤；
   /// - null 时逐条 `exists()`，供显式入口 / 分区清理这类没有扫描结果的路径。
+  ///
+  /// 缺失条目按快照内容条件删除（repo 代理串行化写操作并复读校验），
+  /// 避免扫描后被同 key 刷新 / 换路径的新索引被旧 id 误删。
   Future<void> _pruneMissingEntries({Set<String>? surviving}) async {
     final repo = _repo;
     if (repo == null) return;
@@ -478,7 +555,7 @@ class ArtworkCache {
       final survivingPaths = surviving == null
           ? null
           : {for (final path in surviving) _normalizeRelativePath(path)};
-      final missing = <int>[];
+      final missing = <CacheObject>[];
       for (final object in objects) {
         if (object.id == null) continue;
         final relativePath = _normalizeRelativePath(object.relativePath);
@@ -492,10 +569,11 @@ class ArtworkCache {
           );
           found = await file.exists();
         }
-        if (!found) missing.add(object.id!);
+        if (!found) missing.add(object);
       }
       if (missing.isEmpty) return;
-      final deleted = await repo.deleteAll(missing);
+      // 按 key 复读并校验内容未变后条件删除，避免同 key 刷新被旧快照误删。
+      final deleted = await repo.deleteUnchanged(missing);
       _logger.info('封面缓存索引清理 $deleted 个失效条目');
     } catch (e) {
       _logger.warning('封面缓存索引清理失败: $e');
@@ -538,10 +616,10 @@ class ArtworkCacheManager extends CacheManager with ImageCacheManager {
     bool Function()? networkBlocked,
   }) : _networkBlocked = networkBlocked ?? (() => false);
 
-  static void _noop() {}
+  static void _noop(bool isNewKey) {}
 
   final VoidCallback _onUsed;
-  final VoidCallback _onWritten;
+  final void Function(bool isNewKey) _onWritten;
   final bool Function() _networkBlocked;
 
   /// 新下载并落盘（非 304 复用）的响应才计为一次新增写入。
@@ -560,6 +638,8 @@ class ArtworkCacheManager extends CacheManager with ImageCacheManager {
     if (_networkBlocked()) {
       return _cachedOnlyStream(url, key);
     }
+    // 先收到 Cache 事件说明该 key 已有条目，后续 Online 是刷新覆盖而非新增。
+    var hadCacheEntry = false;
     return super
         .getFileStream(
           url,
@@ -570,7 +650,13 @@ class ArtworkCacheManager extends CacheManager with ImageCacheManager {
         .transform(
           StreamTransformer<FileResponse, FileResponse>.fromHandlers(
             handleData: (response, sink) {
-              if (_isNewDownload(response)) _onWritten();
+              if (response is FileInfo) {
+                if (response.source == FileSource.Cache) {
+                  hadCacheEntry = true;
+                } else if (_isNewDownload(response)) {
+                  _onWritten(!hadCacheEntry);
+                }
+              }
               sink.add(response);
             },
             handleDone: (sink) {
@@ -581,6 +667,14 @@ class ArtworkCacheManager extends CacheManager with ImageCacheManager {
         );
   }
 
+  Future<bool> _hasCachedKey(String key) async {
+    try {
+      return await getFileFromCache(key) != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Future<FileInfo> downloadFile(
     String url, {
@@ -588,13 +682,14 @@ class ArtworkCacheManager extends CacheManager with ImageCacheManager {
     Map<String, String>? authHeaders,
     bool force = false,
   }) async {
+    final existed = await _hasCachedKey(key ?? url);
     final info = await super.downloadFile(
       url,
       key: key,
       authHeaders: authHeaders,
       force: force,
     );
-    if (_isNewDownload(info)) _onWritten();
+    if (_isNewDownload(info)) _onWritten(!existed);
     return info;
   }
 
@@ -607,6 +702,7 @@ class ArtworkCacheManager extends CacheManager with ImageCacheManager {
     Duration maxAge = const Duration(days: 30),
     String fileExtension = 'file',
   }) async {
+    final existed = await _hasCachedKey(key ?? url);
     final file = await super.putFile(
       url,
       fileBytes,
@@ -615,7 +711,29 @@ class ArtworkCacheManager extends CacheManager with ImageCacheManager {
       maxAge: maxAge,
       fileExtension: fileExtension,
     );
-    _onWritten();
+    _onWritten(!existed);
+    return file;
+  }
+
+  @override
+  Future<File> putFileStream(
+    String url,
+    Stream<List<int>> source, {
+    String? key,
+    String? eTag,
+    Duration maxAge = const Duration(days: 30),
+    String fileExtension = 'file',
+  }) async {
+    final existed = await _hasCachedKey(key ?? url);
+    final file = await super.putFileStream(
+      url,
+      source,
+      key: key,
+      eTag: eTag,
+      maxAge: maxAge,
+      fileExtension: fileExtension,
+    );
+    _onWritten(!existed);
     return file;
   }
 
@@ -627,128 +745,5 @@ class ArtworkCacheManager extends CacheManager with ImageCacheManager {
       throw ArtworkNetworkBlockedException(url);
     }
     yield cached;
-  }
-}
-
-/// 元数据代理：读写全部委托真实 repo，但把「超容量 / 过期」查询置空。
-///
-/// flutter_cache_manager 的 CacheStore 会按创建时固化的 `maxNrOfCacheObjects`
-/// / `stalePeriod` 自行删除文件；封面淘汰改由 [CacheService.enforceArtworkPolicy]
-/// 的 sweep 按运行期策略统一执行，因此这里禁用其内部淘汰，避免双重淘汰与
-/// 策略变更后的过度删除。
-///
-/// 测试入口：按生产装配包装真实仓库，验证「只 touch 不写」策略。
-@visibleForTesting
-CacheInfoRepository wrapArtworkRepository(CacheInfoRepository repo) =>
-    _PolicyNeutralRepository(repo);
-
-class _PolicyNeutralRepository implements CacheInfoRepository {
-  _PolicyNeutralRepository(this._inner);
-
-  final CacheInfoRepository _inner;
-
-  /// 底层仓库的打开结果（成功 / 失败都共享同一个 Future）。
-  ///
-  /// `CacheStore` 构造时才开始 `repo.open()`，而启动 sweep 是 fire-and-forget：
-  /// sweep 可能在 open 完成前直接查 `getAllObjects()`。Android 的 SQLite 仓库
-  /// 在 open 前 `db` 还是 null，直接查会抛「Null check operator used on a
-  /// null value」。所有委托入口先等这份 Future，避免把「尚未打开」当成
-  /// 「索引为空 / 损坏」。
-  Future<bool>? _opened;
-
-  @override
-  Future<bool> open() => _opened ??= _inner.open();
-
-  Future<void> _ensureOpen() async {
-    await open();
-  }
-
-  /// 命中缓存时 flutter_cache_manager 会立刻用「只改了 touched」的对象回调
-  /// 这里；JSON 元数据仓库每次写都要重写整个文件。内容字段没变就跳过写入，
-  /// 直接返回旧对象——封面淘汰按文件 mtime，不依赖 touched。
-  @override
-  Future<dynamic> updateOrInsert(CacheObject cacheObject) async {
-    await _ensureOpen();
-    final existing = await _inner.get(cacheObject.key);
-    if (existing != null && _sameContent(existing, cacheObject)) {
-      return existing;
-    }
-    return _inner.updateOrInsert(cacheObject);
-  }
-
-  static bool _sameContent(CacheObject a, CacheObject b) =>
-      a.url == b.url &&
-      a.key == b.key &&
-      a.relativePath == b.relativePath &&
-      a.validTill == b.validTill &&
-      a.eTag == b.eTag &&
-      a.length == b.length &&
-      a.id == b.id;
-
-  @override
-  Future<CacheObject> insert(
-    CacheObject cacheObject, {
-    bool setTouchedToNow = true,
-  }) async {
-    await _ensureOpen();
-    return _inner.insert(cacheObject, setTouchedToNow: setTouchedToNow);
-  }
-
-  @override
-  Future<CacheObject?> get(String key) async {
-    await _ensureOpen();
-    return _inner.get(key);
-  }
-
-  @override
-  Future<int> delete(int id) async {
-    await _ensureOpen();
-    return _inner.delete(id);
-  }
-
-  @override
-  Future<int> deleteAll(Iterable<int> ids) async {
-    await _ensureOpen();
-    return _inner.deleteAll(ids);
-  }
-
-  @override
-  Future<int> update(
-    CacheObject cacheObject, {
-    bool setTouchedToNow = true,
-  }) async {
-    await _ensureOpen();
-    return _inner.update(cacheObject, setTouchedToNow: setTouchedToNow);
-  }
-
-  @override
-  Future<List<CacheObject>> getAllObjects() async {
-    await _ensureOpen();
-    return _inner.getAllObjects();
-  }
-
-  @override
-  Future<List<CacheObject>> getObjectsOverCapacity(int capacity) async =>
-      const [];
-
-  @override
-  Future<List<CacheObject>> getOldObjects(Duration maxAge) async => const [];
-
-  @override
-  Future<bool> close() async {
-    await _ensureOpen();
-    return _inner.close();
-  }
-
-  @override
-  Future<bool> exists() async {
-    await _ensureOpen();
-    return _inner.exists();
-  }
-
-  @override
-  Future<void> deleteDataFile() async {
-    await _ensureOpen();
-    await _inner.deleteDataFile();
   }
 }

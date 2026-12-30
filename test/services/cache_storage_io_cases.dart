@@ -515,5 +515,39 @@ void main() {
         'keep/deeper/b.jpg',
       });
     });
+
+    test('过期清理后未超限跳过排序；超限才排序', () async {
+      final dir = '${tempRoot.path}/artwork_cache';
+      await writeFile(
+        'artwork_cache/stale.jpg',
+        10,
+        age: const Duration(days: 400),
+      );
+      await writeFile('artwork_cache/a.jpg', 10);
+      await writeFile('artwork_cache/b.jpg', 10);
+
+      var sortCalls = 0;
+      final within = sweepArtworkForTest(
+        dir,
+        maxObjects: 2,
+        staleDays: 365,
+        onSort: () => sortCalls++,
+      );
+      expect(within.deleted, 1, reason: '过期维度仍会清理 stale');
+      expect(sortCalls, 0, reason: '清理后存活 2 个未超过 maxObjects');
+      expect(within.remainingRelativePaths, {'a.jpg', 'b.jpg'});
+
+      await writeFile('artwork_cache/c.jpg', 10);
+      sortCalls = 0;
+      final over = sweepArtworkForTest(
+        dir,
+        maxObjects: 2,
+        staleDays: 365,
+        onSort: () => sortCalls++,
+      );
+      expect(sortCalls, 1);
+      expect(over.deleted, 1);
+      expect(over.remainingRelativePaths?.length, 2);
+    });
   });
 }

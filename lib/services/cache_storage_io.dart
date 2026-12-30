@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
@@ -531,6 +532,7 @@ CacheSweepResult _sweepArtworkDir(
   String dirPath, {
   required int maxObjects,
   required int staleDays,
+  void Function()? onSort,
 }) {
   final root = Directory(dirPath);
   if (!root.existsSync()) return CacheSweepResult.failed;
@@ -552,14 +554,16 @@ CacheSweepResult _sweepArtworkDir(
   final deletedPaths = <String>{};
   var deleted = 0;
 
-  void remove(_FileEntry entry) {
-    if (deletedPaths.contains(entry.file.path)) return;
+  bool remove(_FileEntry entry) {
+    if (deletedPaths.contains(entry.file.path)) return false;
     try {
       entry.file.deleteSync();
       deletedPaths.add(entry.file.path);
       deleted++;
+      return true;
     } catch (_) {
       // 删除失败不重试：占用 / 权限问题交给下次 sweep。
+      return false;
     }
   }
 
@@ -573,14 +577,15 @@ CacheSweepResult _sweepArtworkDir(
 
   // 2) 超量 LRU 清理（按 mtime 从旧到新）；未超量时跳过收集与排序。
   if (maxObjects > 0 && entries.length - deleted > maxObjects) {
+    onSort?.call();
     final remaining =
         entries.where((e) => !deletedPaths.contains(e.file.path)).toList()
           ..sort((a, b) => a.modified.compareTo(b.modified));
     var over = remaining.length - maxObjects;
     for (final entry in remaining) {
       if (over <= 0) break;
-      remove(entry);
-      over--;
+      // 删除失败不递减：继续尝试下一个较旧文件，直到真正删够。
+      if (remove(entry)) over--;
     }
   }
 
@@ -591,6 +596,20 @@ CacheSweepResult _sweepArtworkDir(
   };
   return CacheSweepResult(deleted: deleted, remainingRelativePaths: surviving);
 }
+
+/// 测试入口：直接在当前 isolate 执行 sweep 目录逻辑，并可观测是否进入排序。
+@visibleForTesting
+CacheSweepResult sweepArtworkForTest(
+  String dirPath, {
+  required int maxObjects,
+  required int staleDays,
+  void Function()? onSort,
+}) => _sweepArtworkDir(
+  dirPath,
+  maxObjects: maxObjects,
+  staleDays: staleDays,
+  onSort: onSort,
+);
 
 class _FileEntry {
   _FileEntry(this.file, this.modified, this.size);
