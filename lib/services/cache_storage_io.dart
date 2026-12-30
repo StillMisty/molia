@@ -571,8 +571,8 @@ CacheSweepResult _sweepArtworkDir(
     }
   }
 
-  // 2) 超量 LRU 清理（按 mtime 从旧到新）。
-  if (maxObjects > 0) {
+  // 2) 超量 LRU 清理（按 mtime 从旧到新）；未超量时跳过收集与排序。
+  if (maxObjects > 0 && entries.length - deleted > maxObjects) {
     final remaining =
         entries.where((e) => !deletedPaths.contains(e.file.path)).toList()
           ..sort((a, b) => a.modified.compareTo(b.modified));

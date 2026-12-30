@@ -244,6 +244,35 @@ Future<void> _waitUntil(
   fail('等待条件超时');
 }
 
+/// 永远返回 200 新文件的内存 FileService（覆盖新下载写入信号）。
+class _NewByteFileService extends FileService {
+  @override
+  Future<FileServiceResponse> get(
+    String url, {
+    Map<String, String>? headers,
+  }) async => _NewByteFileResponse();
+}
+
+class _NewByteFileResponse implements FileServiceResponse {
+  @override
+  Stream<List<int>> get content => Stream.value([1, 2, 3]);
+
+  @override
+  int? get contentLength => 3;
+
+  @override
+  int get statusCode => 200;
+
+  @override
+  DateTime get validTill => DateTime.now().add(const Duration(days: 1));
+
+  @override
+  String? get eTag => 'v1';
+
+  @override
+  String get fileExtension => '.jpg';
+}
+
 /// 记录封面 sweep 调用次数的真实存储（临时目录 + 真实删文件）。
 class _SweepCountingStorage extends IoCacheStorage {
   _SweepCountingStorage({required String audioDir, required String artworkDir})
@@ -408,6 +437,150 @@ void main() {
     });
   });
 
+  group('sweep 触发：纯命中不扫、新增达阈值才扫', () {
+    test('只命中已有封面即使超过 5 分钟也不 sweep；满 24 小时才兜底', () async {
+      final tempRoot = await Directory.systemTemp.createTemp(
+        'artwork_hit_sweep_',
+      );
+      addTearDown(() async {
+        if (await tempRoot.exists()) await tempRoot.delete(recursive: true);
+      });
+      var now = DateTime(2026, 1, 1, 12);
+      final storage = _SweepCountingStorage(
+        audioDir: '${tempRoot.path}/audio',
+        artworkDir: '${tempRoot.path}/artwork',
+      );
+      final service = CacheService(
+        settings: DeviceSettings(preferences: prefs),
+        storage: storage,
+      );
+      final repo = _MemoryRepo();
+      final cache = ArtworkCache(
+        cacheService: service,
+        repoOverride: repo,
+        clock: () => now,
+      );
+      final manager = await cache.manager;
+      await cache.ready;
+      expect(storage.sweepCalls, 1, reason: '启动首轮立即 sweep');
+
+      const url = 'https://p1.music.126.net/hit.jpg';
+      await manager.putFile(
+        url,
+        Uint8List.fromList([1, 2, 3]),
+        fileExtension: 'jpg',
+      );
+      expect(storage.sweepCalls, 1, reason: '单次写入未达阈值不 sweep');
+
+      // 超过旧的 5 分钟节流窗口：命中原有缓存不触发目录扫描。
+      now = now.add(const Duration(minutes: 6));
+      await manager.getFileStream(url).toList();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(storage.sweepCalls, 1, reason: '纯缓存命中不扫描目录');
+
+      // 超过 24 小时后的使用触发兜底 sweep。
+      now = now.add(const Duration(hours: 24));
+      await manager.getFileStream(url).toList();
+      await _waitUntil(() async => storage.sweepCalls == 2);
+    });
+
+    test('新增写入累计到阈值触发一次 sweep，并清理过期与超量文件', () async {
+      final tempRoot = await Directory.systemTemp.createTemp(
+        'artwork_write_sweep_',
+      );
+      addTearDown(() async {
+        if (await tempRoot.exists()) await tempRoot.delete(recursive: true);
+      });
+      final artworkDir = '${tempRoot.path}/artwork';
+      final storage = _SweepCountingStorage(
+        audioDir: '${tempRoot.path}/audio',
+        artworkDir: artworkDir,
+      );
+      final service = CacheService(
+        settings: DeviceSettings(preferences: prefs),
+        storage: storage,
+      );
+      // 构造前写入策略：上限 1 张、过期 365 天。
+      await service.setArtworkMaxObjects(1);
+      await service.setArtworkStaleDays(365);
+      final repo = _MemoryRepo();
+      final cache = ArtworkCache(cacheService: service, repoOverride: repo);
+      await cache.ready;
+      expect(storage.sweepCalls, 1);
+
+      // 启动 sweep 之后才出现的过期文件：等写入阈值触发时一起清掉。
+      final stale = File('$artworkDir/nested/stale.jpg');
+      await stale.parent.create(recursive: true);
+      await stale.writeAsBytes([9]);
+      await stale.setLastModified(
+        DateTime.now().subtract(const Duration(days: 400)),
+      );
+
+      for (var i = 0; i < ArtworkCache.sweepWriteThreshold - 1; i++) {
+        await cache.putBytes(
+          'https://p1.music.126.net/write_$i.jpg',
+          Uint8List.fromList([i]),
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(storage.sweepCalls, 1, reason: '阈值前不 sweep');
+
+      await cache.putBytes(
+        'https://p1.music.126.net/write_last.jpg',
+        Uint8List.fromList([7]),
+      );
+      await _waitUntil(() async => storage.sweepCalls == 2);
+      expect(await stale.exists(), isFalse, reason: 'staleDays 过期仍清理');
+      final usage = await service.usage(CachePartition.artwork);
+      expect(usage.count, 1, reason: 'maxObjects=1 超量仍淘汰');
+
+      // 后续单次写入不会重复 sweep。
+      await cache.putBytes(
+        'https://p1.music.126.net/write_after.jpg',
+        Uint8List.fromList([8]),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(storage.sweepCalls, 2);
+    });
+
+    test('网络新下载计入新增写入，命中缓存不重复计数', () async {
+      var used = 0;
+      var written = 0;
+      final manager = ArtworkCacheManager(
+        Config(
+          'artwork_write_signal',
+          repo: _MemoryRepo(),
+          fileSystem: MemoryCacheSystem(),
+          fileService: _NewByteFileService(),
+        ),
+        onUsed: () => used++,
+        onWritten: () => written++,
+      );
+      addTearDown(manager.dispose);
+
+      const url = 'https://p1.music.126.net/download.jpg';
+      final events = await manager.getFileStream(url).toList();
+      expect(events.single, isA<FileInfo>());
+      expect(written, 1, reason: 'Online 新下载计一次写入');
+      expect(used, 1);
+
+      // 第二次命中缓存：不计新增写入。
+      await manager.getFileStream(url).toList();
+      expect(written, 1);
+      expect(used, 2);
+
+      // downloadFile / putFile 路径同样上报写入信号。
+      await manager.downloadFile('https://p1.music.126.net/single.jpg');
+      expect(written, 2);
+      await manager.putFile(
+        'https://p1.music.126.net/put.jpg',
+        Uint8List.fromList([1, 2, 3]),
+        fileExtension: 'jpg',
+      );
+      expect(written, 3);
+    });
+  });
+
   group('封面索引（sweep/clear 联动）', () {
     test('sweep 后清理索引中文件已缺失的条目', () async {
       final repo = _MemoryRepo();
@@ -486,7 +659,7 @@ void main() {
         repoOverride: repo,
       );
 
-      // 策略变更走非强制 sweep，与启动 / 5 分钟节流是同一条 _sweepNow 路径。
+      // 策略变更走非强制 sweep，与启动 / 写入阈值触发是同一条 _sweepNow 路径。
       await service.setArtworkStaleDays(30);
       await _waitUntil(
         () async =>

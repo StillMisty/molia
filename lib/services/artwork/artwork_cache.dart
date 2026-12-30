@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:file/file.dart' show File;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:flutter/widgets.dart' show ImageProvider, VoidCallback;
@@ -28,8 +29,8 @@ String _normalizeRelativePath(String path) => path.replaceAll('\\', '/');
 ///   [CacheService] 策略读取；
 /// - **策略即时生效**：封面淘汰统一由 [CacheService.enforceArtworkPolicy]
 ///   的 sweep 执行（manager 的 repo 内部淘汰查询已置空，避免创建时固化
-///   的配置与运行期策略打架）；监听策略变更立即 sweep，图片加载完成后
-///   按 5 分钟节流再 sweep，控制单次会话内的增长；
+///   的配置与运行期策略打架）；启动与策略变更立即 sweep，纯缓存命中不再
+///   扫描目录，仅新增写入累计达到阈值或距上次 sweep 满 24 小时才再 sweep；
 /// - **无持久目录时**：目录解析失败（权限 / 平台异常）回退
 ///   flutter_cache_manager 默认的临时目录 FileSystem（`IOFileSystem`）。
 class ArtworkCache {
@@ -38,7 +39,9 @@ class ArtworkCache {
     this._managerOverride,
     CacheInfoRepository? repoOverride,
     this.networkImageBlocked,
-  }) : _repoOverride = repoOverride {
+    DateTime Function()? clock,
+  }) : _repoOverride = repoOverride,
+       _clock = clock ?? DateTime.now {
     _repo = repoOverride;
     _cacheService.addPolicyListener(_onPolicyChanged);
     _cacheService.addClearListener(_onPartitionCleared);
@@ -64,11 +67,16 @@ class ArtworkCache {
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 
-  static const Duration _sweepMinInterval = Duration(minutes: 5);
+  /// 累计新增写入达到该数量触发一次 sweep（纯缓存命中不累计）。
+  static const int sweepWriteThreshold = 32;
+
+  /// 距上次 sweep 超过该间隔后，下一次使用触发的兜底 sweep。
+  static const Duration sweepMaxInterval = Duration(hours: 24);
 
   final CacheService _cacheService;
   final CacheManager? _managerOverride;
   final CacheInfoRepository? _repoOverride;
+  final DateTime Function() _clock;
   final Logger _logger = Logger('molia.artwork_cache');
 
   /// 真实 repo（索引）：sweep / clear 直接删文件后用它清理失效条目。
@@ -78,6 +86,7 @@ class ArtworkCache {
   Future<CacheManager?>? _managerOrNullFuture;
   CacheManager? _resolvedManager;
   DateTime _lastSweep = DateTime.fromMillisecondsSinceEpoch(0);
+  int _writesSinceSweep = 0;
   Future<void>? _sweepInFlight;
 
   /// 等待 manager 解析与启动 sweep 完成（测试 / 诊断入口）。
@@ -151,6 +160,7 @@ class ArtworkCache {
     final manager = ArtworkCacheManager(
       config,
       onUsed: _maybeSweep,
+      onWritten: _onCacheWritten,
       networkBlocked: () => networkImageBlocked?.call() ?? false,
     );
     // 启动（首次取 manager）时按当前策略 sweep 一次。
@@ -392,10 +402,18 @@ class ArtworkCache {
     await _sweepNow();
   }
 
-  /// 图片加载完成后的节流 sweep（5 分钟一次）。
+  /// 图片使用后的兜底 sweep：仅当距上次 sweep 已满 [sweepMaxInterval]。
+  ///
+  /// 纯缓存命中不扫描目录；新增写入由 [_onCacheWritten] 按数量触发。
   void _maybeSweep() {
-    final now = DateTime.now();
-    if (now.difference(_lastSweep) < _sweepMinInterval) return;
+    if (_clock().difference(_lastSweep) < sweepMaxInterval) return;
+    unawaited(_sweepNow());
+  }
+
+  /// 新增封面写入（网络下载 / `putBytes`）累计到阈值后 sweep 一次。
+  void _onCacheWritten() {
+    _writesSinceSweep++;
+    if (_writesSinceSweep < sweepWriteThreshold) return;
     unawaited(_sweepNow());
   }
 
@@ -416,19 +434,29 @@ class ArtworkCache {
     _sweepInFlight = future;
     return future.whenComplete(() {
       if (identical(_sweepInFlight, future)) _sweepInFlight = null;
+      // sweep 进行期间累计的新增写入可能已再次达到阈值：补跑一轮。
+      if (_writesSinceSweep >= sweepWriteThreshold) {
+        unawaited(_sweepNow());
+      }
     });
   }
 
   Future<void> _runSweep({required bool forcePrune}) async {
-    _lastSweep = DateTime.now();
-    final result = await _cacheService.enforceArtworkPolicy();
-    final surviving = result.remainingRelativePaths;
-    if (surviving != null) {
-      // sweep 直接删文件（不经过 manager）：同步清理索引中的失效条目，
-      // 否则命中会返回指向缺失文件的 FileInfo（封面失败且不再回源）。
-      await _pruneMissingEntries(surviving: surviving);
-    } else if (forcePrune) {
-      await _pruneMissingEntries();
+    final writesAtStart = _writesSinceSweep;
+    _lastSweep = _clock();
+    try {
+      final result = await _cacheService.enforceArtworkPolicy();
+      final surviving = result.remainingRelativePaths;
+      if (surviving != null) {
+        // sweep 直接删文件（不经过 manager）：同步清理索引中的失效条目，
+        // 否则命中会返回指向缺失文件的 FileInfo（封面失败且不再回源）。
+        await _pruneMissingEntries(surviving: surviving);
+      } else if (forcePrune) {
+        await _pruneMissingEntries();
+      }
+    } finally {
+      // 只冲抵本轮开始时已累计的写入，保留扫描期间新增的计数。
+      _writesSinceSweep -= writesAtStart;
     }
   }
 
@@ -496,8 +524,9 @@ class ArtworkNetworkBlockedException implements Exception {
   String toString() => 'ArtworkNetworkBlockedException: $url';
 }
 
-/// 带「使用回调」的 CacheManager：支持磁盘缩放（ImageCacheManager mixin），
-/// 每次文件流结束通知 [ArtworkCache] 做节流 sweep。
+/// 带「使用 / 写入回调」的 CacheManager：支持磁盘缩放（ImageCacheManager
+/// mixin），文件流结束通知 [ArtworkCache] 做兜底 sweep，新下载 / 写入累计
+/// 新增封面数用于阈值触发。
 ///
 /// [networkBlocked] 为省流网关：返回 true 时只读本地缓存，未命中直接
 /// 抛 [ArtworkNetworkBlockedException]，不做任何网络请求（含后台刷新）。
@@ -505,11 +534,21 @@ class ArtworkCacheManager extends CacheManager with ImageCacheManager {
   ArtworkCacheManager(
     super.config, {
     required this._onUsed,
+    this._onWritten = _noop,
     bool Function()? networkBlocked,
   }) : _networkBlocked = networkBlocked ?? (() => false);
 
+  static void _noop() {}
+
   final VoidCallback _onUsed;
+  final VoidCallback _onWritten;
   final bool Function() _networkBlocked;
+
+  /// 新下载并落盘（非 304 复用）的响应才计为一次新增写入。
+  static bool _isNewDownload(FileResponse response) =>
+      response is FileInfo &&
+      response.source == FileSource.Online &&
+      (response.statusCode == 200 || response.statusCode == 202);
 
   @override
   Stream<FileResponse> getFileStream(
@@ -530,12 +569,54 @@ class ArtworkCacheManager extends CacheManager with ImageCacheManager {
         )
         .transform(
           StreamTransformer<FileResponse, FileResponse>.fromHandlers(
+            handleData: (response, sink) {
+              if (_isNewDownload(response)) _onWritten();
+              sink.add(response);
+            },
             handleDone: (sink) {
               _onUsed();
               sink.close();
             },
           ),
         );
+  }
+
+  @override
+  Future<FileInfo> downloadFile(
+    String url, {
+    String? key,
+    Map<String, String>? authHeaders,
+    bool force = false,
+  }) async {
+    final info = await super.downloadFile(
+      url,
+      key: key,
+      authHeaders: authHeaders,
+      force: force,
+    );
+    if (_isNewDownload(info)) _onWritten();
+    return info;
+  }
+
+  @override
+  Future<File> putFile(
+    String url,
+    Uint8List fileBytes, {
+    String? key,
+    String? eTag,
+    Duration maxAge = const Duration(days: 30),
+    String fileExtension = 'file',
+  }) async {
+    final file = await super.putFile(
+      url,
+      fileBytes,
+      key: key,
+      eTag: eTag,
+      maxAge: maxAge,
+      fileExtension: fileExtension,
+    );
+    _onWritten();
+    return file;
   }
 
   /// 仅本地缓存：命中（含内存缓存，不校验新鲜度、不触发后台刷新）时返回
