@@ -248,11 +248,15 @@ class IoDownloadStorage implements DownloadStorage {
     final sink = file.openWrite();
     var received = 0;
     try {
-      await for (final chunk in stream) {
-        sink.add(chunk);
-        received += chunk.length;
-        onProgress?.call(received, total);
-      }
+      // addStream 会在写入每块期间暂停上游订阅，把磁盘背压传回网络流；
+      // 逐块 sink.add 会把网络快于磁盘的字节堆在 sink 队列里。
+      await sink.addStream(
+        stream.map((chunk) {
+          received += chunk.length;
+          onProgress?.call(received, total);
+          return chunk;
+        }),
+      );
       await sink.flush();
     } finally {
       try {

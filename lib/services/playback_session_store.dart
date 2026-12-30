@@ -1,5 +1,3 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -143,7 +141,10 @@ class PlaybackSessionStore {
 
   /// 启动早期后台预取恢复会话（与平台装配 / 栈构建并行；测试注入库时跳过）。
   static void startStartupPrefetch() {
-    if (debugDatabaseOverride != null || !Platform.isAndroid) return;
+    if (debugDatabaseOverride != null ||
+        !supportsPlaybackSessionStartupFastRead) {
+      return;
+    }
     startPlaybackSessionStartupPrefetch();
   }
 

@@ -1534,6 +1534,7 @@ void main() {
     build();
 
     expect(await session.load(), isFalse);
+    await pumpEventQueue();
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.containsKey('playback_session_v1'), isFalse);
     expect(prefs.containsKey('playback_session_state_v1'), isFalse);

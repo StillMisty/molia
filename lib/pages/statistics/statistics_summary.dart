@@ -101,16 +101,16 @@ class StatisticsSummaryBlocks extends StatelessWidget {
   }
 
   static Widget _row(List<Widget> blocks) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final block in blocks) ...[
-            if (block != blocks.first) const SizedBox(width: AppSpacing.md),
-            Expanded(child: block),
-          ],
+    // 每张卡已有同一 minHeight（随字号增长）且标签单行省略，无需
+    // IntrinsicHeight 对整棵卡片子树做额外一遍 dry layout。
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final block in blocks) ...[
+          if (block != blocks.first) const SizedBox(width: AppSpacing.md),
+          Expanded(child: block),
         ],
-      ),
+      ],
     );
   }
 }

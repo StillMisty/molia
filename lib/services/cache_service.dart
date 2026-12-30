@@ -80,9 +80,17 @@ class CacheService {
   /// 通知缓存内容已变化（微任务里递增）。
   ///
   /// 调用点可能位于图片加载完成回调或构建期附近，同步通知会触发
-  /// 「构建期 setState」断言；占用展示晚一帧无感知。
+  /// 「构建期 setState」断言；占用展示晚一帧无感知。同一轮微任务内的多次
+  /// 变化合并为一次递增，避免批量写入时触发多轮占用重查。
+  bool _revisionScheduled = false;
+
   void notifyCacheChanged() {
-    scheduleMicrotask(() => revision.value++);
+    if (_revisionScheduled) return;
+    _revisionScheduled = true;
+    scheduleMicrotask(() {
+      _revisionScheduled = false;
+      revision.value++;
+    });
   }
 
   // 策略键名（固定，设置 UI / 测试共用）

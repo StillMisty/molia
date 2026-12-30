@@ -60,10 +60,14 @@ AudioPredownloadTask? startAudioPredownload({
       }
       await partFile.parent.create(recursive: true);
       sink = partFile.openWrite();
-      await for (final chunk in streamBody(response).stream) {
-        if (cancelled) break;
-        sink.add(chunk);
-      }
+      // addStream 把磁盘写入背压传回 HTTP 流；逐块 sink.add 会在磁盘慢时
+      // 把整首音频缓存在内存里。
+      await sink.addStream(
+        streamBody(response).stream.map((chunk) {
+          if (cancelled) throw const _PredownloadCancelled();
+          return chunk;
+        }),
+      );
       await sink.flush();
       await sink.close();
       sink = null;
@@ -107,6 +111,10 @@ bool _canLand(String targetPath) {
   if (File(targetPath).existsSync()) return false;
   if (File('$targetPath$audioCachePartSuffix').existsSync()) return false;
   return true;
+}
+
+class _PredownloadCancelled implements Exception {
+  const _PredownloadCancelled();
 }
 
 Future<void> _deleteQuietly(File file) async {

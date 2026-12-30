@@ -23,14 +23,25 @@ const int playbackSessionRowId = 1;
 /// I/O 或整份 JSON 解析）。
 Future<DecodedPlaybackSessionSnapshot>? _startupDecodedPrefetch;
 
-/// 在启动最早期调用：后台预取播放会话（Android 生产）与首帧前的偏好 / 栈
-/// 装配并行，不阻塞 UI isolate；未建库或无需快读时很快返回。
+/// 是否支持首帧前直接读 SQLite 文件的启动快读。
+///
+/// 桌面端与 Android 都走同一短命 isolate 直读路径，避免在首帧前触发 Drift
+/// 后台连接 / schema 迁移握手；iOS 也适用（与 Android 同一类文件库）。
+bool get supportsPlaybackSessionStartupFastRead =>
+    Platform.isAndroid ||
+    Platform.isIOS ||
+    Platform.isLinux ||
+    Platform.isWindows ||
+    Platform.isMacOS;
+
+/// 在启动最早期调用：后台预取播放会话（Android / 桌面生产）与首帧前的
+/// 偏好 / 栈装配并行，不阻塞 UI isolate；未建库或无需快读时很快返回。
 void startPlaybackSessionStartupPrefetch() {
   _startupDecodedPrefetch ??= _loadStartupDecodedSnapshot();
 }
 
 Future<DecodedPlaybackSessionSnapshot> _loadStartupDecodedSnapshot() async {
-  if (!Platform.isAndroid) {
+  if (!supportsPlaybackSessionStartupFastRead) {
     return (handled: false, raw: null, queueHash: null, error: null);
   }
   try {
@@ -128,7 +139,7 @@ class PlaybackSessionRepository {
       (handled: false, raw: null, queueHash: null, error: null);
 
   Future<DecodedPlaybackSessionSnapshot> loadStartupDecoded() async {
-    if (!_fastStartupReadAllowed || !Platform.isAndroid) {
+    if (!_fastStartupReadAllowed || !supportsPlaybackSessionStartupFastRead) {
       return _unhandledStartup();
     }
     final snapshot = await (_startupDecodedPrefetch ??=

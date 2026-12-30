@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart'
     show
         Listenable,
         ValueListenable,
+        ValueNotifier,
         VoidCallback,
         immutable,
         visibleForTesting;
@@ -58,6 +59,27 @@ class _StateValueListenable<T> implements ValueListenable<T> {
   @override
   void removeListener(VoidCallback listener) =>
       _source.removeListener(listener);
+}
+
+/// 音量 / 静音的高频通道值：拖动滑杆时只重建音量控件，不广播整份播放快照。
+@immutable
+class PlaybackVolumeState {
+  const PlaybackVolumeState({required this.volume, required this.muted});
+
+  /// 应用内音量（0..1，不含静音状态）。
+  final double volume;
+
+  /// 是否静音（不改 [volume] 的值）。
+  final bool muted;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaybackVolumeState &&
+      other.volume == volume &&
+      other.muted == muted;
+
+  @override
+  int get hashCode => Object.hash(volume, muted);
 }
 
 /// UI 经 `ref.watch(playbackProvider)` 读到的播放器快照。
@@ -210,6 +232,10 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
   /// 同一实例稳定持有。
   late final ValueListenable<Duration> _positionChannel;
 
+  /// 音量 / 静音独立通道：与 position 同模式，拖动滑杆不进 `_changes`
+  /// 广播（否则每个指针事件都触发托盘 / 任务栏 / 歌词 / 列表行 selector）。
+  late final ValueNotifier<PlaybackVolumeState> _volumeChannel;
+
   /// 定时关闭（歌曲信息页入口）：只决定「什么时候暂停」，到点暂停经播放命令面
   /// [PlaybackSessionCoordinator.pause] 落地（与通知 / UI 暂停同一阶段路由与
   /// 「返回前已提交」口径）；状态经 [SleepTimerController] 的 ValueListenable 暴露。
@@ -305,6 +331,9 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
       defaultInterval: const Duration(milliseconds: 50),
     );
     _positionChannel = _StateValueListenable<Duration>(_session.position);
+    _volumeChannel = ValueNotifier<PlaybackVolumeState>(
+      PlaybackVolumeState(volume: _volume, muted: _muted),
+    );
     // 定时关闭：判定用真实播放通道（协调者的 live 投影；恢复态的展示快照 /
     // 保存进度不是真实播放进度）。到点暂停走命令面——与通知 / UI 暂停共享
     // 阶段路由与提交语义，直接写 facade 会绕过「返回前已落盘」，熄屏到点后
@@ -398,6 +427,9 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
 
   /// 高频进度通道：订阅它做进度条/歌词行更新，避免整 Provider 重建。
   ValueListenable<Duration> get position => _positionChannel;
+
+  /// 音量 / 静音通道：只供音量控件订阅，不触发整份播放快照广播。
+  ValueListenable<PlaybackVolumeState> get volumeState => _volumeChannel;
 
   /// 同步读取当前进度（回调/一次性读取路径用；不建立订阅）。
   ///
@@ -652,7 +684,7 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     _volume = clamped;
     await _applyEffectiveVolume();
     _scheduleVolumePersist();
-    _changes.notify();
+    _publishVolume();
   }
 
   /// 静音开关：切换后把有效音量（静音 = 0）应用到后端 → 持久化 → 通知。
@@ -664,7 +696,11 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     _volumePersistTimer?.cancel();
     _volumePersistTimer = null;
     await _persistVolumeState();
-    _changes.notify();
+    _publishVolume();
+  }
+
+  void _publishVolume() {
+    _volumeChannel.value = PlaybackVolumeState(volume: _volume, muted: _muted);
   }
 
   /// 相对调整音量（键盘快捷键 ±5%）：clamp 0..1；**静音态下调整即解除静音**
@@ -680,7 +716,7 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     _muted = false;
     await _applyEffectiveVolume();
     _scheduleVolumePersist();
-    _changes.notify();
+    _publishVolume();
   }
 
   /// 音量落盘防抖：拖动滑杆时每帧都调 [setVolume]，逐帧写 SharedPreferences
@@ -813,6 +849,7 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     final saved = await _volumeStore.load();
     _volume = saved.volume;
     _muted = saved.muted;
+    _publishVolume();
     await _applyEffectiveVolume();
   }
 
@@ -1004,5 +1041,6 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     // 注意：facade / backend / LocalPlaybackService 由组合根创建并注入
     // （系统媒体会话复用同一实例），此处不能 dispose，只解除监听。
     _notifyThrottler.dispose();
+    _volumeChannel.dispose();
   }
 }

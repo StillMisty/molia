@@ -285,13 +285,15 @@ class CollectionPresenter {
   List<PlaylistTrack> _sorted = const [];
   CollectionTrackSort? _sortedSort;
 
-  /// 上一帧的完整投影（含可见行）。
+  /// 最近几次完整投影（含可见行）的 LRU 缓存。
   ///
   /// 播放历史写入只会替换 `history` 列表，收藏 / 自建列表的 `tracks` 引用
   /// 不变；此时若重新过滤 + 分配 N 个行对象，1000 首的收藏页每次历史写入都
   /// 要白扔一整份列表。缓存键只包含「该合集实际读取的输入」，历史写入不会
-  /// 打进收藏视图。
-  _CachedCollectionView? _cachedView;
+  /// 打进收藏视图。搜索态每帧同时需要带 query 与不带 query 两份视图，单槽
+  /// 缓存会来回抖动、每字重算整份未过滤列表；多槽让两份同时命中。
+  static const int _viewCacheLimit = 4;
+  final List<_CachedCollectionView> _viewCache = [];
 
   /// 解析选集与合集身份（页面在加载曲目前就需要知道 kind / 落库 id）。
   CollectionIdentity identityFor({
@@ -379,8 +381,15 @@ class CollectionPresenter {
       query: query,
       sort: sort,
     );
-    final cached = _cachedView;
-    if (cached != null && cached.key == key) return cached.view;
+    for (var i = 0; i < _viewCache.length; i++) {
+      final cached = _viewCache[i];
+      if (cached.key != key) continue;
+      if (i != 0) {
+        _viewCache.removeAt(i);
+        _viewCache.insert(0, cached);
+      }
+      return cached.view;
+    }
 
     final visibleRows = switch (identity.kind) {
       CollectionKind.history => [
@@ -433,7 +442,8 @@ class CollectionPresenter {
       visibleRows: visibleRows,
       hasItems: hasItems,
     );
-    _cachedView = _CachedCollectionView(key, view);
+    _viewCache.insert(0, _CachedCollectionView(key, view));
+    if (_viewCache.length > _viewCacheLimit) _viewCache.removeLast();
     return view;
   }
 

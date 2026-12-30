@@ -52,7 +52,9 @@ class IoDiagnosticLogStore implements DiagnosticLogStore {
 
   @override
   Future<void> writeAppend(String path, String text) =>
-      File(path).writeAsString(text, mode: FileMode.append, flush: true);
+      // 日志是排障辅助数据：追加不强制 fsync，避免每批日志都触发磁盘屏障。
+      // 进程被杀最多丢 OS 页缓存未落盘部分；导出前数据仍在页缓存可读。
+      File(path).writeAsString(text, mode: FileMode.append, flush: false);
 
   @override
   Future<void> replace(String path, String text) =>
@@ -272,19 +274,21 @@ class RotatingFileLogSink {
     if (_draining || _closed) return;
     _draining = true;
     try {
-      while (_queue.isNotEmpty && _status == DiagnosticLogStatus.recording) {
+      // 每轮最多写一批：剩余队列交给 _scheduleDrain 按 flushInterval 节拍
+      // 续写，日志风暴时不连续大块写入占满磁盘 IO（显式 flush() 会循环
+      // 排空）。单批写入期间继续到达的日志自然并入下一批。
+      if (_queue.isNotEmpty && _status == DiagnosticLogStatus.recording) {
         final batch = _takeBatch();
-        if (batch.isEmpty) break;
-        final ok = await _writeBatch(batch);
-        if (!ok) break;
-        _lastWriteAt = _now();
-        if (_droppedLines > 0) {
-          final dropped = _droppedLines;
-          _droppedLines = 0;
-          final marker =
-              '--- $dropped log lines dropped under backpressure ---\n';
-          if (!await _append(marker)) {
-            _droppedLines += dropped;
+        if (batch.isNotEmpty && await _writeBatch(batch)) {
+          _lastWriteAt = _now();
+          if (_droppedLines > 0) {
+            final dropped = _droppedLines;
+            _droppedLines = 0;
+            final marker =
+                '--- $dropped log lines dropped under backpressure ---\n';
+            if (!await _append(marker)) {
+              _droppedLines += dropped;
+            }
           }
         }
       }
@@ -414,13 +418,16 @@ class RotatingFileLogSink {
   Future<void> flush() async {
     _flushTimer?.cancel();
     _flushTimer = null;
-    while (_queue.isNotEmpty && _status == DiagnosticLogStatus.recording) {
-      await _drain();
+    while (true) {
       final running = _drainFuture;
-      if (running != null) await running;
+      if (running != null) {
+        await running;
+        // 等待期间可能又有新记录入队，回到循环顶部重新检查。
+        continue;
+      }
+      if (_queue.isEmpty || _status != DiagnosticLogStatus.recording) break;
+      await _drain();
     }
-    final running = _drainFuture;
-    if (running != null) await running;
   }
 
   /// 解析日志目录；不可用时返回 null（导出继续，只是没有日志段）。
@@ -441,7 +448,7 @@ class RotatingFileLogSink {
     _subscription = null;
     if (_status == DiagnosticLogStatus.recording && _queue.isNotEmpty) {
       try {
-        await _drain().timeout(const Duration(milliseconds: 500));
+        await flush().timeout(const Duration(milliseconds: 500));
       } catch (_) {
         // 关闭有界：磁盘卡住也不能拖住退出。
       }

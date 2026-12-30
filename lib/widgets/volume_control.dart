@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/app_localizations.dart';
 import '../providers/app_providers.dart';
+import '../providers/playback_provider.dart' show PlaybackVolumeState;
 import '../services/escape_claims.dart';
 import '../theme/m3e_context.dart';
 import '../theme/motion_policy.dart';
@@ -116,11 +117,18 @@ class _VolumeControlState extends ConsumerState<VolumeControl>
 
   @override
   Widget build(BuildContext context) {
-    final (muted, volume) = ref.watch(
-      playbackProvider.select((provider) => (provider.muted, provider.volume)),
-    );
+    final volumeState = ref.read(playbackControllerProvider).volumeState;
     final l10n = AppLocalizations.of(context)!;
-    final bool off = muted || volume == 0;
+    return ValueListenableBuilder<PlaybackVolumeState>(
+      valueListenable: volumeState,
+      builder: (context, volume, _) {
+        final bool off = volume.muted || volume.volume == 0;
+        return _buildPortal(context, l10n, off);
+      },
+    );
+  }
+
+  Widget _buildPortal(BuildContext context, AppLocalizations l10n, bool off) {
     return OverlayPortal.overlayChildLayoutBuilder(
       controller: _controller,
       overlayChildBuilder: (context, info) {
@@ -248,12 +256,18 @@ class _VolumePanelState extends ConsumerState<_VolumePanel> {
 
   @override
   Widget build(BuildContext context) {
-    final (muted, volume) = ref.watch(
-      playbackProvider.select((provider) => (provider.muted, provider.volume)),
+    final volumeState = ref.read(playbackControllerProvider).volumeState;
+    return ValueListenableBuilder<PlaybackVolumeState>(
+      valueListenable: volumeState,
+      builder: (context, volume, _) => _buildPanel(context, volume),
     );
+  }
+
+  Widget _buildPanel(BuildContext context, PlaybackVolumeState volume) {
     final l10n = AppLocalizations.of(context)!;
     final scheme = Theme.of(context).colorScheme;
-    final double value = volume.clamp(0.0, 1.0);
+    final muted = volume.muted;
+    final double value = volume.volume.clamp(0.0, 1.0);
     final String percent = l10n.playerBarVolumePercent((value * 100).round());
     // tabular figures：等宽数字，0%→100% 变化时读数宽度不跳。
     final style = context.typeScale.labelSmall.copyWith(

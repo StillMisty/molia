@@ -25,6 +25,11 @@ class PlayingTrackCacheWriter {
   /// 进行中的写入任务（同一时刻最多一个）。
   AudioPredownloadTask? _task;
 
+  /// 启动代号：`predownload` 内部有多个 await（读偏好 / 解析缓存目录），
+  /// 期间切歌时任务尚未返回；返回后发现代号已过期必须立刻取消，否则跳过
+  /// 的曲目仍会完整下载并落缓存。
+  int _generation = 0;
+
   /// 开始写 [track]（自动取消上一首未完成的写入）。
   ///
   /// [stream] 是取链结果（URL + headers 不可分离）；不触网条件（非法直链 /
@@ -35,23 +40,33 @@ class PlayingTrackCacheWriter {
     required PlayableStream stream,
     String? quality,
   }) async {
-    cancel();
+    final generation = ++_generation;
+    _task?.cancel();
+    _task = null;
     final predownloader = _predownloader;
     if (predownloader == null) return;
     try {
-      _task = await predownloader.predownload(
+      final task = await predownloader.predownload(
         track: track,
         stream: stream,
         quality: quality,
       );
+      if (generation != _generation) {
+        task?.cancel();
+        return;
+      }
+      _task = task;
     } catch (e) {
       // 缓存写入不能影响播放：失败只记录。
-      debugPrint('[PlayingTrackCache] 后台缓存写入启动失败: $e');
+      if (generation == _generation) {
+        debugPrint('[PlayingTrackCache] 后台缓存写入启动失败: $e');
+      }
     }
   }
 
   /// 取消进行中的写入（切歌 / 停止 / 销毁）。
   void cancel() {
+    _generation++;
     _task?.cancel();
     _task = null;
   }

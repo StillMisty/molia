@@ -80,9 +80,12 @@ void main() {
         reason: '进度仍从控制器的高频通道读取',
       );
 
-      // 命令经控制器落地，快照随后跟上。
-      await scope.container.read(playbackControllerProvider).toggleMute();
-      expect(scope.container.read(playbackProvider).muted, isTrue);
+      // 音量 / 静音走独立高频通道，不触发整份播放快照通知。
+      final controller = scope.container.read(playbackControllerProvider);
+      final beforeMute = snapshotNotifies;
+      await controller.toggleMute();
+      expect(controller.volumeState.value.muted, isTrue);
+      expect(snapshotNotifies, beforeMute, reason: '静音变化不广播整份播放快照');
     });
 
     test('可空版：未接线时快照与控制器都为 null', () {

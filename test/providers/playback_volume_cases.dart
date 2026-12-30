@@ -128,18 +128,22 @@ void main() {
     expect(loaded.muted, PlaybackVolumeStore.defaultMuted);
   });
 
-  test('setVolume 更新值并下发到后端，通知 UI', () async {
+  test('setVolume 更新值并下发到后端，走独立音量通道不广播播放快照', () async {
     final harness = build();
     await harness.provider.preferencesReady;
 
     var notifies = 0;
+    var volumeNotifies = 0;
     harness.provider.changes.addListener(() => notifies++);
+    harness.provider.volumeState.addListener(() => volumeNotifies++);
     await harness.provider.setVolume(0.4);
 
     expect(harness.provider.state.volume, 0.4);
     expect(harness.provider.state.muted, isFalse);
     expect(harness.backend.volumes.last, 0.4);
-    expect(notifies, 1);
+    expect(volumeNotifies, 1);
+    expect(harness.provider.volumeState.value.volume, 0.4);
+    expect(notifies, 0, reason: '拖动滑杆不触发整份播放快照广播');
   });
 
   test('toggleMute 以 0 下发；取消静音恢复原音量', () async {

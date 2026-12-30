@@ -167,7 +167,6 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
 
   List<PlayStatTrackEntry> _stats = const [];
   List<PlayStatTrackEntry> _statsByTime = const [];
-  Set<String>? _playedKeys;
 
   /// 上一次聚合时看到的列表清单 / 历史引用，用来过滤资料库 provider 的
   /// 无关通知（加载态、收藏补丁、缓存释放都会 notify，但数据引用没变）。
@@ -411,19 +410,16 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
 
   Future<void> _reloadStats() async {
     try {
-      final (stats, statsByTime, playedKeys) = await (
+      final (stats, statsByTime) = await (
         statistics!.topTracks(limit: 100),
         statistics!.topTracks(limit: 100, byListening: true),
-        statistics!.playedTrackKeys(),
       ).wait;
       _stats = stats;
       _statsByTime = statsByTime;
-      _playedKeys = playedKeys;
     } catch (e) {
       debugPrint('[Molia] 读取听歌统计失败（智能列表降级）: $e');
       _stats = const [];
       _statsByTime = const [];
-      _playedKeys = null;
     }
   }
 
@@ -443,7 +439,6 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
               ? _statsByTime
               : _stats,
           browse: index,
-          playedKeys: _playedKeys,
         );
         final previousRows = _smartRows;
         final dirtyDeps = _smartRowsPublished ? smartDeps : _SmartListDeps.all;

@@ -126,11 +126,7 @@ class LyricsService {
             fields: () => {'source': track.id.sourceKey},
           );
           if (native != null && native.lyric.trim().isNotEmpty) {
-            await DataPathTrace.async(
-              'lyrics.cacheWrite',
-              () => _writeCache(trackId, native),
-              fields: () => {'chars': native.lyric.length},
-            );
+            _queueCacheWrite(trackId, native);
             _logger.info('原生取词成功: $trackId (来源: ${native.provider})');
             return native;
           }
@@ -155,11 +151,7 @@ class LyricsService {
         ),
       );
       if (result != null) {
-        await DataPathTrace.async(
-          'lyrics.cacheWrite',
-          () => _writeCache(trackId, result),
-          fields: () => {'chars': result.lyric.length},
-        );
+        _queueCacheWrite(trackId, result);
         _logger.info('歌词已缓存: $trackId (来源: ${result.provider})');
         return result;
       }
@@ -178,6 +170,21 @@ class LyricsService {
     } catch (_) {
       return false;
     }
+  }
+
+  /// 歌词缓存是可再取派生数据：落盘不阻塞取词返回（Android 实测可省
+  /// 25–76ms）。同一曲目的写入由 [LyricsCache] 串行化，手动选词仍后写生效；
+  /// 紧接着的同曲目读取会等待该写入，保持读己之写。
+  void _queueCacheWrite(String trackId, LyricsResult result) {
+    unawaited(
+      DataPathTrace.async(
+        'lyrics.cacheWrite',
+        () => _writeCache(trackId, result),
+        fields: () => {'chars': result.lyric.length},
+      ).catchError((Object e) {
+        _logger.warning('歌词缓存写入失败: $trackId ($e)');
+      }),
+    );
   }
 
   Future<void> _writeCache(String trackId, LyricsResult result) {

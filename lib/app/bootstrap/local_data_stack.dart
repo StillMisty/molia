@@ -75,6 +75,7 @@ typedef LocalDataStack = ({
   AudioPredownloader audioCacheWriter,
   LocalCacheIndexStore localCacheIndex,
   CustomCoverStore customCovers,
+  LyricsCache lyricsCache,
 });
 
 /// 装配省流模式、下载链路、歌词服务与音频缓存写入器。
@@ -97,15 +98,14 @@ Future<LocalDataStack> buildLocalDataStack({
   // 取词服务与缓存页统计必须共享同一实例，否则一边写文件、一边读/清 prefs。
   final lyricsCache = LyricsCache.appSupport();
   // 旧版把每首歌词写成一条 prefs 键；文件后端启用后这些键永远不会再读，
-  // 却会随任意偏好变更被整文件重写（Windows 实测约 43 万字节）。启动时
-  // 一次性清掉；没有旧键时只是一次 getKeys 扫描。与其它偏好读取并行，
-  // 在首次同步状态写入前完成，避免又触发一轮 500KB 写放大。
-  final lyricsPrefsWatch = Stopwatch()..start();
+  // 却会随任意偏好变更被整文件重写（Windows 实测约 43 万字节）。清理会
+  // 逐键写回整份 prefs，移到首帧后执行，不占启动关键路径（见
+  // post_frame_init.dart）。
 
   // 省流模式（仅移动数据生效）：必须在解析/播放/封面链路创建前就绪，
   // 供取链回调、封面网关与播放 provider 共享同一实例。
-  // 下载设置（设备本地：保存位置 / 文件名格式 / 标签嵌入开关）、歌词旧
-  // prefs 清理与自定义封面索引互不依赖：并行读偏好，等待时间取最大值。
+  // 下载设置（设备本地：保存位置 / 文件名格式 / 标签嵌入开关）与自定义
+  // 封面索引互不依赖：并行读偏好，等待时间取最大值。
   // 自定义封面只读索引（逐文件裁剪放到首帧后）。
   final dataSaverWatch = Stopwatch()..start();
   final dataSaver = DataSaverService();
@@ -115,9 +115,6 @@ Future<LocalDataStack> buildLocalDataStack({
   final customCoversWatch = Stopwatch()..start();
   final localCustomCovers = CustomCoverStore();
   await (
-    lyricsCache.cleanupLegacyPreferences().whenComplete(
-      () => markStartupStep('sub.lyricsPrefsCleanup', lyricsPrefsWatch),
-    ),
     (dataSaver.init(monitor: false), downloadSettings.init()).wait.whenComplete(
       () => markStartupStep('sub.dataSaver/downloadSettings', dataSaverWatch),
     ),
@@ -336,6 +333,7 @@ Future<LocalDataStack> buildLocalDataStack({
   return (
     cacheService: cacheService,
     artworkCache: artworkCache,
+    lyricsCache: lyricsCache,
     dataSaver: dataSaver,
     downloadSettings: downloadSettings,
     downloadService: downloadService,

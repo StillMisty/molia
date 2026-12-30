@@ -39,6 +39,23 @@ class _RecordingPredownloader implements AudioPredownloader {
   }
 }
 
+class _GatedPredownloader implements AudioPredownloader {
+  _GatedPredownloader({required this.onCall, required this.onCreate});
+
+  final Future<void> Function() onCall;
+  final AudioPredownloadTask Function() onCreate;
+
+  @override
+  Future<AudioPredownloadTask?> predownload({
+    required SourceTrack track,
+    required PlayableStream stream,
+    String? quality,
+  }) async {
+    await onCall();
+    return onCreate();
+  }
+}
+
 SourceTrack _track(String id) => SourceTrack(
   sourceKey: 'kw',
   origin: 'builtin',
@@ -134,6 +151,51 @@ void main() {
 
     expect(predownloader.calls, hasLength(1));
     expect(predownloader.cancelled, isEmpty);
+  });
+
+  test('预下载器 await 期间切歌：过期启动返回的任务被取消且不覆盖当前任务', () async {
+    final gates = <Completer<void>>[];
+    final cancelled = <int>[];
+    var nextId = 0;
+    final predownloader = _GatedPredownloader(
+      onCall: () {
+        final gate = Completer<void>();
+        gates.add(gate);
+        return gate.future;
+      },
+      onCreate: () {
+        final id = nextId++;
+        return AudioPredownloadTask(
+          done: Completer<void>().future,
+          onCancel: () => cancelled.add(id),
+        );
+      },
+    );
+    final writer = PlayingTrackCacheWriter(predownloader: predownloader);
+
+    final first = writer.start(
+      _track('1'),
+      stream: PlayableStream(Uri.parse('https://cdn.example/1.mp3')),
+    );
+    // 第一首仍卡在 predownload 的 await 里时切到第二首。
+    final second = writer.start(
+      _track('2'),
+      stream: PlayableStream(Uri.parse('https://cdn.example/2.mp3')),
+    );
+    await pumpEventQueue();
+    expect(gates, hasLength(2));
+
+    gates[0].complete();
+    await first;
+    expect(cancelled, [0]);
+
+    gates[1].complete();
+    await second;
+    expect(cancelled, [0]);
+
+    // 当前任务仍是第二首，cancel 取消的应该是它。
+    writer.cancel();
+    expect(cancelled, [0, 1]);
   });
 
   test('未注入预下载器：start / cancel 都不抛', () async {

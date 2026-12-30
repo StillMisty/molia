@@ -127,7 +127,7 @@ void main() {
     await provider.refresh();
     expect(repository.browseCalls, 1);
     expect(statistics.topTracksCalls, 2, reason: '播放次数 / 收听时长两榜');
-    expect(statistics.playedKeysCalls, 1);
+    expect(statistics.playedKeysCalls, 0, reason: '不再全表读取未消费的已播键');
     expect(provider.snapshot, isNotNull);
     expect(provider.smartRows.keys, containsAll(SmartListIds.all));
     final state = provider.state;

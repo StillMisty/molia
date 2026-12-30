@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -872,10 +871,9 @@ class _LxIsolateHost {
             ),
           )
           .timeout(timeout);
-      final raw = utf8.decode(
-        await _collectBodyBytes(streamBody(response).stream),
-        allowMalformed: true,
-      );
+      final raw = await const Utf8Decoder(allowMalformed: true)
+          .bind(streamBody(response).stream)
+          .join();
 
       // 只回原文（raw）：body 由 prelude 在 JS 侧 JSON.parse 还原。
       // 宿主侧同时回原文 + 解析好的 body 会让同一份数据走两遍
@@ -911,14 +909,6 @@ class _LxIsolateHost {
       _httpDeadlines.remove(reqId);
       _syncPumpInterval();
     }
-  }
-
-  static Future<Uint8List> _collectBodyBytes(Stream<Uint8List> stream) async {
-    final builder = BytesBuilder(copy: false);
-    await for (final chunk in stream) {
-      builder.add(chunk);
-    }
-    return builder.toBytes();
   }
 
   void _deliver(Map<String, dynamic> message) {

@@ -270,23 +270,21 @@ class PlayStatisticsRepository {
       summaryResult,
       trackResult,
       artistResult,
-      dayResult,
-      weekdayHourResult,
+      calendarResult,
       sourceResult,
     ) = await (
       summary(since: since),
       topTracks(since: since),
       topArtists(since: since),
-      listenedByDay(),
-      listenedByWeekdayHour(since: since),
+      _listenedByDayAndWeekdayHour(weekdaySince: since),
       sourceDistribution(since: since),
     ).wait;
     return ListeningStatisticsSnapshot(
       summary: summaryResult,
       topTracks: trackResult,
       topArtists: artistResult,
-      daily: dayResult,
-      byWeekdayHour: weekdayHourResult,
+      daily: calendarResult.$1,
+      byWeekdayHour: calendarResult.$2,
       sources: sourceResult,
     );
   }
@@ -544,11 +542,26 @@ class PlayStatisticsRepository {
 
   /// 按日收听（本地时区，升序；只含非 error 事件）。
   Future<List<DayListened>> listenedByDay({int? since, int? until}) async {
-    final rows = await _statsRows(since, until);
+    return _daysFromRows(await _statsRows(since, until));
+  }
+
+  /// 统计页同一轮聚合：日历固定全量历史、作息热力图按 [weekdaySince] 过滤，
+  /// 一次扫描同时产出两者，避免两条 `_statsRows` 全表查询。
+  Future<(List<DayListened>, List<WeekdayHourListened>)>
+  _listenedByDayAndWeekdayHour({int? weekdaySince}) async {
+    final rows = await _statsRows(null);
+    final days = _daysFromRows(rows);
+    final weekdayRows = weekdaySince == null
+        ? rows
+        : rows.where((row) => row.startedAt >= weekdaySince);
+    return (days, _weekdayHoursFromRows(weekdayRows));
+  }
+
+  static List<DayListened> _daysFromRows(List<_StatRow> rows) {
     final listened = <DateTime, int>{};
     final counts = <DateTime, int>{};
     for (final row in rows) {
-      final day = _localDay(row.startedAt);
+      final day = _localDayStatic(row.startedAt);
       listened[day] = (listened[day] ?? 0) + row.listenedMs;
       if (row.qualified) counts[day] = (counts[day] ?? 0) + 1;
     }
@@ -588,7 +601,12 @@ class PlayStatisticsRepository {
   ///
   /// 返回稀疏列表（只有有数据的小时），按 (weekday, hour) 升序。
   Future<List<WeekdayHourListened>> listenedByWeekdayHour({int? since}) async {
-    final rows = await _statsRows(since);
+    return _weekdayHoursFromRows(await _statsRows(since));
+  }
+
+  static List<WeekdayHourListened> _weekdayHoursFromRows(
+    Iterable<_StatRow> rows,
+  ) {
     final listened = <(int, int), int>{};
     final counts = <(int, int), int>{};
     for (final row in rows) {
@@ -845,7 +863,7 @@ class PlayStatisticsRepository {
         durationMs: durationMs,
       );
 
-  DateTime _localDay(int startedAt) {
+  static DateTime _localDayStatic(int startedAt) {
     final local = DateTime.fromMillisecondsSinceEpoch(startedAt);
     return DateTime(local.year, local.month, local.day);
   }
@@ -856,8 +874,7 @@ class PlayStatisticsRepository {
           'SELECT e.startedAt AS startedAt, e.listenedMs AS listenedMs, '
           'pt.durationMs AS durationMs FROM play_events e '
           'JOIN play_tracks pt ON pt.id = e.trackId '
-          'WHERE $_countablePredicate${_rangeClause(since, until)} '
-          'ORDER BY e.startedAt ASC',
+          'WHERE $_countablePredicate${_rangeClause(since, until)}',
           variables: _rangeVariables(since, until),
         )
         .get();

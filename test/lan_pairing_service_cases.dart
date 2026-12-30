@@ -1166,8 +1166,9 @@ void main() {
     addTearDown(subscription.cancel);
 
     await service.start();
-    expect(service.debugSweepScheduled, isTrue);
+    expect(service.debugSweepScheduled, isFalse, reason: '空闲前台不挂每秒 sweep 定时器');
     expect(await service.startScan(), isTrue);
+    expect(service.debugSweepScheduled, isTrue);
 
     service.onAppHidden();
     expect(service.debugSweepScheduled, isFalse);
@@ -1402,7 +1403,11 @@ void main() {
     expect(await service.startScan(), isFalse);
     expect(service.scanning, isFalse);
     expect(nearby.last, isEmpty);
-    expect(service.debugSweepScheduled, isTrue, reason: 'sweep 服务本身仍在跑');
+    expect(
+      service.debugSweepScheduled,
+      isFalse,
+      reason: '扫描停止且无待过期请求后不再空转 sweep',
+    );
 
     // 旧接线没有 probePortProvider：不因端口未知拒绝扫描。
     final packetsWithoutPort = StreamController<LanPairingDatagram>.broadcast();

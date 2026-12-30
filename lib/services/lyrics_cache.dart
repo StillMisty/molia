@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -65,11 +66,18 @@ class LyricsCache {
   /// 重新调用 path_provider。
   Future<Directory?>? _directoryFuture;
 
+  /// 按曲目串行化写入：自动缓存写入在后台进行，随后用户手动选词必须在其
+  /// 之后落盘（最后写入者生效）。不同曲目互不阻塞。
+  final Map<String, Future<void>> _writeTails = {};
+
   /// 读取条目；不存在 / 损坏 / 存储不可用时返回 null（按未命中处理）。
   ///
   /// 文件模式只看文件：文件缺失或损坏一律按未命中，不回退 prefs（旧条目可能
-  /// 更早，回退会绕过 TTL 判断返回过期歌词）。
+  /// 更早，回退会绕过 TTL 判断返回过期歌词）。同一曲目有在途写入时等待它
+  /// 完成，保证调用方读到自己刚写入的内容。
   Future<LyricCacheData?> read(String trackId) async {
+    final pending = _writeTails[trackId];
+    if (pending != null) await pending;
     final directory = await _directoryOrNull();
     if (directory != null) {
       final file = File(_filePath(directory, trackId));
@@ -88,7 +96,23 @@ class LyricsCache {
   }
 
   /// 写入一条歌词：文件模式只写文件，没有文件后端时写 prefs。
-  Future<void> write(String trackId, LyricCacheData data) async {
+  Future<void> write(String trackId, LyricCacheData data) {
+    final previous = _writeTails[trackId] ?? Future<void>.value();
+    final next = previous.then((_) => _writeNow(trackId, data));
+    _writeTails[trackId] = next;
+    unawaited(
+      next
+          .whenComplete(() {
+            if (identical(_writeTails[trackId], next)) {
+              _writeTails.remove(trackId);
+            }
+          })
+          .catchError((Object _) {}),
+    );
+    return next;
+  }
+
+  Future<void> _writeNow(String trackId, LyricCacheData data) async {
     final raw = json.encode(data.toJson());
     final directory = await _directoryOrNull();
     if (directory != null) {

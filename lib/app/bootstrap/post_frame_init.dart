@@ -80,6 +80,14 @@ void initAfterFirstFrame({
   }());
   // 自定义封面索引的逐文件存在性裁剪（首帧前只读了索引）。
   unawaited(local.customCovers.pruneMissingFiles());
+  // 旧版歌词 prefs 键清理：逐键删除在桌面会反复重写整份偏好文件，首帧后
+  // 再执行；没有旧键时只是一次 getKeys 扫描。
+  final lyricsPrefsWatch = Stopwatch()..start();
+  unawaited(
+    local.lyricsCache.cleanupLegacyPreferences().whenComplete(
+      () => markStartupStep('sub.lyricsPrefsCleanup（首帧后）', lyricsPrefsWatch),
+    ),
+  );
 
   // 设备本地缓存索引：只做最小装载，让收藏页「本地歌曲」退出加载态。
   // 启动不再读历史 / 扫缓存做隐性扫描；旧版本缓存 / 进程被杀丢失的完成

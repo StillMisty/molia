@@ -189,11 +189,32 @@ class LanPairingService implements SyncPairingPort, PairingHttpHandler {
     _running = true;
     _hidden = false;
     _packetSub = _packets?.listen(_onPacket, onError: (Object _) {});
-    _startSweepTimer();
+    _syncSweepTimer();
   }
 
-  void _startSweepTimer() {
-    _sweepTimer?.cancel();
+  /// 只有扫描中或存在需要按 TTL 过期的请求时才挂 sweep 定时器；空闲前台
+  /// 不每秒唤醒事件循环。
+  bool get _needsSweepTimer {
+    if (!_running || _hidden) return false;
+    if (_scanning) return true;
+    for (final entry in _requests.values) {
+      if (entry.status == SyncPairingStatus.pending) return true;
+      if (entry.status == SyncPairingStatus.accepted &&
+          (entry.sealed != null ||
+              (entry.intent == SyncPairingIntent.invite && !entry.completed))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _syncSweepTimer() {
+    if (!_needsSweepTimer) {
+      _sweepTimer?.cancel();
+      _sweepTimer = null;
+      return;
+    }
+    if (_sweepTimer?.isActive ?? false) return;
     _sweepTimer = Timer.periodic(policy.sweepInterval, (_) => _sweep());
   }
 
@@ -266,6 +287,7 @@ class LanPairingService implements SyncPairingPort, PairingHttpHandler {
     _cancelScanTimers();
     _candidates.clear();
     _emitNearby();
+    _syncSweepTimer();
     final packet = await _buildProbePacket();
     if (!_scanning || packet == null) return false;
     for (final delay in policy.scanProbeDelaysMs) {
@@ -298,6 +320,7 @@ class LanPairingService implements SyncPairingPort, PairingHttpHandler {
     _cancelScanTimers();
     _candidates.clear();
     _emitNearby();
+    _syncSweepTimer();
   }
 
   @override
@@ -315,6 +338,7 @@ class LanPairingService implements SyncPairingPort, PairingHttpHandler {
       _scanning = true;
       _lastScanProbeAtMs = _nowMs();
       _emitNearby();
+      _syncSweepTimer();
     }
     try {
       final sent = await _sendPacket?.call(
@@ -357,7 +381,7 @@ class LanPairingService implements SyncPairingPort, PairingHttpHandler {
   void onAppResumed() {
     _hidden = false;
     if (!_running) return;
-    if (!debugSweepScheduled) _startSweepTimer();
+    _syncSweepTimer();
     if (!_scanning || !_canUsePairing) return;
     // 回前台立刻补一次，并把补探基准重置：这次补探之后仍按扫描间隔续期。
     _lastScanProbeAtMs = _nowMs();
@@ -475,6 +499,7 @@ class LanPairingService implements SyncPairingPort, PairingHttpHandler {
       _expireIfNeeded(entry, now);
     }
     _trimRequests(now);
+    _syncSweepTimer();
   }
 
   /// 扫描期补探：复用 sweep 定时器，按 [LanPairingPolicy.scanRefreshInterval]
@@ -1031,6 +1056,7 @@ class LanPairingService implements SyncPairingPort, PairingHttpHandler {
       receiverPublicKey: keyPair.publicKey,
     );
     _requests[requestId] = entry;
+    _syncSweepTimer();
     _presentNext();
     return PairingHttpResponse.json(_responseBody(entry));
   }
