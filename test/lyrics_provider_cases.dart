@@ -73,6 +73,7 @@ class _FlakyLyricsService extends LyricsService {
 
   final List<LyricsResult?> results;
   final List<String> requested = [];
+  final List<bool> ignoreCacheCalls = [];
   int _call = 0;
 
   @override
@@ -84,6 +85,7 @@ class _FlakyLyricsService extends LyricsService {
     bool ignoreCache = false,
   }) async {
     requested.add(trackId);
+    ignoreCacheCalls.add(ignoreCache);
     if (_call >= results.length) return null;
     return results[_call++];
   }
@@ -369,6 +371,7 @@ void main() {
     expect(provider.currentState.status, LyricsStatus.ready);
     expect(provider.currentState.lines.single.text, 'ok');
     expect(service.requested.where((id) => id == 'fake:retry').length, 3);
+    expect(service.ignoreCacheCalls.last, isTrue, reason: '空结果手动重试绕过负缓存');
   });
 
   test('ensure(null) 清空会话；无曲目重复通知不重置', () async {

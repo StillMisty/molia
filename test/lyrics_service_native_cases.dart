@@ -93,16 +93,42 @@ void main() {
     expect(result?.lyric, '[00:00.00]QQ');
   });
 
-  test('同源为空立即回退其它渠道', () async {
+  test('同源命中时其余 provider 不启动', () async {
+    final qq = _ChannelProvider(
+      'qq',
+      'tx',
+      result: const LyricsPayload(lyric: '[00:00.00]QQ'),
+    );
+    final wy = _ChannelProvider(
+      'netease',
+      'wy',
+      result: const LyricsPayload(lyric: '[00:00.00]WY'),
+    );
     final service = LyricsService(
-      providers: [
-        _ChannelProvider('qq', 'tx'),
-        _ChannelProvider(
-          'netease',
-          'wy',
-          result: const LyricsPayload(lyric: '[00:00.00]WY'),
-        ),
-      ],
+      providers: [qq, wy],
+      trackLyricLoader: (t) async => null,
+    );
+
+    final result = await service.getLyrics(
+      '歌',
+      '手',
+      'tx:src-hit',
+      track: trackFor('tx', 'src-hit'),
+    );
+    expect(result?.provider, 'qq');
+    expect(qq.getLyricsCalls, 1);
+    expect(wy.getLyricsCalls, 0);
+  });
+
+  test('同源为空立即回退其它渠道', () async {
+    final qq = _ChannelProvider('qq', 'tx');
+    final wy = _ChannelProvider(
+      'netease',
+      'wy',
+      result: const LyricsPayload(lyric: '[00:00.00]WY'),
+    );
+    final service = LyricsService(
+      providers: [qq, wy],
       trackLyricLoader: (t) async => null,
     );
 
@@ -113,6 +139,8 @@ void main() {
       track: trackFor('tx', 'src-2'),
     );
     expect(result?.provider, 'netease');
+    expect(qq.getLyricsCalls, 1);
+    expect(wy.getLyricsCalls, 1);
   });
 
   test('同源抛错回退其它渠道', () async {
@@ -139,15 +167,14 @@ void main() {
 
   test('同源超时：预算到点后用其它渠道', () async {
     final pending = Completer<LyricsPayload?>();
+    final qq = _ChannelProvider('qq', 'tx', pending: pending.future);
+    final wy = _ChannelProvider(
+      'netease',
+      'wy',
+      result: const LyricsPayload(lyric: '[00:00.00]WY'),
+    );
     final service = LyricsService(
-      providers: [
-        _ChannelProvider('qq', 'tx', pending: pending.future),
-        _ChannelProvider(
-          'netease',
-          'wy',
-          result: const LyricsPayload(lyric: '[00:00.00]WY'),
-        ),
-      ],
+      providers: [qq, wy],
       trackLyricLoader: (t) async => null,
       sameSourceTimeout: const Duration(milliseconds: 30),
     );
@@ -159,6 +186,8 @@ void main() {
       track: trackFor('tx', 'src-4'),
     );
     expect(result?.provider, 'netease');
+    expect(qq.getLyricsCalls, 1);
+    expect(wy.getLyricsCalls, 1);
   });
 
   test('同源晚到仍可作为兜底', () async {
@@ -181,6 +210,167 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     pending.complete(const LyricsPayload(lyric: '[00:00.00]QQ late'));
     expect((await future)?.provider, 'qq');
+  });
+
+  test('无同源时并行竞速：慢 provider 不阻塞首个非空', () async {
+    final slowPending = Completer<LyricsPayload?>();
+    final qq = _ChannelProvider('qq', 'tx', pending: slowPending.future);
+    final wy = _ChannelProvider(
+      'netease',
+      'wy',
+      result: const LyricsPayload(lyric: '[00:00.00]WY'),
+    );
+    final service = LyricsService(
+      providers: [qq, wy],
+      trackLyricLoader: (t) async => null,
+    );
+
+    final result = await service.getLyrics(
+      '歌',
+      '手',
+      'bili:src-6',
+      track: trackFor('bili', 'src-6'),
+    );
+    expect(result?.provider, 'netease');
+    expect(qq.getLyricsCalls, 1);
+    expect(wy.getLyricsCalls, 1);
+    slowPending.complete(null);
+  });
+
+  test('并发同 key single-flight：只发出一轮 provider 请求', () async {
+    final pending = Completer<LyricsPayload?>();
+    final wy = _ChannelProvider('netease', 'wy', pending: pending.future);
+    final service = LyricsService(
+      providers: [wy],
+      trackLyricLoader: (t) async => null,
+    );
+
+    final first = service.getLyrics(
+      '歌',
+      '手',
+      'wy:sf-1',
+      track: trackFor('wy', 'sf-1'),
+    );
+    final second = service.getLyrics(
+      '歌',
+      '手',
+      'wy:sf-2',
+      track: trackFor('wy', 'sf-2'),
+    );
+    await pumpEventQueue();
+    expect(wy.getLyricsCalls, 1);
+
+    pending.complete(const LyricsPayload(lyric: '[00:00.00]WY'));
+    final results = await Future.wait([first, second]);
+    expect(results.map((result) => result?.provider), ['netease', 'netease']);
+  });
+
+  test('空结果负缓存：重复触发不再扇出，ignoreCache 可绕过', () async {
+    final wy = _ChannelProvider('netease', 'wy');
+    final service = LyricsService(
+      providers: [wy],
+      trackLyricLoader: (t) async => null,
+    );
+
+    final first = await service.getLyrics(
+      '歌',
+      '手',
+      'wy:neg-1',
+      track: trackFor('wy', 'neg-1'),
+    );
+    expect(first, isNull);
+    expect(wy.getLyricsCalls, 1);
+
+    final second = await service.getLyrics(
+      '歌',
+      '手',
+      'wy:neg-2',
+      track: trackFor('wy', 'neg-2'),
+    );
+    expect(second, isNull);
+    expect(wy.getLyricsCalls, 1);
+
+    wy.result = const LyricsPayload(lyric: '[00:00.00]WY fresh');
+    final refreshed = await service.getLyrics(
+      '歌',
+      '手',
+      'wy:neg-3',
+      track: trackFor('wy', 'neg-3'),
+      ignoreCache: true,
+    );
+    expect(refreshed?.lyric, '[00:00.00]WY fresh');
+    expect(wy.getLyricsCalls, 2);
+  });
+
+  test('负缓存按同源渠道区分 key', () async {
+    final qq = _ChannelProvider('qq', 'tx');
+    final service = LyricsService(
+      providers: [qq],
+      trackLyricLoader: (t) async => null,
+    );
+
+    expect(
+      await service.getLyrics(
+        '歌',
+        '手',
+        'tx:key-1',
+        track: trackFor('tx', 'key-1'),
+      ),
+      isNull,
+    );
+    expect(qq.getLyricsCalls, 1);
+
+    expect(
+      await service.getLyrics(
+        '歌',
+        '手',
+        'wy:key-2',
+        track: trackFor('wy', 'key-2'),
+      ),
+      isNull,
+    );
+    expect(qq.getLyricsCalls, 2);
+  });
+
+  test('负缓存 TTL 过期后允许重新尝试', () async {
+    final wy = _ChannelProvider('netease', 'wy');
+    final service = LyricsService(
+      providers: [wy],
+      trackLyricLoader: (t) async => null,
+      negativeCacheTtl: const Duration(milliseconds: 20),
+    );
+
+    expect(
+      await service.getLyrics(
+        '歌',
+        '手',
+        'wy:ttl-1',
+        track: trackFor('wy', 'ttl-1'),
+      ),
+      isNull,
+    );
+    expect(
+      await service.getLyrics(
+        '歌',
+        '手',
+        'wy:ttl-2',
+        track: trackFor('wy', 'ttl-2'),
+      ),
+      isNull,
+    );
+    expect(wy.getLyricsCalls, 1);
+
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(
+      await service.getLyrics(
+        '歌',
+        '手',
+        'wy:ttl-3',
+        track: trackFor('wy', 'ttl-3'),
+      ),
+      isNull,
+    );
+    expect(wy.getLyricsCalls, 2);
   });
 
   test('跨渠道缓存命中：不再请求本渠道', () async {
@@ -402,7 +592,7 @@ class _ChannelProvider extends LyricProvider {
 
   final String _name;
   final String _channelKey;
-  final LyricsPayload? result;
+  LyricsPayload? result;
   final Future<LyricsPayload?>? pending;
   final Duration delay;
   final bool throws;

@@ -201,7 +201,9 @@ class LyricsProvider extends _$LyricsProvider {
     final track = _currentTrack;
     if (track == null) return;
     _retriedEmpty = true;
-    if (ignoreCache) {
+    // 空结果手动重试同样绕过服务层的空结果负缓存。
+    final forceRefresh = ignoreCache || state.status == LyricsStatus.empty;
+    if (forceRefresh) {
       // 等在途普通请求落盘后再强刷，避免旧结果后写覆盖 B 站字幕。
       final pending = _inFlight[track.id.uri];
       if (pending != null) {
@@ -212,7 +214,7 @@ class LyricsProvider extends _$LyricsProvider {
         }
       }
     }
-    await _load(track, track.id.uri, ignoreCache: ignoreCache);
+    await _load(track, track.id.uri, ignoreCache: forceRefresh);
   }
 
   /// B 站登录（本地扫码 / 同步到达）后刷新当前歌词。
