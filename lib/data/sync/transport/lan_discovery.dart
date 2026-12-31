@@ -742,8 +742,15 @@ class LanDiscovery {
   /// 串行化主 socket 重绑：connectivity 事件与 discover 可能同时触发。
   Future<void> _udpRebindTail = Future<void>.value();
 
+  /// 换网 / 回前台重绑的网络刷新屏障：refresh 开始前登记，refresh + 实际
+  /// 重绑都完成（或 stop 释放）后完成；期间的 discover 在发包前等待它。
+  final Set<Completer<void>> _networkRebindBarriers = {};
+
   /// 主 socket 代次：每次真正开始关闭 / 重绑 socket 时递增。
   int _udpEpoch = 0;
+
+  /// 运行会话代次：stop / start 递增，旧会话里挂起的 refresh 不再触发重绑。
+  int _sessionGeneration = 0;
 
   /// 主 socket 按接口加入组播的记账（按 socket identity 失效）。
   final _MulticastJoinTracker _ipv4MulticastJoins = _MulticastJoinTracker();
@@ -850,6 +857,7 @@ class LanDiscovery {
 
   Future<void> start() async {
     if (_running) return;
+    _sessionGeneration++;
     _running = true;
     _hidden = false;
     _broadcastCount = 0;
@@ -868,7 +876,9 @@ class LanDiscovery {
   Future<void> stop() async {
     _running = false;
     _hidden = false;
+    _sessionGeneration++;
     _invalidateDiscoveryCalls();
+    _releaseNetworkRebindBarriers();
     _cancelBurst();
     // 先等在途重绑（它内部会等接口重建），再收接口、主 socket：停服后不能
     // 再挂上新监听。
@@ -923,12 +933,21 @@ class LanDiscovery {
   Future<void> onAppResumed({bool rebind = false}) async {
     if (!_running) return;
     final rebindGeneration = _discoverCallGeneration;
+    final session = _sessionGeneration;
     _hidden = false;
-    await _refreshNetwork(force: true);
-    if (!_running) return;
     if (rebind) {
-      await _rebindUdp(generation: rebindGeneration);
+      // 刷新与随后重绑共同占用屏障：期间新起的 discover 要等重绑完成再发包。
+      final barrier = _beginNetworkRebindBarrier();
+      try {
+        await _refreshNetwork(force: true);
+        if (!_running || session != _sessionGeneration) return;
+        await _rebindUdp(generation: rebindGeneration);
+      } finally {
+        _endNetworkRebindBarrier(barrier);
+      }
     } else {
+      await _refreshNetwork(force: true);
+      if (!_running) return;
       // 短隐藏也可能让旧接口 socket 半死：主 socket 按原逻辑不重绑，但接口
       // socket 无条件重建。组播成员关系也可能已失效，先清记账强制重新 join；
       // 重复 join 由 isMulticastAlreadyJoinedError 兜底。
@@ -938,6 +957,7 @@ class LanDiscovery {
       await _joinIpv4Interfaces();
       await _joinIpv6Interfaces();
     }
+    if (!_running) return;
     if (_hasSockets && !_isCellularNow) _scheduleBurst();
   }
 
@@ -956,14 +976,22 @@ class LanDiscovery {
     // 重绑只取消换网之前发起的等待：刷新网络期间新起的 discover 更新，
     // 不能被这次排队重绑顺带取消。
     final rebindGeneration = _discoverCallGeneration;
-    final changed = await _refreshNetwork(force: true);
-    if (!_running) return;
-    await _rebindUdp(generation: rebindGeneration);
-    if (changed) {
-      _presence.clear();
-      _nonces.clear();
+    final session = _sessionGeneration;
+    var changed = false;
+    final barrier = _beginNetworkRebindBarrier();
+    try {
+      changed = await _refreshNetwork(force: true);
+      if (!_running || session != _sessionGeneration) return;
+      await _rebindUdp(generation: rebindGeneration);
+      if (!_running || session != _sessionGeneration) return;
+      if (changed) {
+        _presence.clear();
+        _nonces.clear();
+      }
+      if (!_hidden && _hasSockets && !_isCellularNow) _scheduleBurst();
+    } finally {
+      _endNetworkRebindBarrier(barrier);
     }
-    if (!_hidden && _hasSockets && !_isCellularNow) _scheduleBurst();
   }
 
   /// 跑一轮发现：有候选只单播；单播期待的目标全部认证应答即提前返回，
@@ -1089,12 +1117,50 @@ class LanDiscovery {
       ? LanDiscoveryOutcome.cancelled
       : LanDiscoveryOutcome.skipped;
 
+  Completer<void> _beginNetworkRebindBarrier() {
+    final barrier = Completer<void>();
+    _networkRebindBarriers.add(barrier);
+    return barrier;
+  }
+
+  void _endNetworkRebindBarrier(Completer<void> barrier) {
+    _networkRebindBarriers.remove(barrier);
+    if (!barrier.isCompleted) barrier.complete();
+  }
+
+  void _releaseNetworkRebindBarriers() {
+    final barriers = _networkRebindBarriers.toList(growable: false);
+    _networkRebindBarriers.clear();
+    for (final barrier in barriers) {
+      if (!barrier.isCompleted) barrier.complete();
+    }
+  }
+
+  Future<void> _awaitNetworkRebindBarriers() async {
+    while (_networkRebindBarriers.isNotEmpty) {
+      final pending = _networkRebindBarriers
+          .map((barrier) => barrier.future)
+          .toList(growable: false);
+      await Future.wait(pending);
+    }
+  }
+
   Future<bool> _waitForUdpRebind(int generation) async {
     while (true) {
       final tail = _udpRebindTail;
+      await _awaitNetworkRebindBarriers();
+      if (!_isDiscoveryCallActive(generation)) return false;
+      if (!identical(tail, _udpRebindTail) ||
+          _networkRebindBarriers.isNotEmpty) {
+        continue;
+      }
       await tail;
       if (!_isDiscoveryCallActive(generation)) return false;
-      if (identical(tail, _udpRebindTail)) return true;
+      if (!identical(tail, _udpRebindTail) ||
+          _networkRebindBarriers.isNotEmpty) {
+        continue;
+      }
+      return true;
     }
   }
 

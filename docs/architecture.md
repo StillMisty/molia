@@ -725,8 +725,10 @@
   只对无 deviceId 的手动 / 测试目标生效，且一次响应最多标记一个同 host 目标。
   `stop` / 退后台 / 蜂窝 / 换网重绑会立即结束等待，并发 `discover` 以后发起的
   一轮为准；`discover` / `rediscover` 返回 completed / skipped / cancelled，
-  读取 discoveryPorts 与发包前等在途 UDP 重绑完成，重绑只取消早于本次重绑的
-  等待（更新的 discover 不被排队重绑取消）。`LanSyncTransport.pull` 在每次
+  读取 discoveryPorts 与发包前等在途 UDP 重绑完成（换网 / 回前台重绑从网络
+  刷新前就占屏障，刷新期间新起的 discover 也等刷新 + 重绑结束再发包，stop
+  释放屏障），重绑只取消早于本次重绑的等待（更新的 discover 不被排队重绑
+  取消）。`LanSyncTransport.pull` 在每次
   await 后与候选循环内检查运行 / 生命周期代次：stop 递增代次并中止在途 pull 的
   HTTP client，退后台取消发现等待并跳过后续候选，取消后不再写 `_peerSnapshotIds`
   或回写端点。

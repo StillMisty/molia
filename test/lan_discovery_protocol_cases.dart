@@ -916,7 +916,7 @@ void main() {
     );
   });
 
-  test('排队重绑只取消早于本次重绑的等待，不取消更新的 discover', () async {
+  test('换网刷新期间的 discover 等刷新与重绑完成才发包，响应不丢', () async {
     final network = _FakeUdpNetwork();
     var blockRefresh = false;
     final refreshStarted = Completer<void>();
@@ -936,8 +936,8 @@ void main() {
       network: network,
       localAddresses: localAddresses,
       probeTargets: () => const [(host: '192.168.1.220', port: 47825)],
-      candidateWindow: const Duration(milliseconds: 150),
-      fullWindow: const Duration(milliseconds: 150),
+      candidateWindow: const Duration(seconds: 5),
+      fullWindow: const Duration(seconds: 5),
     );
     addTearDown(discovery.stop);
     await discovery.start();
@@ -946,24 +946,200 @@ void main() {
     final networkFuture = discovery.onNetworkChanged();
     await refreshStarted.future.timeout(const Duration(seconds: 2));
 
+    var released = false;
+    var sentAfterRelease = false;
     final sent = Completer<void>();
     network.onSend = (socket, data, target, port) {
+      if (target.address != '192.168.1.220') return;
+      if (released) sentAfterRelease = true;
       if (!sent.isCompleted) sent.complete();
+      scheduleMicrotask(() {
+        socket.emit(
+          Datagram(
+            _packetFor(key: key, deviceId: 'dev220', nonce: 'after-rebind-1'),
+            InternetAddress('192.168.1.220'),
+            47825,
+          ),
+        );
+      });
     };
+    int targetSends() => network.sockets
+        .expand((socket) => socket.sent)
+        .where((send) => send.address.address == '192.168.1.220')
+        .length;
+    final before = targetSends();
     final watch = Stopwatch()..start();
     final newer = discovery.discover(force: false);
-    await sent.future.timeout(const Duration(seconds: 2));
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(targetSends(), before, reason: 'refresh 屏障未完成前不能在旧 socket 上发包');
 
-    // 放行换网刷新：onNetworkChanged 随后排队的重绑不能取消这个更新的等待。
+    // 放行换网刷新：先完成重绑，再发包；重绑后发出的公告能收到响应并提前结束。
+    released = true;
     releaseRefresh.complete();
     await networkFuture.timeout(const Duration(seconds: 2));
-    final outcome = await newer.timeout(const Duration(seconds: 2));
+    final outcome = await newer.timeout(const Duration(seconds: 1));
     watch.stop();
     expect(outcome, LanDiscoveryOutcome.completed);
+    expect(sentAfterRelease, isTrue);
     expect(
       watch.elapsedMilliseconds,
-      greaterThanOrEqualTo(100),
-      reason: '更新的等待应等满自己的窗口，而不是被排队重绑提前结束',
+      lessThan(1000),
+      reason: '响应在重绑后正常到达，不应等满 5s 或丢失',
+    );
+    expect(discovery.presence.map((p) => p.deviceId), contains('dev220'));
+  });
+
+  test('stop 释放换网刷新屏障：等待中的 discover 与 stop 都不挂起', () async {
+    final network = _FakeUdpNetwork();
+    var blockRefresh = false;
+    final refreshStarted = Completer<void>();
+    final releaseRefresh = Completer<void>();
+    Future<List<String>> localAddresses() async {
+      if (blockRefresh) {
+        blockRefresh = false;
+        refreshStarted.complete();
+        await releaseRefresh.future;
+      }
+      return const [];
+    }
+
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      localAddresses: localAddresses,
+      probeTargets: () => const [(host: '192.168.1.221', port: 47825)],
+      candidateWindow: const Duration(seconds: 5),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    blockRefresh = true;
+    final networkFuture = discovery.onNetworkChanged();
+    await refreshStarted.future.timeout(const Duration(seconds: 2));
+    final round = discovery.discover(force: false);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    final watch = Stopwatch()..start();
+    final stopFuture = discovery.stop();
+    expect(
+      await round.timeout(const Duration(seconds: 1)),
+      LanDiscoveryOutcome.cancelled,
+    );
+    await stopFuture.timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(watch.elapsedMilliseconds, lessThan(1000));
+    expect(
+      network.sockets
+          .expand((socket) => socket.sent)
+          .where((send) => send.address.address == '192.168.1.221'),
+      isEmpty,
+    );
+
+    releaseRefresh.complete();
+    await networkFuture.timeout(const Duration(seconds: 1));
+  });
+
+  test('并发 onNetworkChanged 都能完成屏障并让 discover 在重绑后发包', () async {
+    final network = _FakeUdpNetwork();
+    var blockRefresh = false;
+    final bothStarted = Completer<void>();
+    final releaseRefresh = Completer<void>();
+    var blockedCount = 0;
+    Future<List<String>> localAddresses() async {
+      if (blockRefresh) {
+        blockedCount++;
+        if (blockedCount == 2 && !bothStarted.isCompleted) {
+          bothStarted.complete();
+        }
+        await releaseRefresh.future;
+      }
+      return const [];
+    }
+
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      localAddresses: localAddresses,
+      probeTargets: () => const [(host: '192.168.1.222', port: 47825)],
+      candidateWindow: const Duration(milliseconds: 120),
+      fullWindow: const Duration(milliseconds: 120),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    blockRefresh = true;
+    final first = discovery.onNetworkChanged();
+    final second = discovery.onNetworkChanged();
+    await bothStarted.future.timeout(const Duration(seconds: 2));
+    final round = discovery.discover(force: false);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    releaseRefresh.complete();
+    await Future.wait([first, second]).timeout(const Duration(seconds: 2));
+    expect(
+      await round.timeout(const Duration(seconds: 1)),
+      LanDiscoveryOutcome.completed,
+    );
+    expect(
+      network.sockets
+          .expand((socket) => socket.sent)
+          .any((send) => send.address.address == '192.168.1.222'),
+      isTrue,
+    );
+  });
+
+  test('onAppResumed 重绑路径同样以刷新屏障阻塞期间的 discover 发包', () async {
+    final network = _FakeUdpNetwork();
+    var blockRefresh = false;
+    final refreshStarted = Completer<void>();
+    final releaseRefresh = Completer<void>();
+    Future<List<String>> localAddresses() async {
+      if (blockRefresh) {
+        blockRefresh = false;
+        refreshStarted.complete();
+        await releaseRefresh.future;
+      }
+      return const [];
+    }
+
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      localAddresses: localAddresses,
+      probeTargets: () => const [(host: '192.168.1.223', port: 47825)],
+      candidateWindow: const Duration(milliseconds: 120),
+      fullWindow: const Duration(milliseconds: 120),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    blockRefresh = true;
+    final resumeFuture = discovery.onAppResumed(rebind: true);
+    await refreshStarted.future.timeout(const Duration(seconds: 2));
+    final round = discovery.discover(force: false);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(
+      network.sockets
+          .expand((socket) => socket.sent)
+          .where((send) => send.address.address == '192.168.1.223'),
+      isEmpty,
+      reason: '回前台重绑刷新完成前不能发包',
+    );
+    releaseRefresh.complete();
+    await resumeFuture.timeout(const Duration(seconds: 2));
+    expect(
+      await round.timeout(const Duration(seconds: 1)),
+      LanDiscoveryOutcome.completed,
+    );
+    expect(
+      network.sockets
+          .expand((socket) => socket.sent)
+          .any((send) => send.address.address == '192.168.1.223'),
+      isTrue,
     );
   });
 
