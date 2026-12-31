@@ -3,10 +3,11 @@
 /// （play_events / play_tracks）+ 本地下载 + 播放会话 + 设备本地缓存索引
 /// + 设备本地缓存目录（cache_entries）+ 设备本地下载任务意图（download_tasks）。
 ///
-/// `schemaVersion = 1` 是包含当前全部表的一次性 fresh 基线（库文件名见
-/// [moliaDatabaseFileName]），只 `createAll()`，不保留增量迁移链与历史数据
-/// 兼容；结构变更直接更新基线并重新生成 v1 快照（见
-/// docs/adr/0005-drift-migration.md）。
+/// 当前 `schemaVersion = 6` 是包含当前全部表的一次性 fresh 基线（库文件名见
+/// [moliaDatabaseFileName]），不保留增量迁移链；结构变更更新基线并递增版本、
+/// 重生成快照（见 docs/adr/0005-drift-migration.md）。旧版本库文件
+/// （`user_version != schemaVersion`）打开时直接弃用旧表并按当前基线重建，
+/// 避免升级后因缺少迁移策略导致主库无法打开。
 ///
 /// 应用数据目录解析见 [appDataDirectory]（带 `dart:io`），本文件仍只做库
 /// 声明、路径选择与连接配置；测试可用内存库（见 test/support/memory_database.dart）。
@@ -563,14 +564,39 @@ class MoliaDatabase extends _$MoliaDatabase {
     }
   }
 
-  /// 当前 schema 版本：`1` 是包含当前全部表的一次性 fresh 基线，不兼容历史
-  /// 数据；结构变更直接更新基线并重新生成 v1 快照（见 ADR-0005）。
+  /// 当前 schema 版本：`6` 是包含当前全部表的一次性 fresh 基线，不写增量迁移；
+  /// 结构变更递增版本、更新基线并重生成对应快照（见 ADR-0005）。
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
+    // beta 明确不兼容历史数据：版本不一致（升级旧库 / 降级）直接丢弃旧表并
+    // 按当前 fresh 基线重建；不能让 Drift 因缺少 onUpgrade 拒绝打开整个库。
+    onUpgrade: (m, from, to) async {
+      await m.database.customStatement('PRAGMA foreign_keys = OFF');
+      final objects = await m.database
+          .customSelect(
+            "SELECT type, name FROM sqlite_master WHERE "
+            "type IN ('view', 'trigger') OR "
+            "(type = 'table' AND name NOT LIKE 'sqlite_%')",
+          )
+          .get();
+      for (final row in objects) {
+        final type = row.read<String>('type');
+        final name = row.read<String>('name').replaceAll('"', '""');
+        switch (type) {
+          case 'table':
+            await m.database.customStatement('DROP TABLE IF EXISTS "$name"');
+          case 'view':
+            await m.database.customStatement('DROP VIEW IF EXISTS "$name"');
+          case 'trigger':
+            await m.database.customStatement('DROP TRIGGER IF EXISTS "$name"');
+        }
+      }
+      await m.createAll();
+    },
     beforeOpen: (details) async {
       // SQLite 外键默认关闭，这里显式开启（列表删除级联依赖它）。
       await customStatement('PRAGMA foreign_keys = ON');

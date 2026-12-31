@@ -142,9 +142,10 @@ schema 版本推进到 `6`：`from5To6` 新增 `download_tasks` 表（设备本�
 
 beta 快速迭代期明确不兼容历史数据；当前完整表结构收口为一次性 fresh 基线：
 
-- `schemaVersion` 从 `6` 回到 `1`；`MoliaDatabase.migration` 只保留
-  `onCreate: (m) => m.createAll()` 与 `beforeOpen`（外键 PRAGMA）。删除
-  `onUpgrade` / `stepByStep`、迁移前快照 `_snapshotBeforeMigration` 及旧迁移注释。
+- `schemaVersion` 从 `6` 回到 `1`；`MoliaDatabase.migration` 保留
+  `onCreate: (m) => m.createAll()`、`beforeOpen`（外键 PRAGMA）与重置型
+  `onUpgrade`（删除旧库对象后按当前基线 `createAll()`，不迁移数据）。删除
+  `stepByStep`、迁移前快照 `_snapshotBeforeMigration` 及旧迁移注释。
 - 删除 `lib/data/molia_database.steps.dart`、`drift_schemas/molia/drift_schema_v2..v6.json`、
   `test/drift/molia/generated/schema_v2..v6.dart` 与 `migration_cases.dart`；
   `drift_schemas/molia/` 只保留当前完整 schema 的 `drift_schema_v1.json`，
@@ -159,3 +160,24 @@ beta 快速迭代期明确不兼容历史数据；当前完整表结构收口为
   目录），删除 Windows 旧 Roaming 目录的数据库复制 / 回退分支。
 - 当前库文件名仍为 `molia_database_v2.sqlite`；旧库文件不读、不迁移。之后改表结构
   直接更新当前基线并重生成 v1 快照，不写增量迁移。
+
+
+### 2026-12-31 补充：旧库版本重置
+
+`schemaVersion = 1` 与旧库 `user_version`（如 `6`）不一致时，`onUpgrade` 不迁移数据：
+先删除旧表 / 视图 / 触发器，再按当前基线 `createAll()`，随后正常打开主库。旧版本
+历史数据按 beta 硬断代丢弃，但不会再因缺少升级策略导致应用数据库整体不可用。
+
+
+### 2026-12-31 修订 2（beta.9）：保留 `schemaVersion = 6`
+
+上节把 `schemaVersion` 从 `6` 改成 `1` 导致旧库（`user_version = 6`）打开时与
+`schemaVersion = 1` 不一致且没有迁移策略，Drift 直接报错、主库整体不可用；同时当前
+表结构与此前 v6 完全一致，没有重编号的理由。因此 beta.9 起：
+
+- `schemaVersion` 恢复为 `6`（版本号单调，不从 1 重来）；fresh 基线快照为
+  `drift_schemas/molia/drift_schema_v6.json`，校验代码在
+  `test/drift/molia/generated/schema_v6.dart`。
+- 同版本（v6）旧库直接打开并保留数据；版本不一致时 `onUpgrade` 先删除旧表 / 视图 /
+  触发器，再按当前基线 `createAll()`（不迁移数据），避免缺少升级策略导致打不开库。
+- 后续结构变更递增 `schemaVersion`、更新 fresh 基线并重生成对应快照，仍不写增量迁移。

@@ -951,9 +951,10 @@
     不 clamp，交给 `Curves` 前先 `clamp(0,1)`；收敛判定要用 `snapToEnd`（否则
     0.999… 会让 `progress < 1` 的分支残留）。
 88. **本地库已切到 v2 基线：旧 `molia_database.sqlite` 是有意不读的**：当前库文件
-    是 `molia_database_v2.sqlite`；`schemaVersion = 1` 是包含全部表的一次性 fresh
-    基线，不保留增量迁移链与历史快照（`drift_schemas/molia/` 只有当前 v1），表结构
-    见 `docs/architecture.md` §3。改表直接更新基线并重生成 v1 快照，不写兼容迁移。
+    是 `molia_database_v2.sqlite`；`schemaVersion = 6` 是包含全部表的一次性 fresh
+    基线，不保留增量迁移链与历史快照（`drift_schemas/molia/` 只有当前 v6），表结构
+    见 `docs/architecture.md` §3。改表递增版本并更新基线后重生成对应快照，不写兼容迁移；
+    同版本旧库直接打开保留数据，版本不一致时 `onUpgrade` 删除旧表并按当前基线重建。
     旧库文件保留在磁盘上，但不打开、不迁移；不要为它补迁移、兼容分支或
     「检测旧库」逻辑，需要旧数据时走 JSON 备份 / 跨设备同步重建。本地导入身份只认
     `file:<uuid>` 稳定 `localKey`，旧 `local:<路径>` 身份及其迁移 / 封面键清扫已删除

@@ -111,6 +111,6 @@ beta 快速迭代期明确不兼容历史数据，旧 `local:<路径>` 身份相
   仍不属于设备本地封面键。
 - `PlaylistExportBuilder` 去掉旧路径身份回退：本地行只从下载 / 导入记录或
   `raw.path` 取路径，稳定身份导出 `#MOLIA:local:<localKey>`。
-- 数据库 `schemaVersion` 回到 `1` 的 fresh 基线，不再有 v3 迁移步骤（见 ADR-0005）。
+- 数据库保留 `schemaVersion = 6` 的 fresh 基线（不再有 v3 迁移步骤；2026-12-31 beta.9 修订，见 ADR-0005）。
 - 身份规则与后果不变：路径只存在 `filePath` 与 payload `path`，移动 / 重定位不改
   身份；本地封面键为稳定 `file:<uuid>`。

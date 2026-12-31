@@ -823,9 +823,10 @@
   排除回环 / link-local / zone，私网优先排序；过滤判定
   `isRoutablePeerAddress` 与服务 / 传输共用）是地址列表、附近设备探测与探测
   `addrs` 候选的同一口径。
-  主库 schema（drift，`schemaVersion = 1`，一次性 fresh 基线，库文件
+  主库 schema（drift，`schemaVersion = 6`，一次性 fresh 基线，库文件
   `molia_database_v2.sqlite`；旧 `molia_database.sqlite` 保留但不读、不迁移；
-  `drift_schemas/molia/` 只保留当前 v1 快照，不保留增量迁移链）含播放会话两表
+  `drift_schemas/molia/` 只保留当前 v6 快照，不保留增量迁移链；版本不一致的旧库
+  打开时按当前基线重建）含播放会话两表
   （`playback_session_payloads` / `playback_session_cursors`）、
   设备本地缓存索引 `local_cache_index`（只存本机确认写完的音频缓存曲目展示
   元数据，不参与同步 / 同步日志 / 全库最大戳扫描；成员判定不再自己扫目录）、

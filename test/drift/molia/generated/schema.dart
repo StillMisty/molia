@@ -5,18 +5,18 @@
 import 'package:drift/drift.dart';
 import 'package:drift/internal/migrations.dart';
 
-import 'schema_v1.dart' as v1;
+import 'schema_v6.dart' as v6;
 
 class GeneratedHelper implements SchemaInstantiationHelper {
   @override
   GeneratedDatabase databaseForVersion(QueryExecutor db, int version) {
     switch (version) {
-      case 1:
-        return v1.DatabaseAtV1(db);
+      case 6:
+        return v6.DatabaseAtV6(db);
       default:
         throw MissingSchemaException(version, versions);
     }
   }
 
-  static const versions = const [1];
+  static const versions = const [6];
 }

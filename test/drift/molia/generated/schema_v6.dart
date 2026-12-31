@@ -6916,8 +6916,8 @@ class DownloadTasksCompanion extends UpdateCompanion<DownloadTasksData> {
   }
 }
 
-class DatabaseAtV1 extends GeneratedDatabase {
-  DatabaseAtV1(QueryExecutor e) : super(e);
+class DatabaseAtV6 extends GeneratedDatabase {
+  DatabaseAtV6(QueryExecutor e) : super(e);
   late final PlayHistory playHistory = PlayHistory(this);
   late final Playlists playlists = Playlists(this);
   late final PlaylistTracks playlistTracks = PlaylistTracks(this);
@@ -7022,5 +7022,5 @@ class DatabaseAtV1 extends GeneratedDatabase {
     ),
   ]);
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 6;
 }
