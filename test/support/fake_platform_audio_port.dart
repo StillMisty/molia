@@ -51,6 +51,8 @@ class FakePlatformAudioPort implements PlatformAudioPort {
   final List<bool> appMutes = [];
   Future<void> Function()? onSetAppVolume;
   Future<void> Function()? onSetAppMuted;
+  bool appVolumeWriteResult = true;
+  bool appMuteWriteResult = true;
 
   final StreamController<AudioInterruptionEvent> _interruptions =
       StreamController<AudioInterruptionEvent>.broadcast();
@@ -93,25 +95,31 @@ class FakePlatformAudioPort implements PlatformAudioPort {
   void emitExternalAppVolume(double volume, {bool muted = false}) =>
       _appVolume.add(AppVolumeState(volume: volume, muted: muted));
 
+  /// 端口 start 期间的观察钩子（模拟阻塞启动 / 启动期间提前到达的事件）。
+  Future<void> Function()? onStart;
+
   @override
   Future<void> start() async {
     startCalls++;
     calls.add('start');
+    await onStart?.call();
     if (throwOnStart) throw StateError('start failed');
   }
 
   @override
-  Future<void> setAppVolume(double volume) async {
+  Future<bool> setAppVolume(double volume) async {
     appVolumeCalls.add('setAppVolume:$volume');
     appVolumes.add(volume);
     await onSetAppVolume?.call();
+    return appVolumeWriteResult;
   }
 
   @override
-  Future<void> setAppMuted(bool muted) async {
+  Future<bool> setAppMuted(bool muted) async {
     appVolumeCalls.add('setAppMuted:$muted');
     appMutes.add(muted);
     await onSetAppMuted?.call();
+    return appMuteWriteResult;
   }
 
   @override

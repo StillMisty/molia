@@ -75,6 +75,17 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
   double _targetVolume = 1.0;
   bool _targetMuted = false;
 
+  /// Dart 侧是否已经显式写入过权威目标。启动握手拿到原生已有音量 / 静音时，
+  /// 尚未有权威写入的字段才采纳原生值，不能用默认 1.0 / false 覆盖。
+  bool _volumeAuthoritative = false;
+  bool _mutedAuthoritative = false;
+  bool _pendingStartVolumeWrite = false;
+  bool _pendingStartMuteWrite = false;
+
+  /// Windows getState 握手：握手完成前到达的写请求排队等它结束，避免与
+  /// getState 读数乱序。
+  Future<void>? _windowsHandshake;
+
   @override
   bool get supported => false;
 
@@ -122,20 +133,73 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
   }
 
   Future<void> _startWindowsAppVolume() async {
+    final handshake = Completer<void>();
+    _windowsHandshake = handshake.future;
     try {
       final state = await _appVolumeChannel.invokeMethod<Object?>('getState');
       if (_disposed) return;
-      if (state is Map) {
-        final attached = state['attached'];
-        if (attached is bool) _setAttached(attached);
-      }
+      _applyNativeState(state);
     } catch (_) {
       // 原生尚未就绪 / 通道缺失：按未挂接处理，播放器音量路径可用。
+    } finally {
+      if (!handshake.isCompleted) handshake.complete();
     }
     if (_disposed) return;
-    await _invokeAppVolume('setVolume', {'volume': _targetVolume});
-    if (_disposed) return;
-    await _invokeAppVolume('setMuted', {'muted': _targetMuted});
+    // 只补发 Dart 侧在 start 之前已经显式给出的权威值；未显式写入时保留
+    // 刚从原生采纳的目标，不拿默认 1.0 / false 覆盖原生已有值。
+    if (_pendingStartVolumeWrite) {
+      _pendingStartVolumeWrite = false;
+      await _writeAppVolume('setVolume', {'volume': _targetVolume});
+      if (_disposed) return;
+    }
+    if (_pendingStartMuteWrite) {
+      _pendingStartMuteWrite = false;
+      await _writeAppVolume('setMuted', {'muted': _targetMuted});
+    }
+  }
+
+  /// 解析原生 getState：采纳原生已有目标并先纳入本地 / 上报，再同步挂接
+  /// 状态。先发音量事件再发挂接事件，保证播放服务挂接时用的是原生值。
+  void _applyNativeState(Object? state) {
+    if (state is! Map) return;
+    final rawAttached = state['attached'];
+    final attached = rawAttached is bool ? rawAttached : null;
+    final rawVolume = state['volume'];
+    final nativeVolume = rawVolume is num && rawVolume.isFinite
+        ? rawVolume.toDouble().clamp(0.0, 1.0)
+        : null;
+    final rawMuted = state['muted'];
+    final nativeMuted = rawMuted is bool ? rawMuted : null;
+
+    if (nativeVolume != null || nativeMuted != null) {
+      final adoptedVolume = _volumeAuthoritative
+          ? _targetVolume
+          : (nativeVolume ?? _targetVolume);
+      final adoptedMuted = _mutedAuthoritative
+          ? _targetMuted
+          : (nativeMuted ?? _targetMuted);
+      if (!_volumeAuthoritative || !_mutedAuthoritative) {
+        // _emitExternalAppVolume 与旧目标比较后更新本地目标并上报外部变化。
+        _emitExternalAppVolume(adoptedVolume, adoptedMuted);
+      }
+    }
+    if (attached != null) _setAttached(attached);
+  }
+
+  Future<bool> _writeWindowsAfterHandshake(
+    String method,
+    Map<String, Object?> args,
+  ) async {
+    final handshake = _windowsHandshake;
+    if (handshake != null) {
+      try {
+        await handshake;
+      } catch (_) {
+        // 握手失败只影响 getState 读数；写入仍尝试通道并返回明确结果。
+      }
+    }
+    if (_disposed) return false;
+    return _writeAppVolume(method, args);
   }
 
   Future<void> _startLinuxWatchers() async {
@@ -239,57 +303,74 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
   }
 
   @override
-  Future<void> setAppVolume(double volume) {
-    if (_disposed || !volume.isFinite) return Future<void>.value();
+  Future<bool> setAppVolume(double volume) async {
+    if (_disposed || !volume.isFinite) return false;
     final clamped = volume.clamp(0.0, 1.0);
     _targetVolume = clamped;
     switch (_platform) {
       case TargetPlatform.windows:
-        if (!_started) return Future<void>.value();
-        return _invokeAppVolume('setVolume', {'volume': clamped});
+        _volumeAuthoritative = true;
+        if (!_started) {
+          _pendingStartVolumeWrite = true;
+          return true;
+        }
+        return _writeWindowsAfterHandshake('setVolume', {'volume': clamped});
       case TargetPlatform.linux:
         final watcher = _sinkInputWatcher;
-        if (watcher == null) return Future<void>.value();
-        return _ignoreAppVolumeError(() => watcher.setTargetVolume(clamped));
+        if (watcher == null) return false;
+        return _tryAppVolumeAction(() => watcher.setTargetVolume(clamped));
       default:
-        return Future<void>.value();
+        return false;
     }
   }
 
   @override
-  Future<void> setAppMuted(bool muted) {
-    if (_disposed) return Future<void>.value();
+  Future<bool> setAppMuted(bool muted) async {
+    if (_disposed) return false;
     _targetMuted = muted;
     switch (_platform) {
       case TargetPlatform.windows:
-        if (!_started) return Future<void>.value();
-        return _invokeAppVolume('setMuted', {'muted': muted});
+        _mutedAuthoritative = true;
+        if (!_started) {
+          _pendingStartMuteWrite = true;
+          return true;
+        }
+        return _writeWindowsAfterHandshake('setMuted', {'muted': muted});
       case TargetPlatform.linux:
         final watcher = _sinkInputWatcher;
-        if (watcher == null) return Future<void>.value();
-        return _ignoreAppVolumeError(() => watcher.setTargetMuted(muted));
+        if (watcher == null) return false;
+        return _tryAppVolumeAction(() => watcher.setTargetMuted(muted));
       default:
-        return Future<void>.value();
+        return false;
     }
   }
 
-  Future<void> _invokeAppVolume(
-    String method,
-    Map<String, Object?> args,
-  ) async {
-    if (_disposed) return;
+  Future<bool> _writeAppVolume(String method, Map<String, Object?> args) async {
+    if (_disposed) return false;
     try {
-      await _appVolumeChannel.invokeMethod<void>(method, args);
+      final result = await _appVolumeChannel.invokeMethod<Object?>(
+        method,
+        args,
+      );
+      if (result != true) {
+        _logAppVolumeFailureOnce(StateError('$method 未确认成功'));
+        return false;
+      }
+      return true;
     } catch (e) {
       _logAppVolumeFailureOnce(e);
+      return false;
     }
   }
 
-  Future<void> _ignoreAppVolumeError(Future<void> Function() action) async {
+  Future<bool> _tryAppVolumeAction(Future<void> Function() action) async {
+    if (_disposed) return false;
     try {
       await action();
+      return !_disposed;
     } catch (e) {
       _logAppVolumeFailureOnce(e);
+      return false;
     }
   }
 

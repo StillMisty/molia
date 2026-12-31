@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -493,9 +494,9 @@ Sink Input #44
           .setMockMethodCallHandler(channel, (call) async {
             outgoing.add(call);
             if (call.method == 'getState') {
-              return {'attached': true, 'volume': 1.0, 'muted': false};
+              return {'attached': true, 'volume': 0.6, 'muted': true};
             }
-            return null;
+            return true;
           });
       addTearDown(
         () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -515,29 +516,31 @@ Sink Input #44
       addTearDown(attachedSub.cancel);
       addTearDown(volumeSub.cancel);
       await port.start();
+      await pumpEventQueue();
+      // getState 的原生已有目标先采纳并上报，不再用默认 1.0 / false 覆盖。
       expect(port.appVolumeAttached, isTrue);
       expect(attachedEvents, [true]);
-      expect(outgoing.map((call) => call.method), [
-        'getState',
-        'setVolume',
-        'setMuted',
-      ]);
+      expect(volumeEvents, [const AppVolumeState(volume: 0.6, muted: true)]);
+      expect(outgoing.map((call) => call.method), ['getState']);
 
-      await port.setAppVolume(0.4);
-      await port.setAppMuted(true);
+      expect(await port.setAppVolume(0.4), isTrue);
+      expect(await port.setAppMuted(true), isTrue);
       expect(outgoing.last.arguments, {'muted': true});
       outgoing.clear();
 
       // 与最后目标一致的原生回调按自写回声丢弃。
       await _send(channel, 'volumeChanged', {'volume': 0.4, 'muted': true});
       await pumpEventQueue();
-      expect(volumeEvents, isEmpty);
+      expect(volumeEvents, hasLength(1));
 
       await _send(channel, 'volumeChanged', {'volume': 0.7, 'muted': false});
       await _send(channel, 'attachmentChanged', {'attached': false});
       await _send(channel, 'unrelated');
       await pumpEventQueue();
-      expect(volumeEvents, [const AppVolumeState(volume: 0.7, muted: false)]);
+      expect(volumeEvents, [
+        const AppVolumeState(volume: 0.6, muted: true),
+        const AppVolumeState(volume: 0.7, muted: false),
+      ]);
       expect(attachedEvents, [true, false]);
       expect(port.appVolumeAttached, isFalse);
 
@@ -545,8 +548,120 @@ Sink Input #44
       await _send(channel, 'volumeChanged', {'volume': 0.2, 'muted': false});
       await _send(channel, 'attachmentChanged', {'attached': true});
       await pumpEventQueue();
-      expect(volumeEvents, hasLength(1));
+      expect(volumeEvents, hasLength(2));
       expect(attachedEvents, [true, false]);
+    });
+
+    test('getState 未挂接时采纳原生目标，未显式写入不补发默认值', () async {
+      final channel = MethodChannel(
+        desktopAppVolumeChannelName,
+        const StandardMethodCodec(),
+      );
+      final outgoing = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            outgoing.add(call);
+            if (call.method == 'getState') {
+              return {'attached': false, 'volume': 0.6, 'muted': true};
+            }
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final port = DesktopAudioOutputPort(
+        channel: MethodChannel(desktopAudioOutputChannelName),
+        appVolumeChannel: channel,
+        platform: TargetPlatform.windows,
+      );
+      final volumeEvents = <AppVolumeState>[];
+      final volumeSub = port.appVolumeChanges.listen(volumeEvents.add);
+      addTearDown(volumeSub.cancel);
+
+      await port.start();
+      expect(outgoing.map((call) => call.method), ['getState']);
+      await pumpEventQueue();
+      expect(volumeEvents, [const AppVolumeState(volume: 0.6, muted: true)]);
+
+      expect(await port.setAppVolume(0.3), isTrue);
+      expect(outgoing.map((call) => call.method), ['getState', 'setVolume']);
+      expect(outgoing.last.arguments, {'volume': 0.3});
+    });
+
+    test('Dart 权威写入排在 getState 握手之后，不被原生旧值覆盖', () async {
+      final channel = MethodChannel(
+        desktopAppVolumeChannelName,
+        const StandardMethodCodec(),
+      );
+      final outgoing = <MethodCall>[];
+      final stateGate = Completer<Object?>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            outgoing.add(call);
+            if (call.method == 'getState') return stateGate.future;
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final port = DesktopAudioOutputPort(
+        channel: MethodChannel(desktopAudioOutputChannelName),
+        appVolumeChannel: channel,
+        platform: TargetPlatform.windows,
+      );
+      final volumeEvents = <AppVolumeState>[];
+      final volumeSub = port.appVolumeChanges.listen(volumeEvents.add);
+      addTearDown(volumeSub.cancel);
+
+      final startFuture = port.start();
+      await pumpEventQueue();
+      final writeFuture = port.setAppVolume(0.3);
+      await pumpEventQueue();
+      expect(outgoing.map((call) => call.method), ['getState']);
+
+      stateGate.complete({'attached': true, 'volume': 0.7, 'muted': false});
+      await startFuture;
+      expect(await writeFuture, isTrue);
+      expect(outgoing.map((call) => call.method), ['getState', 'setVolume']);
+      expect(outgoing.last.arguments, {'volume': 0.3});
+      await pumpEventQueue();
+      expect(volumeEvents, isEmpty, reason: 'Dart 权威写入在手，不把原生旧音量当外部变化上报');
+    });
+
+    test('通道写入失败或未确认时返回 false', () async {
+      final channel = MethodChannel(
+        desktopAppVolumeChannelName,
+        const StandardMethodCodec(),
+      );
+      var mode = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'getState') {
+              return {'attached': true, 'volume': 1.0, 'muted': false};
+            }
+            if (call.method == 'setVolume') {
+              if (mode == 0) return false;
+              throw PlatformException(code: 'unavailable');
+            }
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final port = DesktopAudioOutputPort(
+        channel: MethodChannel(desktopAudioOutputChannelName),
+        appVolumeChannel: channel,
+        platform: TargetPlatform.windows,
+      );
+      await port.start();
+
+      expect(await port.setAppVolume(0.4), isFalse);
+      mode = 1;
+      expect(await port.setAppVolume(0.5), isFalse);
+      expect(await port.setAppMuted(true), isTrue);
     });
   });
 }

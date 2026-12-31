@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <optional>
@@ -33,19 +34,30 @@ constexpr char kAudioOutputChannelName[] = "top.stillmisty.molia/audio_output";
 // getState；原生→Dart volumeChanged / attachmentChanged。
 constexpr char kAppVolumeChannelName[] = "top.stillmisty.molia/app_volume";
 
-double ReadEncodableDouble(const flutter::EncodableValue& value,
-                           double fallback) {
-  if (const double* v = std::get_if<double>(&value)) return *v;
-  if (const int32_t* v = std::get_if<int32_t>(&value)) return *v;
-  if (const int64_t* v = std::get_if<int64_t>(&value)) {
-    return static_cast<double>(*v);
+bool TryReadEncodableDouble(const flutter::EncodableValue& value,
+                            double* out) {
+  if (const double* v = std::get_if<double>(&value)) {
+    if (!std::isfinite(*v)) return false;
+    *out = *v;
+    return true;
   }
-  return fallback;
+  if (const int32_t* v = std::get_if<int32_t>(&value)) {
+    *out = static_cast<double>(*v);
+    return true;
+  }
+  if (const int64_t* v = std::get_if<int64_t>(&value)) {
+    *out = static_cast<double>(*v);
+    return true;
+  }
+  return false;
 }
 
-bool ReadEncodableBool(const flutter::EncodableValue& value, bool fallback) {
-  if (const bool* v = std::get_if<bool>(&value)) return *v;
-  return fallback;
+bool TryReadEncodableBool(const flutter::EncodableValue& value, bool* out) {
+  if (const bool* v = std::get_if<bool>(&value)) {
+    *out = *v;
+    return true;
+  }
+  return false;
 }
 
 // 首帧没到达时的恢复兜底：避免 DWM cloak 残留导致窗口一直不可见。
@@ -263,46 +275,51 @@ bool FlutterWindow::OnCreate() {
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
         if (call.method_name() == "setVolume") {
+          // 写入返回明确成功 / 失败：Dart 侧只有全部成功才提交已挂接状态，
+          // 否则回退播放器音量路径。
+          bool accepted = false;
           if (audio_session_volume_ != nullptr) {
             const auto* args =
                 std::get_if<flutter::EncodableMap>(call.arguments());
             if (args != nullptr) {
               const auto it = args->find(flutter::EncodableValue("volume"));
-              if (it != args->end()) {
-                const double volume =
-                    ReadEncodableDouble(it->second,
-                                        audio_session_volume_->target_volume());
-                audio_session_volume_->SetVolume(volume);
+              double volume = 0.0;
+              if (it != args->end() &&
+                  TryReadEncodableDouble(it->second, &volume)) {
+                accepted = audio_session_volume_->SetVolume(volume);
               }
             }
           }
-          result->Success();
+          result->Success(flutter::EncodableValue(accepted));
         } else if (call.method_name() == "setMuted") {
+          bool accepted = false;
           if (audio_session_volume_ != nullptr) {
             const auto* args =
                 std::get_if<flutter::EncodableMap>(call.arguments());
             if (args != nullptr) {
               const auto it = args->find(flutter::EncodableValue("muted"));
-              if (it != args->end()) {
-                const bool muted = ReadEncodableBool(
-                    it->second, audio_session_volume_->target_muted());
-                audio_session_volume_->SetMuted(muted);
+              bool muted = false;
+              if (it != args->end() &&
+                  TryReadEncodableBool(it->second, &muted)) {
+                accepted = audio_session_volume_->SetMuted(muted);
               }
             }
           }
-          result->Success();
+          result->Success(flutter::EncodableValue(accepted));
         } else if (call.method_name() == "getState") {
+          bool attached = false;
+          double volume = 1.0;
+          bool muted = false;
+          if (audio_session_volume_ != nullptr) {
+            audio_session_volume_->GetState(&attached, &volume, &muted);
+          }
           flutter::EncodableMap payload;
           payload[flutter::EncodableValue("attached")] =
-              flutter::EncodableValue(audio_session_volume_ != nullptr &&
-                                      audio_session_volume_->attached());
-          payload[flutter::EncodableValue("volume")] = flutter::EncodableValue(
-              audio_session_volume_ != nullptr
-                  ? audio_session_volume_->target_volume()
-                  : 1.0);
-          payload[flutter::EncodableValue("muted")] = flutter::EncodableValue(
-              audio_session_volume_ != nullptr &&
-              audio_session_volume_->target_muted());
+              flutter::EncodableValue(attached);
+          payload[flutter::EncodableValue("volume")] =
+              flutter::EncodableValue(volume);
+          payload[flutter::EncodableValue("muted")] =
+              flutter::EncodableValue(muted);
           result->Success(flutter::EncodableValue(payload));
         } else {
           result->NotImplemented();
