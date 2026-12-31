@@ -58,12 +58,10 @@ class PlaylistExportBuilder {
         if (!await fileExists(path)) missing++;
         location = path;
       } else if (track.sourceKey == kLocalSourceKey) {
-        // 没有记录也没有路径：稳定身份仍可用 molia 回退键；旧路径身份没有
-        // 可写位置，计入缺失。
+        // 没有记录也没有路径：稳定身份仍可用 molia 回退键；没有稳定身份的
+        // 行没有可写位置，计入缺失。
         missing++;
-        location = moliaKey == null
-            ? (legacyLocalPathOf(track.songId) ?? track.songId)
-            : moliaTrackUri(moliaKey);
+        location = moliaKey == null ? track.songId : moliaTrackUri(moliaKey);
       } else {
         final pageUrl = pageUrlOf(track);
         location = pageUrl != null && pageUrl.isNotEmpty
@@ -87,24 +85,23 @@ class PlaylistExportBuilder {
     );
   }
 
-  /// 本机路径：下载 / 导入记录优先；本地行回退到 raw 里记录的路径或旧
-  /// `local:<绝对路径>` 身份。在线行没有本地路径返回 null。
+  /// 本机路径：下载 / 导入记录优先；本地行回退到 raw 里记录的路径。
+  /// 在线行没有本地路径返回 null。
   static String? _localPathOf(PlaylistTrack track, DownloadedTrack? record) {
     if (record?.hasAudio == true) return record!.filePath;
     if (track.sourceKey != kLocalSourceKey) return null;
     final rawPath = track.raw['path'];
     if (rawPath is String && rawPath.isNotEmpty) return rawPath;
-    return legacyLocalPathOf(track.songId);
+    return null;
   }
 
   /// 导出键：在线曲目保留原音源键；本地导入使用稳定 `file:<uuid>` 身份
-  /// （`local:<songId>`），旧路径身份没有稳定键时返回 null（不写 #MOLIA）。
+  /// （`local:<songId>`），没有稳定键时返回 null（不写 #MOLIA）。
   static String? _moliaKeyOf(PlaylistTrack track) {
     if (track.sourceKey != kLocalSourceKey) {
       return '${track.sourceKey}:${track.songId}';
     }
     if (isStableLocalKey(track.songId)) return 'local:${track.songId}';
-    if (isLegacyLocalIdentity(track.songId)) return null;
     // 下载副本的领域 id 是原音源键（`wy:123`）：导出时回到在线键 + 路径。
     if (track.songId.contains(':')) return track.songId;
     return null;

@@ -113,14 +113,14 @@ dart run tool/agent/cli.dart clean --dry-run  # 只打印路径，不删
 | --- | --- | --- |
 | `lib/l10n` 下的 ARB | `flutter gen-l10n` | `lib/l10n/app_localizations*.dart`（生成物，勿手改） |
 | `lib/data/molia_database.dart` | `dart run build_runner build` | `lib/data/molia_database.g.dart` |
-| 表结构（提 `schemaVersion`） | 上面 + `dart run drift_dev make-migrations` | `drift_schemas/` 快照；增量迁移见 ADR-0005 / ADR-0017 |
+| 表结构（更新 fresh 基线） | 上面 + `dart run drift_dev schema dump lib/data/molia_database.dart drift_schemas/molia/` + `dart run drift_dev schema generate drift_schemas/molia test/drift/molia/generated --data-classes --companions` | 当前 v1 快照与 schema 校验；不写增量迁移（ADR-0005） |
 
 其余生成物（prelude、内置平台 fixture、原生互操作、图标）的命令与产物清单只在
 `AGENTS.md`「生成物」维护，这里不重复。
 
-规则：生成物提交进仓库；**改源再生成**，不要反向改产物。改表结构时不能只跑
-`dart run build_runner build`：还要用 `make-migrations` 生成快照，再用 `stepByStep`
-写增量迁移并保留数据（ADR-0005）。
+规则：生成物提交进仓库；**改源再生成**，不要反向改产物。改表结构直接更新当前
+fresh 基线（`schemaVersion = 1`）并重生成 `drift_schemas/molia/` 的 v1 快照与
+`test/drift/molia/generated/`；beta 不兼容历史数据，不写增量迁移（ADR-0005）。
 
 ## 5. 质量门禁
 

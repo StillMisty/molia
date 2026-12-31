@@ -366,7 +366,7 @@ void main() {
       status: DownloadTaskIntentStatus.queued,
     );
     final localTrack = const Track(
-      id: TrackId('local', '/music/a.mp3'),
+      id: TrackId('local', 'file:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
       title: '本地',
       origin: TrackOrigin.localFile,
       payload: {'path': '/music/a.mp3'},

@@ -1503,7 +1503,7 @@ void main() {
       title: '已下载',
     );
     const local = Track(
-      id: TrackId('local', '/downloads/downloaded.mp3'),
+      id: TrackId('local', 'file:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
       title: '本地',
       origin: TrackOrigin.localFile,
       payload: {'path': '/downloads/downloaded.mp3'},

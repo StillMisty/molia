@@ -8,8 +8,8 @@
 /// - 索引（路径 + 内容哈希 + 更新时间）落在 SharedPreferences，启动只读
 ///   索引并剔除丢失文件，不解码图片；
 /// - 曲目键 = `sourceKey:songId`；`local` 下载副本剥掉一层 `local:` 前缀，
-///   让下载前设置的自定义封面继续作用于本地副本（本地导入行的记录键是
-///   `local:<path>`，同样保持不动）；
+///   让下载前设置的自定义封面继续作用于本地副本（本地导入保持 `file:<uuid>`
+///   稳定身份键）；
 /// - 查询是同步的（[load] 之后），UI 通过 [revision] 感知变化；组合根另可
 ///   注册 [addChangeListener] 刷新当前播放 / 主题 / 系统媒体；
 /// - 同步面（`CoverSyncAdapter`）经 [trackEntries] / [defaultEntry] 枚举，
@@ -542,8 +542,8 @@ class CustomCoverStore implements cover_resolution.CoverIndex {
     await _commitTrackEntry(
       key,
       entry,
-      // 远端记录只有封面键，没有可靠的 TrackId（`local:/path` 会在第一个
-      // `:` 处误拆）；变化的 trackId 没有消费方，统一传 null。
+      // 远端记录只有封面键，没有可靠的 TrackId（会按第一个 `:` 误拆）；
+      // 变化的 trackId 没有消费方，统一传 null。
       trackId: null,
       local: false,
     );
@@ -562,47 +562,6 @@ class CustomCoverStore implements cover_resolution.CoverIndex {
 
   /// 应用远端默认封面删除（同步 / 备份导入）。
   Future<void> applySyncedDefaultDelete() => _removeDefaultEntry(local: false);
-
-  /// 本地身份迁移：批量把旧封面键改写成新键（文件 / 哈希 / 更新时间不变）。
-  ///
-  /// 只移动索引键；新键已有用户封面时保留新键、旧键按孤儿留下（不覆盖用户
-  /// 选择）。一次持久化、一次 revision 自增；失败回滚内存并上抛。导入封面
-  /// 不再进入同步，因此这里不触发本地变更回调（不标脏 covers 类别）。
-  Future<int> migrateTrackCoverKeys(Map<String, String> renames) async {
-    final moves = <String, String>{};
-    for (final entry in renames.entries) {
-      final oldKey = entry.key;
-      final newKey = entry.value;
-      if (oldKey == newKey) continue;
-      if (!_tracks.containsKey(oldKey)) continue;
-      if (_tracks.containsKey(newKey)) continue;
-      moves[oldKey] = newKey;
-    }
-    if (moves.isEmpty) return 0;
-    final previous = <String, CustomCoverEntry?>{
-      for (final oldKey in moves.keys) oldKey: _tracks[oldKey],
-      for (final newKey in moves.values) newKey: _tracks[newKey],
-    };
-    for (final move in moves.entries) {
-      final entry = _tracks.remove(move.key);
-      if (entry != null) _tracks[move.value] = entry;
-    }
-    try {
-      await _persist();
-    } catch (e) {
-      for (final entry in previous.entries) {
-        final value = entry.value;
-        if (value == null) {
-          _tracks.remove(entry.key);
-        } else {
-          _tracks[entry.key] = value;
-        }
-      }
-      rethrow;
-    }
-    revision.value++;
-    return moves.length;
-  }
 
   /// 写入曲目索引并持久化；失败回滚内存与文件。
   Future<void> _commitTrackEntry(

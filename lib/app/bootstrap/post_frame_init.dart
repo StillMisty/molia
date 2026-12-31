@@ -69,10 +69,6 @@ void initAfterFirstFrame({
   unawaited(() async {
     await _runStep('downloadService.init', local.downloadService.init);
     await _runStep(
-      'localCoverSweep.sweepIfNeeded',
-      local.localCoverSweep.sweepIfNeeded,
-    );
-    await _runStep(
       'localLibrary.startAfterFirstFrame',
       local.localLibrary.startAfterFirstFrame,
     );

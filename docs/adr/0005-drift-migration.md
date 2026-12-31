@@ -137,3 +137,25 @@ schema 版本推进到 `6`：`from5To6` 新增 `download_tasks` 表（设备本�
 与 `test/drift/molia/generated/schema_v6.dart`。迁移不回填；该表不参与同步
 日志 / 全库最大戳扫描 / 完整备份。迁移测试覆盖 v5 → v6 保留既有数据并建表，
 以及全部 `stepByStep` 版本组合。
+
+## 2026-12-31 修订：schema 回到 v1 fresh 基线（移除增量迁移链）
+
+beta 快速迭代期明确不兼容历史数据；当前完整表结构收口为一次性 fresh 基线：
+
+- `schemaVersion` 从 `6` 回到 `1`；`MoliaDatabase.migration` 只保留
+  `onCreate: (m) => m.createAll()` 与 `beforeOpen`（外键 PRAGMA）。删除
+  `onUpgrade` / `stepByStep`、迁移前快照 `_snapshotBeforeMigration` 及旧迁移注释。
+- 删除 `lib/data/molia_database.steps.dart`、`drift_schemas/molia/drift_schema_v2..v6.json`、
+  `test/drift/molia/generated/schema_v2..v6.dart` 与 `migration_cases.dart`；
+  `drift_schemas/molia/` 只保留当前完整 schema 的 `drift_schema_v1.json`，
+  `test/drift/molia/schema_cases.dart` 只校验 fresh 基线建表与 v1 快照一致。
+- 生成流程：`dart run build_runner build` 生成 `molia_database.g.dart`；
+  改表结构时用
+  `dart run drift_dev schema dump lib/data/molia_database.dart drift_schemas/molia/`
+  与
+  `dart run drift_dev schema generate drift_schemas/molia test/drift/molia/generated --data-classes --companions`
+  重生成当前 v1 快照与校验代码。不再使用 `make-migrations` / `stepByStep`。
+- `_databaseDirectory()` 只解析 `appDataDirectory()`（平台目录不可用时仍回退文档
+  目录），删除 Windows 旧 Roaming 目录的数据库复制 / 回退分支。
+- 当前库文件名仍为 `molia_database_v2.sqlite`；旧库文件不读、不迁移。之后改表结构
+  直接更新当前基线并重生成 v1 快照，不写增量迁移。

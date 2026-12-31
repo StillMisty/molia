@@ -615,6 +615,32 @@ class Playlists extends Table with TableInfo<Playlists, PlaylistsData> {
     requiredDuringInsert: true,
     $customConstraints: 'NOT NULL',
   );
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT \'\'',
+    defaultValue: const CustomExpression('\'\''),
+  );
+  late final GeneratedColumn<String> coverKey = GeneratedColumn<String>(
+    'coverKey',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NULL',
+  );
+  late final GeneratedColumn<String> folder = GeneratedColumn<String>(
+    'folder',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT \'\'',
+    defaultValue: const CustomExpression('\'\''),
+  );
   late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
     'createdAt',
     aliasedName,
@@ -662,6 +688,9 @@ class Playlists extends Table with TableInfo<Playlists, PlaylistsData> {
   List<GeneratedColumn> get $columns => [
     id,
     name,
+    description,
+    coverKey,
+    folder,
     createdAt,
     syncId,
     versionPhysical,
@@ -686,6 +715,18 @@ class Playlists extends Table with TableInfo<Playlists, PlaylistsData> {
       name: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}name'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      coverKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}coverKey'],
+      ),
+      folder: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}folder'],
       )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -722,6 +763,9 @@ class Playlists extends Table with TableInfo<Playlists, PlaylistsData> {
 class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
   final int id;
   final String name;
+  final String description;
+  final String? coverKey;
+  final String folder;
   final int createdAt;
   final String? syncId;
   final int versionPhysical;
@@ -730,6 +774,9 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
   const PlaylistsData({
     required this.id,
     required this.name,
+    required this.description,
+    this.coverKey,
+    required this.folder,
     required this.createdAt,
     this.syncId,
     required this.versionPhysical,
@@ -741,6 +788,11 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     map['name'] = Variable<String>(name);
+    map['description'] = Variable<String>(description);
+    if (!nullToAbsent || coverKey != null) {
+      map['coverKey'] = Variable<String>(coverKey);
+    }
+    map['folder'] = Variable<String>(folder);
     map['createdAt'] = Variable<int>(createdAt);
     if (!nullToAbsent || syncId != null) {
       map['syncId'] = Variable<String>(syncId);
@@ -755,6 +807,11 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
     return PlaylistsCompanion(
       id: Value(id),
       name: Value(name),
+      description: Value(description),
+      coverKey: coverKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(coverKey),
+      folder: Value(folder),
       createdAt: Value(createdAt),
       syncId: syncId == null && nullToAbsent
           ? const Value.absent()
@@ -773,6 +830,9 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
     return PlaylistsData(
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
+      description: serializer.fromJson<String>(json['description']),
+      coverKey: serializer.fromJson<String?>(json['coverKey']),
+      folder: serializer.fromJson<String>(json['folder']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       syncId: serializer.fromJson<String?>(json['syncId']),
       versionPhysical: serializer.fromJson<int>(json['versionPhysical']),
@@ -786,6 +846,9 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
+      'description': serializer.toJson<String>(description),
+      'coverKey': serializer.toJson<String?>(coverKey),
+      'folder': serializer.toJson<String>(folder),
       'createdAt': serializer.toJson<int>(createdAt),
       'syncId': serializer.toJson<String?>(syncId),
       'versionPhysical': serializer.toJson<int>(versionPhysical),
@@ -797,6 +860,9 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
   PlaylistsData copyWith({
     int? id,
     String? name,
+    String? description,
+    Value<String?> coverKey = const Value.absent(),
+    String? folder,
     int? createdAt,
     Value<String?> syncId = const Value.absent(),
     int? versionPhysical,
@@ -805,6 +871,9 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
   }) => PlaylistsData(
     id: id ?? this.id,
     name: name ?? this.name,
+    description: description ?? this.description,
+    coverKey: coverKey.present ? coverKey.value : this.coverKey,
+    folder: folder ?? this.folder,
     createdAt: createdAt ?? this.createdAt,
     syncId: syncId.present ? syncId.value : this.syncId,
     versionPhysical: versionPhysical ?? this.versionPhysical,
@@ -815,6 +884,11 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
     return PlaylistsData(
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      coverKey: data.coverKey.present ? data.coverKey.value : this.coverKey,
+      folder: data.folder.present ? data.folder.value : this.folder,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       syncId: data.syncId.present ? data.syncId.value : this.syncId,
       versionPhysical: data.versionPhysical.present
@@ -832,6 +906,9 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
     return (StringBuffer('PlaylistsData(')
           ..write('id: $id, ')
           ..write('name: $name, ')
+          ..write('description: $description, ')
+          ..write('coverKey: $coverKey, ')
+          ..write('folder: $folder, ')
           ..write('createdAt: $createdAt, ')
           ..write('syncId: $syncId, ')
           ..write('versionPhysical: $versionPhysical, ')
@@ -845,6 +922,9 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
   int get hashCode => Object.hash(
     id,
     name,
+    description,
+    coverKey,
+    folder,
     createdAt,
     syncId,
     versionPhysical,
@@ -857,6 +937,9 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
       (other is PlaylistsData &&
           other.id == this.id &&
           other.name == this.name &&
+          other.description == this.description &&
+          other.coverKey == this.coverKey &&
+          other.folder == this.folder &&
           other.createdAt == this.createdAt &&
           other.syncId == this.syncId &&
           other.versionPhysical == this.versionPhysical &&
@@ -867,6 +950,9 @@ class PlaylistsData extends DataClass implements Insertable<PlaylistsData> {
 class PlaylistsCompanion extends UpdateCompanion<PlaylistsData> {
   final Value<int> id;
   final Value<String> name;
+  final Value<String> description;
+  final Value<String?> coverKey;
+  final Value<String> folder;
   final Value<int> createdAt;
   final Value<String?> syncId;
   final Value<int> versionPhysical;
@@ -875,6 +961,9 @@ class PlaylistsCompanion extends UpdateCompanion<PlaylistsData> {
   const PlaylistsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
+    this.description = const Value.absent(),
+    this.coverKey = const Value.absent(),
+    this.folder = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.syncId = const Value.absent(),
     this.versionPhysical = const Value.absent(),
@@ -884,6 +973,9 @@ class PlaylistsCompanion extends UpdateCompanion<PlaylistsData> {
   PlaylistsCompanion.insert({
     this.id = const Value.absent(),
     required String name,
+    this.description = const Value.absent(),
+    this.coverKey = const Value.absent(),
+    this.folder = const Value.absent(),
     required int createdAt,
     this.syncId = const Value.absent(),
     this.versionPhysical = const Value.absent(),
@@ -894,6 +986,9 @@ class PlaylistsCompanion extends UpdateCompanion<PlaylistsData> {
   static Insertable<PlaylistsData> custom({
     Expression<int>? id,
     Expression<String>? name,
+    Expression<String>? description,
+    Expression<String>? coverKey,
+    Expression<String>? folder,
     Expression<int>? createdAt,
     Expression<String>? syncId,
     Expression<int>? versionPhysical,
@@ -903,6 +998,9 @@ class PlaylistsCompanion extends UpdateCompanion<PlaylistsData> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
+      if (description != null) 'description': description,
+      if (coverKey != null) 'coverKey': coverKey,
+      if (folder != null) 'folder': folder,
       if (createdAt != null) 'createdAt': createdAt,
       if (syncId != null) 'syncId': syncId,
       if (versionPhysical != null) 'versionPhysical': versionPhysical,
@@ -914,6 +1012,9 @@ class PlaylistsCompanion extends UpdateCompanion<PlaylistsData> {
   PlaylistsCompanion copyWith({
     Value<int>? id,
     Value<String>? name,
+    Value<String>? description,
+    Value<String?>? coverKey,
+    Value<String>? folder,
     Value<int>? createdAt,
     Value<String?>? syncId,
     Value<int>? versionPhysical,
@@ -923,6 +1024,9 @@ class PlaylistsCompanion extends UpdateCompanion<PlaylistsData> {
     return PlaylistsCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
+      description: description ?? this.description,
+      coverKey: coverKey ?? this.coverKey,
+      folder: folder ?? this.folder,
       createdAt: createdAt ?? this.createdAt,
       syncId: syncId ?? this.syncId,
       versionPhysical: versionPhysical ?? this.versionPhysical,
@@ -939,6 +1043,15 @@ class PlaylistsCompanion extends UpdateCompanion<PlaylistsData> {
     }
     if (name.present) {
       map['name'] = Variable<String>(name.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (coverKey.present) {
+      map['coverKey'] = Variable<String>(coverKey.value);
+    }
+    if (folder.present) {
+      map['folder'] = Variable<String>(folder.value);
     }
     if (createdAt.present) {
       map['createdAt'] = Variable<int>(createdAt.value);
@@ -963,6 +1076,9 @@ class PlaylistsCompanion extends UpdateCompanion<PlaylistsData> {
     return (StringBuffer('PlaylistsCompanion(')
           ..write('id: $id, ')
           ..write('name: $name, ')
+          ..write('description: $description, ')
+          ..write('coverKey: $coverKey, ')
+          ..write('folder: $folder, ')
           ..write('createdAt: $createdAt, ')
           ..write('syncId: $syncId, ')
           ..write('versionPhysical: $versionPhysical, ')
@@ -4183,6 +4299,30 @@ class Downloads extends Table with TableInfo<Downloads, DownloadsData> {
     $customConstraints: 'NOT NULL DEFAULT 0 CHECK (imported IN (0, 1))',
     defaultValue: const CustomExpression('0'),
   );
+  late final GeneratedColumn<String> localKey = GeneratedColumn<String>(
+    'localKey',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NULL',
+  );
+  late final GeneratedColumn<int> mtimeMs = GeneratedColumn<int>(
+    'mtimeMs',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NULL',
+  );
+  late final GeneratedColumn<int> missingAt = GeneratedColumn<int>(
+    'missingAt',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NULL',
+  );
   late final GeneratedColumn<int> downloadedAt = GeneratedColumn<int>(
     'downloadedAt',
     aliasedName,
@@ -4209,6 +4349,9 @@ class Downloads extends Table with TableInfo<Downloads, DownloadsData> {
     coverPath,
     publicUri,
     imported,
+    localKey,
+    mtimeMs,
+    missingAt,
     downloadedAt,
   ];
   @override
@@ -4290,6 +4433,18 @@ class Downloads extends Table with TableInfo<Downloads, DownloadsData> {
         DriftSqlType.int,
         data['${effectivePrefix}imported'],
       )!,
+      localKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}localKey'],
+      ),
+      mtimeMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}mtimeMs'],
+      ),
+      missingAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}missingAt'],
+      ),
       downloadedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}downloadedAt'],
@@ -4327,6 +4482,9 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
   final String? coverPath;
   final String? publicUri;
   final int imported;
+  final String? localKey;
+  final int? mtimeMs;
+  final int? missingAt;
   final int downloadedAt;
   const DownloadsData({
     required this.id,
@@ -4345,6 +4503,9 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
     this.coverPath,
     this.publicUri,
     required this.imported,
+    this.localKey,
+    this.mtimeMs,
+    this.missingAt,
     required this.downloadedAt,
   });
   @override
@@ -4378,6 +4539,15 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
       map['publicUri'] = Variable<String>(publicUri);
     }
     map['imported'] = Variable<int>(imported);
+    if (!nullToAbsent || localKey != null) {
+      map['localKey'] = Variable<String>(localKey);
+    }
+    if (!nullToAbsent || mtimeMs != null) {
+      map['mtimeMs'] = Variable<int>(mtimeMs);
+    }
+    if (!nullToAbsent || missingAt != null) {
+      map['missingAt'] = Variable<int>(missingAt);
+    }
     map['downloadedAt'] = Variable<int>(downloadedAt);
     return map;
   }
@@ -4412,6 +4582,15 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
           ? const Value.absent()
           : Value(publicUri),
       imported: Value(imported),
+      localKey: localKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(localKey),
+      mtimeMs: mtimeMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(mtimeMs),
+      missingAt: missingAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(missingAt),
       downloadedAt: Value(downloadedAt),
     );
   }
@@ -4438,6 +4617,9 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
       coverPath: serializer.fromJson<String?>(json['coverPath']),
       publicUri: serializer.fromJson<String?>(json['publicUri']),
       imported: serializer.fromJson<int>(json['imported']),
+      localKey: serializer.fromJson<String?>(json['localKey']),
+      mtimeMs: serializer.fromJson<int?>(json['mtimeMs']),
+      missingAt: serializer.fromJson<int?>(json['missingAt']),
       downloadedAt: serializer.fromJson<int>(json['downloadedAt']),
     );
   }
@@ -4461,6 +4643,9 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
       'coverPath': serializer.toJson<String?>(coverPath),
       'publicUri': serializer.toJson<String?>(publicUri),
       'imported': serializer.toJson<int>(imported),
+      'localKey': serializer.toJson<String?>(localKey),
+      'mtimeMs': serializer.toJson<int?>(mtimeMs),
+      'missingAt': serializer.toJson<int?>(missingAt),
       'downloadedAt': serializer.toJson<int>(downloadedAt),
     };
   }
@@ -4482,6 +4667,9 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
     Value<String?> coverPath = const Value.absent(),
     Value<String?> publicUri = const Value.absent(),
     int? imported,
+    Value<String?> localKey = const Value.absent(),
+    Value<int?> mtimeMs = const Value.absent(),
+    Value<int?> missingAt = const Value.absent(),
     int? downloadedAt,
   }) => DownloadsData(
     id: id ?? this.id,
@@ -4500,6 +4688,9 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
     coverPath: coverPath.present ? coverPath.value : this.coverPath,
     publicUri: publicUri.present ? publicUri.value : this.publicUri,
     imported: imported ?? this.imported,
+    localKey: localKey.present ? localKey.value : this.localKey,
+    mtimeMs: mtimeMs.present ? mtimeMs.value : this.mtimeMs,
+    missingAt: missingAt.present ? missingAt.value : this.missingAt,
     downloadedAt: downloadedAt ?? this.downloadedAt,
   );
   DownloadsData copyWithCompanion(DownloadsCompanion data) {
@@ -4526,6 +4717,9 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
       coverPath: data.coverPath.present ? data.coverPath.value : this.coverPath,
       publicUri: data.publicUri.present ? data.publicUri.value : this.publicUri,
       imported: data.imported.present ? data.imported.value : this.imported,
+      localKey: data.localKey.present ? data.localKey.value : this.localKey,
+      mtimeMs: data.mtimeMs.present ? data.mtimeMs.value : this.mtimeMs,
+      missingAt: data.missingAt.present ? data.missingAt.value : this.missingAt,
       downloadedAt: data.downloadedAt.present
           ? data.downloadedAt.value
           : this.downloadedAt,
@@ -4551,6 +4745,9 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
           ..write('coverPath: $coverPath, ')
           ..write('publicUri: $publicUri, ')
           ..write('imported: $imported, ')
+          ..write('localKey: $localKey, ')
+          ..write('mtimeMs: $mtimeMs, ')
+          ..write('missingAt: $missingAt, ')
           ..write('downloadedAt: $downloadedAt')
           ..write(')'))
         .toString();
@@ -4574,6 +4771,9 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
     coverPath,
     publicUri,
     imported,
+    localKey,
+    mtimeMs,
+    missingAt,
     downloadedAt,
   );
   @override
@@ -4596,6 +4796,9 @@ class DownloadsData extends DataClass implements Insertable<DownloadsData> {
           other.coverPath == this.coverPath &&
           other.publicUri == this.publicUri &&
           other.imported == this.imported &&
+          other.localKey == this.localKey &&
+          other.mtimeMs == this.mtimeMs &&
+          other.missingAt == this.missingAt &&
           other.downloadedAt == this.downloadedAt);
 }
 
@@ -4616,6 +4819,9 @@ class DownloadsCompanion extends UpdateCompanion<DownloadsData> {
   final Value<String?> coverPath;
   final Value<String?> publicUri;
   final Value<int> imported;
+  final Value<String?> localKey;
+  final Value<int?> mtimeMs;
+  final Value<int?> missingAt;
   final Value<int> downloadedAt;
   const DownloadsCompanion({
     this.id = const Value.absent(),
@@ -4634,6 +4840,9 @@ class DownloadsCompanion extends UpdateCompanion<DownloadsData> {
     this.coverPath = const Value.absent(),
     this.publicUri = const Value.absent(),
     this.imported = const Value.absent(),
+    this.localKey = const Value.absent(),
+    this.mtimeMs = const Value.absent(),
+    this.missingAt = const Value.absent(),
     this.downloadedAt = const Value.absent(),
   });
   DownloadsCompanion.insert({
@@ -4653,6 +4862,9 @@ class DownloadsCompanion extends UpdateCompanion<DownloadsData> {
     this.coverPath = const Value.absent(),
     this.publicUri = const Value.absent(),
     this.imported = const Value.absent(),
+    this.localKey = const Value.absent(),
+    this.mtimeMs = const Value.absent(),
+    this.missingAt = const Value.absent(),
     required int downloadedAt,
   }) : originSourceKey = Value(originSourceKey),
        originSongId = Value(originSongId),
@@ -4675,6 +4887,9 @@ class DownloadsCompanion extends UpdateCompanion<DownloadsData> {
     Expression<String>? coverPath,
     Expression<String>? publicUri,
     Expression<int>? imported,
+    Expression<String>? localKey,
+    Expression<int>? mtimeMs,
+    Expression<int>? missingAt,
     Expression<int>? downloadedAt,
   }) {
     return RawValuesInsertable({
@@ -4694,6 +4909,9 @@ class DownloadsCompanion extends UpdateCompanion<DownloadsData> {
       if (coverPath != null) 'coverPath': coverPath,
       if (publicUri != null) 'publicUri': publicUri,
       if (imported != null) 'imported': imported,
+      if (localKey != null) 'localKey': localKey,
+      if (mtimeMs != null) 'mtimeMs': mtimeMs,
+      if (missingAt != null) 'missingAt': missingAt,
       if (downloadedAt != null) 'downloadedAt': downloadedAt,
     });
   }
@@ -4715,6 +4933,9 @@ class DownloadsCompanion extends UpdateCompanion<DownloadsData> {
     Value<String?>? coverPath,
     Value<String?>? publicUri,
     Value<int>? imported,
+    Value<String?>? localKey,
+    Value<int?>? mtimeMs,
+    Value<int?>? missingAt,
     Value<int>? downloadedAt,
   }) {
     return DownloadsCompanion(
@@ -4734,6 +4955,9 @@ class DownloadsCompanion extends UpdateCompanion<DownloadsData> {
       coverPath: coverPath ?? this.coverPath,
       publicUri: publicUri ?? this.publicUri,
       imported: imported ?? this.imported,
+      localKey: localKey ?? this.localKey,
+      mtimeMs: mtimeMs ?? this.mtimeMs,
+      missingAt: missingAt ?? this.missingAt,
       downloadedAt: downloadedAt ?? this.downloadedAt,
     );
   }
@@ -4789,6 +5013,15 @@ class DownloadsCompanion extends UpdateCompanion<DownloadsData> {
     if (imported.present) {
       map['imported'] = Variable<int>(imported.value);
     }
+    if (localKey.present) {
+      map['localKey'] = Variable<String>(localKey.value);
+    }
+    if (mtimeMs.present) {
+      map['mtimeMs'] = Variable<int>(mtimeMs.value);
+    }
+    if (missingAt.present) {
+      map['missingAt'] = Variable<int>(missingAt.value);
+    }
     if (downloadedAt.present) {
       map['downloadedAt'] = Variable<int>(downloadedAt.value);
     }
@@ -4814,7 +5047,1870 @@ class DownloadsCompanion extends UpdateCompanion<DownloadsData> {
           ..write('coverPath: $coverPath, ')
           ..write('publicUri: $publicUri, ')
           ..write('imported: $imported, ')
+          ..write('localKey: $localKey, ')
+          ..write('mtimeMs: $mtimeMs, ')
+          ..write('missingAt: $missingAt, ')
           ..write('downloadedAt: $downloadedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class PlaybackSessionPayloads extends Table
+    with TableInfo<PlaybackSessionPayloads, PlaybackSessionPayloadsData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  PlaybackSessionPayloads(this.attachedDatabase, [this._alias]);
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<String> json = GeneratedColumn<String>(
+    'json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updatedAt',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, json, updatedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'playback_session_payloads';
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PlaybackSessionPayloadsData map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PlaybackSessionPayloadsData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      json: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}json'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updatedAt'],
+      )!,
+    );
+  }
+
+  @override
+  PlaybackSessionPayloads createAlias(String alias) {
+    return PlaybackSessionPayloads(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const ['PRIMARY KEY (id)'];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class PlaybackSessionPayloadsData extends DataClass
+    implements Insertable<PlaybackSessionPayloadsData> {
+  final int id;
+  final String json;
+  final int updatedAt;
+  const PlaybackSessionPayloadsData({
+    required this.id,
+    required this.json,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['json'] = Variable<String>(json);
+    map['updatedAt'] = Variable<int>(updatedAt);
+    return map;
+  }
+
+  PlaybackSessionPayloadsCompanion toCompanion(bool nullToAbsent) {
+    return PlaybackSessionPayloadsCompanion(
+      id: Value(id),
+      json: Value(json),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory PlaybackSessionPayloadsData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PlaybackSessionPayloadsData(
+      id: serializer.fromJson<int>(json['id']),
+      json: serializer.fromJson<String>(json['json']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'json': serializer.toJson<String>(json),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+    };
+  }
+
+  PlaybackSessionPayloadsData copyWith({
+    int? id,
+    String? json,
+    int? updatedAt,
+  }) => PlaybackSessionPayloadsData(
+    id: id ?? this.id,
+    json: json ?? this.json,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  PlaybackSessionPayloadsData copyWithCompanion(
+    PlaybackSessionPayloadsCompanion data,
+  ) {
+    return PlaybackSessionPayloadsData(
+      id: data.id.present ? data.id.value : this.id,
+      json: data.json.present ? data.json.value : this.json,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PlaybackSessionPayloadsData(')
+          ..write('id: $id, ')
+          ..write('json: $json, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, json, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PlaybackSessionPayloadsData &&
+          other.id == this.id &&
+          other.json == this.json &&
+          other.updatedAt == this.updatedAt);
+}
+
+class PlaybackSessionPayloadsCompanion
+    extends UpdateCompanion<PlaybackSessionPayloadsData> {
+  final Value<int> id;
+  final Value<String> json;
+  final Value<int> updatedAt;
+  const PlaybackSessionPayloadsCompanion({
+    this.id = const Value.absent(),
+    this.json = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  PlaybackSessionPayloadsCompanion.insert({
+    this.id = const Value.absent(),
+    required String json,
+    required int updatedAt,
+  }) : json = Value(json),
+       updatedAt = Value(updatedAt);
+  static Insertable<PlaybackSessionPayloadsData> custom({
+    Expression<int>? id,
+    Expression<String>? json,
+    Expression<int>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (json != null) 'json': json,
+      if (updatedAt != null) 'updatedAt': updatedAt,
+    });
+  }
+
+  PlaybackSessionPayloadsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? json,
+    Value<int>? updatedAt,
+  }) {
+    return PlaybackSessionPayloadsCompanion(
+      id: id ?? this.id,
+      json: json ?? this.json,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (json.present) {
+      map['json'] = Variable<String>(json.value);
+    }
+    if (updatedAt.present) {
+      map['updatedAt'] = Variable<int>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PlaybackSessionPayloadsCompanion(')
+          ..write('id: $id, ')
+          ..write('json: $json, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class PlaybackSessionCursors extends Table
+    with TableInfo<PlaybackSessionCursors, PlaybackSessionCursorsData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  PlaybackSessionCursors(this.attachedDatabase, [this._alias]);
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<int> cursorIndex = GeneratedColumn<int>(
+    'cursorIndex',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<int> positionMs = GeneratedColumn<int>(
+    'positionMs',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<int> savedAt = GeneratedColumn<int>(
+    'savedAt',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, cursorIndex, positionMs, savedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'playback_session_cursors';
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PlaybackSessionCursorsData map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PlaybackSessionCursorsData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      cursorIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}cursorIndex'],
+      )!,
+      positionMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}positionMs'],
+      )!,
+      savedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}savedAt'],
+      )!,
+    );
+  }
+
+  @override
+  PlaybackSessionCursors createAlias(String alias) {
+    return PlaybackSessionCursors(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const ['PRIMARY KEY (id)'];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class PlaybackSessionCursorsData extends DataClass
+    implements Insertable<PlaybackSessionCursorsData> {
+  final int id;
+  final int cursorIndex;
+  final int positionMs;
+  final int savedAt;
+  const PlaybackSessionCursorsData({
+    required this.id,
+    required this.cursorIndex,
+    required this.positionMs,
+    required this.savedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['cursorIndex'] = Variable<int>(cursorIndex);
+    map['positionMs'] = Variable<int>(positionMs);
+    map['savedAt'] = Variable<int>(savedAt);
+    return map;
+  }
+
+  PlaybackSessionCursorsCompanion toCompanion(bool nullToAbsent) {
+    return PlaybackSessionCursorsCompanion(
+      id: Value(id),
+      cursorIndex: Value(cursorIndex),
+      positionMs: Value(positionMs),
+      savedAt: Value(savedAt),
+    );
+  }
+
+  factory PlaybackSessionCursorsData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PlaybackSessionCursorsData(
+      id: serializer.fromJson<int>(json['id']),
+      cursorIndex: serializer.fromJson<int>(json['cursorIndex']),
+      positionMs: serializer.fromJson<int>(json['positionMs']),
+      savedAt: serializer.fromJson<int>(json['savedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'cursorIndex': serializer.toJson<int>(cursorIndex),
+      'positionMs': serializer.toJson<int>(positionMs),
+      'savedAt': serializer.toJson<int>(savedAt),
+    };
+  }
+
+  PlaybackSessionCursorsData copyWith({
+    int? id,
+    int? cursorIndex,
+    int? positionMs,
+    int? savedAt,
+  }) => PlaybackSessionCursorsData(
+    id: id ?? this.id,
+    cursorIndex: cursorIndex ?? this.cursorIndex,
+    positionMs: positionMs ?? this.positionMs,
+    savedAt: savedAt ?? this.savedAt,
+  );
+  PlaybackSessionCursorsData copyWithCompanion(
+    PlaybackSessionCursorsCompanion data,
+  ) {
+    return PlaybackSessionCursorsData(
+      id: data.id.present ? data.id.value : this.id,
+      cursorIndex: data.cursorIndex.present
+          ? data.cursorIndex.value
+          : this.cursorIndex,
+      positionMs: data.positionMs.present
+          ? data.positionMs.value
+          : this.positionMs,
+      savedAt: data.savedAt.present ? data.savedAt.value : this.savedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PlaybackSessionCursorsData(')
+          ..write('id: $id, ')
+          ..write('cursorIndex: $cursorIndex, ')
+          ..write('positionMs: $positionMs, ')
+          ..write('savedAt: $savedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, cursorIndex, positionMs, savedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PlaybackSessionCursorsData &&
+          other.id == this.id &&
+          other.cursorIndex == this.cursorIndex &&
+          other.positionMs == this.positionMs &&
+          other.savedAt == this.savedAt);
+}
+
+class PlaybackSessionCursorsCompanion
+    extends UpdateCompanion<PlaybackSessionCursorsData> {
+  final Value<int> id;
+  final Value<int> cursorIndex;
+  final Value<int> positionMs;
+  final Value<int> savedAt;
+  const PlaybackSessionCursorsCompanion({
+    this.id = const Value.absent(),
+    this.cursorIndex = const Value.absent(),
+    this.positionMs = const Value.absent(),
+    this.savedAt = const Value.absent(),
+  });
+  PlaybackSessionCursorsCompanion.insert({
+    this.id = const Value.absent(),
+    required int cursorIndex,
+    required int positionMs,
+    required int savedAt,
+  }) : cursorIndex = Value(cursorIndex),
+       positionMs = Value(positionMs),
+       savedAt = Value(savedAt);
+  static Insertable<PlaybackSessionCursorsData> custom({
+    Expression<int>? id,
+    Expression<int>? cursorIndex,
+    Expression<int>? positionMs,
+    Expression<int>? savedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (cursorIndex != null) 'cursorIndex': cursorIndex,
+      if (positionMs != null) 'positionMs': positionMs,
+      if (savedAt != null) 'savedAt': savedAt,
+    });
+  }
+
+  PlaybackSessionCursorsCompanion copyWith({
+    Value<int>? id,
+    Value<int>? cursorIndex,
+    Value<int>? positionMs,
+    Value<int>? savedAt,
+  }) {
+    return PlaybackSessionCursorsCompanion(
+      id: id ?? this.id,
+      cursorIndex: cursorIndex ?? this.cursorIndex,
+      positionMs: positionMs ?? this.positionMs,
+      savedAt: savedAt ?? this.savedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (cursorIndex.present) {
+      map['cursorIndex'] = Variable<int>(cursorIndex.value);
+    }
+    if (positionMs.present) {
+      map['positionMs'] = Variable<int>(positionMs.value);
+    }
+    if (savedAt.present) {
+      map['savedAt'] = Variable<int>(savedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PlaybackSessionCursorsCompanion(')
+          ..write('id: $id, ')
+          ..write('cursorIndex: $cursorIndex, ')
+          ..write('positionMs: $positionMs, ')
+          ..write('savedAt: $savedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class LocalCacheIndex extends Table
+    with TableInfo<LocalCacheIndex, LocalCacheIndexData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  LocalCacheIndex(this.attachedDatabase, [this._alias]);
+  late final GeneratedColumn<String> sourceKey = GeneratedColumn<String>(
+    'sourceKey',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<String> songId = GeneratedColumn<String>(
+    'songId',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<String> artist = GeneratedColumn<String>(
+    'artist',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT \'\'',
+    defaultValue: const CustomExpression('\'\''),
+  );
+  late final GeneratedColumn<String> album = GeneratedColumn<String>(
+    'album',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT \'\'',
+    defaultValue: const CustomExpression('\'\''),
+  );
+  late final GeneratedColumn<String> coverUrl = GeneratedColumn<String>(
+    'coverUrl',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NULL',
+  );
+  late final GeneratedColumn<int> durationMs = GeneratedColumn<int>(
+    'durationMs',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NULL',
+  );
+  late final GeneratedColumn<String> raw = GeneratedColumn<String>(
+    'raw',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT \'{}\'',
+    defaultValue: const CustomExpression('\'{}\''),
+  );
+  late final GeneratedColumn<int> cachedAt = GeneratedColumn<int>(
+    'cachedAt',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    sourceKey,
+    songId,
+    title,
+    artist,
+    album,
+    coverUrl,
+    durationMs,
+    raw,
+    cachedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'local_cache_index';
+  @override
+  Set<GeneratedColumn> get $primaryKey => const {};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {sourceKey, songId},
+  ];
+  @override
+  LocalCacheIndexData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LocalCacheIndexData(
+      sourceKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sourceKey'],
+      )!,
+      songId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}songId'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      artist: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}artist'],
+      )!,
+      album: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}album'],
+      )!,
+      coverUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}coverUrl'],
+      ),
+      durationMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}durationMs'],
+      ),
+      raw: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}raw'],
+      )!,
+      cachedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}cachedAt'],
+      )!,
+    );
+  }
+
+  @override
+  LocalCacheIndex createAlias(String alias) {
+    return LocalCacheIndex(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const ['UNIQUE (sourceKey, songId)'];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class LocalCacheIndexData extends DataClass
+    implements Insertable<LocalCacheIndexData> {
+  final String sourceKey;
+  final String songId;
+  final String title;
+  final String artist;
+  final String album;
+  final String? coverUrl;
+  final int? durationMs;
+  final String raw;
+  final int cachedAt;
+  const LocalCacheIndexData({
+    required this.sourceKey,
+    required this.songId,
+    required this.title,
+    required this.artist,
+    required this.album,
+    this.coverUrl,
+    this.durationMs,
+    required this.raw,
+    required this.cachedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['sourceKey'] = Variable<String>(sourceKey);
+    map['songId'] = Variable<String>(songId);
+    map['title'] = Variable<String>(title);
+    map['artist'] = Variable<String>(artist);
+    map['album'] = Variable<String>(album);
+    if (!nullToAbsent || coverUrl != null) {
+      map['coverUrl'] = Variable<String>(coverUrl);
+    }
+    if (!nullToAbsent || durationMs != null) {
+      map['durationMs'] = Variable<int>(durationMs);
+    }
+    map['raw'] = Variable<String>(raw);
+    map['cachedAt'] = Variable<int>(cachedAt);
+    return map;
+  }
+
+  LocalCacheIndexCompanion toCompanion(bool nullToAbsent) {
+    return LocalCacheIndexCompanion(
+      sourceKey: Value(sourceKey),
+      songId: Value(songId),
+      title: Value(title),
+      artist: Value(artist),
+      album: Value(album),
+      coverUrl: coverUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(coverUrl),
+      durationMs: durationMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(durationMs),
+      raw: Value(raw),
+      cachedAt: Value(cachedAt),
+    );
+  }
+
+  factory LocalCacheIndexData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LocalCacheIndexData(
+      sourceKey: serializer.fromJson<String>(json['sourceKey']),
+      songId: serializer.fromJson<String>(json['songId']),
+      title: serializer.fromJson<String>(json['title']),
+      artist: serializer.fromJson<String>(json['artist']),
+      album: serializer.fromJson<String>(json['album']),
+      coverUrl: serializer.fromJson<String?>(json['coverUrl']),
+      durationMs: serializer.fromJson<int?>(json['durationMs']),
+      raw: serializer.fromJson<String>(json['raw']),
+      cachedAt: serializer.fromJson<int>(json['cachedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'sourceKey': serializer.toJson<String>(sourceKey),
+      'songId': serializer.toJson<String>(songId),
+      'title': serializer.toJson<String>(title),
+      'artist': serializer.toJson<String>(artist),
+      'album': serializer.toJson<String>(album),
+      'coverUrl': serializer.toJson<String?>(coverUrl),
+      'durationMs': serializer.toJson<int?>(durationMs),
+      'raw': serializer.toJson<String>(raw),
+      'cachedAt': serializer.toJson<int>(cachedAt),
+    };
+  }
+
+  LocalCacheIndexData copyWith({
+    String? sourceKey,
+    String? songId,
+    String? title,
+    String? artist,
+    String? album,
+    Value<String?> coverUrl = const Value.absent(),
+    Value<int?> durationMs = const Value.absent(),
+    String? raw,
+    int? cachedAt,
+  }) => LocalCacheIndexData(
+    sourceKey: sourceKey ?? this.sourceKey,
+    songId: songId ?? this.songId,
+    title: title ?? this.title,
+    artist: artist ?? this.artist,
+    album: album ?? this.album,
+    coverUrl: coverUrl.present ? coverUrl.value : this.coverUrl,
+    durationMs: durationMs.present ? durationMs.value : this.durationMs,
+    raw: raw ?? this.raw,
+    cachedAt: cachedAt ?? this.cachedAt,
+  );
+  LocalCacheIndexData copyWithCompanion(LocalCacheIndexCompanion data) {
+    return LocalCacheIndexData(
+      sourceKey: data.sourceKey.present ? data.sourceKey.value : this.sourceKey,
+      songId: data.songId.present ? data.songId.value : this.songId,
+      title: data.title.present ? data.title.value : this.title,
+      artist: data.artist.present ? data.artist.value : this.artist,
+      album: data.album.present ? data.album.value : this.album,
+      coverUrl: data.coverUrl.present ? data.coverUrl.value : this.coverUrl,
+      durationMs: data.durationMs.present
+          ? data.durationMs.value
+          : this.durationMs,
+      raw: data.raw.present ? data.raw.value : this.raw,
+      cachedAt: data.cachedAt.present ? data.cachedAt.value : this.cachedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalCacheIndexData(')
+          ..write('sourceKey: $sourceKey, ')
+          ..write('songId: $songId, ')
+          ..write('title: $title, ')
+          ..write('artist: $artist, ')
+          ..write('album: $album, ')
+          ..write('coverUrl: $coverUrl, ')
+          ..write('durationMs: $durationMs, ')
+          ..write('raw: $raw, ')
+          ..write('cachedAt: $cachedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    sourceKey,
+    songId,
+    title,
+    artist,
+    album,
+    coverUrl,
+    durationMs,
+    raw,
+    cachedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LocalCacheIndexData &&
+          other.sourceKey == this.sourceKey &&
+          other.songId == this.songId &&
+          other.title == this.title &&
+          other.artist == this.artist &&
+          other.album == this.album &&
+          other.coverUrl == this.coverUrl &&
+          other.durationMs == this.durationMs &&
+          other.raw == this.raw &&
+          other.cachedAt == this.cachedAt);
+}
+
+class LocalCacheIndexCompanion extends UpdateCompanion<LocalCacheIndexData> {
+  final Value<String> sourceKey;
+  final Value<String> songId;
+  final Value<String> title;
+  final Value<String> artist;
+  final Value<String> album;
+  final Value<String?> coverUrl;
+  final Value<int?> durationMs;
+  final Value<String> raw;
+  final Value<int> cachedAt;
+  final Value<int> rowid;
+  const LocalCacheIndexCompanion({
+    this.sourceKey = const Value.absent(),
+    this.songId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.artist = const Value.absent(),
+    this.album = const Value.absent(),
+    this.coverUrl = const Value.absent(),
+    this.durationMs = const Value.absent(),
+    this.raw = const Value.absent(),
+    this.cachedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LocalCacheIndexCompanion.insert({
+    required String sourceKey,
+    required String songId,
+    required String title,
+    this.artist = const Value.absent(),
+    this.album = const Value.absent(),
+    this.coverUrl = const Value.absent(),
+    this.durationMs = const Value.absent(),
+    this.raw = const Value.absent(),
+    required int cachedAt,
+    this.rowid = const Value.absent(),
+  }) : sourceKey = Value(sourceKey),
+       songId = Value(songId),
+       title = Value(title),
+       cachedAt = Value(cachedAt);
+  static Insertable<LocalCacheIndexData> custom({
+    Expression<String>? sourceKey,
+    Expression<String>? songId,
+    Expression<String>? title,
+    Expression<String>? artist,
+    Expression<String>? album,
+    Expression<String>? coverUrl,
+    Expression<int>? durationMs,
+    Expression<String>? raw,
+    Expression<int>? cachedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (sourceKey != null) 'sourceKey': sourceKey,
+      if (songId != null) 'songId': songId,
+      if (title != null) 'title': title,
+      if (artist != null) 'artist': artist,
+      if (album != null) 'album': album,
+      if (coverUrl != null) 'coverUrl': coverUrl,
+      if (durationMs != null) 'durationMs': durationMs,
+      if (raw != null) 'raw': raw,
+      if (cachedAt != null) 'cachedAt': cachedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LocalCacheIndexCompanion copyWith({
+    Value<String>? sourceKey,
+    Value<String>? songId,
+    Value<String>? title,
+    Value<String>? artist,
+    Value<String>? album,
+    Value<String?>? coverUrl,
+    Value<int?>? durationMs,
+    Value<String>? raw,
+    Value<int>? cachedAt,
+    Value<int>? rowid,
+  }) {
+    return LocalCacheIndexCompanion(
+      sourceKey: sourceKey ?? this.sourceKey,
+      songId: songId ?? this.songId,
+      title: title ?? this.title,
+      artist: artist ?? this.artist,
+      album: album ?? this.album,
+      coverUrl: coverUrl ?? this.coverUrl,
+      durationMs: durationMs ?? this.durationMs,
+      raw: raw ?? this.raw,
+      cachedAt: cachedAt ?? this.cachedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (sourceKey.present) {
+      map['sourceKey'] = Variable<String>(sourceKey.value);
+    }
+    if (songId.present) {
+      map['songId'] = Variable<String>(songId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (artist.present) {
+      map['artist'] = Variable<String>(artist.value);
+    }
+    if (album.present) {
+      map['album'] = Variable<String>(album.value);
+    }
+    if (coverUrl.present) {
+      map['coverUrl'] = Variable<String>(coverUrl.value);
+    }
+    if (durationMs.present) {
+      map['durationMs'] = Variable<int>(durationMs.value);
+    }
+    if (raw.present) {
+      map['raw'] = Variable<String>(raw.value);
+    }
+    if (cachedAt.present) {
+      map['cachedAt'] = Variable<int>(cachedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalCacheIndexCompanion(')
+          ..write('sourceKey: $sourceKey, ')
+          ..write('songId: $songId, ')
+          ..write('title: $title, ')
+          ..write('artist: $artist, ')
+          ..write('album: $album, ')
+          ..write('coverUrl: $coverUrl, ')
+          ..write('durationMs: $durationMs, ')
+          ..write('raw: $raw, ')
+          ..write('cachedAt: $cachedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class CacheEntries extends Table
+    with TableInfo<CacheEntries, CacheEntriesData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  CacheEntries(this.attachedDatabase, [this._alias]);
+  late final GeneratedColumn<String> partition = GeneratedColumn<String>(
+    'partition',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'fileName',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<int> bytes = GeneratedColumn<int>(
+    'bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 0',
+    defaultValue: const CustomExpression('0'),
+  );
+  late final GeneratedColumn<String> state = GeneratedColumn<String>(
+    'state',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'createdAt',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<int> lastAccessAt = GeneratedColumn<int>(
+    'lastAccessAt',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<String> sourceKey = GeneratedColumn<String>(
+    'sourceKey',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT \'\'',
+    defaultValue: const CustomExpression('\'\''),
+  );
+  late final GeneratedColumn<String> songId = GeneratedColumn<String>(
+    'songId',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT \'\'',
+    defaultValue: const CustomExpression('\'\''),
+  );
+  late final GeneratedColumn<String> quality = GeneratedColumn<String>(
+    'quality',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT \'\'',
+    defaultValue: const CustomExpression('\'\''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    partition,
+    fileName,
+    bytes,
+    state,
+    createdAt,
+    lastAccessAt,
+    sourceKey,
+    songId,
+    quality,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cache_entries';
+  @override
+  Set<GeneratedColumn> get $primaryKey => {partition, fileName};
+  @override
+  CacheEntriesData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CacheEntriesData(
+      partition: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}partition'],
+      )!,
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fileName'],
+      )!,
+      bytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bytes'],
+      )!,
+      state: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}state'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}createdAt'],
+      )!,
+      lastAccessAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}lastAccessAt'],
+      )!,
+      sourceKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sourceKey'],
+      )!,
+      songId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}songId'],
+      )!,
+      quality: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quality'],
+      )!,
+    );
+  }
+
+  @override
+  CacheEntries createAlias(String alias) {
+    return CacheEntries(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY ("partition", fileName)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class CacheEntriesData extends DataClass
+    implements Insertable<CacheEntriesData> {
+  final String partition;
+  final String fileName;
+  final int bytes;
+  final String state;
+  final int createdAt;
+  final int lastAccessAt;
+  final String sourceKey;
+  final String songId;
+  final String quality;
+  const CacheEntriesData({
+    required this.partition,
+    required this.fileName,
+    required this.bytes,
+    required this.state,
+    required this.createdAt,
+    required this.lastAccessAt,
+    required this.sourceKey,
+    required this.songId,
+    required this.quality,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['partition'] = Variable<String>(partition);
+    map['fileName'] = Variable<String>(fileName);
+    map['bytes'] = Variable<int>(bytes);
+    map['state'] = Variable<String>(state);
+    map['createdAt'] = Variable<int>(createdAt);
+    map['lastAccessAt'] = Variable<int>(lastAccessAt);
+    map['sourceKey'] = Variable<String>(sourceKey);
+    map['songId'] = Variable<String>(songId);
+    map['quality'] = Variable<String>(quality);
+    return map;
+  }
+
+  CacheEntriesCompanion toCompanion(bool nullToAbsent) {
+    return CacheEntriesCompanion(
+      partition: Value(partition),
+      fileName: Value(fileName),
+      bytes: Value(bytes),
+      state: Value(state),
+      createdAt: Value(createdAt),
+      lastAccessAt: Value(lastAccessAt),
+      sourceKey: Value(sourceKey),
+      songId: Value(songId),
+      quality: Value(quality),
+    );
+  }
+
+  factory CacheEntriesData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CacheEntriesData(
+      partition: serializer.fromJson<String>(json['partition']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      bytes: serializer.fromJson<int>(json['bytes']),
+      state: serializer.fromJson<String>(json['state']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      lastAccessAt: serializer.fromJson<int>(json['lastAccessAt']),
+      sourceKey: serializer.fromJson<String>(json['sourceKey']),
+      songId: serializer.fromJson<String>(json['songId']),
+      quality: serializer.fromJson<String>(json['quality']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'partition': serializer.toJson<String>(partition),
+      'fileName': serializer.toJson<String>(fileName),
+      'bytes': serializer.toJson<int>(bytes),
+      'state': serializer.toJson<String>(state),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'lastAccessAt': serializer.toJson<int>(lastAccessAt),
+      'sourceKey': serializer.toJson<String>(sourceKey),
+      'songId': serializer.toJson<String>(songId),
+      'quality': serializer.toJson<String>(quality),
+    };
+  }
+
+  CacheEntriesData copyWith({
+    String? partition,
+    String? fileName,
+    int? bytes,
+    String? state,
+    int? createdAt,
+    int? lastAccessAt,
+    String? sourceKey,
+    String? songId,
+    String? quality,
+  }) => CacheEntriesData(
+    partition: partition ?? this.partition,
+    fileName: fileName ?? this.fileName,
+    bytes: bytes ?? this.bytes,
+    state: state ?? this.state,
+    createdAt: createdAt ?? this.createdAt,
+    lastAccessAt: lastAccessAt ?? this.lastAccessAt,
+    sourceKey: sourceKey ?? this.sourceKey,
+    songId: songId ?? this.songId,
+    quality: quality ?? this.quality,
+  );
+  CacheEntriesData copyWithCompanion(CacheEntriesCompanion data) {
+    return CacheEntriesData(
+      partition: data.partition.present ? data.partition.value : this.partition,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      bytes: data.bytes.present ? data.bytes.value : this.bytes,
+      state: data.state.present ? data.state.value : this.state,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      lastAccessAt: data.lastAccessAt.present
+          ? data.lastAccessAt.value
+          : this.lastAccessAt,
+      sourceKey: data.sourceKey.present ? data.sourceKey.value : this.sourceKey,
+      songId: data.songId.present ? data.songId.value : this.songId,
+      quality: data.quality.present ? data.quality.value : this.quality,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CacheEntriesData(')
+          ..write('partition: $partition, ')
+          ..write('fileName: $fileName, ')
+          ..write('bytes: $bytes, ')
+          ..write('state: $state, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('lastAccessAt: $lastAccessAt, ')
+          ..write('sourceKey: $sourceKey, ')
+          ..write('songId: $songId, ')
+          ..write('quality: $quality')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    partition,
+    fileName,
+    bytes,
+    state,
+    createdAt,
+    lastAccessAt,
+    sourceKey,
+    songId,
+    quality,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CacheEntriesData &&
+          other.partition == this.partition &&
+          other.fileName == this.fileName &&
+          other.bytes == this.bytes &&
+          other.state == this.state &&
+          other.createdAt == this.createdAt &&
+          other.lastAccessAt == this.lastAccessAt &&
+          other.sourceKey == this.sourceKey &&
+          other.songId == this.songId &&
+          other.quality == this.quality);
+}
+
+class CacheEntriesCompanion extends UpdateCompanion<CacheEntriesData> {
+  final Value<String> partition;
+  final Value<String> fileName;
+  final Value<int> bytes;
+  final Value<String> state;
+  final Value<int> createdAt;
+  final Value<int> lastAccessAt;
+  final Value<String> sourceKey;
+  final Value<String> songId;
+  final Value<String> quality;
+  final Value<int> rowid;
+  const CacheEntriesCompanion({
+    this.partition = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.bytes = const Value.absent(),
+    this.state = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.lastAccessAt = const Value.absent(),
+    this.sourceKey = const Value.absent(),
+    this.songId = const Value.absent(),
+    this.quality = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CacheEntriesCompanion.insert({
+    required String partition,
+    required String fileName,
+    this.bytes = const Value.absent(),
+    required String state,
+    required int createdAt,
+    required int lastAccessAt,
+    this.sourceKey = const Value.absent(),
+    this.songId = const Value.absent(),
+    this.quality = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : partition = Value(partition),
+       fileName = Value(fileName),
+       state = Value(state),
+       createdAt = Value(createdAt),
+       lastAccessAt = Value(lastAccessAt);
+  static Insertable<CacheEntriesData> custom({
+    Expression<String>? partition,
+    Expression<String>? fileName,
+    Expression<int>? bytes,
+    Expression<String>? state,
+    Expression<int>? createdAt,
+    Expression<int>? lastAccessAt,
+    Expression<String>? sourceKey,
+    Expression<String>? songId,
+    Expression<String>? quality,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (partition != null) 'partition': partition,
+      if (fileName != null) 'fileName': fileName,
+      if (bytes != null) 'bytes': bytes,
+      if (state != null) 'state': state,
+      if (createdAt != null) 'createdAt': createdAt,
+      if (lastAccessAt != null) 'lastAccessAt': lastAccessAt,
+      if (sourceKey != null) 'sourceKey': sourceKey,
+      if (songId != null) 'songId': songId,
+      if (quality != null) 'quality': quality,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CacheEntriesCompanion copyWith({
+    Value<String>? partition,
+    Value<String>? fileName,
+    Value<int>? bytes,
+    Value<String>? state,
+    Value<int>? createdAt,
+    Value<int>? lastAccessAt,
+    Value<String>? sourceKey,
+    Value<String>? songId,
+    Value<String>? quality,
+    Value<int>? rowid,
+  }) {
+    return CacheEntriesCompanion(
+      partition: partition ?? this.partition,
+      fileName: fileName ?? this.fileName,
+      bytes: bytes ?? this.bytes,
+      state: state ?? this.state,
+      createdAt: createdAt ?? this.createdAt,
+      lastAccessAt: lastAccessAt ?? this.lastAccessAt,
+      sourceKey: sourceKey ?? this.sourceKey,
+      songId: songId ?? this.songId,
+      quality: quality ?? this.quality,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (partition.present) {
+      map['partition'] = Variable<String>(partition.value);
+    }
+    if (fileName.present) {
+      map['fileName'] = Variable<String>(fileName.value);
+    }
+    if (bytes.present) {
+      map['bytes'] = Variable<int>(bytes.value);
+    }
+    if (state.present) {
+      map['state'] = Variable<String>(state.value);
+    }
+    if (createdAt.present) {
+      map['createdAt'] = Variable<int>(createdAt.value);
+    }
+    if (lastAccessAt.present) {
+      map['lastAccessAt'] = Variable<int>(lastAccessAt.value);
+    }
+    if (sourceKey.present) {
+      map['sourceKey'] = Variable<String>(sourceKey.value);
+    }
+    if (songId.present) {
+      map['songId'] = Variable<String>(songId.value);
+    }
+    if (quality.present) {
+      map['quality'] = Variable<String>(quality.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CacheEntriesCompanion(')
+          ..write('partition: $partition, ')
+          ..write('fileName: $fileName, ')
+          ..write('bytes: $bytes, ')
+          ..write('state: $state, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('lastAccessAt: $lastAccessAt, ')
+          ..write('sourceKey: $sourceKey, ')
+          ..write('songId: $songId, ')
+          ..write('quality: $quality, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class DownloadTasks extends Table
+    with TableInfo<DownloadTasks, DownloadTasksData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  DownloadTasks(this.attachedDatabase, [this._alias]);
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<String> trackJson = GeneratedColumn<String>(
+    'trackJson',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<String> quality = GeneratedColumn<String>(
+    'quality',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT \'\'',
+    defaultValue: const CustomExpression('\'\''),
+  );
+  late final GeneratedColumn<int> includeLyrics = GeneratedColumn<int>(
+    'includeLyrics',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 1 CHECK (includeLyrics IN (0, 1))',
+    defaultValue: const CustomExpression('1'),
+  );
+  late final GeneratedColumn<int> includeCover = GeneratedColumn<int>(
+    'includeCover',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 1 CHECK (includeCover IN (0, 1))',
+    defaultValue: const CustomExpression('1'),
+  );
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updatedAt',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 0',
+    defaultValue: const CustomExpression('0'),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    key,
+    kind,
+    trackJson,
+    quality,
+    includeLyrics,
+    includeCover,
+    status,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'download_tasks';
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  DownloadTasksData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DownloadTasksData(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      trackJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trackJson'],
+      )!,
+      quality: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quality'],
+      )!,
+      includeLyrics: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}includeLyrics'],
+      )!,
+      includeCover: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}includeCover'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updatedAt'],
+      )!,
+    );
+  }
+
+  @override
+  DownloadTasks createAlias(String alias) {
+    return DownloadTasks(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const ['PRIMARY KEY ("key")'];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class DownloadTasksData extends DataClass
+    implements Insertable<DownloadTasksData> {
+  final String key;
+  final String kind;
+  final String trackJson;
+  final String quality;
+  final int includeLyrics;
+  final int includeCover;
+  final String status;
+  final int updatedAt;
+  const DownloadTasksData({
+    required this.key,
+    required this.kind,
+    required this.trackJson,
+    required this.quality,
+    required this.includeLyrics,
+    required this.includeCover,
+    required this.status,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['kind'] = Variable<String>(kind);
+    map['trackJson'] = Variable<String>(trackJson);
+    map['quality'] = Variable<String>(quality);
+    map['includeLyrics'] = Variable<int>(includeLyrics);
+    map['includeCover'] = Variable<int>(includeCover);
+    map['status'] = Variable<String>(status);
+    map['updatedAt'] = Variable<int>(updatedAt);
+    return map;
+  }
+
+  DownloadTasksCompanion toCompanion(bool nullToAbsent) {
+    return DownloadTasksCompanion(
+      key: Value(key),
+      kind: Value(kind),
+      trackJson: Value(trackJson),
+      quality: Value(quality),
+      includeLyrics: Value(includeLyrics),
+      includeCover: Value(includeCover),
+      status: Value(status),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory DownloadTasksData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DownloadTasksData(
+      key: serializer.fromJson<String>(json['key']),
+      kind: serializer.fromJson<String>(json['kind']),
+      trackJson: serializer.fromJson<String>(json['trackJson']),
+      quality: serializer.fromJson<String>(json['quality']),
+      includeLyrics: serializer.fromJson<int>(json['includeLyrics']),
+      includeCover: serializer.fromJson<int>(json['includeCover']),
+      status: serializer.fromJson<String>(json['status']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'kind': serializer.toJson<String>(kind),
+      'trackJson': serializer.toJson<String>(trackJson),
+      'quality': serializer.toJson<String>(quality),
+      'includeLyrics': serializer.toJson<int>(includeLyrics),
+      'includeCover': serializer.toJson<int>(includeCover),
+      'status': serializer.toJson<String>(status),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+    };
+  }
+
+  DownloadTasksData copyWith({
+    String? key,
+    String? kind,
+    String? trackJson,
+    String? quality,
+    int? includeLyrics,
+    int? includeCover,
+    String? status,
+    int? updatedAt,
+  }) => DownloadTasksData(
+    key: key ?? this.key,
+    kind: kind ?? this.kind,
+    trackJson: trackJson ?? this.trackJson,
+    quality: quality ?? this.quality,
+    includeLyrics: includeLyrics ?? this.includeLyrics,
+    includeCover: includeCover ?? this.includeCover,
+    status: status ?? this.status,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  DownloadTasksData copyWithCompanion(DownloadTasksCompanion data) {
+    return DownloadTasksData(
+      key: data.key.present ? data.key.value : this.key,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      trackJson: data.trackJson.present ? data.trackJson.value : this.trackJson,
+      quality: data.quality.present ? data.quality.value : this.quality,
+      includeLyrics: data.includeLyrics.present
+          ? data.includeLyrics.value
+          : this.includeLyrics,
+      includeCover: data.includeCover.present
+          ? data.includeCover.value
+          : this.includeCover,
+      status: data.status.present ? data.status.value : this.status,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DownloadTasksData(')
+          ..write('key: $key, ')
+          ..write('kind: $kind, ')
+          ..write('trackJson: $trackJson, ')
+          ..write('quality: $quality, ')
+          ..write('includeLyrics: $includeLyrics, ')
+          ..write('includeCover: $includeCover, ')
+          ..write('status: $status, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    key,
+    kind,
+    trackJson,
+    quality,
+    includeLyrics,
+    includeCover,
+    status,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DownloadTasksData &&
+          other.key == this.key &&
+          other.kind == this.kind &&
+          other.trackJson == this.trackJson &&
+          other.quality == this.quality &&
+          other.includeLyrics == this.includeLyrics &&
+          other.includeCover == this.includeCover &&
+          other.status == this.status &&
+          other.updatedAt == this.updatedAt);
+}
+
+class DownloadTasksCompanion extends UpdateCompanion<DownloadTasksData> {
+  final Value<String> key;
+  final Value<String> kind;
+  final Value<String> trackJson;
+  final Value<String> quality;
+  final Value<int> includeLyrics;
+  final Value<int> includeCover;
+  final Value<String> status;
+  final Value<int> updatedAt;
+  final Value<int> rowid;
+  const DownloadTasksCompanion({
+    this.key = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.trackJson = const Value.absent(),
+    this.quality = const Value.absent(),
+    this.includeLyrics = const Value.absent(),
+    this.includeCover = const Value.absent(),
+    this.status = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DownloadTasksCompanion.insert({
+    required String key,
+    required String kind,
+    required String trackJson,
+    this.quality = const Value.absent(),
+    this.includeLyrics = const Value.absent(),
+    this.includeCover = const Value.absent(),
+    required String status,
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       kind = Value(kind),
+       trackJson = Value(trackJson),
+       status = Value(status);
+  static Insertable<DownloadTasksData> custom({
+    Expression<String>? key,
+    Expression<String>? kind,
+    Expression<String>? trackJson,
+    Expression<String>? quality,
+    Expression<int>? includeLyrics,
+    Expression<int>? includeCover,
+    Expression<String>? status,
+    Expression<int>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (kind != null) 'kind': kind,
+      if (trackJson != null) 'trackJson': trackJson,
+      if (quality != null) 'quality': quality,
+      if (includeLyrics != null) 'includeLyrics': includeLyrics,
+      if (includeCover != null) 'includeCover': includeCover,
+      if (status != null) 'status': status,
+      if (updatedAt != null) 'updatedAt': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DownloadTasksCompanion copyWith({
+    Value<String>? key,
+    Value<String>? kind,
+    Value<String>? trackJson,
+    Value<String>? quality,
+    Value<int>? includeLyrics,
+    Value<int>? includeCover,
+    Value<String>? status,
+    Value<int>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return DownloadTasksCompanion(
+      key: key ?? this.key,
+      kind: kind ?? this.kind,
+      trackJson: trackJson ?? this.trackJson,
+      quality: quality ?? this.quality,
+      includeLyrics: includeLyrics ?? this.includeLyrics,
+      includeCover: includeCover ?? this.includeCover,
+      status: status ?? this.status,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (trackJson.present) {
+      map['trackJson'] = Variable<String>(trackJson.value);
+    }
+    if (quality.present) {
+      map['quality'] = Variable<String>(quality.value);
+    }
+    if (includeLyrics.present) {
+      map['includeLyrics'] = Variable<int>(includeLyrics.value);
+    }
+    if (includeCover.present) {
+      map['includeCover'] = Variable<int>(includeCover.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (updatedAt.present) {
+      map['updatedAt'] = Variable<int>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DownloadTasksCompanion(')
+          ..write('key: $key, ')
+          ..write('kind: $kind, ')
+          ..write('trackJson: $trackJson, ')
+          ..write('quality: $quality, ')
+          ..write('includeLyrics: $includeLyrics, ')
+          ..write('includeCover: $includeCover, ')
+          ..write('status: $status, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
           ..write(')'))
         .toString();
   }
@@ -4832,6 +6928,13 @@ class DatabaseAtV1 extends GeneratedDatabase {
   late final PlayTracks playTracks = PlayTracks(this);
   late final PlayEvents playEvents = PlayEvents(this);
   late final Downloads downloads = Downloads(this);
+  late final PlaybackSessionPayloads playbackSessionPayloads =
+      PlaybackSessionPayloads(this);
+  late final PlaybackSessionCursors playbackSessionCursors =
+      PlaybackSessionCursors(this);
+  late final LocalCacheIndex localCacheIndex = LocalCacheIndex(this);
+  late final CacheEntries cacheEntries = CacheEntries(this);
+  late final DownloadTasks downloadTasks = DownloadTasks(this);
   late final Index idxPlayHistoryPlayedAt = Index(
     'idx_play_history_playedAt',
     'CREATE INDEX idx_play_history_playedAt ON play_history (playedAt)',
@@ -4868,6 +6971,14 @@ class DatabaseAtV1 extends GeneratedDatabase {
     'idx_downloads_downloadedAt',
     'CREATE INDEX idx_downloads_downloadedAt ON downloads (downloadedAt)',
   );
+  late final Index idxDownloadsLocalKey = Index(
+    'idx_downloads_localKey',
+    'CREATE UNIQUE INDEX idx_downloads_localKey ON downloads (localKey) WHERE localKey IS NOT NULL',
+  );
+  late final Index idxLocalCacheIndexCachedAt = Index(
+    'idx_local_cache_index_cachedAt',
+    'CREATE INDEX idx_local_cache_index_cachedAt ON local_cache_index (cachedAt)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4883,6 +6994,11 @@ class DatabaseAtV1 extends GeneratedDatabase {
     playTracks,
     playEvents,
     downloads,
+    playbackSessionPayloads,
+    playbackSessionCursors,
+    localCacheIndex,
+    cacheEntries,
+    downloadTasks,
     idxPlayHistoryPlayedAt,
     idxPlaylistsSyncId,
     idxPlaylistTracksOrder,
@@ -4892,6 +7008,8 @@ class DatabaseAtV1 extends GeneratedDatabase {
     idxPlayEventsEndedAt,
     idxPlayEventsSyncKey,
     idxDownloadsDownloadedAt,
+    idxDownloadsLocalKey,
+    idxLocalCacheIndexCachedAt,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([

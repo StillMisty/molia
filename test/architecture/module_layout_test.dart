@@ -46,7 +46,6 @@ const Set<String> _sizeWhitelist = {
 
 /// 生成物 / vendored 数据不参与体积棘轮。
 const Set<String> _sizeExcludedFiles = {
-  'lib/data/molia_database.steps.dart',
   'lib/utils/html_unescape/src/data/named_chars_all.dart',
 };
 

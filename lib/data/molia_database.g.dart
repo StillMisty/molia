@@ -978,7 +978,7 @@ class Playlist extends DataClass implements Insertable<Playlist> {
   final int id;
   final String name;
 
-  /// 列表描述（列表增强的读写行为由对应模块负责；v3 只保证列存在）。
+  /// 列表描述（列表增强的读写行为由对应模块负责）。
   final String description;
 
   /// 列表封面键（自定义封面索引）。

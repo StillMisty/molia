@@ -65,7 +65,7 @@ class DownloadsRepository {
     return row == null ? null : _fromRow(row);
   }
 
-  /// 全部导入记录（封面键清扫与扫描器使用）。
+  /// 全部导入记录（扫描器使用）。
   Future<List<DownloadedTrack>> listImported() async {
     final rows =
         await (_db.select(_db.downloads)

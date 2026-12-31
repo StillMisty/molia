@@ -153,7 +153,8 @@ void main() {
     expect(record.downloadedAt, 500);
   });
 
-  test('本地导入：就地引用 + 只有文件元数据', () {
+  test('本地导入：就地引用 + 稳定身份 + 只有文件元数据', () {
+    const localKey = 'file:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     final record = assembler.forLocalImport(
       filePath: '/music/a.mp3',
       sizeBytes: 12,
@@ -161,11 +162,13 @@ void main() {
       artist: 'B',
       album: 'C',
       durationMs: 1000,
+      localKey: localKey,
     );
 
     expect(record.originSourceKey, kLocalSourceKey);
-    expect(record.originSongId, '/music/a.mp3');
-    expect(record.key, 'local:/music/a.mp3');
+    expect(record.originSongId, localKey);
+    expect(record.localKey, localKey);
+    expect(record.key, 'local:$localKey');
     expect(record.imported, isTrue);
     expect(record.title, 'A');
     expect(record.artist, 'B');

@@ -11,7 +11,7 @@
 ///
 /// 这样「默认封面不参与取色 / 下载 / 标签」不再靠调用方自觉遵守，而是由
 /// 类型与解析顺序保证。封面键规范化（`local:` 下载副本剥一层、本地导入
-/// 保留 `local:<path>` 记录键）也只在这里实现；[CoverIndex] 的实现
+/// 保留稳定 `file:<uuid>` 键）也只在这里实现；[CoverIndex] 的实现
 /// （`CustomCoverStore`）只管写入、持久化与同步落地，不再决定展示优先级。
 ///
 /// 本文件保持纯 Dart（只依赖领域模型与 `dart:typed_data`），变更信号用
@@ -143,8 +143,8 @@ abstract interface class CoverIndex {
 /// 曲目键 → 规范封面键。
 ///
 /// `TrackId(local, 'wy:123')` 是下载副本：剥掉一层 `local:` 后沿用下载前
-/// 设置的封面；本地导入 `TrackId(local, 'local:/path')` 记录键本身就是
-/// `local:/path`，不能再剥第二次。
+/// 设置的封面；本地导入 `TrackId(local, 'file:<uuid>')` 记录键本身就是
+/// `file:<uuid>`，不能再剥第二次。
 String coverKeyOf(TrackId id) =>
     id.sourceKey == kLocalSourceKey ? id.id : id.uri;
 

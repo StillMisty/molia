@@ -25,29 +25,12 @@ void main() {
           ),
         ),
       );
-      // 注入固定随机源可复现（迁移测试 / 诊断用）。
+      // 注入固定随机源可复现。
       expect(newLocalKey(Random(7)), a);
-    });
-
-    test('旧导入身份只认带路径分隔符的 local: 值', () {
-      expect(isLegacyLocalIdentity('local:/home/a.mp3'), isTrue);
-      expect(isLegacyLocalIdentity(r'local:C:\Music\a.mp3'), isTrue);
-      expect(
-        isLegacyLocalIdentity(
-          'local:file:11111111-1111-4111-8111-111111111111',
-        ),
-        isFalse,
-      );
-      expect(isLegacyLocalIdentity('local:wy:123'), isFalse, reason: '下载副本');
-      expect(isLegacyLocalIdentity('wy:123'), isFalse);
-      expect(isLegacyLocalIdentity('file:/music/a.mp3'), isFalse);
-      expect(legacyLocalPathOf('local:/home/a.mp3'), '/home/a.mp3');
-      expect(legacyLocalIdentityOf('/home/a.mp3'), 'local:/home/a.mp3');
     });
 
     test('封面键只排除导入身份，下载副本仍按在线封面同步', () {
       expect(isDeviceLocalCoverKey('file:abc'), isTrue);
-      expect(isDeviceLocalCoverKey('local:/home/a.mp3'), isTrue);
       expect(isDeviceLocalCoverKey('local:wy:123'), isFalse);
       expect(isDeviceLocalCoverKey('wy:123'), isFalse);
     });

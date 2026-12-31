@@ -31,7 +31,7 @@ void main() {
   );
 
   const localTrack = Track(
-    id: TrackId(kLocalSourceKey, '/downloads/a.mp3'),
+    id: TrackId(kLocalSourceKey, 'file:cccccccc-cccc-4ccc-8ccc-cccccccccccc'),
     title: '本地',
     origin: TrackOrigin.localFile,
   );

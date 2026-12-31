@@ -8,7 +8,7 @@ import 'playback_session_repository_cases.dart'
 import 'public_downloads_path_cases.dart' as data_public_downloads_path;
 import 'settings_module_cases.dart' as data_settings_module;
 import 'update_manifest_client_cases.dart' as data_update_manifest_client;
-import '../drift/molia/migration_cases.dart' as drift_molia_migration;
+import '../drift/molia/schema_cases.dart' as drift_molia_schema;
 
 void main() {
   group('app data directory', data_app_data_directory.main);
@@ -18,5 +18,5 @@ void main() {
   group('public downloads path', data_public_downloads_path.main);
   group('settings module', data_settings_module.main);
   group('update manifest client', data_update_manifest_client.main);
-  group('migration', drift_molia_migration.main);
+  group('schema', drift_molia_schema.main);
 }

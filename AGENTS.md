@@ -37,8 +37,9 @@ tool/agent/worktree_prepare.sh <dir> [branch]   # 并行会话工作树
 
 - `tool/lx_prelude/` → `node tool/build_lx_prelude.mjs` 与 `node tool/lx_prelude_harness.mjs`
   （应输出 `PROTOCOL OK`）；平台夹具用 `tool/gen_*_fixtures.mjs` 重抓；
-- `lib/data/molia_database.dart` → `dart run build_runner build`；表结构变更再跑
-  `dart run drift_dev make-migrations` 并写增量迁移（ADR-0005 / 0017 / 0021）；
+- `lib/data/molia_database.dart` → `dart run build_runner build`；表结构变更直接更新
+  v1 fresh 基线并重生成 `drift_schemas/molia/drift_schema_v1.json` 与
+  `test/drift/molia/generated/`（`schema dump` / `schema generate`，见 ADR-0005 / 0021）；
 - 图标：Windows 任务栏 `python3 tool/gen_taskbar_icons.py`；macOS
   `swift tool/gen_macos_icons.swift`；iOS / Windows 品牌图标 `dart run icons_launcher:create`；
 - 原生互操作（ADR-0038）：Android `dart run tool/jnigen.dart`，桌面

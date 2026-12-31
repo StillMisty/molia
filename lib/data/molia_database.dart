@@ -3,15 +3,10 @@
 /// （play_events / play_tracks）+ 本地下载 + 播放会话 + 设备本地缓存索引
 /// + 设备本地缓存目录（cache_entries）+ 设备本地下载任务意图（download_tasks）。
 ///
-/// `schemaVersion = 1` 是 fresh 基线（库文件名见 [moliaDatabaseFileName]，
-/// 不迁移历史数据）；`2` 新增播放会话两表并保留 v1 数据（见
-/// docs/adr/0005-drift-migration.md、docs/adr/0017-playback-session-sql.md）；
-/// `3` 是其后的共享一次迁移：导入文件稳定 id（`downloads.localKey`）
-/// + 扫描 / 缺文件字段 + 列表描述 / 封面 / 分组列（见
-/// docs/adr/0021-local-library-identity.md）；`4` 新增设备本地缓存索引
-/// （`local_cache_index`）；`5` 新增设备本地缓存目录（`cache_entries`），
-/// `6` 新增设备本地下载任务意图（`download_tasks`），
-/// 见 docs/adr/0008-local-data-two-tier.md。
+/// `schemaVersion = 1` 是包含当前全部表的一次性 fresh 基线（库文件名见
+/// [moliaDatabaseFileName]），只 `createAll()`，不保留增量迁移链与历史数据
+/// 兼容；结构变更直接更新基线并重新生成 v1 快照（见
+/// docs/adr/0005-drift-migration.md）。
 ///
 /// 文件复制 / 目录迁移收在 [appDataDirectory] 旁边的 helper 里（带 `dart:io`），
 /// 本文件仍只做库声明、路径选择与连接配置；测试可用内存库
@@ -22,15 +17,12 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite3;
 
 import '../domain/models/device_sync.dart';
 import 'files/app_data_directory.dart';
-import 'local_identity_migration.dart';
-import 'molia_database.steps.dart';
 
 part 'molia_database.g.dart';
 
@@ -73,7 +65,7 @@ class Playlists extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text()();
 
-  /// 列表描述（列表增强的读写行为由对应模块负责；v3 只保证列存在）。
+  /// 列表描述（列表增强的读写行为由对应模块负责）。
   TextColumn get description => text().withDefault(const Constant(''))();
 
   /// 列表封面键（自定义封面索引）。
@@ -469,9 +461,6 @@ class PlaybackSessionCursors extends Table {
 }
 
 /// 生产库文件名（落在应用数据目录，见 [_databaseDirectory]）。
-///
-/// fresh 基线换了文件名：旧库（`molia_database`）不迁移、不读取，避免把
-/// 历史 schema 带进新基线。
 const String moliaDatabaseFileName = 'molia_database_v2';
 
 @DriftDatabase(
@@ -494,17 +483,9 @@ const String moliaDatabaseFileName = 'molia_database_v2';
   ],
 )
 class MoliaDatabase extends _$MoliaDatabase {
-  MoliaDatabase(super.e) : _snapshotPath = _pendingSnapshotPath {
-    _pendingSnapshotPath = null;
-  }
+  MoliaDatabase(super.e);
 
   static MoliaDatabase? _instance;
-
-  /// 生产开库时的库文件路径（测试直接用内存执行器时为 null）。
-  ///
-  /// 迁移前做一次 best-effort 快照（库 + WAL），只供人工诊断，不自动恢复。
-  static String? _pendingSnapshotPath;
-  final String? _snapshotPath;
 
   /// 单例懒加载：不在 app 启动时强制打开数据库，首个查询才建连接。
   static MoliaDatabase get instance => _instance ??= MoliaDatabase(_open());
@@ -528,7 +509,6 @@ class MoliaDatabase extends _$MoliaDatabase {
         final tempFuture = getTemporaryDirectory();
         final file = await fileFuture;
         final tempDirectory = await tempFuture;
-        _pendingSnapshotPath = file.path;
         return openAt(file, tempDirectory);
       }),
     );
@@ -572,121 +552,31 @@ class MoliaDatabase extends _$MoliaDatabase {
   }
 
   /// 数据库目录：应用数据目录（Windows `%LOCALAPPDATA%\top.stillmisty\molia`、
-  /// Linux `~/.local/share/top.stillmisty.molia`）。Windows 首次启动会把旧
-  /// Roaming 目录里的库（含 WAL / SHM）复制过来；复制失败回退旧目录并记日志，
-  /// 下次启动重试。
+  /// Linux `~/.local/share/top.stillmisty.molia`）。
   ///
   /// 不用文档目录：那是用户可见区域（Windows 的 `Documents`），还可能被
   /// OneDrive 等同步工具接管——SQLite 文件被同步有损坏风险。
   static Future<Directory> _databaseDirectory() async {
     try {
-      final target = await appDataDirectory();
-      if (hasSeparateLegacyDirectory) {
-        final legacy = await legacyAppDataDirectory();
-        if (legacy != null) {
-          final migrated = await migrateLegacyDatabaseFile(
-            targetDirectory: target,
-            legacyDirectory: legacy,
-            fileName: moliaDatabaseFileName,
-          );
-          if (!migrated) return legacy;
-        }
-      }
-      return target;
+      return await appDataDirectory();
     } on MissingPlatformDirectoryException {
       return await getApplicationDocumentsDirectory();
     }
   }
 
-  /// 当前 schema 版本：`1` 为 fresh 基线，`2` 新增播放会话两表，`3` 是本地
-  /// 曲库 / 列表增强共享的迁移（见 [LocalIdentityMigration]），`4` 新增设备
-  /// 本地缓存索引（不参与同步，不从历史回填），`5` 新增设备本地缓存目录
-  /// `cache_entries`（物理缓存条目，不参与同步 / 备份），`6` 新增设备本地
-  /// 下载任务意图 `download_tasks`（重启恢复暂停任务，不保存直链 / 偏移）。
-  ///
-  /// 后续结构变更必须写增量迁移：提版本号 → `dart run drift_dev make-migrations`
-  /// 生成 schema 快照 → 用 `stepByStep` 写迁移并保留数据（见 ADR-0005）。
+  /// 当前 schema 版本：`1` 是包含当前全部表的一次性 fresh 基线，不兼容历史
+  /// 数据；结构变更直接更新基线并重新生成 v1 快照（见 ADR-0005）。
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 1;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => m.createAll(),
-    onUpgrade: (m, from, to) async {
-      await _snapshotBeforeMigration(from);
-      // 整步迁移放在一个事务里：结构变更与身份重写要么一起生效，要么都回滚
-      // 留在旧版本（drift 默认不包事务，见 ADR-0005 / ADR-0021）。
-      await transaction(() async {
-        await stepByStep(
-          from1To2: (m, schema) async {
-            await m.createTable(schema.playbackSessionPayloads);
-            await m.createTable(schema.playbackSessionCursors);
-          },
-          from2To3: (m, schema) async {
-            await m.addColumn(schema.playlists, schema.playlists.description);
-            await m.addColumn(schema.playlists, schema.playlists.coverKey);
-            await m.addColumn(schema.playlists, schema.playlists.folder);
-            await m.addColumn(schema.downloads, schema.downloads.mtimeMs);
-            await m.addColumn(schema.downloads, schema.downloads.missingAt);
-            await m.addColumn(schema.downloads, schema.downloads.localKey);
-            // 本地身份重写与结构变更同一事务：失败即整体回滚回 v2。
-            await LocalIdentityMigration.rewrite(this);
-            await customStatement(
-              'CREATE UNIQUE INDEX IF NOT EXISTS idx_downloads_localKey '
-              'ON downloads (localKey) WHERE localKey IS NOT NULL',
-            );
-          },
-          from3To4: (m, schema) async {
-            // 缓存索引只存本机派生数据；迁移不回填，旧缓存由首帧后的
-            // 「缓存确认对账」补入（见 LocalCacheIndexStore.reconcile）。
-            await m.createTable(schema.localCacheIndex);
-            await m.createIndex(schema.idxLocalCacheIndexCachedAt);
-          },
-          from4To5: (m, schema) async {
-            // 缓存目录只存本机派生数据；迁移不回填，启动后的低优先级对账
-            // 负责把旧文件一次性登记并把崩溃遗留 writing 条目收敛。
-            await m.createTable(schema.cacheEntries);
-          },
-          from5To6: (m, schema) async {
-            // 下载任务意图只存本机任务 / 曲目快照；迁移不回填，旧版本没有
-            // 正在运行的任务需要恢复。
-            await m.createTable(schema.downloadTasks);
-          },
-        )(m, from, to);
-      });
-    },
     beforeOpen: (details) async {
       // SQLite 外键默认关闭，这里显式开启（列表删除级联依赖它）。
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
-
-  /// 迁移前快照：库文件 + `-wal`（+ `-shm` 可选）。失败只记日志，不阻断。
-  ///
-  /// 旧版本无法打开 v5；快照只是给人工排查 / 手工回退用，不自动恢复。
-  Future<void> _snapshotBeforeMigration(int fromVersion) async {
-    final path = _snapshotPath;
-    if (path == null) return;
-    try {
-      final source = File(path);
-      if (!await source.exists()) return;
-      final stamp = DateTime.now()
-          .toIso8601String()
-          .replaceAll(':', '-')
-          .replaceAll('.', '-');
-      final target = '$path.pre-v$fromVersion-$stamp.bak';
-      await source.copy(target);
-      for (final suffix in const ['-wal', '-shm']) {
-        final sidecar = File('$path$suffix');
-        if (await sidecar.exists()) {
-          await sidecar.copy('$target$suffix');
-        }
-      }
-      debugPrint('[Molia] 迁移前数据库快照：$target');
-    } catch (e) {
-      debugPrint('[Molia] 迁移前数据库快照失败（继续迁移）：$e');
-    }
-  }
 
   @override
   Future<void> close() async {
