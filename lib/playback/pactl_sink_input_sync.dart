@@ -9,13 +9,21 @@ import 'pactl_sink_inputs.dart';
 
 /// 一次刷新后需要通知调用方的变化。
 class PactlSinkInputRefresh {
-  const PactlSinkInputRefresh({this.attachedChanged, this.external});
+  const PactlSinkInputRefresh({
+    this.attachedChanged,
+    this.external,
+    this.reattach = false,
+  });
 
   /// null = 挂接状态未变；true = 新会话出现 / 挂接；false = 会话消失。
   final bool? attachedChanged;
 
   /// 外部（系统混音器）改动的音量 / 静音；自写回声与新建会话的默认值不报。
   final ({double volume, bool muted})? external;
+
+  /// 已挂接期间出现新的 sink-input（ID 替换 / 多流新增）：调用方要先回退
+  /// 播放器基值 / 静音，再立即重放目标并重新确认挂接。
+  final bool reattach;
 }
 
 /// 跟踪本进程的 sink-input 列表、目标音量 / 静音与写入状态。
@@ -101,6 +109,7 @@ class PactlSinkInputSyncModel {
 
     final isAttached = _inputs.isNotEmpty;
     final added = matched.keys.any((id) => !previousIds.contains(id));
+    final reattach = wasAttached && isAttached && added;
     if (isAttached && (!wasAttached || added)) {
       _pendingWrite = true;
     }
@@ -118,23 +127,25 @@ class PactlSinkInputSyncModel {
         !_writing &&
         !_pendingWrite &&
         generationMatches) {
+      // 同 pid 多条流可能短暂不一致（例如外部只改了一条 / 切换重建）：
+      // 固定以 id 最小的流作为代表，避免在两条流的不同读数之间来回翻转。
       final ids = matched.keys.toList()..sort();
-      for (final id in ids) {
-        if (!previousIds.contains(id)) continue;
-        final input = matched[id]!;
+      final canonicalId = ids.first;
+      if (previousIds.contains(canonicalId)) {
+        final input = matched[canonicalId]!;
         if ((input.volume - _targetVolume).abs() > tolerance ||
             input.muted != _targetMuted) {
           // 外部改动：同步 memory 目标后上报，不标记写入（避免回声成环）。
           _targetVolume = input.volume;
           _targetMuted = input.muted;
           external = (volume: input.volume, muted: input.muted);
-          break;
         }
       }
     }
     return PactlSinkInputRefresh(
       attachedChanged: attachedChanged,
       external: external,
+      reattach: reattach,
     );
   }
 
@@ -148,8 +159,12 @@ class PactlSinkInputSyncModel {
   }
 
   /// 结束一轮写入；写入期间到达的新目标 / 新会话会保留 pendingWrite。
-  void markWriteFinished() {
+  ///
+  /// [succeeded] 为 false 时恢复 pendingWrite，让 watcher 重试写入（音量成功
+  /// 但 mute 失败也按整轮失败重试），连续失败由 watcher 断开回退播放器音量。
+  void markWriteFinished({bool succeeded = true}) {
     _writing = false;
     _writeGeneration++;
+    if (!succeeded && attached) _pendingWrite = true;
   }
 }

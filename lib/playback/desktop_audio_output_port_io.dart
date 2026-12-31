@@ -326,7 +326,7 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
       case TargetPlatform.linux:
         final watcher = _sinkInputWatcher;
         if (watcher == null) return false;
-        return _tryAppVolumeAction(() => watcher.setTargetVolume(clamped));
+        return _runAppVolumeAction(() => watcher.setTargetVolume(clamped));
       default:
         return false;
     }
@@ -347,7 +347,7 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
       case TargetPlatform.linux:
         final watcher = _sinkInputWatcher;
         if (watcher == null) return false;
-        return _tryAppVolumeAction(() => watcher.setTargetMuted(muted));
+        return _runAppVolumeAction(() => watcher.setTargetMuted(muted));
       default:
         return false;
     }
@@ -370,11 +370,10 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
     }
   }
 
-  Future<bool> _tryAppVolumeAction(Future<void> Function() action) async {
+  Future<bool> _runAppVolumeAction(Future<bool> Function() action) async {
     if (_disposed) return false;
     try {
-      await action();
-      return !_disposed;
+      return await action();
     } catch (e) {
       _logAppVolumeFailureOnce(e);
       return false;

@@ -284,6 +284,7 @@ Sink Input #44
         onAttachedChanged: attachedEvents.add,
         onExternalVolume: (_, _) {},
         listRunner: (_) async => results.removeAt(0),
+        writeRunner: (_) async => 0,
       );
       addTearDown(watcher.dispose);
 
