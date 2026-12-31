@@ -1,6 +1,6 @@
 import '../data/sync/sync_adapter.dart';
-import '../data/sync/sync_state_codec.dart';
 import '../domain/models/device_sync.dart';
+import '../domain/models/sync_entry.dart';
 import '../domain/models/sync_nearby_pairing.dart';
 import '../services/local_endpoints_service.dart';
 import '../services/manual_peer_service.dart';

@@ -6,13 +6,13 @@ import 'package:dio/dio.dart';
 import 'package:logging/logging.dart';
 
 import '../../../domain/models/device_sync.dart';
+import '../../../domain/models/sync_entry.dart';
 import '../../../domain/ports/sync_transport.dart';
 import '../../http/app_dio.dart';
 import '../peer_journal_protocol.dart';
 import '../sync_codec_port.dart';
 import '../sync_crypto.dart';
 import '../sync_pull_plan.dart';
-import '../sync_state_store.dart';
 
 /// WebDAV 请求返回了非预期状态码（调用方按「本轮失败、下轮重试」处理）。
 class WebDavHttpException implements Exception {

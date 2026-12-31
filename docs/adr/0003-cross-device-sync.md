@@ -819,3 +819,43 @@ body：`id` / `name` / `http` / `probe` / `addrs` / `snap` / `head` / `cats` /
 - 判据矩阵固定在 `test/sync_engine_test.dart`（显式构造每路传输报告）：
   两路成功 / 一路失败 / 一路不可用 / 关闭传输 / 错误但零失败计数 / 纯接触 /
   pull-only / 范围外保留。
+
+
+---
+
+## v7 修订（2026-12-31）：移除同步 / 统计旧形状与旧数据兜底
+
+> 延续 v3 §1「内部迭代期不做兼容」：不再为已经不存在的旧记录 / 旧构造保留
+> 兼容分支与源兼容入口。线上协议（`MSY/3`、`MSD/1`、`MSP/1`、`.p2` 命名空间、
+> `sync_state_v2`）不变。
+
+- **轮次产物只保留类型化形状**：`SyncRoundPulled` 只保留
+  `SyncRoundPulled.payloads` 构造与类型化 `List<SyncRoundPayload> payloads`；
+  旧的 `(传输标识, envelope)` 形状构造与 `entries` getter 删除。阶段间行为
+  不变（入站来源用 `transport == null` 表达）。
+- **删除源兼容 re-export**：`sync_round.dart` 不再 re-export
+  `SyncRoundTypes` / `SyncTransportAccumulator`，`sync_state_store.dart` 不再
+  re-export `SyncStamp` / `SyncLogEntry` / `WebDavConfig`，
+  `sync_state_codec.dart` 不再 re-export 领域值；调用方直接 import 定义模块。
+- **会话记录要求有效 `savedAt`**：上次播放会话按当前协议必须带正数
+  `savedAt`；缺失 / 非数值 / 非正数按损坏载荷跳过（本机不上行、远端不写入），
+  不保留「旧数据 / 直改」特殊路径。LWW 与游标增量语义不变。
+- **资料库同步记录按当前格式解析**：`PlaylistSyncRecord` 等记录不再声明「旧
+  版本缺字段只有 name / createdAt」的兜底；`fromJson` 仍对远端脏类型做安全
+  默认，不让单条畸形记录抛异常。仅验证旧字段缺失兼容的用例删除。
+- **统计载荷只接受 gzip**：`decodeStatsPayload` 对非 gzip 字节（明文 JSON /
+  截断 / 任意脏字节）返回空串，不保留 v5 迁移前的明文降级读取；损坏 / 空载荷
+  不影响其它行导出。
+- **封面记录要求内容哈希**：`covers` 远端记录必须带非空且与字节一致的
+  `hash`，缺失 / 类型不符 / 不符都按损坏跳过（等下一轮 / anti-entropy 修复）。
+- 硬断代护栏继续保留：旧 `/molia-sync/v1/*` 404、旧 JSON 探测包静默丢弃、
+  旧同步状态键不读不迁移、旧 WebDAV 文件为幽灵文件。
+
+### 后果（v7）
+
+- 不再存在通过旧构造 / 旧 re-export 路径编译的代码；调用方按定义模块 import。
+- 畸形 / 损坏的同步与统计载荷仍不崩溃：记录级宽容解析保留，但不再把旧版本
+  字段缺失或旧明文载荷当作合法格式读取。
+- 回归覆盖：`test/sync_round_modules_cases.dart`、
+  `test/sync_session_adapter_cases.dart`、`test/sync_library_adapter_cases.dart`、
+  `test/sync_cover_adapter_cases.dart`、`test/statistics_sync_store_cases.dart`。

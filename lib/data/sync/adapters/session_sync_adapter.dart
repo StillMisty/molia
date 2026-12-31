@@ -92,9 +92,9 @@ class SessionSyncAdapter implements SyncAdapter {
       return const {};
     }
 
-    final savedAt = (raw[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0;
-    // 没有 savedAt 的会话不是本版写入的（旧数据 / 直改）：不上行、不登记，
-    // 等下一次真实保存带来 savedAt 后再参与同步。
+    final savedAt = _savedAtOf(raw);
+    // 当前协议要求会话必须带有效 savedAt；缺失 / 无效按损坏载荷跳过，
+    // 不上行、不登记，避免把无法排序的内容带进同步。
     if (savedAt <= 0) return const {};
     final hash = '$savedAt';
     final changed = stamp == null || stamp.hash != hash;
@@ -218,8 +218,7 @@ class SessionSyncAdapter implements SyncAdapter {
         _lastFullQueueHash = null;
         return;
       }
-      final loadedSavedAt =
-          (raw[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0;
+      final loadedSavedAt = _savedAtOf(raw);
       if (loadedSavedAt != snapshot.savedAt) {
         await _noteLoadedRaw(raw, now: now);
         return;
@@ -254,8 +253,8 @@ class SessionSyncAdapter implements SyncAdapter {
     required int now,
   }) async {
     final stamp = _session.active;
-    final savedAt = (raw[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0;
-    // 旧会话 / 缺 savedAt：无法排序也不该外发，等真实保存再来。
+    final savedAt = _savedAtOf(raw);
+    // 缺失 / 无效 savedAt 按损坏载荷跳过：无法排序，也不该外发。
     if (savedAt <= 0) return;
     final hash = '$savedAt';
     if (stamp != null && stamp.hash == hash) return;
@@ -318,7 +317,7 @@ class SessionSyncAdapter implements SyncAdapter {
     if (record == null) return SyncApplyOutcome.none;
 
     final data = record.data;
-    final savedAt = (data?[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0;
+    final savedAt = _savedAtOf(data);
     final stamp = _session.active;
     if (stamp != null) {
       if (stamp.version.isNewerThan(record.version)) {
@@ -328,8 +327,7 @@ class SessionSyncAdapter implements SyncAdapter {
       // 一致则幂等跳过；不一致（本地会话被直改）用权威视图修回去。
       if (stamp.version == record.version) {
         final current = await _port.loadRaw();
-        final currentSavedAt =
-            (current?[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0;
+        final currentSavedAt = _savedAtOf(current);
         if (stamp.hash == '$currentSavedAt') {
           return const SyncApplyOutcome(applied: 0, skipped: 1);
         }
@@ -374,7 +372,7 @@ class SessionSyncAdapter implements SyncAdapter {
       _session.setActive(SyncStamp(hash: '$savedAt', version: record.version));
     } else {
       if (data == null || data.isEmpty || savedAt <= 0) {
-        // 没有 savedAt 的远端会话无法排序（旧数据 / 损坏载荷）：跳过。
+        // 缺失 / 无效 savedAt 的远端会话按损坏载荷跳过。
         return const SyncApplyOutcome(applied: 0, skipped: 1);
       }
       final payload = data.map((k, v) => MapEntry(k.toString(), v));
@@ -390,6 +388,14 @@ class SessionSyncAdapter implements SyncAdapter {
     return const SyncApplyOutcome(applied: 1);
   }
 
+  /// 会话载荷的 savedAt：必须是正数才可参与同步；缺失 / 类型不符按 0（损坏）。
+  static int _savedAtOf(Map<dynamic, dynamic>? data) {
+    final value = data?[kPlaybackSessionSavedAtKey];
+    return value is num ? value.toInt() : 0;
+  }
+
+  static int _intOf(Object? value) => value is num ? value.toInt() : 0;
+
   /// 游标增量载荷：不含 tracks，只带对端合并所需的队列指纹与游标字段。
   static Map<String, Object?> _cursorData(
     Map<String, dynamic> raw,
@@ -398,10 +404,9 @@ class SessionSyncAdapter implements SyncAdapter {
     'kind': _sessionCursorKind,
     'v': _sessionCursorVersion,
     'queueHash': queueHash,
-    kPlaybackSessionSavedAtKey:
-        (raw[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0,
-    'index': (raw['index'] as num?)?.toInt() ?? 0,
-    'positionMs': (raw['positionMs'] as num?)?.toInt() ?? 0,
+    kPlaybackSessionSavedAtKey: _savedAtOf(raw),
+    'index': _intOf(raw['index']),
+    'positionMs': _intOf(raw['positionMs']),
     'mode': raw['mode'],
     'context': raw['context'],
   };
@@ -425,15 +430,14 @@ class SessionSyncAdapter implements SyncAdapter {
     Map<String, Object?> cursor,
   ) {
     final merged = Map<String, dynamic>.from(local);
-    merged[kPlaybackSessionSavedAtKey] =
-        (cursor[kPlaybackSessionSavedAtKey] as num?)?.toInt() ?? 0;
-    final positionMs = (cursor['positionMs'] as num?)?.toInt() ?? 0;
+    merged[kPlaybackSessionSavedAtKey] = _savedAtOf(cursor);
+    final positionMs = _intOf(cursor['positionMs']);
     merged['positionMs'] = positionMs < 0 ? 0 : positionMs;
     if (cursor['mode'] is String) merged['mode'] = cursor['mode'];
     if (cursor.containsKey('context')) merged['context'] = cursor['context'];
     final tracks = merged['tracks'];
     if (tracks is List && tracks.isNotEmpty) {
-      final requested = (cursor['index'] as num?)?.toInt() ?? 0;
+      final requested = _intOf(cursor['index']);
       merged['index'] = _localIndexForFiltered(tracks, requested);
     } else {
       merged['index'] = 0;

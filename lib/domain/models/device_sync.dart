@@ -162,9 +162,10 @@ class SyncVersion implements Comparable<SyncVersion> {
     if (raw is! Map) return null;
     final physical = raw['physical'];
     if (physical is! num) return null;
+    final counter = raw['counter'];
     return SyncVersion(
       physical: physical.toInt(),
-      counter: (raw['counter'] as num?)?.toInt() ?? 0,
+      counter: counter is num ? counter.toInt() : 0,
       deviceId: raw['deviceId'] is String ? raw['deviceId'] as String : '',
     );
   }
@@ -1340,13 +1341,13 @@ class PlaylistSyncRecord {
   final int createdAt;
   final SyncVersion version;
 
-  /// 列表描述；旧记录缺失时按空串处理。
+  /// 列表描述（空串 = 无描述）。
   final String description;
 
-  /// 分组名；旧记录缺失时按未分组处理。
+  /// 分组名（空串 = 未分组）。
   final String folder;
 
-  /// 列表封面指针（通常是 `playlist:<syncId>`）；旧记录缺失时为空。
+  /// 列表封面指针（通常是 `playlist:<syncId>`）；无封面为 null。
   final String? coverKey;
 
   Map<String, Object?> toJson() => {
@@ -1359,10 +1360,8 @@ class PlaylistSyncRecord {
     'version': version.toJson(),
   };
 
-  /// 宽容解析：缺失 / 类型不符按空值处理（由应用侧按需跳过并计数）。
-  ///
-  /// 旧版本写出的记录只有 name / createdAt；这里把缺失的新字段默认成
-  /// 「没有描述 / 未分组 / 没有封面」，不因字段缺席而拒绝整条记录。
+  /// 按当前协议格式解析；远端脏数据 / 类型不符按空值处理，不因单条畸形
+  /// 记录崩溃（应用侧按需跳过并计数）。
   ///
   /// [version] 以记录信封的版本为准（信封是权威；data 内的版本只用于
   /// 自包含备份文件的解析）。
@@ -1372,21 +1371,13 @@ class PlaylistSyncRecord {
   }) => PlaylistSyncRecord(
     syncId: _string(data['syncId']),
     name: _string(data['name']),
-    createdAt: data['createdAt'] is num
-        ? (data['createdAt'] as num).toInt()
-        : 0,
+    createdAt: _int(data['createdAt']) ?? 0,
     description: _string(data['description']),
     folder: _string(data['folder']),
     coverKey: _nonEmpty(data['coverKey']),
     version:
         version ?? SyncVersion.fromJson(data['version']) ?? SyncVersion.zero,
   );
-
-  /// 类型不符按空串处理：远端 / 旧备份里的脏值不能让整条记录解析失败。
-  static String _string(Object? value) => value is String ? value : '';
-
-  static String? _nonEmpty(Object? value) =>
-      value is String && value.isNotEmpty ? value : null;
 }
 
 /// 列表曲目同步记录（合并键 = `playlistSyncId + sourceKey + songId`）。
@@ -1440,17 +1431,17 @@ class PlaylistTrackSyncRecord {
     Map<String, Object?> data, {
     SyncVersion? version,
   }) => PlaylistTrackSyncRecord(
-    playlistSyncId: data['playlistSyncId'] as String? ?? '',
-    sourceKey: data['sourceKey'] as String? ?? '',
-    songId: data['songId'] as String? ?? '',
-    title: data['title'] as String? ?? '',
-    artist: data['artist'] as String? ?? '',
-    album: data['album'] as String? ?? '',
-    coverUrl: data['coverUrl'] as String?,
-    durationMs: (data['durationMs'] as num?)?.toInt(),
-    raw: data['raw'] as String? ?? '{}',
-    addedAt: (data['addedAt'] as num?)?.toInt() ?? 0,
-    sortOrder: (data['sortOrder'] as num?)?.toInt() ?? 0,
+    playlistSyncId: _string(data['playlistSyncId']),
+    sourceKey: _string(data['sourceKey']),
+    songId: _string(data['songId']),
+    title: _string(data['title']),
+    artist: _string(data['artist']),
+    album: _string(data['album']),
+    coverUrl: _nullableString(data['coverUrl']),
+    durationMs: _int(data['durationMs']),
+    raw: _stringOr(data['raw'], '{}'),
+    addedAt: _int(data['addedAt']) ?? 0,
+    sortOrder: _int(data['sortOrder']) ?? 0,
     version:
         version ?? SyncVersion.fromJson(data['version']) ?? SyncVersion.zero,
   );
@@ -1501,15 +1492,15 @@ class PlayHistorySyncRecord {
     Map<String, Object?> data, {
     SyncVersion? version,
   }) => PlayHistorySyncRecord(
-    sourceKey: data['sourceKey'] as String? ?? '',
-    songId: data['songId'] as String? ?? '',
-    title: data['title'] as String? ?? '',
-    artist: data['artist'] as String? ?? '',
-    album: data['album'] as String? ?? '',
-    coverUrl: data['coverUrl'] as String?,
-    durationMs: (data['durationMs'] as num?)?.toInt(),
-    raw: data['raw'] as String? ?? '{}',
-    playedAt: (data['playedAt'] as num?)?.toInt() ?? 0,
+    sourceKey: _string(data['sourceKey']),
+    songId: _string(data['songId']),
+    title: _string(data['title']),
+    artist: _string(data['artist']),
+    album: _string(data['album']),
+    coverUrl: _nullableString(data['coverUrl']),
+    durationMs: _int(data['durationMs']),
+    raw: _stringOr(data['raw'], '{}'),
+    playedAt: _int(data['playedAt']) ?? 0,
     version:
         version ?? SyncVersion.fromJson(data['version']) ?? SyncVersion.zero,
   );
@@ -1543,14 +1534,26 @@ class SyncTombstoneRecord {
     Map<String, Object?> data, {
     SyncVersion? version,
   }) => SyncTombstoneRecord(
-    category: data['category'] as String? ?? '',
-    key: data['key'] as String? ?? '',
+    category: _string(data['category']),
+    key: _string(data['key']),
     version:
         version ?? SyncVersion.fromJson(data['version']) ?? SyncVersion.zero,
     deletedAt:
-        (data['deletedAt'] as num?)?.toInt() ??
+        _int(data['deletedAt']) ??
         (data['version'] is Map
-            ? ((data['version'] as Map)['physical'] as num?)?.toInt() ?? 0
+            ? _int((data['version'] as Map)['physical']) ?? 0
             : 0),
   );
 }
+
+String _string(Object? value) => value is String ? value : '';
+
+String _stringOr(Object? value, String fallback) =>
+    value is String ? value : fallback;
+
+String? _nullableString(Object? value) => value is String ? value : null;
+
+String? _nonEmpty(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
+
+int? _int(Object? value) => value is num ? value.toInt() : null;

@@ -7,8 +7,9 @@ import 'package:molia/data/sync/sync_state_codec.dart';
 import 'package:molia/data/sync/sync_stamp.dart';
 import 'package:molia/data/sync/sync_stamp_book.dart';
 import 'package:molia/domain/models/device_sync.dart';
+import 'package:molia/domain/models/sync_entry.dart';
 
-/// `sync_state_v2` 的持久化形状测试：完整状态往返、空 / 旧载荷默认值、
+/// `sync_state_v2` 的持久化形状测试：完整状态往返、稀疏载荷默认值、
 /// 损坏载荷的丢弃规则。
 ///
 /// 行为口径以 `test/sync_state_store_test.dart` 为准：这里是同一套规则在纯
@@ -161,7 +162,7 @@ void main() {
     );
   });
 
-  test('空 / 旧 v2 载荷：缺字段按默认值处理', () {
+  test('空 / 稀疏 v2 载荷：缺字段按默认值处理', () {
     final empty = SyncStateCodec.decode(<String, dynamic>{'v': 2})!;
 
     expect(empty.deviceId, '');

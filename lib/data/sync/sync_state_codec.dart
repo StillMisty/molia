@@ -6,7 +6,7 @@
 /// - 键名、条件字段、容错默认值与保留上限只有一处实现，存储层只维护内存
 ///   状态与写入时机；
 /// - 测试可以直接对形状做往返断言，不必构造 SharedPreferences 与凭据库；
-/// - 格式变更集中出现在本文件，评审能一眼看到对旧状态的兼容影响。
+/// - 格式变更集中出现在本文件，评审能一眼看到编码与解码两侧的影响。
 ///
 /// 解码是**宽容**的：字段类型不符按默认值、非法条目丢弃、超限截断，只有载荷
 /// 根本不是 JSON 对象时才返回 null（对应存储层「损坏状态按默认处理」的回退
@@ -20,9 +20,6 @@ import 'sync_activity.dart';
 import 'sync_book.dart' show SyncStampTableKind, syncPeerLimit;
 import 'sync_stamp.dart';
 import 'sync_stamp_book.dart';
-
-// WebDAV 配置 / 日志条目是领域值；这里保持旧 import 路径可用。
-export '../../domain/models/sync_entry.dart';
 
 /// `sync_state_v2` 的内存快照：JSON 能表达的**全部**字段。
 ///
@@ -322,7 +319,7 @@ abstract final class SyncStateCodec {
     for (final entry in stamps.entries) entry.key: entry.value.toJson(),
   };
 
-  /// 解码发号器基线与各类别戳表；旧键名与字段一一对应，错误类型按空表处理。
+  /// 解码发号器基线与各类别戳表；错误类型按空表处理。
   static SyncStampBookState _readStampsState(Map raw) {
     List<String> knownIds = const [];
     final storedKnownScripts = raw['knownScripts'];

@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 
 import '../data/sync/sync_activity.dart';
-import '../data/sync/sync_state_codec.dart';
 import '../domain/models/device_sync.dart';
+import '../domain/models/sync_entry.dart';
 import '../domain/models/sync_nearby_pairing.dart';
 import '../domain/ports/sync_transport.dart';
 import 'sync_nearby_availability.dart';

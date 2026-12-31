@@ -7,6 +7,7 @@
 library;
 
 import '../../domain/models/device_sync.dart';
+import '../../domain/models/sync_entry.dart';
 import 'sync_activity.dart';
 import 'sync_state_codec.dart';
 

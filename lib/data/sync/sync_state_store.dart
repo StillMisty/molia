@@ -22,6 +22,7 @@ import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/models/device_sync.dart';
+import '../../domain/models/sync_entry.dart';
 import '../settings/settings_secret_store.dart';
 import 'sync_activity.dart';
 import 'sync_activity_log.dart';
@@ -30,14 +31,6 @@ import 'sync_roster.dart';
 import 'sync_stamp.dart';
 import 'sync_stamp_book.dart';
 import 'sync_state_codec.dart';
-
-// 登记项是状态与适配器共用的值类型；定义在 sync_stamp.dart，保持旧 import
-// 路径可用（大量调用方经本文件拿到 SyncStamp）。
-export 'sync_stamp.dart' show SyncStamp;
-
-// 传输配置 / 日志条目与状态快照同属持久化形状；定义在 codec 里，保持旧
-// import 路径可用（调用方经本文件拿到 WebDavConfig / SyncLogEntry）。
-export 'sync_state_codec.dart' show SyncLogEntry, WebDavConfig;
 
 /// 同步运行状态（内存视图 + SharedPreferences 持久化）。
 class SyncStateStore

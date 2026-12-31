@@ -536,9 +536,9 @@
        内容行 `updatedAt` 时覆盖——远端补发的旧事件不许顶掉新内容；记录没带
        `raw` 时不覆盖载荷（`Value.absent()`）；
     ③ **载荷按 gzip 存**（`stats_payload_codec.dart`）：写入 `encodeStatsPayload`、
-       读取 `decodeStatsPayload`，别再往库里塞明文 JSON（解码器对非 gzip 字节按
-       明文读取，兼容备份恢复 / 直接注入）；线上记录 / 日志条目必须在导出侧解码补齐，
-       否则远端拿到的是二进制乱码；
+       读取 `decodeStatsPayload`，别再往库里塞明文 JSON；解码器只接受 gzip，
+       非 gzip（明文 / 截断 / 脏字节）按损坏载荷返回空串、不做明文兜底；线上记录 /
+       日志条目必须在导出侧解码补齐，否则远端拿到的是二进制乱码；
     ④ **载荷预算**（`PlayStatisticsRepository.maxRetainedPayloadBytes`，默认
        16 MB）：超出按「最近播放」保留、其余清 `raw`（点播回退重新解析）——
        单条载荷大小由脚本决定，行数上限约束不了字节。
@@ -709,6 +709,11 @@
     `PeerJournalNames.parse` 识别，**不列出、不读取、也不被 `deleteRemote`
     删除**（云端会一直留着）。不要为了「兼容」补迁移 / 双协议分支：混版本
     本来就不互相发现，补一条旧路径反而会把旧数据重新放进新协议的语义里。
+    同步记录与内部形状也不留兼容层：`PlaylistSyncRecord` 等按当前字段解析
+    （脏类型安全默认，不再兜底旧版本缺字段），`SyncRoundPulled` 只保留类型化
+    `.payloads`，会话记录必须带有效 `savedAt`（缺失 / 无效按损坏跳过），
+    `sync_round` / `sync_state_*` 不再 re-export 兼容旧 import 路径；统计载荷
+    解码只接受 gzip。不要为了「旧数据」补回这些分支。
     回归：`test/sync_core_test.dart`、`test/sync_network_test.dart`、
     `test/sync_network_test.dart` 的旧路径 / 旧状态 / 一键配对用例。
 67. **`MSD/1` 发现认证有固定顺序：先来源限流 → 验 MAC → 再解析 JSON**：

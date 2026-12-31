@@ -188,7 +188,7 @@ void main() {
     expect(record.version.deviceId, 'devB');
   });
 
-  test('旧记录被跳过：本地更新者胜出', () async {
+  test('陈旧记录被跳过：本地更新者胜出', () async {
     await prefs.setString('theme_mode', 'dark');
     await adapter.collect(); // 1000/devA
     final stale = SyncRecord(

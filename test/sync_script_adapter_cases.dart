@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/adapters/script_sync_adapter.dart';
 import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
+import 'package:molia/data/sync/sync_stamp.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/sources/lx/lx_script_info.dart';
 import 'package:molia/sources/lx/lx_script_repository.dart';

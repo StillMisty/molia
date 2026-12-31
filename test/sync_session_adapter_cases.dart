@@ -837,7 +837,7 @@ void main() {
     expect(loaded.mode, PlayMode.sequential);
   });
 
-  test('旧记录被跳过：本地更新的会话胜出', () async {
+  test('陈旧记录被跳过：本地更新的会话胜出', () async {
     now = 30000;
     await store.save(session());
     await adapter.collect();
@@ -948,7 +948,7 @@ void main() {
     expect(collected, isEmpty);
   });
 
-  test('没有 savedAt 的会话：本机不外发、远端记录跳过', () async {
+  test('savedAt 缺失 / 无效按损坏载荷跳过：本机不外发、远端记录不写入', () async {
     final port = _RecordingSessionPort()
       ..raw = {
         'index': 0,
@@ -959,25 +959,39 @@ void main() {
       };
     final isolated = SessionSyncAdapter(port: port, state: state);
 
-    expect(await isolated.collect(), isEmpty, reason: '旧会话缺 savedAt 不上行');
+    expect(await isolated.collect(), isEmpty, reason: '缺 savedAt 不上行');
     expect(
       state.table(SyncStampTableKind.session).active,
       isNull,
       reason: '不登记没有 savedAt 的会话',
     );
-    expect(port.calls, ['loadRaw']);
 
-    final remote = SyncRecord(
-      key: SyncRecordKeys.sessionKey,
-      version: const SyncVersion(physical: 20000, deviceId: 'devB'),
-      data: {'index': 0, 'positionMs': 1},
-    );
-    final result = await isolated.apply({
-      SyncCategory.session: [remote],
-    });
-    expect(result.applied, 0);
-    expect(result.skipped, 1);
-    expect(port.calls, ['loadRaw'], reason: '缺 savedAt 的远端会话不写入');
+    // 类型错误同样按损坏。
+    port.raw!['savedAt'] = 'not-a-number';
+    expect(await isolated.collect(), isEmpty);
+    expect(port.calls, ['loadRaw', 'loadRaw']);
+
+    // savedAt 非正数（0 / 负数）同样无效。
+    port.raw!['savedAt'] = 0;
+    expect(await isolated.collect(), isEmpty);
+
+    for (final data in [
+      {'index': 0, 'positionMs': 1},
+      {'savedAt': 0, 'index': 0, 'positionMs': 1},
+      {'savedAt': 'bad', 'index': 0, 'positionMs': 1},
+    ]) {
+      final remote = SyncRecord(
+        key: SyncRecordKeys.sessionKey,
+        version: const SyncVersion(physical: 20000, deviceId: 'devB'),
+        data: data,
+      );
+      final result = await isolated.apply({
+        SyncCategory.session: [remote],
+      });
+      expect(result.applied, 0, reason: '$data');
+      expect(result.skipped, 1, reason: '$data');
+    }
+    expect(port.calls, ['loadRaw', 'loadRaw', 'loadRaw'], reason: '损坏远端的会话不写入');
   });
 
   test('同步未启用：本机保存不读取会话、不写日志；启用后才走正常路径', () async {

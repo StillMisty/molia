@@ -34,10 +34,6 @@ import 'sync_round_types.dart';
 import 'sync_stamp.dart';
 import 'sync_transport_runtime.dart';
 
-// 兼容既有从 sync_round.dart 导入累计器的调用方；实现与文档在 report 模块。
-export 'sync_round_report.dart' show SyncTransportAccumulator;
-export 'sync_round_types.dart';
-
 /// 一轮的编排器：拥有名册观测、发布台账与 inbound 队列。
 ///
 /// 引擎（`SyncEngine`）只保留公共门面（调度器宿主 / 服务端语义 / 入站合流 /

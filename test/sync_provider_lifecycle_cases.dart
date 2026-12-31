@@ -8,6 +8,7 @@ import 'package:molia/data/sync/sync_scheduler.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
 import 'package:molia/data/sync/transport/local_network_permission.dart';
 import 'package:molia/domain/models/device_sync.dart';
+import 'package:molia/domain/models/sync_entry.dart';
 import 'package:molia/domain/ports/sync_transport.dart';
 import 'package:molia/providers/sync_provider.dart';
 import 'package:molia/providers/sync_ui_state.dart';

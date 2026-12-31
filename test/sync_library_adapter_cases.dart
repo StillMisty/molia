@@ -353,32 +353,7 @@ void main() {
     expect(infoA.folder, 'Commute');
   });
 
-  test('旧形状记录（缺新字段）解析为无描述 / 未分组 / 无封面', () async {
-    await repoA.createPlaylist('旧记录');
-    final row = (await repoA.syncExportPlaylists()).firstWhere(
-      (item) => item.name == '旧记录',
-    );
-    final legacy = SyncRecord(
-      key: row.syncId,
-      version: const SyncVersion(physical: 99, deviceId: 'old'),
-      data: {
-        'syncId': row.syncId,
-        'name': '旧记录',
-        'createdAt': 1,
-        'version': const SyncVersion(physical: 99, deviceId: 'old').toJson(),
-      },
-    );
-    final result = await adapterB.apply({
-      SyncCategory.playlists: [legacy],
-    });
-    expect(result.applied, 1);
-    final info = await repoB.findPlaylistByName('旧记录');
-    expect(info!.description, '');
-    expect(info.folder, '');
-    expect(info.coverKey, isNull);
-  });
-
-  test('脏类型的新字段按空值解析，不抛异常', () {
+  test('脏类型字段按空值解析，不抛异常', () {
     final record = PlaylistSyncRecord.fromJson({
       'syncId': 123,
       'name': false,
@@ -393,6 +368,45 @@ void main() {
     expect(record.description, '');
     expect(record.folder, '');
     expect(record.coverKey, isNull);
+
+    final track = PlaylistTrackSyncRecord.fromJson({
+      'playlistSyncId': 1,
+      'sourceKey': false,
+      'songId': [],
+      'title': 2,
+      'durationMs': 'long',
+      'raw': 9,
+      'addedAt': 'x',
+    });
+    expect(track.playlistSyncId, '');
+    expect(track.sourceKey, '');
+    expect(track.songId, '');
+    expect(track.title, '');
+    expect(track.durationMs, isNull);
+    expect(track.raw, '{}');
+    expect(track.addedAt, 0);
+
+    final history = PlayHistorySyncRecord.fromJson({
+      'sourceKey': 1,
+      'songId': null,
+      'playedAt': 'yesterday',
+      'raw': 3,
+    });
+    expect(history.sourceKey, '');
+    expect(history.songId, '');
+    expect(history.playedAt, 0);
+    expect(history.raw, '{}');
+
+    final tombstone = SyncTombstoneRecord.fromJson({
+      'category': 1,
+      'key': false,
+      'deletedAt': 'bad',
+      'version': {'physical': 'bad'},
+    });
+    expect(tombstone.category, '');
+    expect(tombstone.key, '');
+    expect(tombstone.deletedAt, 0);
+    expect(tombstone.version, SyncVersion.zero);
   });
 
   test('同步带来的 " Work " 归一为 Work，并可重命名 / 删除', () async {
