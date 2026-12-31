@@ -214,3 +214,9 @@ ADR-0024（播放页圆点手势）、`lib/app/shell/app_shell.dart`、
 共享轴 X 轻位移 + 淡化、不缩放；进入 / 离开播放页的共享封面飞行直接复用同一
 过渡进度，不再与页面切换并行另起弹簧。播放页内部就地展开 / 收起仍走本文的
 `_morphAnimation`，点击入口语义与返回层级不变。
+
+## 追加（2026-12-31）：导航布局存储合并
+
+导航顺序 / 隐藏 / 首页统一存在 `shell_nav_layout_v1` JSON 键；旧
+`shell_home_destination` 不再被 `NavProvider` 读取或写入，启动落点按
+`kShellNavLayout` 内的首页与导航顺序计算。

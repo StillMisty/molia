@@ -8,7 +8,7 @@
 /// 桌面端按**虚拟桌面**分组保存：同一台机器上不同虚拟桌面可以有各自的
 /// 位置 / 大小 / 最大化状态（`window_bounds_by_desktop` /
 /// `window_maximized_by_desktop`）。没有桌面信息（非 Windows / 原生接口
-/// 不可用）时回退为旧的全局单键，升级前的数据仍能恢复。
+/// 不可用）时使用全局单键。
 library;
 
 import 'dart:ui';
@@ -52,10 +52,9 @@ class WindowBoundsStore {
   final DeviceSettings _settings;
 
   /// 读取全局保存值；四项几何缺一或不可用（非有限、非正）时返回 null
-  /// （按「没有保存过」处理，窗口走系统默认位置）。新键损坏时回退旧键。
+  /// （按「没有保存过」处理，窗口走系统默认位置）。
   Future<SavedWindowBounds?> load() async {
-    final bounds =
-        await _settings.readJson(kWindowBoundsKey) ?? await _loadLegacyBounds();
+    final bounds = await _settings.readJson(kWindowBoundsKey);
     if (bounds == null) return null;
     return (
       bounds: bounds,
@@ -66,9 +65,9 @@ class WindowBoundsStore {
   /// 读取最大化标记（独立于几何：最大化期间不写几何，只有该标记可读）。
   Future<bool> loadMaximized() => _settings.read(kWindowMaximizedKey);
 
-  /// 恢复路径的首选读取：该虚拟桌面 → 最近使用的分组 → 旧全局键。
+  /// 恢复路径的首选读取：该虚拟桌面 → 最近使用的分组 → 全局键。
   ///
-  /// [desktopId] 为空（非 Windows / 原生不可用）时直接走旧全局键。
+  /// [desktopId] 为空（非 Windows / 原生不可用）时直接走全局键。
   /// 最大化标记只认同一桌面的分组：某桌面有几何但从未最大化过时不应继承
   /// 另一个桌面的最大化状态。
   Future<PreferredWindowState?> loadPreferred(String? desktopId) async {
@@ -84,11 +83,10 @@ class WindowBoundsStore {
         ? _latest(boundsEntries, (entry) => entry.savedAt)
         : null;
     final groupedBounds = exactBounds?.bounds ?? fallbackBounds?.bounds;
-    final legacyBounds = groupedBounds == null
-        ? (await _settings.readJson(kWindowBoundsKey) ??
-              await _loadLegacyBounds())
+    final globalBounds = groupedBounds == null
+        ? await _settings.readJson(kWindowBoundsKey)
         : null;
-    final bounds = groupedBounds ?? legacyBounds;
+    final bounds = groupedBounds ?? globalBounds;
 
     final exactFlag = desktopId == null ? null : flagEntries[desktopId];
     final bool maximized;
@@ -154,18 +152,6 @@ class WindowBoundsStore {
     entries[desktopId] = (maximized: maximized, savedAt: _nowMs());
     _prune(entries, (entry) => entry.savedAt);
     await _settings.writeJson(kWindowMaximizedByDesktopKey, entries);
-  }
-
-  /// 旧版四键：四个都在才算一份几何，缺一按「没有保存过」处理。
-  Future<Rect?> _loadLegacyBounds() async {
-    final x = await _settings.readIfPresent(kLegacyWindowBoundsXKey);
-    final y = await _settings.readIfPresent(kLegacyWindowBoundsYKey);
-    final width = await _settings.readIfPresent(kLegacyWindowBoundsWidthKey);
-    final height = await _settings.readIfPresent(kLegacyWindowBoundsHeightKey);
-    if (x == null || y == null || width == null || height == null) {
-      return null;
-    }
-    return kWindowBoundsKey.decode({'x': x, 'y': y, 'w': width, 'h': height});
   }
 
   static T _latest<T>(Map<String, T> entries, int Function(T) savedAtOf) =>

@@ -208,30 +208,24 @@ void main() {
     expect(store.writes, 2, reason: '切歌只写一次单键 JSON');
   });
 
-  test('旧三键回退显示一次，并迁移为单键 JSON', () async {
+  test('最后播放信息损坏 / 缺省时保持空值，不影响启动', () async {
     SharedPreferences.setMockInitialValues({
       'last_played_image_url': 'https://img.example/old.jpg',
       'last_played_track_name': 'Old Title',
       'last_played_artists': 'Old Artist',
     });
-    final observer = buildObserver();
-    addTearDown(observer.dispose);
-    await observer.ready;
+    final oldOnly = buildObserver();
+    addTearDown(oldOnly.dispose);
+    await oldOnly.ready;
+    expect(oldOnly.lastPlayedTrackName, isNull);
+    expect(oldOnly.lastPlayedArtists, isNull);
+    expect(oldOnly.lastPlayedImageUrl, isNull);
 
-    expect(observer.lastPlayedTrackName, 'Old Title');
-    expect(observer.lastPlayedArtists, 'Old Artist');
-    expect(observer.lastPlayedImageUrl, 'https://img.example/old.jpg');
-
-    final prefs = await SharedPreferences.getInstance();
-    final migrated = jsonDecode(
-      prefs.getString('last_played_track_v1')!,
-    ) as Map<String, dynamic>;
-    expect(migrated['trackName'], 'Old Title');
-    expect(migrated['artists'], 'Old Artist');
-    expect(migrated['imageUrl'], 'https://img.example/old.jpg');
-    expect(prefs.getString('last_played_image_url'), isNull);
-    expect(prefs.getString('last_played_track_name'), isNull);
-    expect(prefs.getString('last_played_artists'), isNull);
+    SharedPreferences.setMockInitialValues({'last_played_track_v1': '{broken'});
+    final broken = buildObserver();
+    addTearDown(broken.dispose);
+    await broken.ready;
+    expect(broken.lastPlayedTrackName, isNull);
   });
 
   testWidgets('预取封面：上一首 / 再上一首一并下发，供封面左槽向后拖动复用', (tester) async {

@@ -181,7 +181,7 @@ void main() {
     Key pageKey = const Key('singlePaneNowPlaying'),
   }) async {
     SharedPreferences.setMockInitialValues({
-      'shell_home_destination': 'nowPlaying',
+      'shell_nav_layout_v1': '{"order":["library","nowPlaying","favorites"],"hidden":[],"home":"nowPlaying"}',
     });
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);

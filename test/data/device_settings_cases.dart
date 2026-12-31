@@ -108,33 +108,21 @@ void main() {
     );
   });
 
-  test('tryRead 区分缺键与读取失败', () async {
+  test('存储类型不符：读取回默认值，readIfPresent 视为缺键', () async {
     final prefs = await SharedPreferences.getInstance();
     final settings = DeviceSettings(preferences: prefs);
 
-    final missing = await settings.tryRead(_intKey);
-    expect(missing.ok, isTrue, reason: '缺键不是失败：值取默认');
-    expect(missing.value, 7);
-
-    // 存储里的类型与键声明不符：getInt 会抛 TypeError，整组回退的调用方
-    // 需要 ok=false 才能把同一键组的其它值一起回默认。
     await prefs.setString(_intKey.name, 'not-an-int');
-    final mismatch = await settings.tryRead(_intKey);
-    expect(mismatch.ok, isFalse);
-    expect(mismatch.value, 7);
-  });
-
-  test('整数键兼容旧版 double 存储：num 收成 int，不被当成缺键', () async {
-    final prefs = await SharedPreferences.getInstance();
-    final settings = DeviceSettings(preferences: prefs);
+    expect(await settings.read(_intKey), 7);
+    expect(await settings.readIfPresent(_intKey), isNull);
 
     await prefs.setDouble(_intKey.name, 7.9);
-    expect(await settings.read(_intKey), 7);
-    expect((await settings.tryRead(_intKey)).ok, isTrue);
-    expect(await settings.readIfPresent(_intKey), 7);
+    expect(await settings.read(_intKey), 7, reason: '整数键只接受 int 存储');
+    expect(await settings.readIfPresent(_intKey), isNull);
 
     await prefs.setInt(_intKey.name, 8);
     expect(await settings.read(_intKey), 8);
+    expect(await settings.readIfPresent(_intKey), 8);
   });
 
   test('readIfPresent 区分缺键与「存的就是默认值」', () async {
@@ -244,7 +232,7 @@ void main() {
     final first = DeviceSettings(preferences: prefs);
     final second = DeviceSettings(preferences: prefs);
 
-    // 迁移后的 store 各自构造自己的 DeviceSettings；串行必须跨实例成立。
+    // 各 store 各自构造自己的 DeviceSettings；串行必须跨实例成立。
     final writeA = first.write(_textKey, 'a');
     final writeB = second.write(_intKey, 3);
     await Future.wait([writeA, writeB]);
@@ -293,18 +281,16 @@ void main() {
     );
 
     expect(await settings.read(_intKey), 7);
-    expect((await settings.tryRead(_intKey)).ok, isFalse);
+    expect(await settings.readIfPresent(_intKey), isNull);
     expect(await settings.readJson(kPlaybackFeelStateKey), isNull);
     await expectLater(settings.write(_textKey, 'value'), completes);
     await expectLater(settings.remove(_textKey), completes);
   });
 
-  test('迁移键表：名字逐字保持、唯一且不登记进同步表', () {
+  test('设备本地键表：名字唯一且不登记进同步表', () {
     expect(kDeviceSettingsKeys.map((key) => key.name), [
       'playback_feel_state_v1',
       'playback_volume_state_v1',
-      'playback_volume',
-      'playback_muted',
       'onboarding_completed_v1',
       'haptics_enabled',
       'download_save_dir',
@@ -320,7 +306,6 @@ void main() {
       'data_saver_enabled',
       'data_saver_quality',
       'data_saver_covers',
-      'update_auto_check',
       'update_check_on_startup',
       'update_channel',
       'update_manifest_override',
@@ -336,10 +321,6 @@ void main() {
       'window_bounds',
       'window_bounds_by_desktop',
       'window_maximized_by_desktop',
-      'window_bounds_x',
-      'window_bounds_y',
-      'window_bounds_width',
-      'window_bounds_height',
       'library_browse_mode_v1',
       'playlist_folder_collapsed_v1',
       'music_folders_v1',

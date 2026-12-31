@@ -345,32 +345,21 @@ void main() {
     });
   });
 
-  test('旧版三键只读兜底：恢复定制但不迁移写', () async {
+  test('布局 JSON 损坏：回退默认布局，其它导航偏好照常加载', () async {
     SharedPreferences.setMockInitialValues({
-      kShellNavOrder.name: [
-        ShellDestination.favorites.name,
-        ShellDestination.library.name,
-        ShellDestination.nowPlaying.name,
-      ],
-      kShellNavHidden.name: [ShellDestination.library.name],
-      kShellHomeDestination.name: ShellDestination.favorites.name,
+      kShellNavLayout.name: '{not json',
+      kShellRestoreLastDestination.name: false,
+      kShellNowPlayingLyricsOnEnter.name: false,
+      kShellLastDestinationKeyName: ShellDestination.library.name,
     });
     final nav = await buildProvider();
 
-    expect(nav.order, [
-      ShellDestination.favorites,
-      ShellDestination.library,
-      ShellDestination.nowPlaying,
-    ]);
-    expect(nav.isVisible(ShellDestination.library), isFalse);
-    expect(nav.homeDestination, ShellDestination.favorites);
-
-    final prefs = await SharedPreferences.getInstance();
-    expect(
-      prefs.getString(kShellNavLayout.name),
-      isNull,
-      reason: '只读兜底不迁移写；下次编辑才写新键',
-    );
+    expect(nav.order, NavProvider.defaultOrder);
+    expect(nav.homeDestination, ShellDestination.nowPlaying);
+    expect(nav.visibleDestinations, hasLength(3));
+    expect(nav.restoreLastDestination, isFalse);
+    expect(nav.showLyricsOnEnter, isFalse);
+    expect(nav.state.lastDestination, ShellDestination.library);
   });
   test('在途 reload 不覆盖用户刚改的导航设置', () async {
     SharedPreferences.setMockInitialValues({});

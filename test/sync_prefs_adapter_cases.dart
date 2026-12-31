@@ -377,11 +377,11 @@ void main() {
     );
   });
 
-  test('StringList 类型往返（shell_nav_order 风格）', () async {
+  test('StringList 类型往返', () async {
     final listAdapter = PrefsSyncAdapter(
       state: state,
       settings: SettingsRegistry(
-        keys: const [kShellNavOrder],
+        keys: const [kLxSourceOrder],
         preferences: prefs,
         secrets: secrets,
       ),
@@ -390,7 +390,7 @@ void main() {
     await listAdapter.apply({
       SyncCategory.settings: [
         const SyncRecord(
-          key: 'shell_nav_order',
+          key: 'lx_source_order',
           version: SyncVersion(physical: 100, deviceId: 'devB'),
           data: {
             'v': ['c', 'a', 'b'],
@@ -398,7 +398,7 @@ void main() {
         ),
       ],
     });
-    expect(prefs.getStringList('shell_nav_order'), ['c', 'a', 'b']);
+    expect(prefs.getStringList('lx_source_order'), ['c', 'a', 'b']);
   });
 }
 

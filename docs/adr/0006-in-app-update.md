@@ -130,3 +130,12 @@ Android / Windows / Linux / iOS / macOS 的分发形态各不相同，需要一�
 - 发布流程新增 tag 约定与 secrets 配置，beta 滚动 release 原地更新
   `latest.json`，见 `.agents/skills/molia-release/SKILL.md`。
 - 设置首屏「通用与数据」新增「关于与更新」入口。
+
+## 追加（2026-12-31）：移除旧更新偏好迁移
+
+beta 不兼容历史数据：旧版 `update_auto_check`、`update_check_daily` 与音源策略
+`daily` 的值及一次性迁移 / 写回逻辑全部删除。
+
+- 应用更新只读写当前 `update_check_on_startup`（默认关闭）与渠道等当前键；
+- 音源策略只读写 `source_update_policy` / `source_update_silent`；
+  `SourceUpdatePolicy.fromWire` 只接受当前枚举，`daily` 等未知值统一回退 `never`。

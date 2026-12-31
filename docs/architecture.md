@@ -1590,10 +1590,9 @@ presenter 是独立 module（见下）：
   encode 与默认值（对象 / 数组）；键表一张，JSON 一个编解码入口，写动作跨实例
   串行（同一偏好文件共用一条链），读失败回默认、写失败只记日志。
   `readIfPresent` 区分「缺键」与「存的就是默认值」，`readJson` /
-  `readJsonList` 缺键或损坏返回 `null` 让 store 走旧版兜底（如音量的
-  `playback_volume` / `playback_muted`、窗口的 `window_bounds_x…` 四键）。
-  哪些键已迁移以 `device_settings_keys.dart` 的键表为准，store 只保留字段选择与
-  旧版兜底；不登记、不同步。新代码直连 `SharedPreferences` 由
+  `readJsonList` 缺键或损坏返回 `null`，store 直接回默认值。设备键表只声明
+  当前键，不保留旧键只读兜底与一次性迁移；不登记、不同步。新代码直连
+  `SharedPreferences` 由
   `test/architecture/architecture_guards_test.dart` 拦截（白名单只剩非设置状态，只减不增），
   设备键名字面量由 `test/architecture/architecture_guards_test.dart` 扫描；
 - `settings_access.dart`：模块面 `SettingsAccess`（`read` / `contains` /
@@ -2074,11 +2073,12 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   最小 48×48dp；中心封面优先，每侧仅一份语义 / 光标，拖动 / 动画 / 无邻曲时撤下）。
   页边距：桌面档与平板档同宽（24），内容区宽度由「窗口宽 − 侧栏折叠宽」表达。
   启动落点由 `NavProvider.startupDestination` 决定：设置 › 通用 ›「启动时打开」是
-  单一选择（「上次停留的页面」+ 所有可见一级页面），投影到登记键
-  `kShellRestoreLastDestination` 与 `kShellHomeDestination`，不新增存储键。选择
-  「上次停留的页面」且上次页仍可见时回到该页；否则按启动页（默认播放页；存储首页
-  被隐藏时按导航顺序取首个可见项兜底且读取不改写存储，避免同步回环；用户在选择时
-  规范化写回实际生效的可见页）。开启恢复时允许隐藏首页（首页只是无记录时的兜底），
+  单一选择（「上次停留的页面」+ 所有可见一级页面），恢复意愿存在登记键
+  `kShellRestoreLastDestination`，首页与导航顺序 / 隐藏合并存在 `kShellNavLayout`
+  JSON，不新增存储键。选择「上次停留的页面」且上次页仍可见时回到该页；否则按
+  启动页（默认播放页；存储首页被隐藏时按导航顺序取首个可见项兜底且读取不改写存储，
+  避免同步回环；用户在选择时规范化写回实际生效的可见页）。开启恢复时允许隐藏首页
+  （首页只是无记录时的兜底），
   底部导航不锁定首页；关闭恢复后首页是实际启动落点，隐藏它仍被拒绝。上次页面记录
   在设备本地（`shell_last_destination_v1`），不随同步带到其它设备。
   应用内音量（`PlaybackState.volume/muted` 基值 + 独立静音位，经 `PlaybackProvider`

@@ -125,7 +125,7 @@ Future<FakePlaybackFacade> pumpPerfApp(
 }) async {
   if (resetPreferences) {
     SharedPreferences.setMockInitialValues({
-      'shell_home_destination': 'favorites',
+      'shell_nav_layout_v1': '{"order":["library","nowPlaying","favorites"],"hidden":[],"home":"favorites"}',
     });
   }
   // 全静态设置服务必须接线后才能读写（生产由组合根 attach；测试用内存注册表）。

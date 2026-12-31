@@ -186,7 +186,7 @@ class WindowChrome {
   /// 最大化恢复。
   ///
   /// 桌面端按当前虚拟桌面分组取几何；没有该桌面的记录时回退最近使用的
-  /// 分组 / 旧全局键（见 `WindowBoundsStore.loadPreferred`）。
+  /// 分组 / 全局键（见 `WindowBoundsStore.loadPreferred`）。
   ///
   /// 没有保存几何 / 拿不到显示器列表时保持系统默认位置：拿不到显示器就
   /// 无从校验，宁可用默认位置也不赌保存值可见。

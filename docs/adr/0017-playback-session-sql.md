@@ -74,3 +74,10 @@ MB/s 写盘（Windows 实测约 2MB/s）。同时 Windows 的应用支持目录�
 - 迁移只在 Windows、且新旧路径不同时执行；其余平台行为不变。
 - 升级时旧版本在跑，新版本会在抢新锁前通过旧 Roaming 锁守卫识别并退出；
   DB 复制不会与旧写者并发。降级运行时新旧版本各用各的库，不共享主锁。
+
+## 追加（2026-12-31）：移除旧 prefs 会话清理
+
+beta 不兼容历史数据：旧 prefs 会话键 `playback_session_v1`、
+`playback_session_state_v1`、`playback_session_position_v1` 的常量与一次性删除
+逻辑全部移除，恢复开关关闭时也不再触发旧键清理。播放会话只读写主库两张表；
+`PlaybackSessionStore` 不再依赖 `SharedPreferences`。
