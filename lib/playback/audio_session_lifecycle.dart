@@ -94,9 +94,9 @@ class AudioSessionLifecycle {
 
   Stream<AppVolumeState> get appVolumeChanges => _port.appVolumeChanges;
 
-  Future<void> setAppVolume(double volume) => _port.setAppVolume(volume);
+  Future<bool> setAppVolume(double volume) => _port.setAppVolume(volume);
 
-  Future<void> setAppMuted(bool muted) => _port.setAppMuted(muted);
+  Future<bool> setAppMuted(bool muted) => _port.setAppMuted(muted);
 
   /// 建立端口连接并订阅激活重试所需的结束事件。幂等。
   Future<void> start() => _startFuture ??= _start();

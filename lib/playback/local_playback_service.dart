@@ -677,11 +677,25 @@ class LocalPlaybackService
       await _enqueueVolumeWrite(_effectiveVolume);
       return;
     }
-    await _writeAppVolumeTarget();
+    // 已挂接期间再次收到挂接（会话替换 / 新 sink-input）：先恢复播放器
+    // 基值与静音，避免新流默认 100% 叠加瞬间变响 / 静音短暂失效，再重写
+    // 目标；全部写入成功后才把播放器切回包络 × duck。
+    if (_appSessionAttached) {
+      _appSessionAttached = false;
+      await _enqueueVolumeWrite(_effectiveVolume);
+      if (_disposed ||
+          _playerDisposed ||
+          generation != _appAttachGeneration ||
+          !_portAppAttached) {
+        return;
+      }
+    }
+    final succeeded = await _writeAppVolumeTarget();
     if (_disposed ||
         _playerDisposed ||
         generation != _appAttachGeneration ||
-        !_portAppAttached) {
+        !_portAppAttached ||
+        !succeeded) {
       return;
     }
     _appSessionAttached = true;
@@ -690,32 +704,39 @@ class LocalPlaybackService
 
   /// 把当前最新目标写到会话；等待期间基值 / 静音被外部事件或用户命令改变
   /// 时继续重写，确保挂接完成时会话与实际状态一致（不会用旧目标挂接）。
-  Future<void> _writeAppVolumeTarget() async {
-    if (!_audioSession.supportsAppVolume) return;
+  ///
+  /// 只有音量与静音全部写入成功才返回 true；任一步失败保持未挂接回退。
+  Future<bool> _writeAppVolumeTarget() async {
+    if (!_audioSession.supportsAppVolume) return false;
     while (!_disposed && !_playerDisposed) {
       final volume = _baseVolume;
       final muted = _muted;
-      await _safeSetAppVolume(volume);
-      if (_disposed || _playerDisposed) return;
-      await _safeSetAppMuted(muted);
-      if (_disposed || _playerDisposed) return;
-      if (volume == _baseVolume && muted == _muted) return;
+      final volumeOk = await _safeSetAppVolume(volume);
+      if (_disposed || _playerDisposed) return false;
+      if (!volumeOk) return false;
+      final mutedOk = await _safeSetAppMuted(muted);
+      if (_disposed || _playerDisposed) return false;
+      if (!mutedOk) return false;
+      if (volume == _baseVolume && muted == _muted) return true;
     }
+    return false;
   }
 
-  Future<void> _safeSetAppVolume(double volume) async {
+  Future<bool> _safeSetAppVolume(double volume) async {
     try {
-      await _audioSession.setAppVolume(volume);
+      return await _audioSession.setAppVolume(volume);
     } catch (e) {
       debugPrint('[LocalPlayback] 写入应用会话音量失败: $e');
+      return false;
     }
   }
 
-  Future<void> _safeSetAppMuted(bool muted) async {
+  Future<bool> _safeSetAppMuted(bool muted) async {
     try {
-      await _audioSession.setAppMuted(muted);
+      return await _audioSession.setAppMuted(muted);
     } catch (e) {
       debugPrint('[LocalPlayback] 写入应用会话静音失败: $e');
+      return false;
     }
   }
 
@@ -1901,8 +1922,14 @@ class LocalPlaybackService
     _baseVolume = clamped;
     _muted = muted;
     if (_audioSession.supportsAppVolume) {
-      if (volumeChanged) await _safeSetAppVolume(clamped);
-      if (mutedChanged) await _safeSetAppMuted(muted);
+      final volumeOk = volumeChanged ? await _safeSetAppVolume(clamped) : true;
+      final mutedOk = mutedChanged ? await _safeSetAppMuted(muted) : true;
+      if (_appSessionAttached && (!volumeOk || !mutedOk)) {
+        _appSessionAttached = false;
+        _portAppAttached = false;
+        await _applyEffectiveVolume();
+        return;
+      }
     }
     if (!_appSessionAttached) {
       await _applyEffectiveVolume();

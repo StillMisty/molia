@@ -51,6 +51,8 @@ class FakePlatformAudioPort implements PlatformAudioPort {
   final List<bool> appMutes = [];
   Future<void> Function()? onSetAppVolume;
   Future<void> Function()? onSetAppMuted;
+  bool appVolumeWriteResult = true;
+  bool appMuteWriteResult = true;
 
   final StreamController<AudioInterruptionEvent> _interruptions =
       StreamController<AudioInterruptionEvent>.broadcast();
@@ -101,17 +103,19 @@ class FakePlatformAudioPort implements PlatformAudioPort {
   }
 
   @override
-  Future<void> setAppVolume(double volume) async {
+  Future<bool> setAppVolume(double volume) async {
     appVolumeCalls.add('setAppVolume:$volume');
     appVolumes.add(volume);
     await onSetAppVolume?.call();
+    return appVolumeWriteResult;
   }
 
   @override
-  Future<void> setAppMuted(bool muted) async {
+  Future<bool> setAppMuted(bool muted) async {
     appVolumeCalls.add('setAppMuted:$muted');
     appMutes.add(muted);
     await onSetAppMuted?.call();
+    return appMuteWriteResult;
   }
 
   @override

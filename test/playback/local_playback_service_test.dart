@@ -2105,6 +2105,75 @@ void main() {
         reason: '重放静音与音量后再回到包络 × duck',
       );
     });
+
+    test('挂接写入失败 / mute 失败不确认挂接，保持播放器回退路径', () async {
+      final ctx = await startSession(supportsAppVolume: true);
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      expect(ctx.player.volumeCalls.last, closeTo(0.4, 1e-9));
+
+      ctx.port.appVolumeWriteResult = false;
+      ctx.port.emitAppVolumeAttached(true);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isFalse);
+      expect(ctx.player.volumeCalls.last, closeTo(0.4, 1e-9));
+
+      ctx.port.appVolumeWriteResult = true;
+      ctx.port.appMuteWriteResult = false;
+      ctx.port.emitAppVolumeAttached(true);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isFalse);
+      expect(ctx.player.volumeCalls.last, closeTo(0.4, 1e-9));
+
+      ctx.port.appMuteWriteResult = true;
+      ctx.port.emitAppVolumeAttached(true);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isTrue);
+      expect(ctx.player.volumeCalls.last, closeTo(1.0, 1e-9));
+    });
+
+    test('已挂接再次收到挂接：先恢复播放器基值，写会话成功后才重挂', () async {
+      final ctx = await startSession(
+        supportsAppVolume: true,
+        appVolumeAttached: true,
+      );
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isTrue);
+      expect(ctx.player.volume, closeTo(1.0, 1e-9));
+
+      final gate = Completer<void>();
+      ctx.port.onSetAppVolume = () => gate.future;
+      ctx.port.emitAppVolumeAttached(true);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isFalse);
+      expect(
+        ctx.player.volumeCalls.last,
+        closeTo(0.4, 1e-9),
+        reason: '重挂前先恢复播放器基值 / 静音',
+      );
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isTrue);
+      expect(ctx.player.volumeCalls.last, closeTo(1.0, 1e-9));
+    });
+
+    test('已挂接写入失败断开回退播放器音量路径', () async {
+      final ctx = await startSession(
+        supportsAppVolume: true,
+        appVolumeAttached: true,
+      );
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isTrue);
+
+      ctx.port.appVolumeWriteResult = false;
+      await ctx.service.setOutputVolume(volume: 0.6, muted: true);
+      expect(ctx.service.appSessionAttached, isFalse);
+      expect(ctx.service.volume, closeTo(0.6, 1e-9));
+      expect(ctx.service.muted, isTrue);
+      expect(ctx.player.volumeCalls.last, 0.0);
+    });
   });
 
   group('淡入淡出', () {

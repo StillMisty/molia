@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'pactl_output_watcher.dart';
+import 'pactl_process.dart';
 import 'pactl_sink_input_watcher.dart';
 import 'pactl_sink_inputs.dart';
 import 'pactl_subscribe_source.dart';
@@ -38,6 +39,7 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
     MethodChannel? appVolumeChannel,
     TargetPlatform? platform,
     PactlOutputWatcher? pactlWatcher,
+    this.appVolumeTimeout = defaultPactlProcessTimeout,
   }) : _channel =
            channel ??
            const MethodChannel(
@@ -57,6 +59,9 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
   final MethodChannel _channel;
   final MethodChannel _appVolumeChannel;
   final TargetPlatform _platform;
+
+  /// 平台应用会话音量通道调用的超时：通道失联时不能挂住播放。
+  final Duration appVolumeTimeout;
   PactlOutputWatcher? _pactlWatcher;
   PactlSinkInputWatcher? _sinkInputWatcher;
   PactlSubscribeSource? _subscribeSource;
@@ -123,7 +128,9 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
 
   Future<void> _startWindowsAppVolume() async {
     try {
-      final state = await _appVolumeChannel.invokeMethod<Object?>('getState');
+      final state = await _appVolumeChannel
+          .invokeMethod<Object?>('getState')
+          .timeout(appVolumeTimeout);
       if (_disposed) return;
       if (state is Map) {
         final attached = state['attached'];
@@ -239,57 +246,63 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
   }
 
   @override
-  Future<void> setAppVolume(double volume) {
-    if (_disposed || !volume.isFinite) return Future<void>.value();
+  Future<bool> setAppVolume(double volume) {
+    if (_disposed || !volume.isFinite) return Future<bool>.value(false);
     final clamped = volume.clamp(0.0, 1.0);
     _targetVolume = clamped;
     switch (_platform) {
       case TargetPlatform.windows:
-        if (!_started) return Future<void>.value();
+        if (!_started) return Future<bool>.value(false);
         return _invokeAppVolume('setVolume', {'volume': clamped});
       case TargetPlatform.linux:
         final watcher = _sinkInputWatcher;
-        if (watcher == null) return Future<void>.value();
-        return _ignoreAppVolumeError(() => watcher.setTargetVolume(clamped));
+        if (watcher == null) return Future<bool>.value(false);
+        return _runAppVolumeAction(() => watcher.setTargetVolume(clamped));
       default:
-        return Future<void>.value();
+        return Future<bool>.value(false);
     }
   }
 
   @override
-  Future<void> setAppMuted(bool muted) {
-    if (_disposed) return Future<void>.value();
+  Future<bool> setAppMuted(bool muted) {
+    if (_disposed) return Future<bool>.value(false);
     _targetMuted = muted;
     switch (_platform) {
       case TargetPlatform.windows:
-        if (!_started) return Future<void>.value();
+        if (!_started) return Future<bool>.value(false);
         return _invokeAppVolume('setMuted', {'muted': muted});
       case TargetPlatform.linux:
         final watcher = _sinkInputWatcher;
-        if (watcher == null) return Future<void>.value();
-        return _ignoreAppVolumeError(() => watcher.setTargetMuted(muted));
+        if (watcher == null) return Future<bool>.value(false);
+        return _runAppVolumeAction(() => watcher.setTargetMuted(muted));
       default:
-        return Future<void>.value();
+        return Future<bool>.value(false);
     }
   }
 
-  Future<void> _invokeAppVolume(
+  Future<bool> _invokeAppVolume(
     String method,
     Map<String, Object?> args,
   ) async {
-    if (_disposed) return;
+    if (_disposed) return false;
     try {
-      await _appVolumeChannel.invokeMethod<void>(method, args);
+      await _appVolumeChannel
+          .invokeMethod<void>(method, args)
+          .timeout(appVolumeTimeout);
+      return true;
     } catch (e) {
       _logAppVolumeFailureOnce(e);
+      return false;
     }
   }
 
-  Future<void> _ignoreAppVolumeError(Future<void> Function() action) async {
+  Future<bool> _runAppVolumeAction(Future<bool> Function() action) async {
+    if (_disposed) return false;
     try {
-      await action();
+      return await action();
     } catch (e) {
       _logAppVolumeFailureOnce(e);
+      return false;
     }
   }
 

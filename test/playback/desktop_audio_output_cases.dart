@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -283,6 +284,7 @@ Sink Input #44
         onAttachedChanged: attachedEvents.add,
         onExternalVolume: (_, _) {},
         listRunner: (_) async => results.removeAt(0),
+        writeRunner: (_) async => 0,
       );
       addTearDown(watcher.dispose);
 
@@ -547,6 +549,48 @@ Sink Input #44
       await pumpEventQueue();
       expect(volumeEvents, hasLength(1));
       expect(attachedEvents, [true, false]);
+    });
+
+    test('写入失败 / 超时返回 false，不把错误吞成成功', () async {
+      final channel = MethodChannel(
+        desktopAppVolumeChannelName,
+        const StandardMethodCodec(),
+      );
+      final gate = Completer<void>();
+      var muteCalls = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'getState') {
+              return {'attached': true, 'volume': 1.0, 'muted': false};
+            }
+            if (call.method == 'setVolume') {
+              throw PlatformException(code: 'failed');
+            }
+            if (call.method == 'setMuted') {
+              muteCalls++;
+              if (muteCalls == 1) return null;
+              await gate.future;
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final port = DesktopAudioOutputPort(
+        channel: MethodChannel(desktopAudioOutputChannelName),
+        appVolumeChannel: channel,
+        platform: TargetPlatform.windows,
+        appVolumeTimeout: const Duration(milliseconds: 30),
+      );
+      addTearDown(port.dispose);
+      await port.start();
+      expect(await port.setAppVolume(0.5), isFalse);
+      final watch = Stopwatch()..start();
+      expect(await port.setAppMuted(true), isFalse);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+      gate.complete();
+      await pumpEventQueue();
     });
   });
 }
