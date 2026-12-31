@@ -48,7 +48,6 @@ import '../../domain/ports/music_folder_tree.dart';
 import '../../services/local/music_folders.dart';
 import '../../services/local_cache_index_store.dart';
 import '../../services/local_media_lookup.dart';
-import '../../services/local_cover_identity_sweep.dart';
 import '../../services/lyrics_cache.dart';
 import '../../services/lyrics/lyrics_source_registry.dart';
 import '../../services/lyrics_service.dart';
@@ -65,7 +64,6 @@ typedef LocalDataStack = ({
   DownloadSettings downloadSettings,
   DownloadService downloadService,
   LocalMediaLookup localMediaLookup,
-  LocalCoverIdentitySweep localCoverSweep,
   MissingFileProbe missingFileProbe,
   LocalLibraryService localLibrary,
   LocalMetadataService localMetadata,
@@ -291,12 +289,6 @@ Future<LocalDataStack> buildLocalDataStack({
     records: downloadService.records,
   );
 
-  // 身份迁移第三阶段：封面索引键清扫（失败下一次启动重试，不阻断启动）。
-  final localCoverSweep = LocalCoverIdentitySweep(
-    covers: customCovers,
-    downloads: downloadsRepository,
-  );
-
   // 下载记录的稳定身份 → 当前路径：本地音源经这个窄端口解析，重定位 / 扫描
   // 只改一条记录即可，音源不依赖下载服务。记录未加载时返回 null，音源回退
   // payload 里的路径。
@@ -338,7 +330,6 @@ Future<LocalDataStack> buildLocalDataStack({
     downloadSettings: downloadSettings,
     downloadService: downloadService,
     localMediaLookup: localMediaLookup,
-    localCoverSweep: localCoverSweep,
     missingFileProbe: missingFileProbe,
     localLibrary: localLibrary,
     localMetadata: localMetadata,

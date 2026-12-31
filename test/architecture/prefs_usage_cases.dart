@@ -29,7 +29,6 @@ const Set<String> _legacyPrefsWhitelist = {
   'lib/services/covers/custom_cover_store.dart',
   'lib/services/lyrics_cache.dart',
   'lib/services/lyrics_service.dart',
-  'lib/services/local_cover_identity_sweep.dart',
   // UI 状态（顺序 / 浏览形态）：等待单独收拢，当前不在 stage 2 清单里。
   'lib/providers/library_collections.dart',
 };

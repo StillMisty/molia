@@ -95,3 +95,22 @@ Android SAF：
   文件夹标 unavailable（扫描）或跳过缺文件标记（探测），不把整库标缺失。
 - 不同 SAF 树授权彼此独立：只按树 URI 完全相等去重，跨树的上下级包含关系不在
   本地猜测——用户同时选中上下级两个目录时可能重复导入，移除其中一个即可收口。
+
+## 2026-12-31 修订：移除旧路径身份迁移
+
+beta 快速迭代期明确不兼容历史数据，旧 `local:<路径>` 身份相关兼容层整体移除：
+
+- 删除一次性身份迁移（`LocalIdentityMigration` /
+  `lib/data/local_identity_migration.dart`）、封面键清扫
+  （`LocalCoverIdentitySweep` / `lib/services/local_cover_identity_sweep.dart`）与
+  `CustomCoverStore.migrateTrackCoverKeys`；不再迁移旧引用或清扫旧封面键，启动
+  链路也不再接线清扫步骤。
+- `lib/data/local_identity.dart` 只保留稳定身份规则：`localKey = file:<uuid>`、
+  路径比较键、`isStableLocalKey` 与 `isDeviceLocalCoverKey`（仅认 `file:` 前缀）；
+  旧 `local:<绝对路径>` 身份常量与判定函数删除。下载副本的 `local:<原音源键>`
+  仍不属于设备本地封面键。
+- `PlaylistExportBuilder` 去掉旧路径身份回退：本地行只从下载 / 导入记录或
+  `raw.path` 取路径，稳定身份导出 `#MOLIA:local:<localKey>`。
+- 数据库 `schemaVersion` 回到 `1` 的 fresh 基线，不再有 v3 迁移步骤（见 ADR-0005）。
+- 身份规则与后果不变：路径只存在 `filePath` 与 payload `path`，移动 / 重定位不改
+  身份；本地封面键为稳定 `file:<uuid>`。

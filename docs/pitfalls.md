@@ -946,10 +946,13 @@
     不 clamp，交给 `Curves` 前先 `clamp(0,1)`；收敛判定要用 `snapToEnd`（否则
     0.999… 会让 `progress < 1` 的分支残留）。
 88. **本地库已切到 v2 基线：旧 `molia_database.sqlite` 是有意不读的**：当前库文件
-    是 `molia_database_v2.sqlite`；fresh 基线从 `schemaVersion = 1` 起逐版增量迁移，
-    当前版本与表结构见 `docs/architecture.md` §3。更早的迁移链、旧 `drift_schemas` 快照已退役。
+    是 `molia_database_v2.sqlite`；`schemaVersion = 1` 是包含全部表的一次性 fresh
+    基线，不保留增量迁移链与历史快照（`drift_schemas/molia/` 只有当前 v1），表结构
+    见 `docs/architecture.md` §3。改表直接更新基线并重生成 v1 快照，不写兼容迁移。
     旧库文件保留在磁盘上，但不打开、不迁移；不要为它补迁移、兼容分支或
-    「检测旧库」逻辑，需要旧数据时走 JSON 备份 / 跨设备同步重建。
+    「检测旧库」逻辑，需要旧数据时走 JSON 备份 / 跨设备同步重建。本地导入身份只认
+    `file:<uuid>` 稳定 `localKey`，旧 `local:<路径>` 身份及其迁移 / 封面键清扫已删除
+    （ADR-0021）。
 89. **macOS 目标默认开 App Sandbox：网络 / 下载目录 / 自定义目录都靠 entitlements**：
     `macos/Runner/DebugProfile.entitlements` 与 `Release.entitlements` 必须保留
     `network.client`（音源 / 歌词 / 更新 / 同步）、`network.server`（局域网同步的

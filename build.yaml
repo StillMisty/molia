@@ -4,9 +4,8 @@
 # camelCase（drift 默认会转 snake_case）；SQL 文本 / JSON 键（同步、备份）
 # 与本文件里的手写 SQL 都按 camelCase 对齐。
 #
-# databases: schema 快照（drift_schemas/）与 `make-migrations` 的开关：
-# 改表结构时提 schemaVersion → `dart run drift_dev make-migrations` 生成快照
-# → 用 stepByStep 写增量迁移并保留数据（ADR-0005）。
+# databases: schema 快照（drift_schemas/）的开关：改表结构时更新 v1 fresh 基线
+# 并重新生成当前快照，不写增量迁移（ADR-0005）。
 targets:
   $default:
     builders:

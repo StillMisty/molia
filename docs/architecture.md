@@ -386,7 +386,7 @@
   `lib/services/covers/cover_image_codec.dart` 解码、烘焙 EXIF 方向、最长边
   1024px、JPEG 85 后落盘。曲目键 = `sourceKey:songId`；`local` 下载副本剥掉
   一层 `local:` 前缀（下载前设置的封面继续作用于本地副本），本地导入保持
-  `local:<path>` 记录键。**Cover resolution**（`cover_resolution.dart`）是
+  `file:<uuid>` 稳定封面键。**Cover resolution**（`cover_resolution.dart`）是
   「这一首用哪张封面」的唯一实现：`CoverResolver` 组合 `CoverIndex`（store
   实现），`RealCover` 只允许 custom / original，`DisplayCover` 才带全局默认
   兜底；取色 / 下载 / 标签只接受 `RealCover`。widget 层经 `TrackArtwork` /
@@ -823,8 +823,9 @@
   排除回环 / link-local / zone，私网优先排序；过滤判定
   `isRoutablePeerAddress` 与服务 / 传输共用）是地址列表、附近设备探测与探测
   `addrs` 候选的同一口径。
-  主库 schema（drift，`schemaVersion = 6`，库文件 `molia_database_v2.sqlite`；
-  旧 `molia_database.sqlite` 保留但不读、不迁移）含播放会话两表
+  主库 schema（drift，`schemaVersion = 1`，一次性 fresh 基线，库文件
+  `molia_database_v2.sqlite`；旧 `molia_database.sqlite` 保留但不读、不迁移；
+  `drift_schemas/molia/` 只保留当前 v1 快照，不保留增量迁移链）含播放会话两表
   （`playback_session_payloads` / `playback_session_cursors`）、
   设备本地缓存索引 `local_cache_index`（只存本机确认写完的音频缓存曲目展示
   元数据，不参与同步 / 同步日志 / 全库最大戳扫描；成员判定不再自己扫目录）、
@@ -1487,7 +1488,9 @@ presenter 是独立 module（见下）：
   `download_tasks` 保存并在重启后恢复为暂停；不做断点续传）；
 - **本地导入**：`DownloadService.importLocalFiles`（收藏页「本地歌曲」合集 →
   「导入本地歌曲」：多选音频文件）**不复制文件**——记录以
-  `local:<绝对路径>` 为原音源键（同路径重复导入幂等），`filePath` 指向原文件；
+  `originSourceKey = 'local'` + 稳定 `localKey = file:<uuid>`（`originSongId`
+  镜像它，记录键 `local:<localKey>`；同路径重复导入复用 `localKey`），
+  `filePath` 指向原文件；
   标签读 `lib/data/downloads/audio_tag_reader.dart`（mp3 ID3v2 / flac Vorbis
   Comment + 时长），其余格式按 `歌手 - 歌名` 文件名兜底。删除导入项只移除
   记录（原文件保留），补发布 / 孤儿清理都跳过导入项；

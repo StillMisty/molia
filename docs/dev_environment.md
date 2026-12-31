@@ -45,10 +45,10 @@ PATH 不含 SDK）时只警告、不阻塞提交；可用 `DART_BIN` 指定解�
 - 本地数据库（最近播放 / 资料库 / 听歌统计）走 drift：原生 SQLite 由
   `sqlite3` 的 Dart build hooks 提供（`flutter test` / 构建时自动生成，无需
   `sqlite3_flutter_libs`）；库文件 `molia_database_v2.sqlite` 在应用支持目录
-  （Windows `%LOCALAPPDATA%\top.stillmisty\molia`，旧 Roaming 目录只做迁移回退；
+  （Windows `%LOCALAPPDATA%\top.stillmisty\molia`，
   Linux `~/.local/share/top.stillmisty.molia`）。旧 `molia_database.sqlite` 保留在
-  原处但不读、不迁移。表结构 / `schemaVersion` 见 `docs/architecture.md` §3，
-  迁移流程见 ADR-0005。
+  原处但不读、不迁移。`schemaVersion = 1` 是一次性 fresh 基线（无增量迁移链），
+  表结构见 `docs/architecture.md` §3，生成与校验流程见 ADR-0005。
 - **集成测试默认 headless**：`dart run tool/agent/cli.dart test linux` 无条件套 `xvfb-run -a`
   （并强制 `GDK_BACKEND=x11`、去掉 `WAYLAND_DISPLAY`——只改 DISPLAY 挡不住 GTK 走 WSLg
   Wayland，窗口照样弹）；要肉眼观察加 `--window`。命令默认后台跑（打印日志 / 状态文件后
