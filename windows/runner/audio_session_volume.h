@@ -87,7 +87,7 @@ class AudioSessionVolume : public IMMNotificationClient,
                                                   BOOL new_mute,
                                                   LPCGUID event_context) override;
   HRESULT STDMETHODCALLTYPE OnChannelVolumeChanged(
-      DWORD channel_count, const float new_channel_volumes[],
+      DWORD channel_count, float new_channel_volumes[],
       DWORD changed_channel, LPCGUID event_context) override;
   HRESULT STDMETHODCALLTYPE OnGroupingParamChanged(
       LPCGUID new_grouping_param, LPCGUID event_context) override;

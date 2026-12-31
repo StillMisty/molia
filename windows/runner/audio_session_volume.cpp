@@ -409,7 +409,7 @@ HRESULT STDMETHODCALLTYPE AudioSessionVolume::OnSimpleVolumeChanged(
 }
 
 HRESULT STDMETHODCALLTYPE AudioSessionVolume::OnChannelVolumeChanged(
-    DWORD, const float[], DWORD, LPCGUID) {
+    DWORD, float[], DWORD, LPCGUID) {
   return S_OK;
 }
 
