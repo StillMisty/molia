@@ -607,6 +607,8 @@ class LanSyncTransport
       if (decision.action == SyncPullAction.skip) {
         stats.skipped++;
         stats.contacted = true;
+        _everDiscoveredPeer = true;
+        _silentIssueReported = false;
         if (!peer.expected) stats.tentativeContacted++;
         _rememberSeen(stats, peer);
         continue;

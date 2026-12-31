@@ -406,12 +406,17 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final scope = ProviderTestScope()
-      ..put<SourcesProvider>(sources)
-      ..put<ChannelSelection>(selection)
-      ..put<PlaybackProvider>(playback)
-      ..put<LibraryProvider>(library)
-      ..put<SearchProvider>(search);
+    // 资料库搜索不依赖发现页热搜；显式给空发现源，避免 widget 测试触发真实
+    // 网络请求与重试退避定时器，污染测试结束后的计时器校验。
+    final scope =
+        ProviderTestScope(
+            overrides: [discoverSourcesProvider.overrideWithValue(const {})],
+          )
+          ..put<SourcesProvider>(sources)
+          ..put<ChannelSelection>(selection)
+          ..put<PlaybackProvider>(playback)
+          ..put<LibraryProvider>(library)
+          ..put<SearchProvider>(search);
     putCoverStore(scope);
     await tester.pumpWidget(
       scope.wrap(
