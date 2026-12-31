@@ -29,6 +29,7 @@ void main() {
       'activeAiBatch',
       'transportLastSuccess',
       'snapshotPush',
+      'snapshotPushId',
       'lanEndpoints',
     ]) {
       expect(encoded, contains(key), reason: '非空字段 $key 必须写入');
@@ -100,6 +101,7 @@ void main() {
       'webdav': 1770000000400,
     });
     expect(value.snapshotPushSeq, {'lan': 12, 'webdav': 5});
+    expect(value.snapshotPushId, {'lan': 'snap-lan', 'webdav': 'snap-webdav'});
 
     expect(value.log, hasLength(2));
     final firstLog = value.log.first;
@@ -188,6 +190,7 @@ void main() {
     expect(empty.lastSyncAt, 0);
     expect(empty.transportLastSuccess, isEmpty);
     expect(empty.snapshotPushSeq, isEmpty);
+    expect(empty.snapshotPushId, isEmpty);
     expect(empty.log, isEmpty);
     expect(empty.activity, isEmpty);
     expect(empty.peers, isEmpty);
@@ -283,6 +286,7 @@ void main() {
       'lastSyncAt': 'yesterday',
       'transportLastSuccess': ['lan'],
       'snapshotPush': null,
+      'snapshotPushId': 5,
       'log': 'nope',
       'activity': {},
       'peers': 'nope',
@@ -304,6 +308,7 @@ void main() {
       expect(table.active, isNull);
     }
     expect(state.lastSyncAt, 0);
+    expect(state.snapshotPushId, isEmpty);
     expect(state.log, isEmpty);
     expect(state.peers, isEmpty);
     expect(state.lanEndpoints, isEmpty);
@@ -506,6 +511,7 @@ SyncPersistedState _populatedState() => SyncPersistedState(
   lastSyncAt: 1770000000500,
   transportLastSuccess: {'lan': 1770000000500, 'webdav': 1770000000400},
   snapshotPushSeq: {'lan': 12, 'webdav': 5},
+  snapshotPushId: {'lan': 'snap-lan', 'webdav': 'snap-webdav'},
   log: const [
     SyncLogEntry(
       at: 1770000000500,

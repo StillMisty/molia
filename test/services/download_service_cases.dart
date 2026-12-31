@@ -1106,6 +1106,38 @@ void main() {
     expect(record.filePath, '/downloads/歌手 - 测试歌曲.mp3');
   });
 
+  test('仅歌词 / 封面记录占用的 sidecar 基名不会被同标题另一首音频复用', () async {
+    final dio = mockDio(
+      (options) => bytesResponse(
+        [1, 2],
+        headers: {
+          'content-length': ['2'],
+        },
+      ),
+    );
+    final service = makeService(
+      dio: dio,
+      lyrics: (track) async => DownloadLyrics(lyric: '[00:01]${track.id.id}'),
+    );
+    await service.init();
+    final first = makeTrack(songId: '1');
+    final second = makeTrack(songId: '2');
+
+    await service.downloadLyrics(first);
+    const firstLyric = '/downloads/lyrics/歌手 - 测试歌曲.lrc';
+    expect(service.records.recordFor('kw', '1')!.lyricPath, firstLyric);
+
+    await service.download(second, includeCover: false);
+    final secondRecord = service.records.recordFor('kw', '2')!;
+    expect(secondRecord.filePath, '/downloads/歌手 - 测试歌曲 (2).mp3');
+    expect(secondRecord.lyricPath, '/downloads/lyrics/歌手 - 测试歌曲 (2).lrc');
+    expect(await storage.readString(firstLyric), '[00:01]1');
+
+    await service.delete(secondRecord);
+    expect(await storage.readString(firstLyric), '[00:01]1');
+    expect(service.records.recordFor('kw', '1')!.lyricPath, firstLyric);
+  });
+
   test('分项下载：无歌词 / 无封面时抛可读失败', () async {
     final service = makeService();
     await service.init();
@@ -1387,14 +1419,30 @@ void main() {
     gated.pendingWritePath = null;
     final lyricsFuture = service.downloadLyrics(partTrack);
     await waitForPending(() => gated.pendingWritePath, '应进入歌词写入窗口');
-    expect(gated.pendingWritePath, partLyricPath);
+    expect(gated.pendingWritePath, startsWith('$partLyricPath.'));
+    expect(gated.pendingWritePath, endsWith('.part'));
     expect(
       await service.deleteOrphanFiles(
-        paths: [partLyricPath, partTranslationPath],
+        paths: [partLyricPath, partTranslationPath, gated.pendingWritePath!],
       ),
       0,
-      reason: '写歌词前两条期望路径已登记',
+      reason: '写歌词前两条期望路径与暂存路径已登记',
     );
+    final stagedLyric = gated.pendingWritePath!;
+    final aliasedStagedLyric = stagedLyric.replaceFirst(
+      '/lyrics/',
+      '/lyrics/../lyrics/',
+    );
+    storage.files[stagedLyric] = [1];
+    storage.files[aliasedStagedLyric] = [1];
+    expect(
+      await service.cleanupIncompleteDownloads(),
+      0,
+      reason: '进行中任务的 .part 即使路径未规范化也不能被清扫',
+    );
+    expect(storage.files.containsKey(stagedLyric), isTrue);
+    expect(storage.files.containsKey(aliasedStagedLyric), isTrue);
+    storage.files.remove(aliasedStagedLyric);
     gated.gate!.complete();
     await lyricsFuture;
     final lyricRecord = service.records.recordFor('tx', '2')!;
@@ -1409,11 +1457,14 @@ void main() {
     gated.pendingWritePath = null;
     final coverFuture = service.downloadCover(partTrack);
     await waitForPending(() => gated.pendingWritePath, '应进入封面写入窗口');
-    expect(gated.pendingWritePath, partCoverPath);
+    expect(gated.pendingWritePath, startsWith('$partCoverPath.'));
+    expect(gated.pendingWritePath, endsWith('.part'));
     expect(
-      await service.deleteOrphanFiles(paths: [partCoverPath]),
+      await service.deleteOrphanFiles(
+        paths: [partCoverPath, gated.pendingWritePath!],
+      ),
       0,
-      reason: '写封面前期望路径已登记',
+      reason: '写封面前期望路径与暂存路径已登记',
     );
     gated.gate!.complete();
     await coverFuture;

@@ -170,12 +170,57 @@ void main() {
       final bridge = _FakeSafBridge();
       final storage = SafDownloadStorage(inner, bridge);
       await storage.deleteQuietly(songUri);
-      await storage.rename(songUri, '$songUri.bak');
+      await expectLater(
+        storage.rename(songUri, '$songUri.bak'),
+        throwsUnsupportedError,
+      );
+      await expectLater(
+        storage.rename('/downloads/a.mp3', songUri),
+        throwsUnsupportedError,
+      );
       expect(inner.deleted, isEmpty);
       await expectLater(
         storage.writeBytes(songUri, [1]),
         throwsUnsupportedError,
       );
+    });
+
+    test('SAF 读取失败不伪装 EOF：readRange 抛错，readStream 校验长度', () async {
+      final inner = FakeDownloadStorage();
+      final bridge = _FakeSafBridge()
+        ..documents[songUri] = const SafDocument(
+          uri: songUri,
+          displayName: 'song.mp3',
+          isDirectory: false,
+          sizeBytes: 4,
+          mtimeMs: 99,
+        )
+        // stat 报 4 字节，但只读得到 2 字节：中途必须报错而不是静默截断。
+        ..bytes[songUri] = Uint8List.fromList([10, 20]);
+      final storage = SafDownloadStorage(inner, bridge);
+
+      await expectLater(
+        storage.readStream(songUri).then((stream) => stream.drain<void>()),
+        throwsA(isA<SafBridgeException>()),
+      );
+
+      bridge.readRangeError = const SafBridgeException(
+        SafFailureKind.permissionDenied,
+      );
+      await expectLater(
+        storage.readRange(songUri, 0, 2),
+        throwsA(
+          isA<SafBridgeException>().having(
+            (e) => e.kind,
+            'kind',
+            SafFailureKind.permissionDenied,
+          ),
+        ),
+      );
+
+      // 缺失仍按不存在返回 null（不吞真实错误）。
+      bridge.readRangeError = const SafBridgeException(SafFailureKind.missing);
+      expect(await storage.readRange(songUri, 0, 2), isNull);
     });
 
     test('工厂按注入 bridge 决定是否装饰', () {
@@ -325,6 +370,7 @@ class _FakeSafBridge implements SafBridge {
   final Map<String, List<SafTreeEvent>> treeEvents = {};
   final Map<String, Uint8List> bytes = {};
   SafBridgeException? statError;
+  SafBridgeException? readRangeError;
 
   @override
   Future<SafDocument?> stat(String uri) async {
@@ -360,6 +406,8 @@ class _FakeSafBridge implements SafBridge {
 
   @override
   Future<Uint8List?> readRange(String uri, int start, int length) async {
+    final error = readRangeError;
+    if (error != null) throw error;
     final data = bytes[uri];
     if (data == null || start > data.length) return null;
     final end = start + length < data.length ? start + length : data.length;

@@ -287,6 +287,50 @@ void main() {
       expect(await source.fetchPic(track), '${server.baseUrl}/pic/1.jpg');
     });
 
+    test('resolveUrl 读取嵌套 data.url，并拒绝非法 / 非 http 地址', () async {
+      final nested = MockAnyListenServer();
+      await nested.start((req) {
+        if (req.path == '/api/music/url') {
+          respondJson(req, {
+            'data': {'url': '${nested.baseUrl}/stream/nested.mp3'},
+          });
+        } else {
+          handleDefault(nested, req);
+        }
+      });
+      final nestedSource = await buildSource(nested.baseUrl);
+      final nestedTrack = (await nestedSource.search('夜曲')).tracks.single;
+      expect(
+        await nestedSource.resolveUrl(nestedTrack),
+        '${nested.baseUrl}/stream/nested.mp3',
+      );
+      nestedSource.dispose();
+      await nested.stop();
+
+      final bad = MockAnyListenServer();
+      await bad.start((req) {
+        if (req.path == '/api/music/url') {
+          respondJson(req, {'url': 'not a valid url'});
+        } else {
+          handleDefault(bad, req);
+        }
+      });
+      final badSource = await buildSource(bad.baseUrl);
+      final badTrack = (await badSource.search('夜曲')).tracks.single;
+      await expectLater(
+        badSource.resolveUrl(badTrack),
+        throwsA(
+          isA<AnyListenException>().having(
+            (e) => e.kind,
+            'kind',
+            AnyListenErrorKind.badResponse,
+          ),
+        ),
+      );
+      badSource.dispose();
+      await bad.stop();
+    });
+
     test('连接测试：成功握手 / 非 any-listen badResponse', () async {
       final result = await source.testConnection();
 

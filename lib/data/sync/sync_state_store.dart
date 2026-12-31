@@ -235,6 +235,14 @@ class SyncStateStore
   void setSnapshotPushSeq(String kind, int seq) =>
       _activityLog.setSnapshotPushSeq(kind, seq);
 
+  /// 传输最近成功发布的全量快照内容指纹（'' = 尚未发布 / 未知）。
+  @override
+  String snapshotPushId(String kind) => _activityLog.snapshotPushId(kind);
+
+  @override
+  void setSnapshotPushId(String kind, String id) =>
+      _activityLog.setSnapshotPushId(kind, id);
+
   void _markDirty() {
     _dirty = true;
   }
@@ -575,6 +583,7 @@ class SyncStateStore
       lastSyncAt: activityLog.lastSyncAt,
       transportLastSuccess: activityLog.transportLastSuccess,
       snapshotPushSeq: activityLog.snapshotPushSeq,
+      snapshotPushId: activityLog.snapshotPushId,
       log: activityLog.log,
       activity: activityLog.activity,
       peers: roster.peers,
@@ -609,6 +618,7 @@ class SyncStateStore
         lastSyncAt: state.lastSyncAt,
         transportLastSuccess: state.transportLastSuccess,
         snapshotPushSeq: state.snapshotPushSeq,
+        snapshotPushId: state.snapshotPushId,
         log: state.log,
         activity: state.activity,
       ),

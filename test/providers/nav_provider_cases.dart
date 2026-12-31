@@ -3,10 +3,13 @@
 /// `SettingsScope`）下偏好能完整加载与写回。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/settings/device_settings_keys.dart';
+import 'package:molia/data/settings/settings_key.dart';
+import 'package:molia/data/settings/settings_registry.dart';
 import 'package:molia/data/settings/settings_keys.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/providers/nav_provider.dart';
@@ -14,6 +17,39 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/provider_test_scope.dart';
 import '../support/settings_test_support.dart';
+
+/// 可控设置面：按 key 闸门挂起在途读盘（验证 reload 代际守卫）。
+class _ControlledNavRegistry extends SettingsRegistry {
+  _ControlledNavRegistry() : super(keys: NavProvider.settingsKeys);
+
+  final Map<String, Object?> values = {};
+  final Map<String, Completer<void>> gates = {};
+
+  @override
+  Future<T> read<T extends Object?>(SettingsKey<T> key) async {
+    final gate = gates[key.name];
+    if (gate != null) {
+      gates.remove(key.name);
+      await gate.future;
+    }
+    return (values.containsKey(key.name) ? values[key.name] : key.defaultValue)
+        as T;
+  }
+
+  @override
+  Future<bool> contains(SettingsKey<Object?> key) async =>
+      values.containsKey(key.name);
+
+  @override
+  Future<void> write<T extends Object?>(SettingsKey<T> key, T value) async {
+    values[key.name] = value;
+  }
+
+  @override
+  Future<void> clear(SettingsKey<Object?> key) async {
+    values.remove(key.name);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -335,5 +371,24 @@ void main() {
       isNull,
       reason: '只读兜底不迁移写；下次编辑才写新键',
     );
+  });
+  test('在途 reload 不覆盖用户刚改的导航设置', () async {
+    SharedPreferences.setMockInitialValues({});
+    final registry = _ControlledNavRegistry()
+      ..values[kShellNowPlayingLyricsOnEnter.name] = true;
+    final scope = ProviderTestScope(registry: registry);
+    final nav = scope.container.read(navProvider.notifier);
+    await nav.preferencesReady;
+    expect(nav.showLyricsOnEnter, isTrue);
+
+    final gate = Completer<void>();
+    registry.gates[kShellNowPlayingLyricsOnEnter.name] = gate;
+    final reload = nav.reloadFromPreferences();
+    await nav.setShowLyricsOnEnter(false);
+    expect(nav.showLyricsOnEnter, isFalse);
+
+    gate.complete();
+    await reload;
+    expect(nav.showLyricsOnEnter, isFalse, reason: '旧 reload 返回时不得覆盖用户刚做的选择');
   });
 }

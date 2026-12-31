@@ -63,14 +63,16 @@ class AnyListenConfig {
     enabled: enabled,
   );
 
-  /// 校验服务器地址，合法返回 null，否则返回可读错误文案。
-  static String? validateServerUrl(String raw) {
+  /// 校验服务器地址，合法返回 null，否则返回类型化错误（由 UI 映射 l10n）。
+  static AnyListenUrlError? validateServerUrl(String raw) {
     final value = normalizeServerUrl(raw);
-    if (value.isEmpty) return '请填写服务器地址';
+    if (value.isEmpty) return AnyListenUrlError.empty;
     final uri = Uri.tryParse(value);
-    if (uri == null || uri.host.isEmpty) return '服务器地址格式不正确';
+    if (uri == null || uri.host.isEmpty) {
+      return AnyListenUrlError.invalidFormat;
+    }
     if (uri.scheme != 'http' && uri.scheme != 'https') {
-      return '服务器地址必须以 http:// 或 https:// 开头';
+      return AnyListenUrlError.unsupportedScheme;
     }
     return null;
   }
@@ -88,6 +90,18 @@ class AnyListenConfig {
   @override
   String toString() =>
       'AnyListenConfig(serverUrl: $serverUrl, token: ${token.isEmpty ? '' : '***'}, enabled: $enabled)';
+}
+
+/// any-listen 服务器地址校验错误（UI 按类型选择本地化文案）。
+enum AnyListenUrlError {
+  /// 地址为空。
+  empty,
+
+  /// 地址无法解析出主机。
+  invalidFormat,
+
+  /// 协议不是 http / https。
+  unsupportedScheme,
 }
 
 /// any-listen 错误分类。

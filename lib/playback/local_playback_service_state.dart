@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import '../domain/models/failure.dart';
 import '../domain/models/play_mode.dart';
 import '../sources/source_track.dart';
 
@@ -54,8 +55,8 @@ class LocalPlaybackServiceState {
   /// 当前曲目本次播放选用的音质（null = 尚未取链）。
   final String? currentQuality;
 
-  /// 最近一次播放失败的原始错误（未归一化；UI 不直接展示）。
-  final Object? lastError;
+  /// 最近一次播放失败（边界已归一化的领域失败；UI 只消费类型化字段）。
+  final SourceFailure? lastError;
 
   /// 是否有可播放曲目。
   bool get hasTrack => currentSourceTrack != null;

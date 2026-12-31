@@ -3,7 +3,12 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/downloads/audio_title_editor.dart';
+import 'package:molia/data/library_repository.dart';
+import 'package:molia/data/library_write_engine.dart';
 import 'package:molia/data/local_title_store.dart';
+import 'package:molia/data/molia_database.dart';
+import 'package:molia/data/sync/sync_journal.dart';
+import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/domain/models/download.dart';
 import 'package:molia/domain/models/playback.dart';
 import 'package:molia/domain/models/track.dart';
@@ -14,6 +19,7 @@ import 'package:molia/services/playback_session_store.dart';
 import '../support/fake_download_storage.dart';
 import '../support/fakes.dart';
 import '../support/memory_database.dart';
+import '../support/sync_test_support.dart';
 
 /// 标题编辑：标签 + 一处数据库事务 + app-only 回退。
 void main() {
@@ -22,6 +28,7 @@ void main() {
   late DownloadedTrack record;
   late DownloadRecords records;
   late LocalMetadataService service;
+  late LibraryWriteEngine writeEngine;
 
   const path = '/music/song.mp3';
   const localKey = 'file:eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
@@ -133,14 +140,24 @@ void main() {
       'INSERT INTO playback_session_cursors (id, cursorIndex, positionMs, '
       'savedAt) VALUES (1, 0, 5000, 7)',
     );
+    writeEngine = LibraryWriteEngine(
+      databaseProvider: () => db,
+      clock: () => 5000,
+      stamps: testStampIssuer(clock: () => 5000, deviceId: 'test'),
+      journal: SyncJournalRepository(
+        databaseProvider: () => db,
+        clock: () => 5000,
+      ),
+    );
     service = LocalMetadataService(
       storage: storage,
-      store: LocalTitleStore(database: () => db),
+      store: LocalTitleStore(database: () => db, writeEngine: writeEngine),
       records: records,
     );
   });
 
   tearDown(() async {
+    await writeEngine.dispose();
     await db.close();
   });
 
@@ -177,7 +194,122 @@ void main() {
     expect((sessionMap['tracks'] as List)[1]['title'], 'online');
     expect(sessionMap['index'], 0);
     expect(sessionMap['positionMs'], 5000);
-    expect(sessionMap['savedAt'], 7);
+    final savedAt = sessionMap['savedAt'] as int;
+    expect(savedAt, greaterThan(7), reason: '标题变化推进会话内容时间');
+    expect(session.data['updatedAt'], savedAt);
+    final cursor = await db
+        .customSelect('SELECT * FROM playback_session_cursors WHERE id = 1')
+        .getSingle();
+    expect(cursor.data['savedAt'], savedAt);
+    expect(playlist.data['versionPhysical'], greaterThan(0));
+    final localHistory = history.singleWhere(
+      (row) => row.data['sourceKey'] == 'local',
+    );
+    expect(localHistory.data['versionPhysical'], greaterThan(0));
+  });
+
+  test('标题更新走资料库仪式：升版本 / 追 journal / 清墓碑，会话 savedAt 同步', () async {
+    final journal = SyncJournalRepository(
+      databaseProvider: () => db,
+      clock: () => 6000,
+    );
+    final repository = LibraryRepository(
+      databaseProvider: () => db,
+      clock: () => 6000,
+      stamps: testStampIssuer(clock: () => 6000, deviceId: 'devA'),
+      journal: journal,
+    );
+    addTearDown(repository.dispose);
+    await db.customStatement("UPDATE playlists SET syncId = 'p1' WHERE id = 1");
+    for (final (category, key) in [
+      (
+        SyncCategory.playlistTracks.name,
+        SyncRecordKeys.playlistTrack('p1', kLocalSourceKey, localKey),
+      ),
+      (
+        SyncCategory.history.name,
+        SyncRecordKeys.history(kLocalSourceKey, localKey),
+      ),
+    ]) {
+      await db.customStatement(
+        'INSERT INTO sync_tombstones (category, key, versionPhysical, '
+        "versionCounter, deviceId, deletedAt) VALUES (?, ?, 1, 0, 'old', 1)",
+        [category, key],
+      );
+    }
+    final store = LocalTitleStore(database: () => db, clock: () => 6000);
+    repository.bindLocalTitleStore(store);
+    final wired = LocalMetadataService(
+      storage: storage,
+      store: store,
+      records: records,
+    );
+
+    final head = await journal.headSeq();
+    expect(await wired.editTitle(record, '仪式标题'), LocalTitleEditStatus.written);
+
+    final playlist = await db
+        .customSelect("SELECT * FROM playlist_tracks WHERE sourceKey = 'local'")
+        .getSingle();
+    expect(playlist.data['title'], '仪式标题');
+    expect(playlist.data['versionPhysical'], 6000);
+    expect(playlist.data['deviceId'], 'devA');
+    final history = await db
+        .customSelect("SELECT * FROM play_history WHERE sourceKey = 'local'")
+        .getSingle();
+    expect(history.data['title'], '仪式标题');
+    expect(history.data['versionPhysical'], 6000);
+    expect(history.data['deviceId'], 'devA');
+
+    final changes = await journal.window(since: head);
+    expect(
+      changes.map((entry) => entry.category),
+      containsAll([SyncCategory.playlistTracks, SyncCategory.history]),
+    );
+    for (final entry in changes) {
+      expect(entry.record.data?['title'], '仪式标题');
+      expect(entry.record.deleted, isFalse);
+    }
+    // 活行更新后同名墓碑被清除，附件行不再被墓碑覆盖。
+    expect(await db.select(db.syncTombstones).get(), isEmpty);
+
+    final session = await db
+        .customSelect('SELECT * FROM playback_session_payloads WHERE id = 1')
+        .getSingle();
+    final sessionMap = jsonDecode(session.data['json'] as String) as Map;
+    expect(sessionMap['savedAt'], 6000);
+    expect(session.data['updatedAt'], 6000);
+    final cursor = await db
+        .customSelect('SELECT * FROM playback_session_cursors WHERE id = 1')
+        .getSingle();
+    expect(cursor.data['savedAt'], 6000);
+    // 统计快照与在线行不变。
+    expect(
+      (await db.customSelect('SELECT * FROM play_tracks').getSingle())
+          .data['title'],
+      'stats snapshot',
+    );
+    expect(
+      (await db
+              .customSelect("SELECT * FROM play_history WHERE sourceKey = 'wy'")
+              .getSingle())
+          .data['title'],
+      'online',
+    );
+  });
+
+  test('未绑定写入网关：标题写入 fail-fast，不静默降级', () async {
+    final unbound = LocalTitleStore(database: () => db);
+    await expectLater(
+      unbound.applyLocalTitle(
+        songId: localKey,
+        downloadSourceKey: kLocalSourceKey,
+        downloadSongId: localKey,
+        title: '新标题',
+      ),
+      throwsA(isA<StateError>()),
+    );
+    expect(records.recordFor(kLocalSourceKey, localKey)!.title, 'old');
   });
 
   test('不支持标签的格式：先返回 app-only；选择后只改数据库，文件不变', () async {
@@ -239,7 +371,7 @@ void main() {
     final committed = <String>[];
     final service = LocalMetadataService(
       storage: storage,
-      store: LocalTitleStore(database: () => db),
+      store: LocalTitleStore(database: () => db, writeEngine: writeEngine),
       records: records,
       onCommitted: (record) => committed.add(record.title),
     );
@@ -314,7 +446,7 @@ void main() {
 
     final wired = LocalMetadataService(
       storage: storage,
-      store: LocalTitleStore(database: () => db),
+      store: LocalTitleStore(database: () => db, writeEngine: writeEngine),
       records: records,
       // 生产组合根接线：协调者 pendingWrite 会先冲刷展示元数据防抖。
       awaitSessionWrites: () => coordinator.pendingWrite,
@@ -371,6 +503,7 @@ void main() {
     var sawPendingArtworkAtWrite = false;
     final probeStore = _ProbeTitleStore(
       database: () => db,
+      writeEngine: writeEngine,
       beforeApply: () async {
         final row = await db
             .customSelect(
@@ -418,7 +551,11 @@ void main() {
 
 /// 在真正写会话 JSON 前插入探针：断言协调者待写展示元数据已先落盘。
 class _ProbeTitleStore extends LocalTitleStore {
-  _ProbeTitleStore({required super.database, required this.beforeApply});
+  _ProbeTitleStore({
+    required MoliaDatabase Function() database,
+    required LibraryWriteEngine writeEngine,
+    required this.beforeApply,
+  }) : super(database: database, writeEngine: writeEngine);
 
   final Future<void> Function() beforeApply;
 

@@ -22,6 +22,7 @@ import 'scrobble_cases.dart' as services_scrobble;
 import 'shortcut_bindings_cases.dart' as services_shortcut_bindings;
 import 'update_check_coordinator_cases.dart'
     as services_update_check_coordinator;
+import 'update_installer_cases.dart' as services_update_installer;
 import 'swap_query_planner_cases.dart' as services_swap_query_planner;
 import 'window_bounds_cases.dart' as services_window_bounds;
 import 'window_bounds_store_cases.dart' as services_window_bounds_store;
@@ -51,6 +52,7 @@ void main() {
   group('scrobble', services_scrobble.main);
   group('shortcut bindings', services_shortcut_bindings.main);
   group('update check coordinator', services_update_check_coordinator.main);
+  group('update installer', services_update_installer.main);
   group('swap query planner', services_swap_query_planner.main);
   group('window bounds', services_window_bounds.main);
   group('window bounds store', services_window_bounds_store.main);

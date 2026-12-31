@@ -79,9 +79,19 @@ class LxNativeUtils {
     return _bigIntToBytes(encrypted, key.modulusByteLength);
   }
 
+  /// randomBytes 单次输出上限（16 MiB）。正常脚本只用来生成密钥 / nonce，
+  /// 这个上限不影响正常用法，同时避免绕过 QuickJS 堆限制的宿主内存分配。
+  static const int maxRandomBytes = 16 * 1024 * 1024;
+
+  /// zlib 解压输出硬上限（32 MiB）。
+  static const int maxInflateBytes = zlib_impl.maxZlibInflateBytes;
+
   /// 加密安全的随机字节。
   static Uint8List randomBytes(int size) {
     if (size <= 0) return Uint8List(0);
+    if (size > maxRandomBytes) {
+      throw StateError('randomBytes size exceeds limit: $size');
+    }
     final random = Random.secure();
     final bytes = Uint8List(size);
     for (var i = 0; i < size; i++) {
@@ -90,6 +100,7 @@ class LxNativeUtils {
     return bytes;
   }
 
+  /// zlib 解压（输出硬上限见 [maxInflateBytes]）。
   static Uint8List zlibInflate(Uint8List data) =>
       Uint8List.fromList(zlib_impl.zlibInflate(data));
 

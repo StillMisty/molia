@@ -51,6 +51,17 @@ part 'heatmap_grid.dart';
 /// 色阶档位数（0 = 无数据 + 4 档有数据）。
 const int heatmapLevelCount = 5;
 
+/// 日历日运算：按年月日构造，避免 DST 时区下 `Duration(days:)` 偏移小时。
+DateTime _addCalendarDays(DateTime day, int days) =>
+    DateTime(day.year, day.month, day.day + days);
+
+/// 两个本地日之间的日历天数差（按 UTC 日期归一，不受夏令时 23/25 小时影响）。
+int _calendarDayDifference(DateTime from, DateTime to) => DateTime.utc(
+  to.year,
+  to.month,
+  to.day,
+).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+
 /// 月份标签去掉 4 位年份（zh 的 `2026年9月` / en 的 `September 2026`）。
 ///
 /// 每列都会走一次；`RegExp` 构造含 pattern 解析，提到顶层复用。
@@ -139,10 +150,10 @@ class _CalendarHeatmapState extends State<CalendarHeatmap> {
 
   /// 网格起点：第一天的所在周（周一）。
   DateTime get _gridStart =>
-      widget.firstDay.subtract(Duration(days: widget.firstDay.weekday - 1));
+      _addCalendarDays(widget.firstDay, -(widget.firstDay.weekday - 1));
 
   int get _weekCount {
-    final days = widget.lastDay.difference(_gridStart).inDays + 1;
+    final days = _calendarDayDifference(_gridStart, widget.lastDay) + 1;
     return (days / 7).ceil();
   }
 
@@ -198,9 +209,7 @@ class _CalendarHeatmapState extends State<CalendarHeatmap> {
           ((constraints.maxWidth - _labelWidth) / pitch).ceil(),
         );
         final weeks = math.max(rawWeeks, minWeeks);
-        final gridStart = _gridStart.subtract(
-          Duration(days: (weeks - rawWeeks) * 7),
-        );
+        final gridStart = _addCalendarDays(_gridStart, -(weeks - rawWeeks) * 7);
 
         // 行优先色值：行 = 星期（0 = 周一），列 = 周。null = 今天之后（无格）。
         // 档位颜色只算 5 次（外加 5 个降透明度变体）：逐格 `withValues` 会
@@ -218,7 +227,7 @@ class _CalendarHeatmapState extends State<CalendarHeatmap> {
         // DateTime / 文案（tooltip 只在悬停或语义树构建时按需格式化）。
         for (var col = 0; col < weeks; col++) {
           for (var row = 0; row < 7; row++) {
-            final day = gridStart.add(Duration(days: col * 7 + row));
+            final day = _addCalendarDays(gridStart, col * 7 + row);
             if (day.isAfter(widget.lastDay)) continue;
             final inRange =
                 !day.isBefore(widget.firstDay) && !day.isAfter(widget.lastDay);
@@ -236,13 +245,13 @@ class _CalendarHeatmapState extends State<CalendarHeatmap> {
         DateTime dayAt(int index) {
           final row = index ~/ weeks;
           final col = index % weeks;
-          return gridStart.add(Duration(days: col * 7 + row));
+          return _addCalendarDays(gridStart, col * 7 + row);
         }
 
         int? selectedIndex;
         final selectedDay = widget.selectedDay;
         if (selectedDay != null) {
-          final offset = selectedDay.difference(gridStart).inDays;
+          final offset = _calendarDayDifference(gridStart, selectedDay);
           if (offset >= 0 && offset < weeks * 7) {
             final row = offset % 7;
             final col = offset ~/ 7;
@@ -269,7 +278,7 @@ class _CalendarHeatmapState extends State<CalendarHeatmap> {
           // 年份），否则 "September 2026" 这类长标签会与下个月标签重叠。
           String? monthLabel;
           for (var i = 0; i < 7; i++) {
-            final day = gridStart.add(Duration(days: week * 7 + i));
+            final day = _addCalendarDays(gridStart, week * 7 + i);
             if (day.day == 1) {
               final raw = MaterialLocalizations.of(context)
                   .formatMonthYear(day);

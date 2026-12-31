@@ -92,6 +92,7 @@ Future<LibraryStack> buildLibraryStack({
     databaseProvider: () => MoliaDatabase.instance,
     stamps: syncState.stampIssuer,
     journal: syncJournal,
+    clock: () => syncState.nowMs(),
   );
   final playStatisticsRepository = PlayStatisticsRepository(
     clock: () => syncState.nowMs(),
@@ -230,13 +231,14 @@ void startLibraryAfterFirstFrame(LibraryStack library) {
 
   final maintenanceWatch = Stopwatch()..start();
   unawaited(() async {
-    await library.syncState.stampSeedReady;
     try {
+      await library.syncState.stampSeedReady;
       await library.playStatisticsRepository.closeStaleEvents();
       await library.playStatisticsRepository.pruneOldEvents();
-    } catch (e) {
-      debugPrint('[Molia] 统计启动维护失败（继续运行）: $e');
+    } catch (e, stackTrace) {
+      debugPrint('[Molia] 统计启动维护失败（继续运行）: $e\n$stackTrace');
+    } finally {
+      markStartupStep('sub.stats.maintenance（首帧后）', maintenanceWatch);
     }
-    markStartupStep('sub.stats.maintenance（首帧后）', maintenanceWatch);
   }());
 }

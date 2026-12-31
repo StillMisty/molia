@@ -76,7 +76,7 @@ class _LyricsPosterPreviewPageState
   ui.Image? _encodedImage;
   Uint8List? _cachedPngBytes;
 
-  String? _errorMessage;
+  bool _generationFailed = false;
 
   /// 海报取色来源（跟随应用主题 / 跟随封面 / 自定义色），独立于全局主题。
   PosterColorSource _colorSource = PosterStyleSettings.defaultSource;
@@ -250,7 +250,7 @@ class _LyricsPosterPreviewPageState
       } else {
         _isLoading = true;
       }
-      _errorMessage = null;
+      _generationFailed = false;
     });
 
     ui.Image? rendered;
@@ -298,23 +298,23 @@ class _LyricsPosterPreviewPageState
           previousImage.dispose();
         });
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
       rendered?.dispose();
+      debugPrint('[Molia] 生成歌词海报失败: $e\n$stackTrace');
       if (mounted) {
         setState(() {
           _isLoading = false;
           _isRegenerating = false;
           // 已有旧图：保留预览 + 提示，避免整页变错误态。
           if (!hasPoster) {
-            _errorMessage = e.toString();
+            _generationFailed = true;
           }
         });
         if (hasPoster) {
           ref
               .read(notificationServiceProvider)
               .showErrorSnackBar(
-                AppLocalizations.of(context)!
-                    .posterGenerationFailed(e.toString()),
+                AppLocalizations.of(context)!.posterGenerationFailed,
               );
         }
       }
@@ -382,13 +382,12 @@ class _LyricsPosterPreviewPageState
         case SaveAsFailed():
           notifications.showErrorSnackBar(l10n.saveFailed);
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('[Molia] 保存歌词海报失败: $e\n$stackTrace');
       if (mounted) {
         ref
             .read(notificationServiceProvider)
-            .showErrorSnackBar(
-              '${AppLocalizations.of(context)!.operationFailed}: ${e.toString()}',
-            );
+            .showErrorSnackBar(AppLocalizations.of(context)!.operationFailed);
       }
     } finally {
       if (mounted) {
@@ -418,13 +417,12 @@ class _LyricsPosterPreviewPageState
         file.path,
         '${widget.trackTitle} - ${widget.artistName}\n\n${widget.lyrics}',
       );
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('[Molia] 分享歌词海报失败: $e\n$stackTrace');
       if (mounted) {
         ref
             .read(notificationServiceProvider)
-            .showErrorSnackBar(
-              '${AppLocalizations.of(context)!.operationFailed}: ${e.toString()}',
-            );
+            .showErrorSnackBar(AppLocalizations.of(context)!.operationFailed);
       }
     } finally {
       if (mounted) {
@@ -739,7 +737,7 @@ class _LyricsPosterPreviewPageState
       );
     }
 
-    if (_errorMessage != null) {
+    if (_generationFailed) {
       return Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -750,8 +748,7 @@ class _LyricsPosterPreviewPageState
           ),
           const SizedBox(height: 16),
           Text(
-            AppLocalizations.of(context)!
-                .posterGenerationFailed(_errorMessage!),
+            AppLocalizations.of(context)!.posterGenerationFailed,
             style: context.typeScale.bodyMedium,
             textAlign: TextAlign.center,
           ),

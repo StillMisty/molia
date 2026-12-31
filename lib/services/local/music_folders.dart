@@ -106,11 +106,27 @@ class MusicFoldersStore implements SnapshotSource<MusicFoldersState> {
     if (isContentLocator(raw)) {
       root = contentTreeUriOf(raw) ?? raw;
     } else {
-      final path = raw.startsWith('file://')
-          ? (Uri.tryParse(raw)?.toFilePath() ?? '')
-          : raw;
+      String path;
+      if (raw.startsWith('file://')) {
+        final uri = Uri.tryParse(raw);
+        if (uri == null ||
+            uri.scheme != 'file' ||
+            uri.host.isNotEmpty ||
+            uri.path.isEmpty) {
+          return MusicFolderAddResult.invalid;
+        }
+        try {
+          path = uri.toFilePath();
+        } catch (_) {
+          return MusicFolderAddResult.invalid;
+        }
+      } else {
+        path = raw;
+      }
       root = p.normalize(path);
-      if (!p.isAbsolute(root)) return MusicFolderAddResult.invalid;
+      if (!p.isAbsolute(root) || root == p.rootPrefix(root)) {
+        return MusicFolderAddResult.invalid;
+      }
     }
     for (final folder in _folders) {
       final existing = folder.root;

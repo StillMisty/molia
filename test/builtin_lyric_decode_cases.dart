@@ -8,6 +8,7 @@ import 'package:molia/sources/builtin/kw_lyric.dart';
 import 'package:molia/sources/builtin/mg_lyric.dart';
 import 'package:molia/sources/builtin/tx_lyric.dart';
 import 'package:molia/sources/builtin/tx_qrc.dart';
+import 'package:molia/sources/builtin/wy_lyric.dart';
 
 import 'support/mock_dio.dart';
 import 'support/transport_test_support.dart';
@@ -152,6 +153,45 @@ void main() {
       // 重复时间行的后一次出现 = 翻译行（时间回退到前一行）。
       expect(result.tlyric, isNotNull);
       expect(result.tlyric, contains('译文'));
+    });
+
+    test('传输失败向上抛，不伪装成无歌词', () async {
+      final transport = testTransport(
+        dio: mockDio((_) async => throw Exception('offline')),
+      );
+      await expectLater(
+        KwLyric.fetch(transport, '228908'),
+        throwsA(isA<BuiltinHttpException>()),
+      );
+    });
+  });
+
+  group('wy 歌词时间轴', () {
+    test('getIntv 分钟换算：01:05 = 65000ms', () {
+      expect(WyLyricParser.getIntv('01:05.000'), 65000);
+      expect(WyLyricParser.getIntv('01:05.00'), 65000);
+      expect(WyLyricParser.getIntv('00:07.500'), 7500);
+    });
+
+    test('跨分钟翻译按 <100ms 匹配修正时间标签', () {
+      final fixed = WyLyricParser.fixTimeTag(
+        '[01:05.000]原文\n[01:06.000]下一句',
+        '[01:05.00]翻译\n[01:06.00]下一译',
+      );
+      expect(fixed, '[01:05.000]翻译\n[01:06.000]下一译');
+    });
+  });
+
+  group('tx 歌词时间轴', () {
+    test('跨分钟翻译 / 罗马音匹配修正时间标签', () {
+      final info = TxLyric.parse(
+        '[65000,1000]你好(0,1000)\n',
+        '[01:05.00]hello\n',
+        '[65000,1000]nihao\n',
+      );
+      expect(info.lyric, contains('[01:05.000]你好'));
+      expect(info.tlyric, contains('[01:05.000]hello'));
+      expect(info.rlyric, contains('[01:05.000]nihao'));
     });
   });
 

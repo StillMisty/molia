@@ -130,6 +130,10 @@ class NavProvider extends _$NavProvider {
 
   Future<void> _preferencesReady = Future.value();
 
+  /// 偏好代际：用户改动 / 新一轮 reload 递增；旧读盘返回时直接丢弃，
+  /// 避免旧值覆盖用户刚做的导航设置。
+  int _generation = 0;
+
   @override
   NavState build() {
     _settings = ref
@@ -138,7 +142,7 @@ class NavProvider extends _$NavProvider {
           SettingsModule(keys: settingsKeys, reload: reloadFromPreferences),
         );
     _deviceSettings = ref.watch(deviceSettingsProvider);
-    _preferencesReady = _loadPreferences();
+    _preferencesReady = _loadPreferences(++_generation);
     return NavState(
       order: defaultOrder,
       hidden: _hiddenOf(kShellNavHidden.defaultValue),
@@ -152,7 +156,10 @@ class NavProvider extends _$NavProvider {
 
   Future<void> get preferencesReady => _preferencesReady;
 
-  Future<void> reloadFromPreferences() => _loadPreferences();
+  Future<void> reloadFromPreferences() {
+    final generation = ++_generation;
+    return _loadPreferences(generation);
+  }
 
   /// 兼容旧读接口。
   List<ShellDestination> get order => state.order;
@@ -168,12 +175,14 @@ class NavProvider extends _$NavProvider {
 
   Future<void> setHomeDestination(ShellDestination destination) async {
     if (state.homeDestination == destination) return;
+    _generation++;
     state = state.copyWith(homeDestination: destination);
     await _persist();
   }
 
   Future<void> setRestoreLastDestination(bool value) async {
     if (state.restoreLastDestination == value) return;
+    _generation++;
     state = state.copyWith(
       restoreLastDestination: value,
       clearLastDestination: !value,
@@ -202,6 +211,7 @@ class NavProvider extends _$NavProvider {
       final restoreChanged = !wasRestore;
       final homeChanged = homeHidden && state.homeDestination != normalizedHome;
       if (!restoreChanged && !homeChanged) return;
+      _generation++;
       state = state.copyWith(
         restoreLastDestination: true,
         homeDestination: homeChanged ? normalizedHome : state.homeDestination,
@@ -219,6 +229,7 @@ class NavProvider extends _$NavProvider {
     final restoreChanged = wasRestore;
     final homeChanged = state.homeDestination != destination;
     if (!restoreChanged && !homeChanged) return;
+    _generation++;
     state = state.copyWith(
       restoreLastDestination: false,
       clearLastDestination: true,
@@ -239,12 +250,14 @@ class NavProvider extends _$NavProvider {
     if (!state.restoreLastDestination || state.lastDestination == destination) {
       return;
     }
+    _generation++;
     state = state.copyWith(lastDestination: destination);
     await _deviceSettings.write(kShellLastDestinationKey, destination.name);
   }
 
   Future<void> setShowLyricsOnEnter(bool value) async {
     if (state.showLyricsOnEnter == value) return;
+    _generation++;
     state = state.copyWith(showLyricsOnEnter: value);
     try {
       await _settings.write(kShellNowPlayingLyricsOnEnter, value);
@@ -255,6 +268,7 @@ class NavProvider extends _$NavProvider {
 
   Future<void> setHideBottomBarOnScroll(bool value) async {
     if (state.hideBottomBarOnScroll == value) return;
+    _generation++;
     state = state.copyWith(hideBottomBarOnScroll: value);
     try {
       await _settings.write(kShellHideBottomBarOnScroll, value);
@@ -270,6 +284,7 @@ class NavProvider extends _$NavProvider {
     ShellDestination? destination,
   ) async {
     if (state.lastDestination == destination) return;
+    _generation++;
     state = state.copyWith(
       lastDestination: destination,
       clearLastDestination: destination == null,
@@ -295,6 +310,7 @@ class NavProvider extends _$NavProvider {
       if (state.visibleDestinations.length <= 1) return false;
       if (!hidden.add(destination)) return true;
     }
+    _generation++;
     state = state.copyWith(hidden: hidden);
     await _persist();
     return true;
@@ -307,19 +323,26 @@ class NavProvider extends _$NavProvider {
     final order = List<ShellDestination>.of(state.order);
     final moved = order.removeAt(oldIndex);
     order.insert(target, moved);
+    _generation++;
     state = state.copyWith(order: order);
     await _persist();
   }
 
-  Future<void> _loadPreferences() async {
+  Future<void> _loadPreferences(int generation) async {
+    bool current() => generation == _generation;
     try {
       final showLyrics = await _settings.read(kShellNowPlayingLyricsOnEnter);
+      if (!current()) return;
       final restore = await _settings.read(kShellRestoreLastDestination);
+      if (!current()) return;
       final hideOnScroll = await _settings.read(kShellHideBottomBarOnScroll);
+      if (!current()) return;
       final last = _destinationOf(
         await _deviceSettings.read(kShellLastDestinationKey),
       );
+      if (!current()) return;
       final layout = _decodeLayout(await _settings.read(kShellNavLayout));
+      if (!current()) return;
       if (layout != null) {
         final hidden = Set<ShellDestination>.of(layout.hidden);
         final order = layout.order;
@@ -337,13 +360,16 @@ class NavProvider extends _$NavProvider {
       }
 
       final names = await _settings.read(kShellNavOrder);
-      final order = names.isNotEmpty ? _orderOf(names) : state.order;
+      if (!current()) return;
       final hiddenNames = await _settings.read(kShellNavHidden);
+      if (!current()) return;
+      final homeName = await _settings.read(kShellHomeDestination);
+      if (!current()) return;
+      final order = names.isNotEmpty ? _orderOf(names) : state.order;
       final hidden = hiddenNames.isNotEmpty
           ? _hiddenOf(hiddenNames)
           : Set<ShellDestination>.of(state.hidden);
       if (order.every(hidden.contains)) hidden.remove(order.first);
-      final homeName = await _settings.read(kShellHomeDestination);
       state = state.copyWith(
         order: order,
         hidden: hidden,

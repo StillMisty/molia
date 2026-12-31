@@ -283,11 +283,13 @@ class DownloadService extends DownloadManager
   Future<int> cleanupIncompleteDownloads() async {
     final root = await _storage.downloadsRoot();
     if (root == null) return 0;
+    final protected = _protectedPaths();
     var deleted = 0;
     try {
       final files = await _storage.listFiles(root);
       for (final path in files) {
         if (!path.endsWith(downloadPartSuffix)) continue;
+        if (protected.contains(p.normalize(path))) continue;
         await _storage.deleteQuietly(path);
         deleted++;
       }
@@ -314,7 +316,7 @@ class DownloadService extends DownloadManager
       return [
         for (final path in files)
           if (!path.endsWith(downloadPartSuffix) &&
-              !protected.contains(path) &&
+              !protected.contains(p.normalize(path)) &&
               _isRecognizedDownloadFile(path))
             path,
       ];
@@ -327,8 +329,9 @@ class DownloadService extends DownloadManager
   /// 当前不能被当作孤儿删除的路径：记录引用 + 运行中任务的输出。
   Set<String> _protectedPaths() => {
     for (final record in _recordStore.records.downloads)
-      ...DownloadFileLayout.referencedFiles(record),
-    ..._activeOutputs.paths,
+      for (final path in DownloadFileLayout.referencedFiles(record))
+        p.normalize(path),
+    for (final path in _activeOutputs.paths) p.normalize(path),
   };
 
   /// 应用会写入下载根目录的文件格式（孤儿候选的安全白名单）。

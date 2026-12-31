@@ -76,7 +76,10 @@ class _FakeDiscoverSource extends DiscoverSource {
   );
 
   @override
-  Future<List<String>> hotSearches(BuiltinTransport http) async => const [];
+  Future<List<String>> hotSearches(BuiltinTransport http) async => const [
+    '热词一',
+    '热词二',
+  ];
 }
 
 SourcesProvider _fakeSources() => SourcesProvider(
@@ -313,6 +316,20 @@ void main() {
       await tester.pump();
       expect(controller.text, isEmpty);
       expect(focusNode.hasFocus, isTrue);
+    });
+
+    testWidgets('搜索 tab 聚焦时加载当前渠道热搜并显示芯片', (tester) async {
+      final searchSources = _searchSources();
+      addTearDown(searchSources.dispose);
+      await pump(tester, 900, sourcesOverride: searchSources);
+      if (find.byType(EditableText).evaluate().isEmpty) {
+        await tester.tap(tabIcon(Icons.search_rounded));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      expect(find.text('热词一'), findsOneWidget);
+      expect(find.text('热词二'), findsOneWidget);
     });
 
     testWidgets('搜索 tab：顶部渠道选择常显，条内不重复，tab 宽度不跳', (tester) async {

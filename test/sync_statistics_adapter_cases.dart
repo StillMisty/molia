@@ -216,4 +216,13 @@ class _FakeStatisticsSyncStore implements StatisticsSyncStore {
     applied = incoming;
     return applyResult;
   }
+
+  @override
+  Future<StatisticsSyncClearWatermark?> syncExportClearWatermark() async =>
+      null;
+
+  @override
+  Future<({int applied, int skipped})> syncApplyClearWatermark(
+    StatisticsSyncClearWatermark watermark,
+  ) async => (applied: 0, skipped: 1);
 }

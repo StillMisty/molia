@@ -1595,4 +1595,17 @@ void main() {
     expect(provider.state.consentGranted, isTrue);
     expect(scope.container.read(aiDjProvider).consentGranted, isTrue);
   });
+  test('attachPlayback 订阅随 dispose 摘除，disposed 回调早退', () async {
+    provider.attachPlayback(playbackProvider);
+    provider.dispose();
+
+    backend.emitFrame(
+      _radioSnapshot(current: _track(0), queue: _tracks(0, 5), currentIndex: 0),
+    );
+    provider.onPlaybackChanged();
+    provider.onPositionChanged();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(provider.state.status, AiDjStatus.off);
+  });
 }

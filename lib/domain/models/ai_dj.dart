@@ -294,12 +294,38 @@ class AiDjProgress {
 }
 
 /// 显式生成的取消令牌（服务层在阶段边界与解析分片之间检查）。
+///
+/// 支持注册取消监听（网络层据此立即取消在途请求）；[cancel] 幂等，已取消
+/// 后新注册的监听会立即同步回调。
 class AiGenerationCancelToken {
   bool _cancelled = false;
+  final List<void Function()> _listeners = [];
 
   bool get isCancelled => _cancelled;
 
-  void cancel() => _cancelled = true;
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    final listeners = List<void Function()>.of(_listeners);
+    _listeners.clear();
+    for (final listener in listeners) {
+      try {
+        listener();
+      } catch (_) {
+        // 单个监听失败不能阻断取消传播。
+      }
+    }
+  }
+
+  /// 注册取消监听，返回取消注册函数。
+  void Function() addCancelListener(void Function() listener) {
+    if (_cancelled) {
+      listener();
+      return () {};
+    }
+    _listeners.add(listener);
+    return () => _listeners.remove(listener);
+  }
 }
 
 /// 提示词快照（预览与实际请求共用同一份构建结果）。

@@ -441,13 +441,23 @@ class DownloadTaskExecutor {
   }
 
   /// 音频唯一基名：磁盘与下载记录双重查重（命名 / 放置模块）。
+  ///
+  /// 除音频路径外，其它曲目仅歌词 / 封面记录占用的 sidecar 基名也要保留，
+  /// 避免同名曲目覆盖 / 连带删除；当前曲目自己的既有分项允许沿用同基名。
   Future<String> _audioBaseName(String root, Track track, String extension) =>
       _layout.uniqueBaseName(
         root: root,
         desiredBase: _layout.baseNameFor(track),
         extension: extension,
         reservedPaths: [
-          for (final record in _recordStore.records.downloads) record.filePath,
+          for (final record in _recordStore.records.downloads) ...[
+            record.filePath,
+            if (record.originSourceKey != track.id.sourceKey ||
+                record.originSongId != track.id.id) ...[
+              record.lyricPath,
+              record.coverPath,
+            ],
+          ],
         ],
       );
 

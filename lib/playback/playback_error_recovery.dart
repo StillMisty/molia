@@ -128,6 +128,9 @@ class PlaybackErrorRecovery {
   /// 已整首重试过的曲目 key（第二步每首只做一次，避免失败循环）。
   String? _retriedTrackKey;
 
+  /// 最近一帧快照对应的曲目 uri：切歌（离开再回来）时重置逐曲守卫。
+  String? _observedTrackUri;
+
   /// 当前在途恢复链与代次令牌：同一时刻只有一条链作用于 live 当前曲目。
   _RecoveryRun? _activeRun;
   int _generation = 0;
@@ -158,9 +161,25 @@ class PlaybackErrorRecovery {
   void onPlaybackError(PlaybackSnapshot snapshot) {
     final failure = snapshot.error;
     final track = snapshot.current;
+    final trackUri = track?.id.uri;
+    // 切歌即新的失败上下文：上一首的“已重取 / 已重试”守卫不能带到另一首，
+    // 也不能在切走又切回同一首时继续压住恢复。
+    if (trackUri != _observedTrackUri) {
+      _observedTrackUri = trackUri;
+      _reloadedTrackKey = null;
+      _retriedTrackKey = null;
+      _terminalFailureKey = null;
+    }
     if (failure == null || track == null) {
       _lastRecordedFailure = null;
       _terminalFailureKey = null;
+      // 错误清空且装载已结束（成功起播 / 暂停驻留）才代表这一轮恢复结束，
+      // 重置逐曲守卫，下一次瞬时失败仍从原地重取开始；装载中（isLoading）
+      // 的短暂 error=null 不能重置，否则恢复链命令内部清错误会造成循环。
+      if (track == null || !snapshot.isLoading) {
+        _reloadedTrackKey = null;
+        _retriedTrackKey = null;
+      }
       final active = _activeRun;
       if (active != null && (track == null || active.uri != track.id.uri)) {
         _cancelActiveRun();

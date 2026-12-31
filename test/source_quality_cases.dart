@@ -123,6 +123,8 @@ void main() {
       final l10n = lookupAppLocalizations(const Locale('zh'));
       expect(sourceQualityLabel(l10n, '64k'), '64K');
       expect(qualityDisplayName('64k'), '64K');
+      expect(qualityDisplayName('flac'), 'FLAC');
+      expect(sourceQualityLabel(l10n, 'flac'), '无损');
     });
   });
 }

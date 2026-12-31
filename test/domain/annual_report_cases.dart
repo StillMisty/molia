@@ -233,6 +233,55 @@ void main() {
       expect(report.coverageEnd, DateTime(2025, 8, 1));
     });
 
+    test('往年首播不把上一年日期带进本年覆盖起点', () {
+      final report = buildAnnualReport(
+        year: 2026,
+        now: DateTime(2027, 2, 1),
+        knownSourceNames: const {},
+        firstPlayedAt: DateTime(2025, 6, 1),
+        data: _snapshot(
+          daily: [
+            DayListened(
+              day: DateTime(2026, 2, 1),
+              listenedMs: 1000,
+              playCount: 1,
+            ),
+            DayListened(
+              day: DateTime(2026, 12, 20),
+              listenedMs: 1000,
+              playCount: 1,
+            ),
+          ],
+        ),
+      );
+      expect(report.coverageStart, DateTime(2026, 1, 1));
+      expect(report.notice, AnnualReportNotice.none);
+    });
+
+    test('年末容差统一为 14 天：12 月 17 日完整、12 月 16 日部分', () {
+      AnnualReport reportFor(DateTime lastDay) => buildAnnualReport(
+        year: 2025,
+        now: DateTime(2026, 2, 1),
+        knownSourceNames: const {},
+        firstPlayedAt: DateTime(2025, 1, 1),
+        data: _snapshot(
+          daily: [
+            DayListened(
+              day: DateTime(2025, 1, 1),
+              listenedMs: 1000,
+              playCount: 1,
+            ),
+            DayListened(day: lastDay, listenedMs: 1000, playCount: 1),
+          ],
+        ),
+      );
+      expect(reportFor(DateTime(2025, 12, 17)).notice, AnnualReportNotice.none);
+      expect(
+        reportFor(DateTime(2025, 12, 16)).notice,
+        AnnualReportNotice.partialCoverage,
+      );
+    });
+
     test('覆盖起点只消费传入的首播事实，不再从 summary 反推', () {
       // summary 里的全局首播故意早于传入值：如果年度域偷读 summary，
       // 覆盖起点会变成 2020，年份反而被误判为「从年初开始」。

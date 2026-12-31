@@ -9,6 +9,7 @@ import '../../domain/ports/playback_facade.dart';
 import '../../domain/ports/state_listenable.dart';
 import '../../domain/models/play_mode.dart';
 import '../../playback/local_playback_service.dart';
+import '../../playback/playback_failure.dart';
 import '../../playback/queue_projection.dart';
 import '../../sources/source_track.dart';
 import '../mapping/track_mapper.dart';
@@ -68,9 +69,6 @@ class PlaybackEngine implements PlaybackFacade {
   /// 深比较走 `identical` 短路。视图按下标读取已缓存的队列列表，切歌时
   /// 只新建 O(1) 的视图而不是重新映射整份剩余队列。
   List<Track> _cachedUpNext = const [];
-
-  Object? _cachedErrorRaw;
-  SourceFailure? _cachedError;
 
   /// 身份缓存条目数（测试观察用）：队列 revision 变化后应只剩当前队列。
   @visibleForTesting
@@ -149,9 +147,19 @@ class PlaybackEngine implements PlaybackFacade {
 
   @override
   Future<void> seek(Duration position) async {
-    await _service.seek(position);
-    // 立即对齐进度通道（拖动结束不跳回）；不触碰低频快照。
-    _position.value = position;
+    try {
+      await _service.seek(position);
+    } catch (e) {
+      // 服务侧可能已夹取 / 归零实际落点并写入 lastError：先按服务实际
+      // 位置对齐通道，再把异常统一成 SourceFailure 抛出。
+      _position.value = _service.position;
+      _publish();
+      if (e is SourceFailure) rethrow;
+      throw normalizePlaybackFailure(e);
+    }
+    // 立即对齐进度通道（拖动结束不跳回）；目标可能大于时长、或源已卸载
+    // 走重载夹取，以服务确认的实际落点为准，不能无条件回写请求值。
+    _position.value = _service.position;
     _publish();
   }
 
@@ -362,7 +370,7 @@ class PlaybackEngine implements PlaybackFacade {
       mode: state.mode,
       context: _readContext(state.contextName),
       quality: state.currentQuality,
-      error: _readError(state.lastError),
+      error: state.lastError,
     );
   }
 
@@ -411,18 +419,6 @@ class PlaybackEngine implements PlaybackFacade {
   PlaybackContext? _readContext(String? name) {
     if (name == null) return null;
     return PlaybackContext(name: name, type: 'lx', uri: 'lx:$name');
-  }
-
-  SourceFailure? _readError(Object? raw) {
-    if (raw == null) {
-      _cachedErrorRaw = null;
-      _cachedError = null;
-      return null;
-    }
-    if (raw == _cachedErrorRaw) return _cachedError;
-    _cachedErrorRaw = raw;
-    _cachedError = SourceFailure.from(raw);
-    return _cachedError;
   }
 }
 

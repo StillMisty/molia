@@ -77,7 +77,7 @@ abstract interface class SyncStampLedger {
   SyncStampTable table(SyncStampTableKind kind);
 }
 
-/// 发布台账的持久覆盖面（`sync_state_v2` 的 `snapshotPushSeq`）。
+/// 发布台账的持久覆盖面（`sync_state_v2` 的 `snapshotPushSeq` + `snapshotPushId`）。
 ///
 /// 只改内存并标脏：发布台账在推送循环里逐传输 / 逐载荷记账，本轮结束由
 /// 引擎提交一次，避免多对端一轮写多次大状态 JSON。
@@ -87,6 +87,12 @@ abstract interface class SyncPublicationState {
 
   /// 记录新的覆盖位置（内存 + 标脏）。
   void setSnapshotPushSeq(String kind, int seq);
+
+  /// 传输最近成功发布的全量快照内容指纹（'' = 尚未发布 / 未知）。
+  String snapshotPushId(String kind);
+
+  /// 记录新的内容指纹（内存 + 标脏；空串清除）。
+  void setSnapshotPushId(String kind, String id);
 }
 
 /// 轮次编排所需的状态面：身份、类别 / 传输开关、口令与名册观测。

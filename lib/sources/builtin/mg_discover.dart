@@ -346,11 +346,17 @@ class MgDiscoverSource extends DiscoverSource {
         parse: (body) {
           final data = body['data'];
           final contents = (data is Map) ? data['contents'] : null;
+          final playlists = filterList2(contents is List ? contents : const []);
           return DiscoverPlaylistPage(
-            playlists: filterList2(contents is List ? contents : const []),
+            playlists: playlists,
             page: page,
             limit: _limitList,
-            total: 99999,
+            total: _pageTotal(
+              body: body,
+              data: data is Map ? data : const {},
+              page: page,
+              count: playlists.length,
+            ),
           );
         },
       ),
@@ -387,12 +393,41 @@ class MgDiscoverSource extends DiscoverSource {
             playlists: playlists,
             page: page,
             limit: _limitList,
-            total: 99999,
+            total: _pageTotal(
+              body: body,
+              data: data,
+              page: page,
+              count: playlists.length,
+            ),
           );
         },
       ),
       http,
     );
+  }
+
+  /// 歌单分页总数：优先平台真实 totalCount / total / hasMore；缺失时非空页
+  /// 给出可推进值，空页返回 0 终止分页。
+  static int _pageTotal({
+    required Map body,
+    required Map data,
+    required int page,
+    required int count,
+  }) {
+    for (final map in [data, body]) {
+      final total = parseSourceCount(
+        map['totalCount'] ?? map['total_count'] ?? map['total'],
+      );
+      if (total != null) return total;
+    }
+    if (count == 0) return 0;
+    for (final map in [data, body]) {
+      final hasMore = parseSourceBool(map['hasMore'] ?? map['has_more']);
+      if (hasMore != null) {
+        return hasMore ? page * _limitList + 1 : page * _limitList;
+      }
+    }
+    return page * _limitList + 1;
   }
 
   static List<dynamic> _contentItemList(Map data) {

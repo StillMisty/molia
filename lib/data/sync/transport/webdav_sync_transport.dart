@@ -528,15 +528,10 @@ class WebDavSyncTransport implements SyncTransport {
     }
     try {
       await _ensureDir(config);
-      // 回执（固定名、几百字节）每次推送顺手更新：对端据此裁剪自己的日志
-      // 窗口，不必读数据块；空窗口的轮次（只有 ack 变化）只写它。
-      final acksPayload = await _codec.encrypt(
-        _acksEnvelope(envelope),
-        passphrase,
-      );
-      await _putFile(config, PeerJournalNames.acks(deviceId), acksPayload);
-      var bytesOut = acksPayload.length;
-      // 数据：快照按覆盖位置命名、增量块按窗口区间命名——都写一次不再改。
+      var bytesOut = 0;
+      // 数据先落：快照按覆盖位置命名、增量块按窗口区间命名——都写一次不再
+      // 改。必须先成功写入不可变数据块 / 快照，成功后才更新回执，否则数据
+      // 写入失败会暴露一个指向缺失数据的头部，对端按新头部拉取只会失败。
       final String? name;
       if (envelope.isDelta) {
         name = envelope.windowEnd > 0
@@ -556,6 +551,14 @@ class WebDavSyncTransport implements SyncTransport {
         await _putFile(config, name, payload);
         bytesOut += payload.length;
       }
+      // 回执（固定名、几百字节）每次推送顺手更新：对端据此裁剪自己的日志
+      // 窗口，不必读数据块；空窗口的轮次（只有 ack 变化）只写它。
+      final acksPayload = await _codec.encrypt(
+        _acksEnvelope(envelope),
+        passphrase,
+      );
+      await _putFile(config, PeerJournalNames.acks(deviceId), acksPayload);
+      bytesOut += acksPayload.length;
       return SyncPushResult(succeededPeers: 1, bytesOut: bytesOut);
     } catch (e) {
       _logger.warning('WebDAV 上传失败', e);

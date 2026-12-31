@@ -113,10 +113,11 @@ Future<StatisticsExportSnapshot> buildStatisticsExportSnapshotInIsolate(
   List<Map<String, Object?>> queryRows,
 ) async {
   if (queryRows.isEmpty) {
-    return const StatisticsExportSnapshot(
+    // 可变空映射：调用方会把它当作导出缓存继续增量写入。
+    return StatisticsExportSnapshot(
       rows: <int, StatisticsExportRow>{},
       payloads: <int, String>{},
-      exported: <StatisticsSyncEvent>[],
+      exported: const <StatisticsSyncEvent>[],
     );
   }
   try {

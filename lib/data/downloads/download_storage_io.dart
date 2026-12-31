@@ -294,9 +294,10 @@ class IoDownloadStorage implements DownloadStorage {
 
   @override
   Future<void> rename(String from, String to) async {
-    final file = File(from);
-    await file.parent.create(recursive: true);
-    await file.rename(to);
+    // 目录创建在目标父目录上：源文件已存在，源父目录不需要（也不该）替
+    // 目标目录兜底；目标父目录不存在时先补齐再改名。
+    await File(to).parent.create(recursive: true);
+    await File(from).rename(to);
   }
 
   @override

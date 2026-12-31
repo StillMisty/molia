@@ -96,8 +96,13 @@ class MgAlbum {
       coverUrl: _coverOf(infoData['imgItems']),
       year: albumYearOf(infoData['publishDate']),
       tracks: tracks,
-      // 接口忽略 pageSize：按「已取条数 × 页码」推进推断是否还有下一页。
-      hasMore: total != null && total > 0 && page * tracks.length < total,
+      // 接口忽略 pageSize：按固定页长累计已解析条数推断；空页一律视为到底，
+      // 避免末页变短（或空页）时 hasMore 永远为真。
+      hasMore:
+          tracks.isNotEmpty &&
+          total != null &&
+          total > 0 &&
+          (page - 1) * limit + tracks.length < total,
     );
   }
 

@@ -208,6 +208,14 @@ class UpdateProvider implements SnapshotSource<UpdateState> {
   /// 据此丢弃结果，避免旧渠道 / 旧配置的回填覆盖新状态。
   int _checkGeneration = 0;
 
+  /// 下载 / 安装各自的操作代际与同步 in-flight 守卫：连点 / 回调重入只能
+  /// 有一个操作进入，旧操作落地时也不能清理新操作的状态。
+  bool _downloadInFlight = false;
+  bool _installInFlight = false;
+  int _downloadGeneration = 0;
+  int _installGeneration = 0;
+  bool _disposed = false;
+
   UpdateStatus get status => _status;
 
   /// 清单里的最新发布（检查成功后有值）。
@@ -414,65 +422,79 @@ class UpdateProvider implements SnapshotSource<UpdateState> {
 
   /// 下载并安装。
   Future<void> downloadAndInstall() async {
-    _clearInstallResult();
+    if (_downloadInFlight || _installInFlight) return;
     if (!supportsInAppInstall) return;
-    if (_release == null || _platform == null) return;
-    if (_status == UpdateStatus.downloading) return;
-
-    // 先确认安装权限再下载：Android 没有「安装未知应用」权限时，下完再被
-    // 系统安装器拦下会白等十几 MB。
-    if (!await _service.canInstallPackages()) {
-      _failure = UpdateFailureKind.permission;
-      _setStatus(
-        _downloadedPath != null
-            ? UpdateStatus.downloaded
-            : UpdateStatus.available,
-      );
+    final release = _release;
+    final platform = _platform;
+    if (release == null || platform == null) return;
+    if (_status == UpdateStatus.downloading ||
+        _status == UpdateStatus.installing) {
       return;
     }
-
-    // Android 更新下载复用 dataSync 前台服务：先 best-effort 请求通知权限。
-    // 拒绝 / 通道异常只损失进度通知，不能阻断下载。
-    if (_platform?.platform == 'android') {
-      try {
-        await _ensureNotificationPermission?.call();
-      } catch (e) {
-        _logger.info('请求通知权限失败（继续下载）: $e');
-      }
-    }
-
-    _failure = null;
-    _setStatus(UpdateStatus.downloading);
-    _resetProgress();
-    _downloadStartedAt = _now();
-    _lastProgressEmit = null;
-    _progressBase = null;
+    _downloadInFlight = true;
+    final generation = ++_downloadGeneration;
+    final checkGeneration = _checkGeneration;
+    _clearInstallResult();
     final cancelToken = CancelToken();
     _cancelToken = cancelToken;
     try {
-      _notificationPresenter?.start(version: _release!.version);
+      // 先确认安装权限再下载：Android 没有「安装未知应用」权限时，下完再被
+      // 系统安装器拦下会白等十几 MB。
+      if (!await _service.canInstallPackages()) {
+        if (!_isDownloadCurrent(generation, checkGeneration)) return;
+        _failure = UpdateFailureKind.permission;
+        _setStatus(
+          _downloadedPath != null
+              ? UpdateStatus.downloaded
+              : UpdateStatus.available,
+        );
+        return;
+      }
+      if (!_isDownloadCurrent(generation, checkGeneration)) return;
+
+      // Android 更新下载复用 dataSync 前台服务：先 best-effort 请求通知权限。
+      // 拒绝 / 通道异常只损失进度通知，不能阻断下载。
+      if (platform.platform == 'android') {
+        try {
+          await _ensureNotificationPermission?.call();
+        } catch (e) {
+          _logger.info('请求通知权限失败（继续下载）: $e');
+        }
+      }
+      if (!_isDownloadCurrent(generation, checkGeneration)) return;
+
+      _failure = null;
+      _setStatus(UpdateStatus.downloading);
+      _resetProgress();
+      _downloadStartedAt = _now();
+      _lastProgressEmit = null;
+      _progressBase = null;
+      _notificationPresenter?.start(version: release.version);
       final downloaded = await _service.download(
-        release: _release!,
-        platform: _platform!,
+        release: release,
+        platform: platform,
         onProgress: _onProgress,
         cancelToken: cancelToken,
       );
       // 下载完成立刻收通知：后续安装可能交给系统安装器或退出进程，不能等
       // finally，否则安装期间还会显示「正在下载」。
       _notificationPresenter?.stop();
+      if (!_isDownloadCurrent(generation, checkGeneration)) return;
       _downloadedPath = downloaded.path;
       // 用服务实际选中的产物类别，而不是按清单顺序反推：Windows 便携版
       // 清单里 `-setup.exe` 常排在 zip 前，反推会把 zip 当安装器。
       _selectedAsset = downloaded.asset;
       _downloadedKind = downloaded.asset.kind;
-      _downloadedRelease = _release;
+      _downloadedRelease = release;
       _setStatus(UpdateStatus.downloaded);
-      await installDownloaded();
+      await _installDownloadedTracked(downloaded.path, checkGeneration);
     } on UpdateFailureException catch (e) {
+      if (!_isDownloadCurrent(generation, checkGeneration)) return;
       _logger.warning('下载更新失败: $e');
       _failure = e.kind;
       _setStatus(UpdateStatus.error);
     } on DioException catch (e) {
+      if (!_isDownloadCurrent(generation, checkGeneration)) return;
       if (CancelToken.isCancel(e)) {
         _setStatus(UpdateStatus.available);
       } else {
@@ -480,86 +502,123 @@ class UpdateProvider implements SnapshotSource<UpdateState> {
         _setStatus(UpdateStatus.error);
       }
     } catch (e) {
+      if (!_isDownloadCurrent(generation, checkGeneration)) return;
       _logger.warning('下载更新异常: $e');
       _failure = UpdateFailureKind.network;
       _setStatus(UpdateStatus.error);
     } finally {
       // 失败 / 取消的兜底收尾。成功路径已在下载完成时提前 stop，这里依赖
       // presenter 的幂等实现变成 no-op，不会重复发通知。
-      _notificationPresenter?.stop();
-      _cancelToken = null;
+      if (generation == _downloadGeneration) {
+        _notificationPresenter?.stop();
+        if (identical(_cancelToken, cancelToken)) _cancelToken = null;
+        _downloadInFlight = false;
+      }
     }
   }
 
+  bool _isDownloadCurrent(int generation, int checkGeneration) =>
+      !_disposed &&
+      generation == _downloadGeneration &&
+      checkGeneration == _checkGeneration;
+
   /// 安装已下载的包（用于授权后重试 / 手动触发）。
   Future<void> installDownloaded() async {
-    _clearInstallResult();
+    if (_downloadInFlight || _installInFlight) return;
     final path = _downloadedPath;
     if (path == null) return;
+    _clearInstallResult();
+    await _installDownloadedTracked(path, _checkGeneration);
+  }
 
-    if (!await _service.canInstallPackages()) {
-      _failure = UpdateFailureKind.permission;
-      _setStatus(UpdateStatus.downloaded);
-      return;
-    }
-
-    // 交给安装器 / 替换脚本前先落盘目标版本：进程随后退出，下次启动只能
-    // 靠它判断到底装没装成。写入失败只丢回执，不阻断安装。
-    final targetRelease = _downloadedRelease ?? _release;
-    if (targetRelease != null) {
-      try {
-        await _preferences.markPendingUpdate(
-          version: targetRelease.version,
-          build: targetRelease.build,
-        );
-      } catch (e) {
-        _logger.warning('记录待确认更新失败（继续安装）: $e');
-      }
-    }
-
-    _setStatus(UpdateStatus.installing);
+  Future<void> _installDownloadedTracked(
+    String path,
+    int checkGeneration,
+  ) async {
+    if (_installInFlight) return;
+    _installInFlight = true;
+    final generation = ++_installGeneration;
+    bool current() =>
+        !_disposed &&
+        generation == _installGeneration &&
+        checkGeneration == _checkGeneration;
     try {
-      final outcome = await _service.install(
-        archivePath: path,
-        archiveKind: _downloadedKind ?? 'zip',
-      );
-      switch (outcome) {
-        case InstallOutcome.handedOff:
-          // 系统安装器接管，应用继续运行。
-          _failure = null;
-          _setStatus(UpdateStatus.installing);
-        case InstallOutcome.restartPending:
-          // 桌面替换脚本已启动：退出进程后由脚本完成替换并重启。
-          _failure = null;
-          _setStatus(UpdateStatus.installing);
-          await _quitApp?.call();
-        case InstallOutcome.needPermission:
-          await _preferences.clearPendingUpdate();
-          _failure = UpdateFailureKind.permission;
-          _setStatus(UpdateStatus.downloaded);
-        case InstallOutcome.notWritable:
-          await _preferences.clearPendingUpdate();
-          _failure = UpdateFailureKind.notWritable;
-          _setStatus(UpdateStatus.downloaded);
-        case InstallOutcome.unsupported:
-          await _preferences.clearPendingUpdate();
-          _failure = UpdateFailureKind.unsupported;
-          _setStatus(UpdateStatus.error);
-        case InstallOutcome.failed:
-          await _preferences.clearPendingUpdate();
-          _failure = UpdateFailureKind.installFailed;
-          _setStatus(UpdateStatus.error);
+      if (!await _service.canInstallPackages()) {
+        if (!current()) return;
+        _failure = UpdateFailureKind.permission;
+        _setStatus(UpdateStatus.downloaded);
+        return;
       }
-    } on UpdateFailureException catch (e) {
-      await _preferences.clearPendingUpdate();
-      _logger.warning('安装更新失败: $e');
-      _failure = e.kind;
-      _setStatus(UpdateStatus.error);
-    } catch (e) {
-      await _preferences.clearPendingUpdate();
-      _logger.warning('安装更新异常: $e');
-      _failure = UpdateFailureKind.installFailed;
-      _setStatus(UpdateStatus.error);
+      if (!current()) return;
+
+      // 交给安装器 / 替换脚本前先落盘目标版本：进程随后退出，下次启动只能
+      // 靠它判断到底装没装成。写入失败只丢回执，不阻断安装。
+      final targetRelease = _downloadedRelease ?? _release;
+      if (targetRelease != null) {
+        try {
+          await _preferences.markPendingUpdate(
+            version: targetRelease.version,
+            build: targetRelease.build,
+          );
+        } catch (e) {
+          _logger.warning('记录待确认更新失败（继续安装）: $e');
+        }
+      }
+      if (!current()) return;
+
+      _setStatus(UpdateStatus.installing);
+      try {
+        final outcome = await _service.install(
+          archivePath: path,
+          archiveKind: _downloadedKind ?? 'zip',
+        );
+        if (!current()) return;
+        switch (outcome) {
+          case InstallOutcome.handedOff:
+            // 系统安装器接管，应用继续运行。
+            _failure = null;
+            _setStatus(UpdateStatus.installing);
+          case InstallOutcome.restartPending:
+            // 桌面替换脚本已启动：退出进程后由脚本完成替换并重启。
+            _failure = null;
+            _setStatus(UpdateStatus.installing);
+            await _quitApp?.call();
+          case InstallOutcome.needPermission:
+            await _preferences.clearPendingUpdate();
+            if (!current()) return;
+            _failure = UpdateFailureKind.permission;
+            _setStatus(UpdateStatus.downloaded);
+          case InstallOutcome.notWritable:
+            await _preferences.clearPendingUpdate();
+            if (!current()) return;
+            _failure = UpdateFailureKind.notWritable;
+            _setStatus(UpdateStatus.downloaded);
+          case InstallOutcome.unsupported:
+            await _preferences.clearPendingUpdate();
+            if (!current()) return;
+            _failure = UpdateFailureKind.unsupported;
+            _setStatus(UpdateStatus.error);
+          case InstallOutcome.failed:
+            await _preferences.clearPendingUpdate();
+            if (!current()) return;
+            _failure = UpdateFailureKind.installFailed;
+            _setStatus(UpdateStatus.error);
+        }
+      } on UpdateFailureException catch (e) {
+        await _preferences.clearPendingUpdate();
+        if (!current()) return;
+        _logger.warning('安装更新失败: $e');
+        _failure = e.kind;
+        _setStatus(UpdateStatus.error);
+      } catch (e) {
+        await _preferences.clearPendingUpdate();
+        if (!current()) return;
+        _logger.warning('安装更新异常: $e');
+        _failure = UpdateFailureKind.installFailed;
+        _setStatus(UpdateStatus.error);
+      }
+    } finally {
+      if (generation == _installGeneration) _installInFlight = false;
     }
   }
 
@@ -719,6 +778,9 @@ class UpdateProvider implements SnapshotSource<UpdateState> {
   }
 
   void dispose() {
+    _disposed = true;
+    _downloadGeneration++;
+    _installGeneration++;
     _cancelToken?.cancel('provider disposed');
     _notificationPresenter?.stop();
     progress.dispose();

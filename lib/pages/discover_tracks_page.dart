@@ -19,6 +19,7 @@ import '../widgets/paged_track_collection.dart';
 import '../widgets/responsive.dart';
 import '../widgets/track_handoff.dart';
 import '../widgets/track_row.dart';
+import '../widgets/labels/discover_play_count_label.dart';
 
 AppLocalizations _l10n(BuildContext context) =>
     AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('zh'));
@@ -279,7 +280,7 @@ class _DiscoverTracksPageState extends ConsumerState<DiscoverTracksPage> {
     final int trackCount = info.trackCount > 0 ? info.trackCount : loadedCount;
     final subtitleParts = <String>[
       if (info.author.isNotEmpty) l10n.discoverPlaylistAuthor(info.author),
-      if (info.playCount > 0) l10n.discoverPlayCount(info.playCountText),
+      if (info.playCount > 0) discoverPlayCountLabel(l10n, info.playCount),
       l10n.playlistTrackCount(trackCount),
     ];
     final description = (info.description ?? '').trim();

@@ -36,6 +36,12 @@ class DownloadFileLayout {
   final DownloadSettings? _settings;
   final Logger _logger = Logger('molia.download_file_layout');
 
+  static int _stagingSequence = 0;
+
+  static String _newStagingToken() =>
+      '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-'
+      '${++_stagingSequence}';
+
   /// 曲目文件名基名：按下载设置模板（默认 `{artist} - {title}`）生成并清洗。
   ///
   /// 未知占位符原样保留（用户可能想要字面量 `{}` 文本，见
@@ -161,55 +167,102 @@ class DownloadFileLayout {
     );
   }
 
-  /// 写入歌词主文件 + 翻译边车；失败回滚已写文件并返回 null（best-effort：
+  /// 写入歌词主文件 + 翻译边车；失败只清理暂存并返回 null（best-effort：
   /// 歌词缺失不阻断音频下载，对应路径记为 null）。
+  ///
+  /// 主文件与翻译都先写同目录 `.part` 暂存，再原子替换最终路径；失败不会
+  /// 删除已有目标。成功提交主歌词且本次无翻译时清理旧翻译边车。
   Future<String?> writeLyrics(
     String root,
     String base, {
     required String lyric,
     String? translation,
+    void Function(String path)? onStaging,
   }) async {
-    String? path;
+    final path = lyricsPath(root, base);
+    final translationPath = translationLyricPathOf(path);
+    final hasTranslation = translation != null && translation.trim().isNotEmpty;
+    final token = _newStagingToken();
+    final stagedPath = stagingPath(path, token);
+    final stagedTranslation = hasTranslation && translationPath != null
+        ? stagingPath(translationPath, token)
+        : null;
+    onStaging?.call(stagedPath);
+    if (stagedTranslation != null) onStaging?.call(stagedTranslation);
     try {
-      path = lyricsPath(root, base);
-      await _storage.writeString(path, lyric);
-      if (translation != null && translation.trim().isNotEmpty) {
-        final translationPath = translationLyricPathOf(path);
-        if (translationPath != null) {
-          await _storage.writeString(translationPath, translation);
-        }
+      await _storage.writeString(stagedPath, lyric);
+      if (stagedTranslation != null) {
+        await _storage.writeString(stagedTranslation, translation!);
+      }
+      await _replaceFile(stagedPath, path);
+      if (stagedTranslation != null && translationPath != null) {
+        await _replaceFile(stagedTranslation, translationPath);
+      } else if (translationPath != null) {
+        await _storage.deleteQuietly(translationPath);
       }
       return path;
     } catch (e) {
       _logger.warning('下载歌词失败: $e');
-      if (path != null) {
-        await _storage.deleteQuietly(path);
-        final translationPath = translationLyricPathOf(path);
-        if (translationPath != null) {
-          await _storage.deleteQuietly(translationPath);
-        }
+      await _storage.deleteQuietly(stagedPath);
+      if (stagedTranslation != null) {
+        await _storage.deleteQuietly(stagedTranslation);
       }
       return null;
     }
   }
 
-  /// 写入封面文件；失败清理并返回 null（best-effort）。
+  /// 写入封面文件；先写暂存再原子替换，失败只清暂存并返回 null（best-effort）。
   Future<String?> writeCover({
     required String root,
     required String base,
     required String coverUrl,
     required Uint8List bytes,
     String? mimeType,
+    void Function(String path)? onStaging,
   }) async {
-    String? path;
+    final path = coverPath(root, base, coverUrl, mimeType: mimeType);
+    final token = _newStagingToken();
+    final stagedPath = stagingPath(path, token);
+    onStaging?.call(stagedPath);
     try {
-      path = coverPath(root, base, coverUrl, mimeType: mimeType);
-      await _storage.writeBytes(path, bytes);
+      await _storage.writeBytes(stagedPath, bytes);
+      await _replaceFile(stagedPath, path);
       return path;
     } catch (e) {
       _logger.warning('下载封面失败: $e');
-      if (path != null) await _storage.deleteQuietly(path);
+      await _storage.deleteQuietly(stagedPath);
       return null;
+    }
+  }
+
+  /// 暂存文件原子替换最终目标：优先直接 rename（POSIX 覆盖）；目标已存在
+  /// 且平台 rename 不覆盖时先备份旧目标、删旧后重试，失败恢复旧目标。
+  Future<void> _replaceFile(String from, String to) async {
+    if (!await _storage.fileExists(to)) {
+      await _storage.rename(from, to);
+      return;
+    }
+    try {
+      await _storage.rename(from, to);
+      return;
+    } catch (_) {
+      final backup = '$to.restore-${_newStagingToken()}$downloadPartSuffix';
+      try {
+        await _storage.copyFile(to, backup);
+        await _storage.deleteQuietly(to);
+        await _storage.rename(from, to);
+        await _storage.deleteQuietly(backup);
+      } catch (_) {
+        try {
+          if (await _storage.fileExists(backup)) {
+            await _storage.deleteQuietly(to);
+            await _storage.rename(backup, to);
+          }
+        } catch (_) {
+          // 恢复失败保留原异常；备份文件（.part）留给启动清扫。
+        }
+        rethrow;
+      }
     }
   }
 

@@ -502,6 +502,7 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
       notificationServiceProvider,
     );
     final SaveAs? saveAs = ref.read(saveAsProvider);
+    final settings = ref.read(downloadSettingsControllerProvider);
     String? picked;
     try {
       // 保存目录只在桌面可改，pickDirectory() 给的是 file:// URI，
@@ -514,8 +515,9 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
     } catch (_) {
       picked = null;
     }
-    if (picked == null || picked.isEmpty) return;
-    await ref.read(downloadSettingsControllerProvider)?.setSaveDir(picked);
+    if (picked == null || picked.isEmpty || !mounted) return;
+    await settings?.setSaveDir(picked);
+    if (!mounted) return;
     notifications?.showSnackBar(l10n.save);
   }
 
@@ -551,6 +553,7 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
     DownloadSettingsState settings,
   ) async {
     final l10n = AppLocalizations.of(context)!;
+    final settingsController = ref.read(downloadSettingsControllerProvider);
     final controller = TextEditingController(text: settings.filenameTemplate);
     final result = await showAppFormDialog<String>(
       context,
@@ -558,10 +561,10 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
       confirmLabel: l10n.save,
       cancelLabel: l10n.cancel,
       contentBuilder: (context, form) {
-        final preview = DownloadSettings.applyTemplate(controller.text, const {
-          'artist': '歌手',
-          'title': '歌名',
-          'album': '专辑',
+        final preview = DownloadSettings.applyTemplate(controller.text, {
+          'artist': l10n.downloadTemplateExampleArtist,
+          'title': l10n.downloadTemplateExampleTitle,
+          'album': l10n.downloadTemplateExampleAlbum,
         });
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -604,10 +607,8 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
       onSubmit: (form) async => form.close(controller.text),
     );
     controller.dispose();
-    if (result == null) return;
-    await ref
-        .read(downloadSettingsControllerProvider)
-        ?.setFilenameTemplate(result);
+    if (result == null || !mounted) return;
+    await settingsController?.setFilenameTemplate(result);
   }
 
   String _formatSize(int bytes) {

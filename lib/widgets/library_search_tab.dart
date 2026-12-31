@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -77,10 +78,30 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
       search: _searchProvider,
       hotKeywords: () => ref.read(discoverProvider).hotSearches,
     );
+    ref.listenManual(discoverProvider, (previous, next) {
+      if (!mounted) return;
+      _assist.refreshHotKeywords();
+      if (previous?.channelKey != next.channelKey) {
+        _scheduleLoadHotSearches();
+      }
+    });
+    _scheduleLoadHotSearches();
     _searchFocusNode.addListener(_onFocusChanged);
   }
 
-  void _onFocusChanged() => _assist.setFocused(_searchFocusNode.hasFocus);
+  /// 热搜加载会写 provider 状态，不能在 build / initState 同步触发：排到帧末。
+  void _scheduleLoadHotSearches() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(ref.read(discoverProvider.notifier).loadHotSearches());
+    });
+  }
+
+  void _onFocusChanged() {
+    final focused = _searchFocusNode.hasFocus;
+    if (focused) _scheduleLoadHotSearches();
+    _assist.setFocused(focused);
+  }
 
   @override
   void dispose() {

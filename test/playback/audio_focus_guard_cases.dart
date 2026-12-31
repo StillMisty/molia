@@ -312,6 +312,55 @@ void main() {
       expect(resume.calls, 1);
       expect(settled.calls, 1);
     });
+
+    test('pause begin 在 restore await 期间被用户操作取代：不再调用 pause', () async {
+      final restoreGate = Completer<void>();
+      var restoreCalls = 0;
+      var pauseCalls = 0;
+      final localEvents = StreamController<AudioInterruptionEvent>();
+      final localGuard = AudioFocusGuard(
+        actionFor:
+            (event, {required pausedForFocus, required duckedForFocus}) =>
+                audioFocusActionFor(
+                  event: event,
+                  playWithOtherApps: true,
+                  platform: TargetPlatform.android,
+                  pausedForFocus: pausedForFocus,
+                  duckedForFocus: duckedForFocus,
+                ),
+        onPause: () async {
+          pauseCalls++;
+          return true;
+        },
+        onResume: () async {},
+        onDuck: () async => true,
+        onRestore: () async {
+          restoreCalls++;
+          await restoreGate.future;
+        },
+      );
+      addTearDown(() async {
+        await localGuard.detach();
+        await localEvents.close();
+      });
+      localGuard.attach(localEvents.stream);
+
+      localEvents.add(AudioInterruptionEvent(true, AudioInterruptionType.duck));
+      await pumpEventQueue();
+      expect(restoreCalls, 0);
+
+      localEvents.add(
+        AudioInterruptionEvent(true, AudioInterruptionType.pause),
+      );
+      await pumpEventQueue();
+      expect(restoreCalls, 1);
+
+      // restore 挂起期间用户新操作：陈旧中断代次失效。
+      localGuard.cancelPendingInterruption();
+      restoreGate.complete();
+      await pumpEventQueue();
+      expect(pauseCalls, 0, reason: '陈旧中断不能压过用户在 await 期间的新操作');
+    });
   });
 
   group('LocalPlaybackService 接线', () {

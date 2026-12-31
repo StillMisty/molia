@@ -244,7 +244,19 @@ class ImagePreloadManager {
       null,
       imageProvider,
     );
-    await precacheImage(provider, task.context);
+    Object? loadError;
+    StackTrace? loadStack;
+    await precacheImage(
+      provider,
+      task.context,
+      onError: (error, stackTrace) {
+        loadError = error;
+        loadStack = stackTrace;
+      },
+    );
+    if (loadError != null) {
+      Error.throwWithStackTrace(loadError!, loadStack ?? StackTrace.current);
+    }
 
     // 预取途中进入后台：刚落的 keepAlive 条目马上摘掉——托盘期没有任何
     // 展示面，留着只会占内存（恢复后按需重解）。

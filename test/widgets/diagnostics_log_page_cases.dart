@@ -92,6 +92,30 @@ void main() {
     expect(find.text('还没有日志'), findsNothing);
   });
 
+  testWidgets('同毫秒 / 同 logger 的多条日志仍可渲染（Key 含下标不碰撞）', (tester) async {
+    final same = DateTime(2026, 11, 23, 10, 0, 0);
+    final entries = [
+      DiagnosticLogEntry(
+        time: same,
+        level: 'INFO',
+        logger: 'molia.same',
+        message: 'duplicate one',
+      ),
+      DiagnosticLogEntry(
+        time: same,
+        level: 'INFO',
+        logger: 'molia.same',
+        message: 'duplicate two',
+      ),
+    ];
+    final harness = await _LogHarness.create(entries: entries);
+    addTearDown(harness.dispose);
+    await _pumpLogPage(tester, harness);
+    expect(tester.takeException(), isNull);
+    expect(find.text('duplicate one'), findsOneWidget);
+    expect(find.text('duplicate two'), findsOneWidget);
+  });
+
   testWidgets('360 / 640 宽度不出现布局溢出', (tester) async {
     final harness = await _LogHarness.create(entries: _entries);
     addTearDown(harness.dispose);

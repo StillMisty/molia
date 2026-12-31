@@ -228,6 +228,12 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
   /// 当前是否具备「播完当前歌曲」条件（真实播放已装载曲目）。
   bool get canArmAfterCurrentTrack => _snapshot.value.current != null;
 
+  /// dispose 后所有回调 / 命令早退，避免定时器或原生回调重建状态。
+  bool _disposed = false;
+
+  /// 挂在控制器生命周期上的应用生命周期监听（组合根 attach，dispose detach）。
+  SleepTimerLifecycleRecheck? _lifecycleRecheck;
+
   @override
   SleepTimerState get value => _state.value;
 
@@ -239,7 +245,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
 
   /// 开启倒计时（到点暂停）。重复调用覆盖旧定时。
   void startCountdown(Duration duration) {
-    if (duration <= Duration.zero) return;
+    if (_disposed || duration <= Duration.zero) return;
     // 覆盖旧定时前先把它的淡出还回去，否则新定时会从静音开始。
     _cancelFade(restore: true);
     _countdownFadeStarted = false;
@@ -260,6 +266,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
 
   /// 开启「播完当前歌曲后暂停」；无真实播放曲目时为无操作。
   void startAfterCurrentTrack() {
+    if (_disposed) return;
     _startAfterTrackWait();
   }
 
@@ -293,19 +300,22 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
 
   /// 撤销定时（未开启时为无操作）。
   void cancel() {
-    if (_mode == SleepTimerMode.off) return;
+    if (_disposed || _mode == SleepTimerMode.off) return;
     _reset(notify: true);
   }
 
   /// 设置「计时结束后退出应用」；已开启的定时在到点时按最新值执行。
-  void setExitApp(bool value) => exitApp.value = value;
+  void setExitApp(bool value) {
+    if (_disposed) return;
+    exitApp.value = value;
+  }
 
   /// 设置「到点后等当前曲目播完再暂停」。
   ///
   /// 如果已经处于倒计时到点后的等待阶段，取消勾选立即暂停——否则用户会看到
   /// 勾选已取消、却还在等下一首播完。
   void setWaitForTrackEnd(bool value) {
-    if (waitForTrackEnd.value == value) return;
+    if (_disposed || waitForTrackEnd.value == value) return;
     waitForTrackEnd.value = value;
     if (!value &&
         _waitingAfterDeadline &&
@@ -319,6 +329,16 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
   }
 
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _lifecycleRecheck?.detach();
+    _lifecycleRecheck = null;
+    _mode = SleepTimerMode.off;
+    _remaining = null;
+    _duration = null;
+    _deadlineAt = null;
+    _armedTrackUri = null;
+    _waitingAfterDeadline = false;
     _countdownFadeStarted = false;
     _endFadeStarted = false;
     _completionSubscription?.cancel();
@@ -333,7 +353,14 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
     _state.dispose();
   }
 
+  /// 悬挂应用生命周期监听；dispose 时自动解挂（播放栈构造期调用一次）。
+  void attachLifecycle() {
+    if (_disposed) return;
+    (_lifecycleRecheck ??= SleepTimerLifecycleRecheck(this)).attach();
+  }
+
   void _onSnapshot() {
+    if (_disposed) return;
     final snapshot = _snapshot.value;
     switch (_mode) {
       case SleepTimerMode.off:
@@ -353,7 +380,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
   /// 继续播放并完成曲目；此时若靠「曲目变了」判断，会被误认为手动切歌，
   /// 把定时重新武装到下一首。
   void _onTrackCompleted(Track _) {
-    if (_mode != SleepTimerMode.afterCurrentTrack) return;
+    if (_disposed || _mode != SleepTimerMode.afterCurrentTrack) return;
     // 曲末早于预期到达（淡出还没跑完）：取消淡出并立即暂停，不再补一次。
     if (_endFadeStarted) {
       _cancelFade(restore: false);
@@ -362,6 +389,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
   }
 
   void _onPosition() {
+    if (_disposed) return;
     final position = _position.value;
     final changed = position != _previousPosition;
     if (changed) {
@@ -454,7 +482,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
   /// 同一次 `onPause` 里组合根的策略监听可能还没跑（事件监听顺序不保证），
   /// 不能等 `PlaybackPowerPolicy` 更新后再决定要不要持 wake lock。
   void recheckDeadline({bool? foreground}) {
-    if (_mode != SleepTimerMode.countdown) return;
+    if (_disposed || _mode != SleepTimerMode.countdown) return;
     _syncTicker(foregroundOverride: foreground);
   }
 
@@ -463,6 +491,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
   /// 每个触发源（tick、快照变化、[recheckDeadline]）都先做一次 deadline 判定，
   /// tick 迟到 / 整段丢失因此都不影响到点时机。
   void _syncTicker({bool? foregroundOverride}) {
+    if (_disposed) return;
     if (_mode != SleepTimerMode.countdown) {
       _cancelTicker();
       _cancelAlarm();
@@ -503,6 +532,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
 
   /// 武装原生定时器（每次 arm 递增 token，旧回调自动失效）。
   void _armAlarm({bool? foregroundOverride}) {
+    if (_disposed) return;
     final deadline = _deadlineAt;
     if (deadline == null) return;
     final remaining = deadline.difference(_now());
@@ -525,7 +555,11 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
 
   /// 原生定时器到点：校验代次与 deadline，早到重排、到点暂停。
   void _onNativeAlarm(int token) {
-    if (_mode != SleepTimerMode.countdown || token != _alarmToken) return;
+    if (_disposed ||
+        _mode != SleepTimerMode.countdown ||
+        token != _alarmToken) {
+      return;
+    }
     if (!_snapshot.value.isPlaying) {
       _syncTicker();
       return;
@@ -571,7 +605,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
   }
 
   void _onTick() {
-    if (_mode != SleepTimerMode.countdown) return;
+    if (_disposed || _mode != SleepTimerMode.countdown) return;
     if (!_snapshot.value.isPlaying) {
       _syncTicker();
       return;
@@ -656,7 +690,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
   /// 倒计时到点：勾选「本曲播完再停」且当前有真实播放曲目时，转入等待阶段；
   /// 否则立即暂停（无曲目 / 已暂停 / 曲目已播完时等待没有意义）。
   void _onCountdownDeadline() {
-    if (_mode != SleepTimerMode.countdown) return;
+    if (_disposed || _mode != SleepTimerMode.countdown) return;
     final snapshot = _snapshot.value;
     if (waitForTrackEnd.value &&
         snapshot.isPlaying &&
@@ -682,6 +716,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
   /// 暂停失败不阻止退出：用户已经选择了「到点退出」，卡在暂停上比直接退出
   /// 更糟；两个动作各自记日志。
   void _fireNow() {
+    if (_disposed) return;
     final shouldExit = exitApp.value;
     // 不撤销淡出：到点时若淡出已经跑完，暂停路径会跳过第二次淡出；
     // 若还没跑完，也让暂停从当前电平继续。
@@ -708,6 +743,7 @@ class SleepTimerController implements ValueListenable<SleepTimerState> {
   }
 
   void _reset({required bool notify, bool cancelFade = true}) {
+    if (_disposed) return;
     if (cancelFade) _cancelFade(restore: true);
     _countdownFadeStarted = false;
     _endFadeStarted = false;

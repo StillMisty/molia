@@ -41,10 +41,15 @@ class IsolateSyncCodecPort implements SyncCodecPort {
   Isolate? _isolate;
   SendPort? _worker;
   ReceivePort? _inbox;
+  ReceivePort? _errors;
   StreamSubscription<dynamic>? _isolateEvents;
   Future<SendPort>? _starting;
   int _nextId = 0;
   bool _disposed = false;
+
+  /// worker 代次：每次启动 / 释放递增；旧代次的退出事件与资源清理一律忽略，
+  /// 避免把已死的 SendPort 写回 `_worker` 或误关新 worker 的端口。
+  int _generation = 0;
 
   /// worker 是否已就绪（单测用；未启动 / 已退出为 false）。
   @visibleForTesting
@@ -92,15 +97,28 @@ class IsolateSyncCodecPort implements SyncCodecPort {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _generation++;
     _failPending(StateError('同步编码端口已释放'));
-    await _isolateEvents?.cancel();
+    final events = _isolateEvents;
+    final inbox = _inbox;
+    final errors = _errors;
+    final isolate = _isolate;
     _isolateEvents = null;
-    _inbox?.close();
     _inbox = null;
+    _errors = null;
     _worker = null;
     _starting = null;
-    _isolate?.kill(priority: Isolate.immediate);
     _isolate = null;
+    await events?.cancel();
+    errors?.close();
+    inbox?.close();
+    isolate?.kill(priority: Isolate.immediate);
+  }
+
+  /// 供测试模拟 worker 意外退出（触发 onExit 清理与下一次自愈）。
+  @visibleForTesting
+  void debugKillWorker() {
+    _isolate?.kill(priority: Isolate.immediate);
   }
 
   Future<_CodecReply> _send(
@@ -111,65 +129,135 @@ class IsolateSyncCodecPort implements SyncCodecPort {
     required String passphrase,
   }) async {
     if (_disposed) throw StateError('同步编码端口已释放');
-    final worker = await _ensureWorker();
-    final id = _nextId++;
-    final completer = Completer<_CodecReply>();
-    _pending[id] = completer;
-    worker.send(
-      _CodecRequest(
-        id,
-        op,
-        passphrase,
-        envelope: envelope,
-        bytes: bytes,
-        records: records,
-      ),
-    );
-    final reply = await completer.future;
-    final error = reply.error;
-    if (error != null) throw SyncCryptoException(error);
-    return reply;
+    while (true) {
+      final worker = await _ensureWorker();
+      if (_disposed) throw StateError('同步编码端口已释放');
+      // await 期间 worker 可能刚退出（_worker 被清空）甚至换了新代次：
+      // 不能用旧 SendPort 发请求（消息会静默丢失、completer 永久挂起）。
+      if (!identical(_worker, worker)) continue;
+      final id = _nextId++;
+      final completer = Completer<_CodecReply>();
+      _pending[id] = completer;
+      worker.send(
+        _CodecRequest(
+          id,
+          op,
+          passphrase,
+          envelope: envelope,
+          bytes: bytes,
+          records: records,
+        ),
+      );
+      final reply = await completer.future;
+      final error = reply.error;
+      if (error != null) throw SyncCryptoException(error);
+      return reply;
+    }
   }
 
   Future<SendPort> _ensureWorker() {
+    if (_disposed) return Future.error(StateError('同步编码端口已释放'));
     final ready = _worker;
     if (ready != null) return Future.value(ready);
-    return _starting ??= _start();
+    final starting = _starting;
+    if (starting != null) return starting;
+    final generation = ++_generation;
+    final future = _startWorker(generation);
+    _starting = future;
+    future.then<void>(
+      (_) {
+        if (identical(_starting, future)) _starting = null;
+      },
+      onError: (Object _, StackTrace _) {
+        if (identical(_starting, future)) _starting = null;
+      },
+    );
+    return future;
   }
 
-  Future<SendPort> _start() async {
+  Future<SendPort> _startWorker(int generation) async {
     final receive = ReceivePort();
-    _inbox = receive;
+    final errors = ReceivePort();
     final ready = Completer<SendPort>();
+    // worker 可能在 await ready 之前退出：先挂错误监听，避免未处理异常。
+    ready.future.ignore();
+    Isolate? isolate;
+    StreamSubscription<dynamic>? errorsSub;
+    var failed = false;
+    var cleanedUp = false;
+    Object? failure;
+
+    void closePorts() {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      final sub = errorsSub;
+      errorsSub = null;
+      if (sub != null) unawaited(sub.cancel());
+      errors.close();
+      receive.close();
+    }
+
+    void fail(Object error) {
+      if (failed) return;
+      failed = true;
+      failure = error;
+      if (generation == _generation) {
+        _worker = null;
+        _starting = null;
+        _isolate = null;
+        _isolateEvents = null;
+        _inbox = null;
+        _errors = null;
+        _failPending(error);
+      }
+      if (!ready.isCompleted) ready.completeError(error);
+      closePorts();
+      isolate?.kill(priority: Isolate.immediate);
+    }
+
+    _inbox = receive;
+    _errors = errors;
     receive.listen((message) {
+      if (generation != _generation) return;
       if (message is _CodecReply) {
         _pending.remove(message.id)?.complete(message);
       } else if (message is SendPort) {
         if (!ready.isCompleted) ready.complete(message);
       }
     });
-    final errors = ReceivePort();
-    final isolate = await Isolate.spawn(
-      _codecWorker,
-      <Object?>[receive.sendPort, iterations],
-      debugName: 'molia-sync-codec',
-      onError: errors.sendPort,
-      onExit: errors.sendPort,
-    );
-    _isolate = isolate;
-    _isolateEvents = errors.listen((event) {
-      // isolate 退出 / 未捕获异常：在途请求立即失败，下一次调用重新拉起。
+    errorsSub = errors.listen((event) {
+      if (generation != _generation) return;
       _logger.warning('同步编码 isolate 退出（下一次调用重新拉起）', event);
-      _worker = null;
-      _starting = null;
-      if (!ready.isCompleted) {
-        ready.completeError(StateError('同步编码 isolate 启动失败: $event'));
-      }
-      _failPending(StateError('同步编码 isolate 已退出: $event'));
+      fail(StateError('同步编码 isolate 已退出: $event'));
     });
-    final port = await ready.future;
-    _worker = port;
-    return port;
+    _isolateEvents = errorsSub;
+
+    try {
+      isolate = await Isolate.spawn(
+        _codecWorker,
+        <Object?>[receive.sendPort, iterations],
+        debugName: 'molia-sync-codec',
+        onError: errors.sendPort,
+        onExit: errors.sendPort,
+      );
+      if (failed || generation != _generation || _disposed) {
+        final spawned = isolate;
+        isolate = null;
+        spawned.kill(priority: Isolate.immediate);
+        throw failure ?? StateError('同步编码 isolate 已失效（启动被取消）');
+      }
+      _isolate = isolate;
+      final port = await ready.future;
+      if (failed || generation != _generation || _disposed) {
+        // worker 在 ready 之后、写回 _worker 之前退出：不能把死端口缓存。
+        throw failure ?? StateError('同步编码 isolate 已失效（启动完成前已退出）');
+      }
+      _worker = port;
+      return port;
+    } catch (e) {
+      fail(e);
+      rethrow;
+    }
   }
 
   void _failPending(Object error) {

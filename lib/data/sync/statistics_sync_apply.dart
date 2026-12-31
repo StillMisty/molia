@@ -7,6 +7,7 @@ library;
 import 'package:drift/drift.dart';
 
 import '../../domain/models/device_sync.dart';
+import '../../domain/models/play_statistics.dart';
 import '../../domain/ports/statistics_sync_store.dart';
 import '../molia_database.dart';
 import '../stats_payload_codec.dart';
@@ -15,11 +16,16 @@ import 'sql_chunks.dart';
 /// 批量应用远端统计事件（单事务，语义与逐行合并一致）。
 ///
 /// - 无效记录（缺键 / 缺结束时间 / 本地下载曲目）先跳过；
+/// - 保留窗口外的旧事件（超过 [PlayStatisticsLimits.eventRetention] 或
+///   落在本机 clearAll 水位线之前）直接跳过，不因全量快照 / 备份导入复活；
+/// - 行数超过 [PlayStatisticsLimits.maxRetainedEvents] 时按 `startedAt` 取新
+///   合并（本地被挤出的旧事件一并删除），避免对端旧快照让本机越界；
 /// - 内容行按内容时间取新（`updatedAt >=`），载荷缺省不覆盖已有 raw；
 /// - 事件按 `syncKey` 做版本三元组比较，同版本内容不同则修复；
 /// - 落地行数 > 64 时不回查新事件 id（调用方走导出缓存整体失效）；
 /// - [contentChanged] 表示内容行插入或导出相关字段（元数据 / raw）实际变化，
-///   [changedTrackIds] 是其中已存在的内容行 id（供导出缓存判断是否陈旧）。
+///   [changedTrackIds] 是其中已存在的内容行 id（供导出缓存判断是否陈旧）；
+///   [prunedLocal] 表示本机旧事件被保留上限裁掉（导出缓存必须失效）。
 Future<
   ({
     int applied,
@@ -27,12 +33,16 @@ Future<
     List<int> appliedIds,
     bool contentChanged,
     Set<int> changedTrackIds,
+    bool prunedLocal,
   })
 >
 applyStatisticsSyncEventsBatch(
   MoliaDatabase db,
-  List<StatisticsSyncEvent> events,
-) async {
+  List<StatisticsSyncEvent> events, {
+  int? nowMs,
+  Duration retention = PlayStatisticsLimits.eventRetention,
+  int maxRetainedEvents = PlayStatisticsLimits.maxRetainedEvents,
+}) async {
   if (events.isEmpty) {
     return (
       applied: 0,
@@ -40,12 +50,14 @@ applyStatisticsSyncEventsBatch(
       appliedIds: const <int>[],
       contentChanged: false,
       changedTrackIds: const <int>{},
+      prunedLocal: false,
     );
   }
   var applied = 0;
   var skipped = 0;
   var appliedIds = <int>[];
   var contentChanged = false;
+  var prunedLocal = false;
   final changedTrackIds = <int>{};
 
   // 本地下载曲目的事件不落地（对端文件在本机不存在）；损坏记录
@@ -65,13 +77,152 @@ applyStatisticsSyncEventsBatch(
       appliedIds: const <int>[],
       contentChanged: false,
       changedTrackIds: const <int>{},
+      prunedLocal: false,
     );
   }
+  final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+  final cutoff = now - retention.inMilliseconds;
 
   await db.transaction(() async {
-    // 1) 内容行批量预读 + 顺序归并（内容时间取新，载荷缺省不覆盖）。
+    final clearWatermark = await readStatisticsClearWatermark(db);
+    final candidates = <StatisticsSyncEvent>[];
+    for (final event in valid) {
+      final endedAt = event.endedAt!;
+      if (endedAt < cutoff) {
+        // 超出保留期限的旧事件：对端全量快照 / 备份 / 新设备导入都不落地。
+        skipped++;
+        continue;
+      }
+      if (clearWatermark != null && endedAt <= clearWatermark.clearedAt) {
+        // 早于本机 clearAll 水位线的旧事件不复活；晚于水位线的新事件保留。
+        skipped++;
+        continue;
+      }
+      candidates.add(event);
+    }
+    var activeEvents = candidates;
+
+    // 1) 事件行批量预读（供保留上限排名与后续 LWW）。
+    final eventStates = <String, _SyncPlayEventState>{};
+    if (activeEvents.isNotEmpty) {
+      final syncKeys = <String>{
+        for (final event in activeEvents) event.syncKey,
+      };
+      for (final chunk in chunkedSync(
+        syncKeys.toList(),
+        size: syncSqlSingleColumnChunkSize,
+      )) {
+        final rows = await db
+            .customSelect(
+              'SELECT id, syncKey, startedAt, endedAt, listenedMs, '
+              'maxPositionMs, endReason, originDeviceId, versionPhysical, '
+              'versionCounter FROM play_events WHERE syncKey IN '
+              '(${List.filled(chunk.length, '?').join(', ')})',
+              variables: [for (final key in chunk) Variable<String>(key)],
+            )
+            .get();
+        for (final row in rows) {
+          final data = row.data;
+          final state = _SyncPlayEventState.existing(
+            id: (data['id'] as num).toInt(),
+            syncKey: data['syncKey'] as String,
+            startedAt: (data['startedAt'] as num?)?.toInt() ?? 0,
+            endedAt: (data['endedAt'] as num?)?.toInt(),
+            listenedMs: (data['listenedMs'] as num).toInt(),
+            maxPositionMs: (data['maxPositionMs'] as num).toInt(),
+            endReason: data['endReason'] as String?,
+            originDeviceId: data['originDeviceId'] as String? ?? '',
+            versionPhysical: (data['versionPhysical'] as num).toInt(),
+            versionCounter: (data['versionCounter'] as num).toInt(),
+          );
+          eventStates[state.syncKey] = state;
+        }
+      }
+    }
+
+    // 2) 最大条数：本机 + 入站按 startedAt 取最新的 maxRetainedEvents 条。
+    if (maxRetainedEvents > 0 && activeEvents.isNotEmpty) {
+      final countRow = await db
+          .customSelect(
+            'SELECT COUNT(*) AS n FROM play_events WHERE endedAt IS NOT NULL',
+          )
+          .getSingle();
+      final localCount = (countRow.data['n'] as num?)?.toInt() ?? 0;
+      final newKeys = <String>{
+        for (final event in activeEvents)
+          if (!eventStates.containsKey(event.syncKey)) event.syncKey,
+      };
+      if (localCount + newKeys.length > maxRetainedEvents) {
+        final rows = await db
+            .customSelect(
+              'SELECT syncKey, startedAt FROM play_events '
+              'WHERE endedAt IS NOT NULL',
+            )
+            .get();
+        final ranking = <String, int>{
+          for (final row in rows)
+            row.data['syncKey'] as String: (row.data['startedAt'] as num)
+                .toInt(),
+        };
+        final localKeys = ranking.keys.toSet();
+        final candidateStarted = <String, int>{};
+        for (final event in activeEvents) {
+          candidateStarted.putIfAbsent(
+            event.syncKey,
+            () => ranking[event.syncKey] ?? event.startedAt,
+          );
+        }
+        for (final entry in candidateStarted.entries) {
+          ranking.putIfAbsent(entry.key, () => entry.value);
+        }
+        final rankedKeys = ranking.keys.toList()
+          ..sort((a, b) {
+            final byStarted = ranking[b]!.compareTo(ranking[a]!);
+            return byStarted != 0 ? byStarted : b.compareTo(a);
+          });
+        final kept = rankedKeys.take(maxRetainedEvents).toSet();
+        final droppedLocal = [
+          for (final key in localKeys)
+            if (!kept.contains(key)) key,
+        ];
+        // 被挤出保留窗口的入站记录按跳过计数。
+        final keptEvents = <StatisticsSyncEvent>[];
+        for (final event in activeEvents) {
+          if (kept.contains(event.syncKey)) {
+            keptEvents.add(event);
+          } else {
+            skipped++;
+          }
+        }
+        activeEvents = keptEvents;
+        eventStates.removeWhere((key, _) => !kept.contains(key));
+        if (droppedLocal.isNotEmpty) {
+          for (final chunk in chunkedSync(
+            droppedLocal,
+            size: syncSqlSingleColumnChunkSize,
+          )) {
+            await db.customUpdate(
+              'DELETE FROM play_events WHERE syncKey IN '
+              '(${List.filled(chunk.length, '?').join(', ')})',
+              variables: [for (final key in chunk) Variable<String>(key)],
+              updates: {db.playEvents},
+            );
+          }
+          // 被裁光事件的曲目内容行 GC（与 pruneOldEvents 一致）。
+          await db.customUpdate(
+            'DELETE FROM play_tracks WHERE id NOT IN ('
+            'SELECT DISTINCT trackId FROM play_events)',
+            updates: {db.playTracks},
+          );
+          prunedLocal = true;
+          contentChanged = true;
+        }
+      }
+    }
+
+    // 3) 内容行批量预读 + 顺序归并（内容时间取新，载荷缺省不覆盖）。
     final trackPairs = <(String, String)>{
-      for (final event in valid) (event.sourceKey, event.songId),
+      for (final event in activeEvents) (event.sourceKey, event.songId),
     };
     final trackStates = <(String, String), _SyncPlayTrackState>{};
     for (final chunk in chunkedSync(trackPairs.toList())) {
@@ -102,7 +253,7 @@ applyStatisticsSyncEventsBatch(
         );
       }
     }
-    for (final event in valid) {
+    for (final event in activeEvents) {
       final key = (event.sourceKey, event.songId);
       final payload = event.raw.isEmpty ? null : event.raw;
       final state = trackStates[key];
@@ -138,43 +289,11 @@ applyStatisticsSyncEventsBatch(
       }
     }
 
-    // 2) 事件行批量预读 + 顺序 LWW / 同版本内容比较。
-    final syncKeys = <String>{for (final event in valid) event.syncKey};
-    final eventStates = <String, _SyncPlayEventState>{};
-    for (final chunk in chunkedSync(
-      syncKeys.toList(),
-      size: syncSqlSingleColumnChunkSize,
-    )) {
-      final rows = await db
-          .customSelect(
-            'SELECT id, syncKey, endedAt, listenedMs, maxPositionMs, '
-            'endReason, originDeviceId, versionPhysical, versionCounter '
-            'FROM play_events WHERE syncKey IN '
-            '(${List.filled(chunk.length, '?').join(', ')})',
-            variables: [for (final key in chunk) Variable<String>(key)],
-          )
-          .get();
-      for (final row in rows) {
-        final data = row.data;
-        final state = _SyncPlayEventState.existing(
-          id: (data['id'] as num).toInt(),
-          syncKey: data['syncKey'] as String,
-          endedAt: (data['endedAt'] as num?)?.toInt(),
-          listenedMs: (data['listenedMs'] as num).toInt(),
-          maxPositionMs: (data['maxPositionMs'] as num).toInt(),
-          endReason: data['endReason'] as String?,
-          originDeviceId: data['originDeviceId'] as String? ?? '',
-          versionPhysical: (data['versionPhysical'] as num).toInt(),
-          versionCounter: (data['versionCounter'] as num).toInt(),
-        );
-        eventStates[state.syncKey] = state;
-      }
-    }
-
+    // 4) 事件行顺序 LWW / 同版本内容比较。
     var nextTempId = -1;
     final tempToSyncKey = <int, String>{};
     final appliedIdsTemp = <int>[];
-    for (final event in valid) {
+    for (final event in activeEvents) {
       final endedAt = event.endedAt!;
       final existing = eventStates[event.syncKey];
       if (existing == null) {
@@ -218,7 +337,7 @@ applyStatisticsSyncEventsBatch(
       }
     }
 
-    // 3) 批量落库：新内容行 → 回查新内容 id → 内容更新 → 新事件 → 事件更新。
+    // 5) 批量落库：新内容行 → 回查新内容 id → 内容更新 → 新事件 → 事件更新。
     final newTracks = [
       for (final state in trackStates.values)
         if (state.isNew) state,
@@ -360,7 +479,100 @@ applyStatisticsSyncEventsBatch(
     appliedIds: appliedIds,
     contentChanged: contentChanged,
     changedTrackIds: changedTrackIds,
+    prunedLocal: prunedLocal,
   );
+}
+
+/// 读取本机 clearAll 水位线（`sync_tombstones` 中 statistics 类别单例行）。
+Future<StatisticsSyncClearWatermark?> readStatisticsClearWatermark(
+  DatabaseConnectionUser db,
+) async {
+  final row = await db
+      .customSelect(
+        'SELECT versionPhysical, versionCounter, deviceId, deletedAt '
+        'FROM sync_tombstones WHERE category = ? AND key = ?',
+        variables: [
+          Variable<String>(SyncCategory.statistics.name),
+          Variable<String>(SyncRecordKeys.statisticsClearAllKey),
+        ],
+      )
+      .getSingleOrNull();
+  if (row == null) return null;
+  final data = row.data;
+  return StatisticsSyncClearWatermark(
+    version: SyncVersion(
+      physical: (data['versionPhysical'] as num?)?.toInt() ?? 0,
+      counter: (data['versionCounter'] as num?)?.toInt() ?? 0,
+      deviceId: data['deviceId'] as String? ?? '',
+    ),
+    clearedAt: (data['deletedAt'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// 写入 clearAll 水位线（insert or replace；调用方负责事务）。
+Future<void> writeStatisticsClearWatermark(
+  DatabaseConnectionUser db,
+  StatisticsSyncClearWatermark watermark,
+) async {
+  await db.customStatement(
+    'INSERT OR REPLACE INTO sync_tombstones '
+    '(category, key, versionPhysical, versionCounter, deviceId, deletedAt) '
+    'VALUES (?, ?, ?, ?, ?, ?)',
+    [
+      SyncCategory.statistics.name,
+      SyncRecordKeys.statisticsClearAllKey,
+      watermark.version.physical,
+      watermark.version.counter,
+      watermark.version.deviceId,
+      watermark.clearedAt,
+    ],
+  );
+}
+
+/// 应用远端 clearAll 水位线：LWW 采纳后删除本地早于水位线的旧事件（含
+/// 早于水位线开始的进行中事件），保留水位线之后的新事件；孤儿内容行 GC。
+Future<({int applied, int skipped, int deleted})>
+applyStatisticsSyncClearWatermark(
+  MoliaDatabase db,
+  StatisticsSyncClearWatermark incoming,
+) async {
+  var applied = 0;
+  var skipped = 0;
+  var deleted = 0;
+  await db.transaction(() async {
+    final existing = await readStatisticsClearWatermark(db);
+    if (existing != null) {
+      if (existing.version.isNewerThan(incoming.version)) {
+        skipped = 1;
+        return;
+      }
+      if (existing.version == incoming.version &&
+          existing.clearedAt == incoming.clearedAt) {
+        skipped = 1;
+        return;
+      }
+    }
+    await writeStatisticsClearWatermark(db, incoming);
+    deleted = await db.customUpdate(
+      'DELETE FROM play_events WHERE '
+      '(endedAt IS NOT NULL AND endedAt <= ?) OR '
+      '(endedAt IS NULL AND startedAt <= ?)',
+      variables: [
+        Variable.withInt(incoming.clearedAt),
+        Variable.withInt(incoming.clearedAt),
+      ],
+      updates: {db.playEvents},
+    );
+    if (deleted > 0) {
+      await db.customUpdate(
+        'DELETE FROM play_tracks WHERE id NOT IN ('
+        'SELECT DISTINCT trackId FROM play_events)',
+        updates: {db.playTracks},
+      );
+    }
+    applied = 1;
+  });
+  return (applied: applied, skipped: skipped, deleted: deleted);
 }
 
 List<Variable<Object>> _pairVariables(List<(String, String)> pairs) => [
@@ -474,6 +686,7 @@ class _SyncPlayEventState {
   _SyncPlayEventState.existing({
     required this.id,
     required this.syncKey,
+    required this.startedAt,
     required this.endedAt,
     required this.listenedMs,
     required this.maxPositionMs,
@@ -483,8 +696,7 @@ class _SyncPlayEventState {
     required this.versionCounter,
   }) : isNew = false,
        changed = false,
-       trackKey = null,
-       startedAt = 0;
+       trackKey = null;
 
   _SyncPlayEventState.fresh({
     required this.id,

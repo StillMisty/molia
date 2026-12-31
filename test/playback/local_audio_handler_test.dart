@@ -207,6 +207,20 @@ class _FakeCarLibrary implements CarMediaLibrary {
   }
 }
 
+/// 首次 activate 失败、之后可重试成功的后端（模拟 Android 延迟激活抖动）。
+class _FailOnceActivateBackend extends FakeMediaSessionBackend {
+  int remainingFailures = 1;
+
+  @override
+  Future<void> activate() async {
+    activateCalls++;
+    if (remainingFailures > 0) {
+      remainingFailures--;
+      throw StateError('activate failed');
+    }
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -1231,6 +1245,54 @@ void main() {
       expect(backend.activateCalls, 0);
       expect(backend.metadataUpdates, isNotEmpty);
       expect(gate.isCompleted, isFalse);
+    });
+
+    test('activationGate 延迟激活失败：平台仍就绪，同步继续且后续可重试激活', () async {
+      final service = FakeMediaSessionReadModel()
+        ..currentTrack = _track()
+        ..isPlaying = true;
+      addTearDown(service.dispose);
+      final backend = _FailOnceActivateBackend();
+      final gate = Completer<void>();
+      final commands = _FakeCommands();
+      final handler = LocalAudioHandler(
+        service,
+        commands: commands,
+        copy: _copy,
+        backend: backend,
+        activationGate: gate.future,
+        artworkUriResolver: (_) async => null,
+      );
+      addTearDown(handler.dispose);
+
+      final activation = handler.activate();
+      await pumpEventQueue();
+      gate.complete();
+      await expectLater(activation, throwsStateError);
+      await pumpEventQueue();
+      expect(backend.activateCalls, 1);
+      expect(backend.metadataUpdates, isNotEmpty, reason: '激活失败也必须置位就绪并补发一次状态');
+
+      final statesBefore = backend.stateUpdates.length;
+      service.emitPlaying(playing: false);
+      await pumpEventQueue();
+      expect(
+        backend.stateUpdates.length,
+        greaterThan(statesBefore),
+        reason: '失败后恢复态变化仍要同步到媒体会话',
+      );
+
+      // 应用内再次开始播放：自动重试激活成功并补发完整状态。
+      service.emitPlaying(playing: true);
+      await pumpEventQueue();
+      expect(backend.activateCalls, 2);
+
+      // 激活成功后系统播放动作直接走命令，不再重复激活。
+      backend.emit(MediaAction.play);
+      await pumpEventQueue();
+      expect(backend.activateCalls, 2);
+      expect(commands.calls, ['play']);
+      expect(backend.stateUpdates, isNotEmpty);
     });
 
     test('deactivate 释放平台媒体会话（退出前停止 Android 前台服务）', () async {

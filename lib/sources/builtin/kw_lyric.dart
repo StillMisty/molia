@@ -38,11 +38,13 @@ class KwLyric {
   static final RegExp _lyricxTag = RegExp(r'^<-?\d+,-?\d+>');
   static final RegExp _existTimeExp = RegExp(r'\[\d{1,2}:.*\d{1,4}\]');
 
-  /// 获取歌词；失败返回 null（由调用方回退其它来源）。
+  /// 获取歌词；无歌词 / 解码失败返回 null，传输失败向上抛（由派发层决定
+  /// 不缓存本次失败）。
   static Future<BuiltinLyricResult?> fetch(
     BuiltinTransport http,
     String songmid,
   ) async {
+    Object? primaryError;
     try {
       final bytes = await lxHttpGetBytes(
         http,
@@ -56,10 +58,20 @@ class KwLyric {
         final parsed = _parseLrcxText(text);
         if (parsed != null && !parsed.isEmpty) return parsed;
       }
-    } catch (_) {
-      // 主路径失败：走 H5 兜底。
+    } catch (e) {
+      // 解码 / 解析类失败：走 H5 兜底；传输失败记下，若 H5 也失败则上抛。
+      if (isRetryableBuiltinError(e)) primaryError = e;
     }
-    return _fetchH5(http, songmid);
+    try {
+      final h5 = await _fetchH5(http, songmid);
+      if (h5 != null) return h5;
+    } catch (e) {
+      if (!isRetryableBuiltinError(e)) return null;
+      if (primaryError != null) throw primaryError;
+      rethrow;
+    }
+    if (primaryError != null) throw primaryError;
+    return null;
   }
 
   /// `TP=content` 二进制解码：zlib → base64 → `yeelion` XOR（lrcx=1）。
@@ -135,15 +147,15 @@ class KwLyric {
     BuiltinTransport http,
     String songmid,
   ) async {
+    final json = await lxHttpGet(
+      http,
+      'http://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=$songmid',
+      headers: _headers,
+      retries: BuiltinTransport.defaultRetries,
+      retryIf: (value) => value is! Map,
+    );
+    if (json is! Map) return null;
     try {
-      final json = await lxHttpGet(
-        http,
-        'http://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=$songmid',
-        headers: _headers,
-        retries: BuiltinTransport.defaultRetries,
-        retryIf: (value) => value is! Map,
-      );
-      if (json is! Map) return null;
       final data = json['data'];
       final rawList = data is Map ? data['lrclist'] : null;
       if (rawList is! List || rawList.isEmpty) return null;

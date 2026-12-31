@@ -19,6 +19,11 @@ class _ManualImageProvider extends ImageProvider<_ManualImageProvider> {
     _completer.complete(ImageInfo(image: image.clone()));
   }
 
+  void completeError(Object error) {
+    if (_completer.isCompleted) return;
+    _completer.completeError(error);
+  }
+
   @override
   Future<_ManualImageProvider> obtainKey(ImageConfiguration configuration) =>
       SynchronousFuture<_ManualImageProvider>(this);
@@ -204,6 +209,43 @@ void main() {
     );
     await tester.pump();
     expect(launched, hasLength(2));
+  });
+
+  testWidgets('预取失败不记入缓存，下次预取会重试', (tester) async {
+    final presence = AppPresence();
+    final providers = <String, _ManualImageProvider>{};
+    final launched = <String>[];
+    final manager = ImagePreloadManager.test(
+      presence: presence,
+      imageProviderFor: (url) async {
+        launched.add(url);
+        return providers[url] = _ManualImageProvider(url);
+      },
+    );
+    final context = await _pumpHost(tester);
+
+    await manager.preloadPlaybackImages(
+      context: context,
+      currentAlbumArt: 'https://img.example/bad.jpg',
+    );
+    await tester.pump();
+    expect(launched, ['https://img.example/bad.jpg']);
+
+    providers['https://img.example/bad.jpg']!.completeError(
+      StateError('network failed'),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await manager.preloadPlaybackImages(
+      context: context,
+      currentAlbumArt: 'https://img.example/bad.jpg',
+    );
+    await tester.pump();
+    expect(launched, [
+      'https://img.example/bad.jpg',
+      'https://img.example/bad.jpg',
+    ], reason: '失败结果不进入已缓存集合，应重新预取');
   });
 
   testWidgets('后台期门控：不排新任务、清空队列，在途完成不落缓存', (tester) async {

@@ -244,11 +244,14 @@ class ScrobbleService implements SnapshotSource<ScrobbleState> {
     await preferences.init();
     for (final target in ScrobbleTarget.values) {
       _credentials[target] = await preferences.readCredential(target);
-      if (_statuses[target] != ScrobbleTargetStatus.needsAuthorization) {
-        _statuses[target] = _initialStatus(target);
-      }
+      _statuses[target] = _initialStatus(target);
     }
-    if (!ScrobbleTarget.values.any(_canSend)) _endSession();
+    if (!ScrobbleTarget.values.any(_canSend)) {
+      _endSession();
+    } else {
+      _spawnSessionIfNeeded();
+    }
+    _schedule();
     _notify();
   }
 
@@ -277,7 +280,11 @@ class ScrobbleService implements SnapshotSource<ScrobbleState> {
 
   Future<void> setMasterEnabled(bool value) async {
     await preferences.setMasterEnabled(value);
-    if (!value) _endSession();
+    if (!value) {
+      _endSession();
+    } else {
+      _spawnSessionIfNeeded();
+    }
     _schedule();
     _notify();
   }
@@ -527,7 +534,13 @@ class ScrobbleService implements SnapshotSource<ScrobbleState> {
     } catch (_) {
       delivery = const ScrobbleDelivery.retryable();
     }
-    if (_disposed) return;
+    if (_disposed) {
+      // 服务销毁不撤销已经成功的远端提交：删掉发件箱条目，避免重启重复 scrobble。
+      if (delivery.outcome == ScrobbleDeliveryOutcome.success) {
+        await outbox.markDelivered(entry.event.id);
+      }
+      return;
+    }
     switch (delivery.outcome) {
       case ScrobbleDeliveryOutcome.success:
         await outbox.markDelivered(entry.event.id);

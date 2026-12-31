@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/settings/settings_access.dart';
 import 'package:molia/domain/models/failure.dart';
@@ -26,6 +28,7 @@ void main() {
   late FakeDiscoverSource source;
   late DiscoverProvider discover;
   ProviderTestScope? lastScope;
+  ChannelSelection? lastSelection;
 
   /// 发现页的渠道集合只来自内置发现数据源；默认取规范顺序第一个可用项。
   DiscoverProvider buildDiscover({
@@ -51,6 +54,7 @@ void main() {
     scope.put<LibraryProvider>(library);
     scope.put<ChannelSelection>(selection);
     lastScope = scope;
+    lastSelection = selection;
     return scope.container.read(discoverProvider.notifier);
   }
 
@@ -235,6 +239,45 @@ void main() {
     expect(discover2.hotSearches, isEmpty);
   });
 
+  test('热搜加载的 in-flight 按渠道隔离：旧渠道完成不清新渠道加载态', () async {
+    final wy = FakeDiscoverSource()
+      ..hotWords = const ['wy 热词']
+      ..hotSearchGate = Completer<void>();
+    final tx = FakeDiscoverSource(sourceKey: 'tx')
+      ..hotWords = const ['tx 热词']
+      ..hotSearchGate = Completer<void>();
+    final multi = buildDiscover(
+      sources: {'wy': wy, 'tx': tx},
+      initialKey: 'wy',
+    );
+
+    final wyLoad = multi.loadHotSearches();
+    expect(multi.state.hotSearchLoading, isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(wy.hotSearchCalls, 1);
+
+    multi.selectChannel('tx');
+    expect(multi.state.hotSearchLoading, isFalse, reason: '新渠道尚未加载');
+    // 旧渠道仍在途时，新渠道可以独立发起，不能被全局单飞吞掉。
+    final txLoad = multi.loadHotSearches();
+    expect(multi.state.hotSearchLoading, isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(tx.hotSearchCalls, 1);
+
+    wy.hotSearchGate!.complete();
+    await wyLoad;
+    expect(multi.state.hotSearchLoading, isTrue, reason: '旧渠道完成不能清掉新渠道加载态');
+    expect(multi.hotSearches, isEmpty);
+
+    tx.hotSearchGate!.complete();
+    await txLoad;
+    expect(multi.state.hotSearchLoading, isFalse);
+    expect(multi.hotSearches, ['tx 热词']);
+
+    multi.selectChannel('wy');
+    expect(multi.hotSearches, ['wy 热词'], reason: '各渠道缓存独立保留');
+  });
+
   test('平台切换：数据源紧随，热搜按平台分别缓存', () async {
     final tx = FakeDiscoverSource(sourceKey: 'tx');
     final multi = buildDiscover(sources: {'wy': source, 'tx': tx});
@@ -293,5 +336,19 @@ void main() {
     await library.refreshPlaylists(force: true);
     expect(playlistId, greaterThan(0));
     expect(notified, greaterThan(0));
+  });
+  test('invalidate 重建后生命周期复位：渠道变化仍会通知新快照', () {
+    final tx = FakeDiscoverSource(sourceKey: 'tx');
+    buildDiscover(sources: {'wy': source, 'tx': tx}, initialKey: 'wy');
+    final scope = lastScope!;
+    final selection = lastSelection!;
+
+    scope.container.invalidate(discoverProvider);
+    final rebuilt = scope.container.read(discoverProvider.notifier);
+    expect(rebuilt.channelKey, 'wy');
+    selection.select('tx');
+    final snapshot = scope.container.read(discoverProvider);
+    expect(snapshot.channelKey, 'tx');
+    expect(snapshot.hasDiscoverSource, isTrue);
   });
 }

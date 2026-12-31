@@ -231,9 +231,10 @@ class AiRecommendationService implements AiRecommendationGenerator {
       systemPrompt: prompt.systemPrompt,
       userPrompt: prompt.userPrompt,
       jsonMode: true,
+      cancelToken: cancelToken,
     );
-    onRawResponse?.call(raw);
     _checkCancelled(cancelToken);
+    onRawResponse?.call(raw);
 
     final parseResult = parseAiRecommendations(raw, limit: count);
     final parsed = parseResult.recommendations;

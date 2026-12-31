@@ -310,10 +310,75 @@ String _artistValue(Object? value) {
 
 /// 常见模型手误：尾逗号、中文引号、截断后缺闭合括号。
 String _repairJson(String text) {
-  var result = _removeTrailingCommas(text);
-  result = result.replaceAll('“', '"').replaceAll('”', '"');
+  var result = _normalizeChineseQuotes(text);
+  result = _removeTrailingCommas(result);
   result = _closeOpenStructures(result);
   return result;
+}
+
+/// 只把字符串外的中文引号修成 JSON 引号；字符串值里的 `“…”` 原样保留，
+/// 避免 `"reason":"他说“好”"` 被全局替换成非法 JSON。
+String _normalizeChineseQuotes(String text) {
+  final buffer = StringBuffer();
+  var inString = false;
+  var escaped = false;
+  var chineseOpened = false;
+  for (var i = 0; i < text.length; i++) {
+    final ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        buffer.write(ch);
+      } else if (ch == '\\') {
+        escaped = true;
+        buffer.write(ch);
+      } else if (ch == '"') {
+        inString = false;
+        chineseOpened = false;
+        buffer.write(ch);
+      } else if (ch == '”' && chineseOpened && _isQuoteBoundary(text, i + 1)) {
+        inString = false;
+        chineseOpened = false;
+        buffer.write('"');
+      } else {
+        buffer.write(ch);
+      }
+      continue;
+    }
+    if (ch == '"') {
+      inString = true;
+      chineseOpened = false;
+      buffer.write(ch);
+    } else if (ch == '“') {
+      inString = true;
+      chineseOpened = true;
+      buffer.write('"');
+    } else if (ch == '”') {
+      buffer.write('"');
+    } else if (ch == '：') {
+      buffer.write(':');
+    } else if (ch == '，') {
+      buffer.write(',');
+    } else {
+      buffer.write(ch);
+    }
+  }
+  return buffer.toString();
+}
+
+bool _isQuoteBoundary(String text, int index) {
+  var i = index;
+  while (i < text.length && _isWhitespace(text[i])) {
+    i++;
+  }
+  if (i >= text.length) return true;
+  final ch = text[i];
+  return ch == ':' ||
+      ch == ',' ||
+      ch == '：' ||
+      ch == '，' ||
+      ch == '}' ||
+      ch == ']';
 }
 
 String _removeTrailingCommas(String text) {

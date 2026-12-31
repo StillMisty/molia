@@ -1,5 +1,9 @@
 import 'dart:async';
 
+import 'package:logging/logging.dart';
+
+final _logger = Logger('molia.app_lifecycle');
+
 /// 一个子系统对应用前后台事件的反应。
 ///
 /// 三个钩子分开注册（而不是一个 `onState`）：同步在 pause 与 hide 都要收
@@ -48,7 +52,12 @@ class AppLifecycleCoordinator {
   }
 
   static Future<void> _invoke(FutureOr<void> Function() callback) async {
-    await callback();
+    try {
+      await callback();
+    } catch (e, stackTrace) {
+      // 单个参与者失败不能让 Future.wait 拒绝、截断其它子系统。
+      _logger.severe('生命周期回调失败', e, stackTrace);
+    }
   }
 
   /// 进程退出 / 测试拆卸：清掉注册表，避免持有已销毁子系统。

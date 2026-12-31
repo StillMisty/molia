@@ -286,9 +286,16 @@ AnnualReport buildAnnualReport({
   ];
   final streak = _longestStreak(activeDays);
 
-  final coverageStart = activeDays.isEmpty
+  // 覆盖范围属于报告年份：全局首播早于本年时夹到 1 月 1 日，不能把上一年
+  // 的日期带进本年报告的起点 / 覆盖判断。
+  final rawCoverageStart = activeDays.isEmpty
       ? null
       : (firstPlayedAt ?? activeDays.first);
+  final coverageStart = rawCoverageStart == null
+      ? null
+      : (rawCoverageStart.isBefore(window.start)
+            ? window.start
+            : rawCoverageStart);
   final lastActiveDay = activeDays.isEmpty ? null : activeDays.last;
   final currentYear = now.year == year;
   final coverageEnd = activeDays.isEmpty
@@ -296,18 +303,23 @@ AnnualReport buildAnnualReport({
       : (currentYear ? DateTime(now.year, now.month, now.day) : lastActiveDay);
 
   // 「完整的一年」不要求恰好从 1 月 1 日 / 到 12 月 31 日都有播放：起止各留
-  // 两周容差，避免正常用户（例如 1 月 5 日才开始用）被误判为数据不完整。
-  // 只有明显晚开始 / 早结束，或统计关闭，才提示报告只覆盖部分时段。
-  const edgeTolerance = Duration(days: 14);
+  // 两周容差（按本地日历日比较），避免正常用户（例如 1 月 5 日才开始用）
+  // 被误判为数据不完整；只有明显晚开始 / 早结束，或统计关闭，才提示部分覆盖。
+  final toleranceStart = DateTime(year, 1, 1 + 14);
+  final toleranceEnd = DateTime(year, 12, 31 - 14);
+  final startDay = coverageStart == null
+      ? null
+      : DateTime(coverageStart.year, coverageStart.month, coverageStart.day);
   final startsAtYearStart =
-      coverageStart != null &&
-      !coverageStart.isAfter(window.start.add(edgeTolerance));
+      startDay != null && !startDay.isAfter(toleranceStart);
   final endsAtYearEnd =
       currentYear ||
       (lastActiveDay != null &&
-          !lastActiveDay.isBefore(
-            DateTime(year, 12, 31).subtract(const Duration(days: 13)),
-          ));
+          !DateTime(
+            lastActiveDay.year,
+            lastActiveDay.month,
+            lastActiveDay.day,
+          ).isBefore(toleranceEnd));
 
   final notice = !recordingEnabled
       ? AnnualReportNotice.recordingOff

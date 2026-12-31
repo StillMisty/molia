@@ -35,8 +35,13 @@ void main() {
   });
 
   /// 全量快照载荷（身份 = 内容指纹）。
-  SyncEnvelope snapshot(String snapshotId) =>
-      SyncEnvelope(deviceId: 'devA', producedAt: 1000, snapshotId: snapshotId);
+  SyncEnvelope snapshot(String snapshotId, {int journalHead = 0}) =>
+      SyncEnvelope(
+        deviceId: 'devA',
+        producedAt: 1000,
+        snapshotId: snapshotId,
+        journalHead: journalHead,
+      );
 
   /// 增量窗口载荷（身份 = 窗口边界 + ack 集合）。
   SyncEnvelope delta(
@@ -76,16 +81,33 @@ void main() {
     expect(lan.plan(snapshot('s2')), isFalse);
   });
 
-  test('全量快照：已发布覆盖够到本轮构建位置 → 跳过（不重写文件）', () async {
+  test('全量快照：覆盖够且内容未变才跳过；内容变化即使日志头未前进也重发', () async {
     final file = ledger(kind: webdav, live: false);
     expect(file.plan(snapshot('s1'), snapshotSeq: 5), isTrue);
     await file.mark(delivered);
     expect(state.snapshotPushSeq(webdav), 5);
+    expect(state.snapshotPushId(webdav), 's1');
 
-    // 覆盖够到：内容指纹变了也不重发（对端拿到的那份已覆盖窗口起点）。
+    // 覆盖够到且内容指纹未变：跳过（不重写文件）。
+    expect(file.plan(snapshot('s1'), snapshotSeq: 5), isFalse);
+    // 内容变化（例如本地被直接改写 / 导入）但日志头未前进：必须重新发布。
+    expect(file.plan(snapshot('s2'), snapshotSeq: 5), isTrue);
+    await file.mark(delivered);
+    expect(state.snapshotPushId(webdav), 's2');
     expect(file.plan(snapshot('s2'), snapshotSeq: 5), isFalse);
     // 覆盖推进（超硬上限重写）：重发。
-    expect(file.plan(snapshot('s2'), snapshotSeq: 6), isTrue);
+    expect(file.plan(snapshot('s3'), snapshotSeq: 6), isTrue);
+  });
+
+  test('日志头前进时由增量块覆盖变化，不重写全量快照', () async {
+    final file = ledger(kind: webdav, live: false);
+    expect(file.plan(snapshot('s1', journalHead: 5), snapshotSeq: 5), isTrue);
+    await file.mark(delivered);
+
+    // 本地新写入推进日志头：内容指纹变了也不重写快照文件（增量块负责）。
+    expect(file.plan(snapshot('s2', journalHead: 6), snapshotSeq: 5), isFalse);
+    // 日志头未前进但内容变了（远端应用 / 直接改写）：必须重发快照。
+    expect(file.plan(snapshot('s2', journalHead: 5), snapshotSeq: 5), isTrue);
   });
 
   test('全量快照：内容指纹为空时无法比对，保守外发', () async {
@@ -153,15 +175,27 @@ void main() {
     );
     await reloaded.init();
     expect(reloaded.snapshotPushSeq(webdav), 7);
+    expect(reloaded.snapshotPushId(webdav), 's1');
 
-    // 内存指纹随进程消失，但覆盖还在：够到即跳过。
+    // 内存指纹随进程消失，但持久覆盖与持久内容指纹都在：
+    // 内容未变且覆盖够到即跳过；内容变化仍必须重新发布。
     final restarted = PublishLedger(
       kind: webdav,
       state: reloaded,
       servesLiveSnapshot: () => false,
     );
     expect(restarted.plan(snapshot('s1'), snapshotSeq: 7), isFalse);
+    expect(restarted.plan(snapshot('s2'), snapshotSeq: 7), isTrue);
     expect(restarted.plan(snapshot('s1'), snapshotSeq: 8), isTrue);
+  });
+
+  test('旧状态只有持久覆盖、没有内容指纹：保守重发一次并补写指纹', () async {
+    state.setSnapshotPushSeq(webdav, 5);
+    final file = ledger(kind: webdav, live: false);
+    expect(file.plan(snapshot('s1'), snapshotSeq: 5), isTrue);
+    await file.mark(delivered);
+    expect(state.snapshotPushId(webdav), 's1');
+    expect(file.plan(snapshot('s1'), snapshotSeq: 5), isFalse);
   });
 
   test('publishedCoverage：实时快照的传输不约束；文件型传输未发布 → 0', () async {

@@ -226,18 +226,12 @@ class WyLeaderboard {
       DiscoverRequestCall<List<SourceTrack>>(
         key: 'wy:leaderboard:$bangid',
         budget: BuiltinRetryBudget.wyLeaderboard,
-        request: () async {
-          try {
-            return await lxHttpPost(
-              http,
-              'https://music.163.com/weapi/v3/playlist/detail',
-              form: true,
-              body: weapiForm({'id': bangid, 'n': 100000, 'p': 1}),
-            );
-          } catch (_) {
-            return null;
-          }
-        },
+        request: () => lxHttpPost(
+          http,
+          'https://music.163.com/weapi/v3/playlist/detail',
+          form: true,
+          body: weapiForm({'id': bangid, 'n': 100000, 'p': 1}),
+        ),
         isInvalid: (body) =>
             body is! Map ||
             body['code'] != 200 ||
@@ -252,6 +246,9 @@ class WyLeaderboard {
           try {
             return await WyMusicDetail.getList(http, ids);
           } catch (e) {
+            // 网络失败交给外层重试预算并在耗尽后保持 network 语义；
+            // 业务失败（StateError）按本次无效尝试继续。
+            if (isRetryableBuiltinError(e)) rethrow;
             if (e is StateError && e.message == 'try max num') rethrow;
             return null;
           }

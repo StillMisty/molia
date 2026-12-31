@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -37,11 +36,12 @@ Future<LxmcImportResult?> importLxmcFavoritesFlow(BuildContext context) async {
       type: FileType.custom,
       allowedExtensions: ['lxmc'],
     );
-  } catch (e) {
+  } catch (e, stackTrace) {
+    debugPrint('[Molia] 选择 .lxmc 文件失败: $e\n$stackTrace');
     if (messengerContext.mounted) {
       showAppMessageFor(
         messengerContext,
-        l10n.libraryImportFailed('$e'),
+        l10n.libraryImportFailed(l10n.operationFailed),
         error: true,
       );
     }
@@ -54,11 +54,12 @@ Future<LxmcImportResult?> importLxmcFavoritesFlow(BuildContext context) async {
   try {
     // file_picker 13 的 PlatformFile 统一提供 readAsBytes（不依赖本地路径）。
     bytes = await file.readAsBytes();
-  } catch (e) {
+  } catch (e, stackTrace) {
+    debugPrint('[Molia] 读取 .lxmc 文件失败: $e\n$stackTrace');
     if (messengerContext.mounted) {
       showAppMessageFor(
         messengerContext,
-        l10n.libraryImportFailed('$e'),
+        l10n.libraryImportFailed(l10n.operationFailed),
         error: true,
       );
     }
@@ -82,11 +83,12 @@ Future<LxmcImportResult?> importLxmcFavoritesFlow(BuildContext context) async {
       error: true,
     );
     return null;
-  } catch (e) {
+  } catch (e, stackTrace) {
+    debugPrint('[Molia] 导入 .lxmc 失败: $e\n$stackTrace');
     if (!messengerContext.mounted) return null;
     showAppMessageFor(
       messengerContext,
-      l10n.libraryImportFailed('$e'),
+      l10n.libraryImportFailed(l10n.operationFailed),
       error: true,
     );
     return null;
@@ -100,6 +102,6 @@ String _decodeErrorMessage(AppLocalizations l10n, String reason) {
     case 'no_tracks':
       return l10n.libraryImportNoTracks;
     default:
-      return l10n.libraryImportFailed(reason);
+      return l10n.libraryImportFailed(l10n.operationFailed);
   }
 }

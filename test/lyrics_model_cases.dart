@@ -41,15 +41,24 @@ void main() {
         '[1:02.34]短分钟\n'
         '[00:01][00:05]重复轴\n',
       );
-      expect(lines, hasLength(2));
-      // 解析后按时间戳排序：1s 的「重复轴」在前，62.34s 的「短分钟」在后。
+      expect(lines, hasLength(3));
+      // 每个时间标签各生成一行，并按时间戳排序。
       expect(lines[0].timestamp, const Duration(seconds: 1));
       expect(lines[0].text, '重复轴');
+      expect(lines[1].timestamp, const Duration(seconds: 5));
+      expect(lines[1].text, '重复轴');
       expect(
-        lines[1].timestamp,
+        lines[2].timestamp,
         const Duration(minutes: 1, seconds: 2, milliseconds: 340),
       );
-      expect(lines[1].text, '短分钟');
+      expect(lines[2].text, '短分钟');
+    });
+
+    test('完整解码 HTML 命名实体与数字实体', () {
+      final lines = parseLyrics(
+        '[00:01.00]A&nbsp;B &copy; &#39;x&#39; &hellip;\n',
+      );
+      expect(lines.single.text, 'A\u00a0B © \'x\' …');
     });
 
     test('已排序输入与重复时间戳保留输入顺序，无实体文本原样返回', () {

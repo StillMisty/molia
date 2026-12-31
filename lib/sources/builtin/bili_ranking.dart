@@ -49,10 +49,10 @@ class BiliRanking {
     return runDiscoverCall(
       DiscoverRequestCall<List<DiscoverTrack>>(
         key: key,
+        // 外层 runDiscoverCall 独占重试预算；内层不叠加 transport 重试。
         request: () => client.get(
           '/x/web-interface/ranking',
           query: {'rid': '${parsed.rid}', 'day': '${parsed.day}'},
-          retries: BuiltinTransport.defaultRetries,
         ),
         // 业务码由 client 校验；结构不符由 parseTracks 抛出（失败不缓存）。
         isInvalid: (_) => false,

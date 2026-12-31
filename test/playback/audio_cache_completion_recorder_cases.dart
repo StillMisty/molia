@@ -147,4 +147,39 @@ void main() {
     await pumpEventQueue();
     expect(done, ['wy:2']);
   });
+
+  test('pending 超限淘汰最旧时 onFinished 上报被淘汰曲目而非新曲目', () async {
+    final finished = <(String, bool)>[];
+    final recorder = AudioCacheCompletionRecorder(
+      onCompleted: (_) {},
+      onFinished: (track, {required completed, cacheFilePath, quality}) {
+        finished.add((track.id, completed));
+      },
+      maxPending: 1,
+    );
+    addTearDown(recorder.dispose);
+    final first = _FakeHandle();
+    final second = _FakeHandle();
+
+    recorder.record(
+      _track('1'),
+      first.handle,
+      cacheFilePath: '/tmp/1',
+      quality: '320k',
+    );
+    recorder.record(
+      _track('2'),
+      second.handle,
+      cacheFilePath: '/tmp/2',
+      quality: '128k',
+    );
+
+    expect(finished, [('wy:1', false)]);
+    expect(first.cancelled, isTrue);
+    expect(recorder.pendingCount, 1);
+
+    second.finish(true);
+    await pumpEventQueue();
+    expect(finished, [('wy:1', false), ('wy:2', true)]);
+  });
 }

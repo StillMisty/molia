@@ -169,6 +169,9 @@ class LocalAudioHandler {
   /// 在途激活（并发动作共用一次 `activate`，失败后允许重试）。
   Future<void>? _activation;
 
+  /// 最近一次激活尝试失败（用于播放态变化时重试，成功后清零）。
+  bool _activationFailed = false;
+
   /// 启动后端并订阅系统控制。
   ///
   /// 由 [initSystemMediaSession] 调用；[activationGate] 非空时在首帧后
@@ -188,7 +191,9 @@ class LocalAudioHandler {
         onError: (Object e) => debugPrint('[Molia] 系统媒体动作流错误: $e'),
       );
     }
-    if (!background) await _ensureSessionActive();
+    // 平台就绪与激活尝试解耦：激活失败也要置位就绪并补发当前状态 /
+    // 晚绑定的车机媒体库，否则 _platformReady 永久 false 会丢弃后续同步；
+    // _ensureSessionActive 清空在途激活，下一次动作 / 播放仍可重试。
     if (!_platformReady) {
       _platformReady = true;
       final carLibrary = _carLibrary;
@@ -197,6 +202,7 @@ class LocalAudioHandler {
       }
       _syncFromService(force: true);
     }
+    if (!background) await _ensureSessionActive();
   }
 
   /// 幂等激活：并发动作共用一次平台激活；失败后下一次动作可重试。
@@ -208,6 +214,10 @@ class LocalAudioHandler {
     _activation = activation;
     try {
       await activation;
+      _activationFailed = false;
+    } catch (_) {
+      _activationFailed = true;
+      rethrow;
     } finally {
       if (identical(_activation, activation)) _activation = null;
     }
@@ -216,6 +226,7 @@ class LocalAudioHandler {
   Future<void> _activateNow() async {
     await _backend.activate();
     _sessionActive = true;
+    // 激活成功补发一帧完整状态（此前失败时已置位就绪，不能漏掉同步）。
     if (_platformReady) _syncFromService(force: true);
   }
 
@@ -510,6 +521,14 @@ class LocalAudioHandler {
     final trackChanged = trackId != _lastTrackId;
     final playingChanged = playing != _lastPlaying;
     final loadingChanged = loading != _lastLoading;
+    if (playingChanged && playing && !_sessionActive && _activationFailed) {
+      // 延迟激活失败后应用内真的开始播放：重试一次激活（成功会补发完整状态）。
+      unawaited(
+        _ensureSessionActive().catchError(
+          (Object e) => debugPrint('[Molia] 系统媒体会话重新激活失败: $e'),
+        ),
+      );
+    }
     // 模式变化要重发状态与动作：图标/文案反映当前模式（App 内切换同样到达这里）。
     final modeChanged = mode != _lastMode;
     // 收藏态只影响动作（空心 / 实心图标），不进元数据 / 播放状态重建。

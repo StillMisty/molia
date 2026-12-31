@@ -20,6 +20,7 @@ import '../domain/models/playlist_folders.dart';
 import '../domain/ports/library_store.dart';
 import '../domain/ports/library_sync_store.dart';
 import 'library_write_engine.dart';
+import 'local_title_store.dart';
 import 'lxmc_decoder.dart';
 import '../domain/models/library_browse.dart';
 import 'molia_database.dart';
@@ -64,6 +65,12 @@ class LibraryRepository implements LibraryStore, LibrarySyncStore {
 
   /// 写入网关：全部写意图（含五步仪式）的唯一实现；本类只做委托。
   late final LibraryWriteEngine _writeEngine;
+
+  /// 把本地标题写入绑定到本仓库的写入网关：标题更新与资料库写入共用
+  /// 发号器、增量日志与变更广播；不向调用方暴露内部网关实例。
+  void bindLocalTitleStore(LocalTitleStore store) {
+    store.bindWriteEngine(_writeEngine);
+  }
 
   /// 播放历史上限（超出删最旧，避免无限增长）。
   static const int historyLimit = kHistoryLimit;

@@ -16,52 +16,94 @@ import 'dart:typed_data';
 class LocalMediaServer {
   LocalMediaServer({
     InternetAddress? bindAddress,
+    this.hostResolver,
     Random? random,
     this.port = 0,
   }) : _bindAddress = bindAddress ?? InternetAddress.anyIPv4,
        _random = random ?? Random.secure();
 
   final InternetAddress _bindAddress;
+
+  /// 通配绑定时对外公布的主机地址解析（测试可注入固定地址）。
+  final FutureOr<String?> Function()? hostResolver;
   final Random _random;
   final int port;
 
   HttpServer? _server;
   String? _token;
+  String? _host;
   Map<String, File> _files = const {};
 
   bool get isRunning => _server != null;
+
+  bool get _isWildcard =>
+      _bindAddress.address == '0.0.0.0' ||
+      _bindAddress.address == InternetAddress.anyIPv6.address;
 
   /// 启动并登记本次允许服务的文件；返回服务根地址。
   Future<Uri> start({required Map<String, File> files}) async {
     await stop();
     _files = Map<String, File>.unmodifiable(files);
     _token = _newToken();
+    final host = await _resolveHost();
     final server = await HttpServer.bind(_bindAddress, port);
     _server = server;
+    _host = host;
     unawaited(_serve(server));
-    final address = _bindAddress.address == '0.0.0.0'
-        ? InternetAddress.loopbackIPv4.address
-        : _bindAddress.address;
-    return Uri.parse('http://$address:${server.port}');
+    return Uri(scheme: 'http', host: host, port: server.port);
   }
 
   /// 某个已登记文件的局域网地址；未启动 / 未登记返回 null。
   Uri? uriFor(String id) {
     final server = _server;
     final token = _token;
-    if (server == null || token == null || !_files.containsKey(id)) return null;
-    final address = _bindAddress.address == '0.0.0.0'
-        ? InternetAddress.loopbackIPv4.address
-        : _bindAddress.address;
-    return Uri.parse(
-      'http://$address:${server.port}/m/$token/${Uri.encodeComponent(id)}',
+    final host = _host;
+    if (server == null ||
+        token == null ||
+        host == null ||
+        !_files.containsKey(id)) {
+      return null;
+    }
+    return Uri(
+      scheme: 'http',
+      host: host,
+      port: server.port,
+      pathSegments: ['m', token, id],
     );
+  }
+
+  Future<String> _resolveHost() async {
+    if (!_isWildcard) return _bindAddress.address;
+    try {
+      final resolved = await hostResolver?.call();
+      if (resolved != null && resolved.trim().isNotEmpty) {
+        return resolved.trim();
+      }
+    } catch (_) {
+      // 地址探测失败退回局域网接口枚举 / loopback。
+    }
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      for (final interface in interfaces) {
+        for (final address in interface.addresses) {
+          if (address.isLoopback || address.isLinkLocal) continue;
+          return address.address;
+        }
+      }
+    } catch (_) {
+      // 没有可用网卡（离线 / 权限受限）：保持本机可访问。
+    }
+    return InternetAddress.loopbackIPv4.address;
   }
 
   Future<void> stop() async {
     final server = _server;
     _server = null;
     _token = null;
+    _host = null;
     _files = const {};
     if (server != null) await server.close(force: true);
   }

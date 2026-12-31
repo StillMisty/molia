@@ -626,9 +626,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String posterGenerationFailed(Object error) {
-    return '生成海报失败: $error';
-  }
+  String get posterGenerationFailed => '生成海报失败';
 
   @override
   String get noLyricsToSelect => '没有可选择的歌词';
@@ -811,6 +809,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get anyListenServerUrlRequiredToEnable => '启用前请填写服务器地址';
+
+  @override
+  String get anyListenServerUrlInvalid => '服务器地址格式不正确';
+
+  @override
+  String get anyListenServerUrlScheme => '服务器地址必须以 http:// 或 https:// 开头';
 
   @override
   String get anyListenToken => '访问密码（可选）';
@@ -1516,6 +1520,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get unknownArtist => '未知歌手';
 
   @override
+  String get artistListSeparator => '、';
+
+  @override
   String artistSongCount(int count) {
     return '$count 首歌曲';
   }
@@ -2179,6 +2186,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get statsEmpty => '还没有听歌记录';
+
+  @override
+  String get statsLoadFailed => '听歌统计加载失败，请重试';
 
   @override
   String get statsEmptyHint => '播放几首歌后回来看看';
@@ -4190,6 +4200,15 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get downloadFilenameTemplateHint =>
       '可用变量：artist（歌手）/ title（歌名）/ album（专辑）';
+
+  @override
+  String get downloadTemplateExampleArtist => '歌手';
+
+  @override
+  String get downloadTemplateExampleTitle => '歌名';
+
+  @override
+  String get downloadTemplateExampleAlbum => '专辑';
 
   @override
   String get downloadFilenamePreview => '预览';

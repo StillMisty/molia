@@ -108,12 +108,48 @@ class FakePlaybackFacade implements PlaybackFacade {
   @override
   StateListenable<Duration> get position => _position;
 
+  /// 记录一次装载请求（供覆写 `playTracks` 的特殊替身复用）。
+  @protected
+  void recordPlayRequest(PlaybackRequest request) {
+    calls.add('load');
+    lastRequest = request;
+  }
+
+  /// 装载完成后的标准 live 快照：真实引擎在 `playTracks` 返回前已更新
+  /// current / isLoading=false / error=null 并进入播放请求态。
+  @protected
+  PlaybackSnapshot loadedSnapshotFor(PlaybackRequest request) {
+    final tracks = request.tracks;
+    final index = request.startIndex.clamp(0, tracks.length - 1);
+    final current = tracks[index];
+    return PlaybackSnapshot(
+      current: current,
+      queue: List<Track>.unmodifiable(tracks),
+      currentIndex: index,
+      next: index + 1 < tracks.length ? tracks[index + 1] : null,
+      previous: index > 0 ? tracks[index - 1] : null,
+      previousOfPrevious: index > 1 ? tracks[index - 2] : null,
+      upNext: List<Track>.unmodifiable([
+        for (var i = index + 1; i < tracks.length; i++) tracks[i],
+      ]),
+      upNextIndices: List<int>.unmodifiable([
+        for (var i = index + 1; i < tracks.length; i++) i,
+      ]),
+      isPlaying: true,
+      isLoading: false,
+      duration: current.duration ?? Duration.zero,
+      mode: _notifier.value.mode,
+      context: request.context,
+    );
+  }
+
   @override
   Future<void> playTracks(PlaybackRequest request) async {
     final error = playError;
     if (error != null) throw error;
-    calls.add('load');
-    lastRequest = request;
+    if (request.tracks.isEmpty) return;
+    recordPlayRequest(request);
+    emit(loadedSnapshotFor(request));
   }
 
   @override

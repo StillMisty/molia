@@ -297,11 +297,33 @@ Future<({int applied, int skipped})> applyLibrarySnapshotBatch(
     await ensurePlaylistSyncIds(db);
 
     // 预读入站墓碑、全部列表与涉及的现有曲目行（内存做 LWW / 删除判定）。
+    // 入站 live 记录（列表 / 曲目）也要预读本地同名墓碑：全量快照 / 备份
+    // 导入经过 forced 交付时不带本地墓碑，必须在这里按本地墓碑版本拦截，
+    // 否则已删除的列表 / 曲目会被旧记录复活。
     final tombstoneKeys = <(String, String)>{};
     for (final tombstone in tombstones) {
       if (tombstone.key.isNotEmpty) {
         tombstoneKeys.add((tombstone.category, tombstone.key));
       }
+    }
+    for (final record in playlists) {
+      if (record.syncId.isEmpty) continue;
+      tombstoneKeys.add((SyncCategory.playlists.name, record.syncId));
+    }
+    for (final record in tracks) {
+      if (record.playlistSyncId.isEmpty ||
+          record.sourceKey.isEmpty ||
+          record.songId.isEmpty) {
+        continue;
+      }
+      tombstoneKeys.add((
+        SyncCategory.playlistTracks.name,
+        SyncRecordKeys.playlistTrack(
+          record.playlistSyncId,
+          record.sourceKey,
+          record.songId,
+        ),
+      ));
     }
     final tombstonesByKey = <(String, String), LibrarySyncTombstoneState>{};
     for (final chunk in chunkedSync(tombstoneKeys.toList())) {
@@ -385,6 +407,7 @@ Future<({int applied, int skipped})> applyLibrarySnapshotBatch(
     final deletedPlaylistIds = <int>[];
     final deletedTrackIds = <int>[];
     final adoptedTombstones = <(String, String)>[];
+    final clearedTombstones = <(String, String)>{};
 
     // 1) 墓碑先行：删除本地旧行并保留墓碑供后续轮次继续传播。
     for (final tombstone in tombstones) {
@@ -451,7 +474,15 @@ Future<({int applied, int skipped})> applyLibrarySnapshotBatch(
         continue;
       }
       final folder = normalizePlaylistFolderName(record.folder);
+      final tombstoneKey = (SyncCategory.playlists.name, syncId);
+      final tombstone = tombstonesByKey[tombstoneKey];
+      if (tombstone != null && !record.version.isNewerThan(tombstone.version)) {
+        // 本地墓碑不旧于入站记录：旧备份 / 陈旧对端不能复活已删除列表。
+        skipped++;
+        continue;
+      }
       final local = playlistsBySyncId[syncId];
+      var landed = false;
       if (local == null) {
         final state = LibrarySyncPlaylistState.fresh(
           id: nextTempPlaylistId--,
@@ -466,14 +497,21 @@ Future<({int applied, int skipped})> applyLibrarySnapshotBatch(
         playlistsBySyncId[syncId] = state;
         newPlaylists.add(state);
         applied++;
+        landed = true;
       } else if (record.version.isNewerThan(local.version) ||
           (!record.version.isOlderThan(local.version) &&
               !local.matches(record, syncId, folder))) {
         // 同版本也应用（修复被直接改写的本地行）；内容一致则跳过。
         local.apply(record, folder);
         applied++;
+        landed = true;
       } else {
         skipped++;
+      }
+      if (landed && tombstone != null) {
+        // 入站记录更新于本地墓碑：落地并撤下墓碑。
+        tombstonesByKey.remove(tombstoneKey);
+        clearedTombstones.add(tombstoneKey);
       }
     }
 
@@ -492,9 +530,19 @@ Future<({int applied, int skipped})> applyLibrarySnapshotBatch(
         skipped++;
         continue;
       }
+      final trackKey = (
+        SyncCategory.playlistTracks.name,
+        SyncRecordKeys.playlistTrack(playlistSyncId, sourceKey, songId),
+      );
+      final tombstone = tombstonesByKey[trackKey];
+      if (tombstone != null && !record.version.isNewerThan(tombstone.version)) {
+        skipped++;
+        continue;
+      }
       final playlistId = playlist.id;
       final key = (playlistId, sourceKey, songId);
       final existing = tracksByKey[key];
+      var landed = false;
       if (existing == null) {
         final state = LibrarySyncPlaylistTrackState.fresh(
           playlistId: playlistId,
@@ -503,13 +551,19 @@ Future<({int applied, int skipped})> applyLibrarySnapshotBatch(
         tracksByKey[key] = state;
         newTracks.add(state);
         applied++;
+        landed = true;
       } else if (record.version.isNewerThan(existing.version) ||
           (!record.version.isOlderThan(existing.version) &&
               !existing.matches(record))) {
         existing.apply(record);
         applied++;
+        landed = true;
       } else {
         skipped++;
+      }
+      if (landed && tombstone != null) {
+        tombstonesByKey.remove(trackKey);
+        clearedTombstones.add(trackKey);
       }
     }
 
@@ -531,6 +585,9 @@ Future<({int applied, int skipped})> applyLibrarySnapshotBatch(
             deletedAt: state.deletedAt,
           ),
       ]);
+    }
+    if (clearedTombstones.isNotEmpty) {
+      await _clearTombstones(db, clearedTombstones);
     }
 
     if (deletedPlaylistIds.isNotEmpty) {
@@ -714,12 +771,27 @@ Future<void> _clearHistoryTombstones(
   MoliaDatabase db,
   Iterable<String> historyKeys,
 ) async {
-  final keys = historyKeys.toList();
-  for (final chunk in chunkedSync(keys, size: syncSqlSingleColumnChunkSize)) {
-    await (db.delete(db.syncTombstones)..where(
-          (t) =>
-              t.category.equals(SyncCategory.history.name) & t.key.isIn(chunk),
-        ))
-        .go();
+  await _clearTombstones(db, [
+    for (final key in historyKeys) (SyncCategory.history.name, key),
+  ]);
+}
+
+Future<void> _clearTombstones(
+  MoliaDatabase db,
+  Iterable<(String, String)> categoryAndKeys,
+) async {
+  final byCategory = <String, List<String>>{};
+  for (final (category, key) in categoryAndKeys) {
+    byCategory.putIfAbsent(category, () => []).add(key);
+  }
+  for (final entry in byCategory.entries) {
+    for (final chunk in chunkedSync(
+      entry.value,
+      size: syncSqlSingleColumnChunkSize,
+    )) {
+      await (db.delete(
+        db.syncTombstones,
+      )..where((t) => t.category.equals(entry.key) & t.key.isIn(chunk))).go();
+    }
   }
 }

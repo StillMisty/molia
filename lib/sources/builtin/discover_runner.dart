@@ -41,8 +41,8 @@ sealed class DiscoverCall<T> {
 
 /// 常见形状：一次请求 → [isInvalid] 判定 → [parse] 解析。
 ///
-/// 判定为无效或解析返回 null 都表示「本次尝试失败」，交给共享尝试循环继续；
-/// 判定 / 解析抛出的异常直接上抛（异常不是「本次尝试失败」）。
+/// 判定为无效、解析返回 null 或可重试网络异常都表示「本次尝试失败」，交给
+/// 共享尝试循环继续；其它异常（编程错误）直接上抛。
 final class DiscoverRequestCall<T> extends DiscoverCall<T> {
   const DiscoverRequestCall({
     required this.request,

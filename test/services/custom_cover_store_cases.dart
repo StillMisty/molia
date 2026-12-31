@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as image;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'package:molia/data/downloads/downloads_repository.dart';
 import 'package:molia/data/local_identity.dart';
@@ -73,6 +74,36 @@ void main() {
     expect(secondPath, isNot(firstPath));
     expect(File(firstPath).existsSync(), isFalse, reason: '替换后旧文件应删除');
     expect(await File(secondPath!).readAsBytes(), _bytes(2));
+  });
+
+  test('索引落盘失败：抛错回滚内存与文件，不删旧封面', () async {
+    const id = TrackId('wy', 'fail');
+    await store.setTrackCover(id, _bytes(1));
+    final oldPath = store.trackCoverPath(id)!;
+    final oldEntry = store.trackEntry('wy:fail')!;
+
+    final previous = SharedPreferencesStorePlatform.instance;
+    SharedPreferencesStorePlatform.instance = _RefusingPrefsStore();
+    SharedPreferences.resetStatic();
+    addTearDown(() {
+      SharedPreferencesStorePlatform.instance = previous;
+      SharedPreferences.resetStatic();
+    });
+
+    await expectLater(
+      store.setTrackCover(id, _bytes(2)),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(store.trackCoverPath(id), oldPath);
+    expect(store.trackEntry('wy:fail')?.hash, oldEntry.hash);
+    expect(File(oldPath).existsSync(), isTrue, reason: '索引未落盘不得删旧封面');
+    final files = Directory('${tempDir.path}/custom_covers')
+        .listSync()
+        .whereType<File>()
+        .toList();
+    expect(files, hasLength(1));
+    expect(files.single.path, oldPath);
   });
 
   test('WebP 封面：扩展名跟字节走，索引持久化格式', () async {
@@ -505,4 +536,13 @@ class _FailingImportsRepository extends DownloadsRepository {
   Future<List<DownloadedTrack>> listImported() async {
     throw StateError('database unavailable');
   }
+}
+
+/// 平台拒绝落盘（setValue 返回 false）的偏好存储。
+class _RefusingPrefsStore extends InMemorySharedPreferencesStore {
+  _RefusingPrefsStore() : super.empty();
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async =>
+      false;
 }

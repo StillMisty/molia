@@ -155,6 +155,10 @@ class ThemeProvider extends _$ThemeProvider {
   Future<void> _preferencesReady = Future.value();
   final SnapshotSignal _changes = SnapshotSignal();
 
+  /// 偏好代际：用户改设置 / 新一轮 reload 递增；在途读盘返回时代际不同即丢弃，
+  /// 避免旧值覆盖刚做出的用户选择。
+  int _generation = 0;
+
   /// 跨出 Riverpod 边界的变化信号（桌面歌词输出等仍以 Listenable 订阅）。
   ///
   /// 新代码优先 `ref.watch(themeProvider)`；本 getter 只给无法拿 Ref 的
@@ -169,7 +173,8 @@ class ThemeProvider extends _$ThemeProvider {
           SettingsModule(keys: settingsKeys, reload: reloadFromPreferences),
         );
     _deviceSettings = DeviceSettings();
-    _preferencesReady = _loadPreferences();
+    final generation = ++_generation;
+    _preferencesReady = _loadPreferences(generation);
     return _snapshot();
   }
 
@@ -227,7 +232,10 @@ class ThemeProvider extends _$ThemeProvider {
   Future<void> get preferencesReady => _preferencesReady;
 
   /// 重新读取持久化偏好（跨设备同步应用远端设置后由组合根调用）。
-  Future<void> reloadFromPreferences() => _loadPreferences();
+  Future<void> reloadFromPreferences() {
+    final generation = ++_generation;
+    return _loadPreferences(generation);
+  }
 
   /// 平台亮度入口（无 context）：`runApp` 前的首帧亮度与 AppShell 的回填
   /// 共用同一条解析路径，系统深色模式下首帧即深色方案。
@@ -242,6 +250,7 @@ class ThemeProvider extends _$ThemeProvider {
     ThemeMode mode, {
     Brightness? platformBrightness,
   }) async {
+    _generation++;
     final changed = _themeMode != mode;
     _themeMode = mode;
     _applyColorScheme(
@@ -256,6 +265,7 @@ class ThemeProvider extends _$ThemeProvider {
 
   /// 设置基础配色来源（壁纸 / 自定义）。
   Future<void> setBaseColorSource(ColorBaseSource source) async {
+    _generation++;
     if (_baseColorSource == source) return;
     _baseColorSource = source;
     _applyColorScheme(
@@ -267,6 +277,7 @@ class ThemeProvider extends _$ThemeProvider {
 
   /// 封面覆盖开关：关闭立即回退基础配色；重新开启恢复最近封面取色。
   Future<void> setFollowArtworkEnabled(bool enabled) async {
+    _generation++;
     if (_followArtworkEnabled == enabled) return;
     _followArtworkEnabled = enabled;
     _applyColorScheme(
@@ -278,6 +289,7 @@ class ThemeProvider extends _$ThemeProvider {
 
   /// 纯黑背景开关（仅深色模式生效，与取色来源正交）。
   Future<void> setPureBlackEnabled(bool enabled) async {
+    _generation++;
     if (_pureBlackEnabled == enabled) return;
     _pureBlackEnabled = enabled;
     _applyColorScheme(
@@ -346,6 +358,7 @@ class ThemeProvider extends _$ThemeProvider {
 
   /// 选择自定义种子色：立即生效（封面覆盖开启时随下一次无封面回退显示）。
   Future<void> setSeedColor(Color color) async {
+    _generation++;
     if (_seedColor.toARGB32() == color.toARGB32()) return;
     _seedColor = color;
     _applyColorScheme(
@@ -357,6 +370,7 @@ class ThemeProvider extends _$ThemeProvider {
 
   /// 设置全局应用字体（null = 系统默认）；字体变化不重算配色，直接通知重build。
   Future<void> setAppFontFamily(String? family) async {
+    _generation++;
     if (_appFontFamily == family) return;
     _appFontFamily = family;
     _emit();
@@ -424,25 +438,42 @@ class ThemeProvider extends _$ThemeProvider {
     _emit();
   }
 
-  Future<void> _loadPreferences() async {
+  Future<void> _loadPreferences(int generation) async {
+    bool current() => generation == _generation;
     try {
       final modeName = await _settings.read(kThemeMode);
-      _themeMode = _themeModeOf(modeName);
+      if (!current()) return;
 
       // 新键缺省时把默认值物化一次；之后启动都走「已有值」的读取路径。
       final baseName = await _settings.read(kColorBase);
-      _baseColorSource = _colorBaseOf(baseName);
-      _followArtworkEnabled = await _settings.read(kFollowArtworkEnabled);
-      if (!await _settings.contains(kColorBase)) {
-        await _settings.write(kColorBase, _baseColorSource.name);
+      if (!current()) return;
+      final follow = await _settings.read(kFollowArtworkEnabled);
+      if (!current()) return;
+      final hasBase = await _settings.contains(kColorBase);
+      if (!current()) return;
+      if (!hasBase) {
+        await _settings.write(kColorBase, _colorBaseOf(baseName).name);
+        if (!current()) return;
       }
-      if (!await _settings.contains(kFollowArtworkEnabled)) {
-        await _settings.write(kFollowArtworkEnabled, _followArtworkEnabled);
+      final hasFollow = await _settings.contains(kFollowArtworkEnabled);
+      if (!current()) return;
+      if (!hasFollow) {
+        await _settings.write(kFollowArtworkEnabled, follow);
+        if (!current()) return;
       }
 
-      _pureBlackEnabled = await _settings.read(kPureBlackEnabled);
-      _seedColor = Color(await _settings.read(kSeedColor));
+      final pureBlack = await _settings.read(kPureBlackEnabled);
+      if (!current()) return;
+      final seedColor = await _settings.read(kSeedColor);
+      if (!current()) return;
       final fontFamily = await _deviceSettings.read(kAppFontFamilyKey);
+      if (!current()) return;
+
+      _themeMode = _themeModeOf(modeName);
+      _baseColorSource = _colorBaseOf(baseName);
+      _followArtworkEnabled = follow;
+      _pureBlackEnabled = pureBlack;
+      _seedColor = Color(seedColor);
       _appFontFamily = fontFamily.isEmpty ? null : fontFamily;
       // system 模式保留当前亮度，等宿主回调按平台亮度刷新。
       _applyColorScheme(

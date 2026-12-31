@@ -21,6 +21,11 @@ abstract final class PlayStatisticsLimits {
   /// 导出明细上限（汇总与榜单覆盖全量，明细取最近 N 条）。
   static const int exportEventLimit = 2000;
 
+  /// 统计事件保留上限（行数 + 保留时长）：仓库裁剪与同步接收侧过滤共用
+  /// 同一口径，避免旧事件在对端全量快照 / 备份导入时被重新导入。
+  static const int maxRetainedEvents = 20000;
+  static const Duration eventRetention = Duration(days: 365);
+
   /// 有效播放阈值：`min(30s, 50% × 时长)`；时长未知 / 非法取 30s。
   ///
   /// **唯一口径**：SQL 谓词（查询实现内的 `_qualifiedPredicate`）与 AI 跳过

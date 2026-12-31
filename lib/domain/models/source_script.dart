@@ -146,15 +146,15 @@ class SourceScriptException implements Exception {
   String toString() => message;
 }
 
-/// 音质通用显示名（LX 音质标识的中文通用名，含未知回退）。
+/// 音质通用显示名（语言无关的格式名，含未知回退）。
 ///
-/// UI 需要本地化时用 `sourceQualityLabel(l10n, quality)`（`lib/utils/`）。
+/// UI 本地化展示统一用 `sourceQualityLabel(l10n, quality)`。
 String qualityDisplayName(String quality) {
   switch (quality) {
     case 'flac24bit':
       return 'Hi-Res';
     case 'flac':
-      return '无损';
+      return 'FLAC';
     case 'wav':
       return 'WAV';
     case 'ape':

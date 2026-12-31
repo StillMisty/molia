@@ -37,62 +37,73 @@ void initAfterFirstFrame({
   desktop.initDesktopSurfaces();
   // 凭据库（B 站账号等）不在首帧前开第二个 SQLite isolate；字幕 / 歌词
   // 消费方经 `BiliSession.ready` 等这次读取完成。
-  unawaited(catalog.biliAccount.init());
+  _runStartupStep('biliAccount.init', catalog.biliAccount.init);
 
   // AI 配置 / 听歌同步凭据都在本机凭据库（明文 SQLite）：首帧后读；
   // 页面直接打开时也会再调一次（幂等）。
   final aiWatch = Stopwatch()..start();
-  unawaited(
-    ai.djProvider.init().whenComplete(
-      () => markStartupStep('sub.ai.init（首帧后）', aiWatch),
-    ),
+  _runStartupStep(
+    'ai.djProvider.init',
+    ai.djProvider.init,
+    onFinally: () => markStartupStep('sub.ai.init（首帧后）', aiWatch),
   );
   final scrobbleWatch = Stopwatch()..start();
-  unawaited(
-    scrobble.service.init().whenComplete(
-      () => markStartupStep('sub.scrobble.init（首帧后）', scrobbleWatch),
-    ),
+  _runStartupStep(
+    'scrobble.service.init',
+    scrobble.service.init,
+    onFinally: () => markStartupStep('sub.scrobble.init（首帧后）', scrobbleWatch),
   );
 
   // 首帧后的本地数据尾巴：省流网络探测 / 下载记录加载 / 音频缓存维护。
   // 这几项都要过平台通道或磁盘，继续留在 runApp 前会把首帧整体推后。
   final dataSaverWatch = Stopwatch()..start();
-  unawaited(
-    local.dataSaver.startMonitoring().whenComplete(
-      () => markStartupStep('sub.dataSaver.monitor（首帧后）', dataSaverWatch),
-    ),
+  _runStartupStep(
+    'dataSaver.startMonitoring',
+    local.dataSaver.startMonitoring,
+    onFinally: () =>
+        markStartupStep('sub.dataSaver.monitor（首帧后）', dataSaverWatch),
   );
   final downloadWatch = Stopwatch()..start();
-  unawaited(
-    local.downloadService
-        .init()
-        .then((_) => local.localCoverSweep.sweepIfNeeded())
-        .then((_) => local.localLibrary.startAfterFirstFrame())
-        .whenComplete(
-          () => markStartupStep('sub.downloadService.init（首帧后）', downloadWatch),
-        ),
-  );
+  // 下载初始化 / 封面裁剪 / 首帧后文件夹扫描彼此独立：任一失败只记日志，
+  // 后续步骤仍继续，不能因一个可选子系统把尾巴整段截断。
   unawaited(() async {
-    // 半成品清扫只可能清理本进程启动前的残留；放在首帧后不影响下载语义。
-    // 清扫同时以目录对账缓存目录：登记旧版本遗留完整文件、移除缺失 /
-    // 崩溃遗留的 writing 条目，并通知本地歌曲与本地数据刷新。
-    await local.cacheService.cleanupAudioPartials();
+    await _runStep('downloadService.init', local.downloadService.init);
+    await _runStep(
+      'localCoverSweep.sweepIfNeeded',
+      local.localCoverSweep.sweepIfNeeded,
+    );
+    await _runStep(
+      'localLibrary.startAfterFirstFrame',
+      local.localLibrary.startAfterFirstFrame,
+    );
+    markStartupStep('sub.downloadService.init（首帧后）', downloadWatch);
   }());
+  // 半成品清扫只可能清理本进程启动前的残留；放在首帧后不影响下载语义。
+  // 清扫同时以目录对账缓存目录：登记旧版本遗留完整文件、移除缺失 /
+  // 崩溃遗留的 writing 条目，并通知本地歌曲与本地数据刷新。
+  _runStartupStep(
+    'cacheService.cleanupAudioPartials',
+    local.cacheService.cleanupAudioPartials,
+  );
   // 自定义封面索引的逐文件存在性裁剪（首帧前只读了索引）。
-  unawaited(local.customCovers.pruneMissingFiles());
+  _runStartupStep(
+    'customCovers.pruneMissingFiles',
+    local.customCovers.pruneMissingFiles,
+  );
   // 旧版歌词 prefs 键清理：逐键删除在桌面会反复重写整份偏好文件，首帧后
   // 再执行；没有旧键时只是一次 getKeys 扫描。
   final lyricsPrefsWatch = Stopwatch()..start();
-  unawaited(
-    local.lyricsCache.cleanupLegacyPreferences().whenComplete(
-      () => markStartupStep('sub.lyricsPrefsCleanup（首帧后）', lyricsPrefsWatch),
-    ),
+  _runStartupStep(
+    'lyricsCache.cleanupLegacyPreferences',
+    local.lyricsCache.cleanupLegacyPreferences,
+    onFinally: () =>
+        markStartupStep('sub.lyricsPrefsCleanup（首帧后）', lyricsPrefsWatch),
   );
 
   // 设备本地缓存索引：只做最小装载，让收藏页「本地歌曲」退出加载态。
   // 启动不再读历史 / 扫缓存做隐性扫描；旧版本缓存 / 进程被杀丢失的完成
   // 事件由用户在合集 ⋮ 菜单显式「核对本地缓存」补入。
-  unawaited(local.localCacheIndex.init());
+  _runStartupStep('localCacheIndex.init', local.localCacheIndex.init);
 
   // 资料库启动尾巴：全库最大戳种子 → 统计收尾/裁剪
   // （`startLibraryAfterFirstFrame` 内部会等种子完成再跑统计维护）。
@@ -102,18 +113,11 @@ void initAfterFirstFrame({
   // 设置页此刻也还没机会被打开），读完才启动自动检查——开关与节流都来自
   // 偏好，必须排在 start 之后。可选子系统：初始化失败只记日志。
   final updateWatch = Stopwatch()..start();
-  unawaited(
-    () async {
-      try {
-        await update.provider.start();
-      } catch (e) {
-        debugPrint('[Molia] 更新初始化失败（继续启动）: $e');
-      }
-      await update.coordinator.start();
-    }().whenComplete(
-      () => markStartupStep('sub.update.start/check（首帧后）', updateWatch),
-    ),
-  );
+  unawaited(() async {
+    await _runStep('update.provider.start', update.provider.start);
+    await _runStep('update.coordinator.start', update.coordinator.start);
+    markStartupStep('sub.update.start/check（首帧后）', updateWatch);
+  }());
 
   // 同步：引擎 init + 调度器启动（电量/网络探针）→ 音源
   // 初始化（音源仓库就绪后脚本适配器才能工作）→ 传输先起（状态面立刻可见）、
@@ -125,19 +129,46 @@ void initAfterFirstFrame({
   // 传输 / 首轮在音源与同步都就绪后起。
   unawaited(() async {
     final sourceWatch = Stopwatch()..start();
-    final sourceReady = catalog.sourceManager.init().whenComplete(
-      () => markStartupStep('sub.sourceManager.init（首帧后）', sourceWatch),
-    );
+    final sourceReady =
+        _runStep('sourceManager.init', catalog.sourceManager.init).whenComplete(
+          () => markStartupStep('sub.sourceManager.init（首帧后）', sourceWatch),
+        );
     final syncWatch = Stopwatch()..start();
     final syncReady = () async {
       // 同步应用/导出会补 syncId 并取版本戳；先等首帧后的种子完成，避免
       // 在种子前取号（也避免在 DB 事务里等一个还没开始的查询）。
-      await library.syncState.stampSeedReady;
-      await startSync(sync);
+      try {
+        await library.syncState.stampSeedReady;
+        await startSync(sync);
+      } catch (e, stackTrace) {
+        debugPrint('[Molia] 同步启动失败（继续启动）: $e\n$stackTrace');
+      }
     }().whenComplete(() => markStartupStep('sub.sync.start（首帧后）', syncWatch));
-    await sourceReady;
-    await syncReady;
-    unawaited(sync.provider.startTransports());
-    unawaited(sync.provider.startupSync());
+    await Future.wait([sourceReady, syncReady]);
+    _runStartupStep('sync.startTransports', sync.provider.startTransports);
+    _runStartupStep('sync.startupSync', sync.provider.startupSync);
+  }());
+}
+
+/// 捕获单个异步步骤的失败并记录日志，保证调用方不会产生未处理异常。
+Future<void> _runStep(String label, Future<void> Function() action) async {
+  try {
+    await action();
+  } catch (e, stackTrace) {
+    debugPrint('[Molia] $label 失败（继续启动）: $e\n$stackTrace');
+  }
+}
+
+void _runStartupStep(
+  String label,
+  Future<void> Function() action, {
+  void Function()? onFinally,
+}) {
+  unawaited(() async {
+    try {
+      await _runStep(label, action);
+    } finally {
+      onFinally?.call();
+    }
   }());
 }

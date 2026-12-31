@@ -74,6 +74,13 @@ abstract final class SyncRecordKeys {
   /// AI 推荐历史的 active 指针（`aiDj` 类别单例记录）。
   static const String activeAiBatchKey = '__active_ai_batch__';
 
+  /// 听歌统计的 clearAll 水位线（`statistics` 类别单例记录）。
+  ///
+  /// 记录 data 携带 `clearedAt`（真实清除时间，内容时间）；版本三元组决定
+  /// 水位线自身的 LWW。它是一次「清空全部统计」的删除语义：早于水位线的
+  /// 旧事件（全量快照 / 备份 / 离线对端）不再被导入，晚于水位线的新事件照常保留。
+  static const String statisticsClearAllKey = '__statistics_clear_all__';
+
   static const String _separator = '\u0001';
 
   /// 播放历史键：平台 + 曲目 id（与 `play_history` 唯一键同构）。

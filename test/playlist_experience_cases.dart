@@ -140,6 +140,39 @@ void main() {
       expect(parsed.entries[1].moliaKey, 'kw:9');
     });
 
+    test('坏 file URI 记为 malformedEntry，不抛异常也不误当根目录', () {
+      final parsed = parsePlaylistFile(
+        '/a.mp3\n'
+        'file://server/share/b.mp3\n'
+        'file://\n'
+        'file:///c.mp3\n',
+        fileName: 'x.m3u8',
+      );
+      expect(parsed.entries.map((entry) => entry.location), [
+        '/a.mp3',
+        '/c.mp3',
+      ]);
+      expect(parsed.problems, hasLength(2));
+      expect(
+        parsed.problems.every(
+          (problem) => problem.kind == PlaylistFileProblemKind.malformedEntry,
+        ),
+        isTrue,
+      );
+
+      final pls = parsePlaylistFile(
+        '[playlist]\nFile1=file://host/x.mp3\nFile2=/ok.mp3\n',
+        fileName: 'x.pls',
+      );
+      expect(pls.entries.single.location, '/ok.mp3');
+      expect(
+        pls.problems.where(
+          (problem) => problem.kind == PlaylistFileProblemKind.malformedEntry,
+        ),
+        hasLength(1),
+      );
+    });
+
     test('坏行与坏条目进入 problems，不抛异常、不静默丢', () {
       final parsed = parsePlaylistFile(
         '#MOLIA:badkey\n/a.mp3\n#EXTINF:12,Orphan\n',

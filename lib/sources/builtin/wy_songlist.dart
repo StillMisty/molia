@@ -46,9 +46,6 @@ class WySongList {
   static const int limitList = 30;
   static const int limitSong = 100000;
 
-  /// 歌单详情接口需要的登录 cookie（LX 支持 `id###token` 形式追加 MUSIC_U）。
-  static String _cookie = 'MUSIC_U=';
-
   static final RegExp _listDetailLink = RegExp(
     r'^.+(?:\?|&)id=(\d+)(?:&.*$|#.*$|$)',
   );
@@ -286,31 +283,26 @@ class WySongList {
     String rawId,
   ) async {
     final parsed = await parseListId(http, rawId);
-    if (parsed.cookie != null) _cookie = parsed.cookie!;
+    final cookie = parsed.cookie;
 
     return runDiscoverCall(
       DiscoverRequestCall<_WyPlaylistShell>(
         key: null,
         budget: BuiltinRetryBudget.singleAttempt,
-        request: () async {
-          try {
-            return await lxHttpPost(
-              http,
-              'https://music.163.com/api/linux/forward',
-              form: true,
-              headers: {'Cookie': _cookie},
-              body: {
-                'eparams': linuxapiParams({
-                  'method': 'POST',
-                  'url': 'https://music.163.com/api/v3/playlist/detail',
-                  'params': {'id': parsed.id, 'n': limitSong, 's': 8},
-                }),
-              },
-            );
-          } catch (_) {
-            return null;
-          }
-        },
+        request: () => lxHttpPost(
+          http,
+          'https://music.163.com/api/linux/forward',
+          form: true,
+          // Cookie 只随本次 rawId 的解析结果传递，无 token 不发登录 Cookie。
+          headers: {'Cookie': ?cookie},
+          body: {
+            'eparams': linuxapiParams({
+              'method': 'POST',
+              'url': 'https://music.163.com/api/v3/playlist/detail',
+              'params': {'id': parsed.id, 'n': limitSong, 's': 8},
+            }),
+          },
+        ),
         isInvalid: (body) =>
             body is! Map || body['code'] != 200 || (body['playlist'] is! Map),
         parse: (body) {
@@ -569,7 +561,4 @@ class WySongList {
     String two(int value) => value.toString().padLeft(2, '0');
     return '${date.year}-${two(date.month)}-${two(date.day)}';
   }
-
-  /// 供测试重置内部 cookie（不用于生产路径）。
-  static void resetCookieForTest() => _cookie = 'MUSIC_U=';
 }

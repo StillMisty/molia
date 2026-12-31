@@ -649,9 +649,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String posterGenerationFailed(Object error) {
-    return 'Poster generation failed: $error';
-  }
+  String get posterGenerationFailed => 'Poster generation failed';
 
   @override
   String get noLyricsToSelect => 'No lyrics available to select';
@@ -843,6 +841,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get anyListenServerUrlRequiredToEnable =>
       'Enter the server address before enabling';
+
+  @override
+  String get anyListenServerUrlInvalid => 'Invalid server address';
+
+  @override
+  String get anyListenServerUrlScheme =>
+      'Server address must start with http:// or https://';
 
   @override
   String get anyListenToken => 'Access password (optional)';
@@ -1574,6 +1579,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get unknownArtist => 'Unknown artist';
 
   @override
+  String get artistListSeparator => ', ';
+
+  @override
   String artistSongCount(int count) {
     return '$count songs';
   }
@@ -2260,6 +2268,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get statsEmpty => 'No listening history yet';
+
+  @override
+  String get statsLoadFailed => 'Couldn\'t load listening stats. Try again.';
 
   @override
   String get statsEmptyHint => 'Play some songs and come back';
@@ -4370,6 +4381,15 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get downloadFilenameTemplateHint =>
       'Variables: artist / title / album';
+
+  @override
+  String get downloadTemplateExampleArtist => 'Artist';
+
+  @override
+  String get downloadTemplateExampleTitle => 'Song title';
+
+  @override
+  String get downloadTemplateExampleAlbum => 'Album';
 
   @override
   String get downloadFilenamePreview => 'Preview';

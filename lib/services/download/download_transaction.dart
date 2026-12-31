@@ -171,6 +171,8 @@ class DownloadTransaction {
       String? stagedLyricPath;
       String? finalTranslationPath;
       String? stagedTranslationPath;
+      String? staleTranslationFrom;
+      String? staleTranslationTrash;
       if (lyrics != null) {
         final lyricFinal = DownloadFileLayout.lyricsPath(
           input.root,
@@ -203,6 +205,17 @@ class DownloadTransaction {
               ? null
               : translationFinal;
           stagedTranslationPath = translationStage;
+          // 新歌词没有翻译：旧翻译边车必须在提交段移除，并随回滚恢复。
+          if (!hasTranslation && translationFinal != null) {
+            if (await _storage.fileExists(translationFinal)) {
+              staleTranslationFrom = translationFinal;
+              staleTranslationTrash = DownloadFileLayout.stagingPath(
+                translationFinal,
+                token,
+              );
+              registerOutput(staleTranslationTrash);
+            }
+          }
         } catch (e) {
           _logger.warning('下载歌词失败: $e');
           await _storage.deleteQuietly(lyricStage);
@@ -278,6 +291,11 @@ class DownloadTransaction {
             from: stagedTranslationPath,
             to: finalTranslationPath,
           ),
+        if (staleTranslationFrom != null && staleTranslationTrash != null)
+          DownloadJournalRename(
+            from: staleTranslationFrom,
+            to: staleTranslationTrash,
+          ),
         if (stagedCoverPath != null && finalCoverPath != null)
           DownloadJournalRename(from: stagedCoverPath, to: finalCoverPath),
       ];
@@ -302,6 +320,9 @@ class DownloadTransaction {
       } catch (e) {
         await _rollbackCommit(record.key, applied, stagedPaths);
         rethrow;
+      }
+      if (staleTranslationTrash != null) {
+        await _storage.deleteQuietly(staleTranslationTrash);
       }
 
       return await _publishAfterCommit(record);

@@ -66,11 +66,10 @@ class MediaLyricComposer {
         includeTranslation: includeTranslation,
         pauseBehavior: pauseBehavior,
       );
-      if (text == null || text.isEmpty) {
-        fields.remove(target);
-      } else {
-        fields[target] = text;
-      }
+      // 空文本只表示本 profile 本次不产出，不删除另一 profile 已写入的值；
+      // 全部为空时 compose 返回 null，由合成层统一清空。
+      if (text == null || text.isEmpty) return;
+      fields[target] = text;
     }
 
     applyProfile(

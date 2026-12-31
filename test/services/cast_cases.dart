@@ -14,10 +14,17 @@ class _FakeDiscovery implements CastDiscovery {
   _FakeDiscovery(this.devices);
 
   List<CastDevice> devices;
+  int calls = 0;
   int stopCalls = 0;
+  Completer<void>? gate;
 
   @override
-  Future<List<CastDevice>> discover() async => devices;
+  Future<List<CastDevice>> discover() async {
+    calls++;
+    final wait = gate;
+    if (wait != null) await wait.future;
+    return devices;
+  }
 
   @override
   Future<void> stop() async => stopCalls++;
@@ -254,6 +261,42 @@ void main() {
       ]);
     });
 
+    test('发现不覆盖已连接状态；随后断开仍会停止远端', () async {
+      await controller.discover();
+      await controller.connect(device);
+      discovery.devices = const [];
+      notices.clear();
+
+      await controller.discover();
+
+      expect(controller.state.session, CastSessionState.connected);
+      expect(controller.state.activeDevice, device);
+      expect(notices, isEmpty);
+
+      await controller.disconnect();
+      expect(controller.state.session, CastSessionState.idle);
+      expect(transport.calls.last, 'stop');
+      expect(notices, [CastNotice.disconnected]);
+    });
+
+    test('连接期间的在途发现结果被丢弃；并发发现单飞', () async {
+      discovery.gate = Completer<void>();
+      final first = controller.discover();
+      final second = controller.discover();
+      expect(identical(first, second), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(discovery.calls, 1);
+      expect(controller.state.session, CastSessionState.discovering);
+
+      await controller.connect(device);
+      expect(controller.state.session, CastSessionState.connected);
+
+      discovery.gate!.complete();
+      await first;
+      expect(controller.state.session, CastSessionState.connected);
+      expect(controller.state.activeDevice, device);
+    });
+
     test('断开停远端、只提示一次、不恢复本地', () async {
       await controller.discover();
       await controller.connect(device);
@@ -468,6 +511,17 @@ void main() {
       await server.stop();
       expect(server.uriFor('song'), isNull);
       await expectLater(get(uri), throwsA(isA<SocketException>()));
+    });
+
+    test('通配绑定返回可公开的局域网地址，而不是 loopback', () async {
+      final lanServer = LocalMediaServer(
+        bindAddress: InternetAddress.anyIPv4,
+        hostResolver: () async => '192.168.1.50',
+      );
+      addTearDown(lanServer.stop);
+      final base = await lanServer.start(files: {'song': file});
+      expect(base.host, '192.168.1.50');
+      expect(lanServer.uriFor('song')!.host, '192.168.1.50');
     });
   });
 }

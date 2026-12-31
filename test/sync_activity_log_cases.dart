@@ -202,6 +202,11 @@ void main() {
     expect(target.activity.single.bytesOut, 2);
     expect(target.transportLastSuccessAt('lan'), 5);
     expect(target.snapshotPushSeq('lan'), 9);
+    expect(target.snapshotPushId('lan'), '');
+
+    source.setSnapshotPushId('lan', 'snap-9');
+    final withId = activityLog()..applySnapshot(source.snapshot());
+    expect(withId.snapshotPushId('lan'), 'snap-9');
 
     target.applySnapshot(SyncActivityLogSnapshot());
     expect(target.lastSyncAt, 0);
@@ -209,5 +214,25 @@ void main() {
     expect(target.activity, isEmpty);
     expect(target.transportLastSuccessAt('lan'), 0);
     expect(target.snapshotPushSeq('lan'), -1);
+    expect(target.snapshotPushId('lan'), '');
+  });
+
+  test('快照内容指纹：默认空，写入标脏，重复值不重复标脏，空串清除', () {
+    var changes = 0;
+    final state = activityLog(onChanged: () => changes++);
+    expect(state.snapshotPushId('lan'), '');
+
+    state.setSnapshotPushId('lan', 's1');
+    expect(state.snapshotPushId('lan'), 's1');
+    expect(changes, 1);
+    state.setSnapshotPushId('lan', 's1');
+    expect(changes, 1);
+    state.setSnapshotPushId('lan', 's2');
+    expect(changes, 2);
+    state.setSnapshotPushId('lan', '');
+    expect(state.snapshotPushId('lan'), '');
+    expect(changes, 3);
+    state.setSnapshotPushId('lan', '');
+    expect(changes, 3);
   });
 }

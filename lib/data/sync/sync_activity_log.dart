@@ -19,10 +19,12 @@ class SyncActivityLogSnapshot {
     this.lastSyncAt = 0,
     Map<String, int> transportLastSuccess = const {},
     Map<String, int> snapshotPushSeq = const {},
+    Map<String, String> snapshotPushId = const {},
     List<SyncLogEntry> log = const [],
     List<SyncActivityEntry> activity = const [],
   }) : transportLastSuccess = Map.unmodifiable(transportLastSuccess),
        snapshotPushSeq = Map.unmodifiable(snapshotPushSeq),
+       snapshotPushId = Map.unmodifiable(snapshotPushId),
        log = List.unmodifiable(log),
        activity = List.unmodifiable(activity);
 
@@ -34,6 +36,9 @@ class SyncActivityLogSnapshot {
 
   /// 各传输最近成功发布的全量快照覆盖位置（kind → seq；-1 = 尚未发布）。
   final Map<String, int> snapshotPushSeq;
+
+  /// 各传输最近成功发布的全量快照内容指纹（kind → snapshotId）。
+  final Map<String, String> snapshotPushId;
 
   /// 展示日志（新在前；上限由构造参数给定）。
   final List<SyncLogEntry> log;
@@ -74,6 +79,9 @@ class SyncActivityLog {
   /// 读写都只经发布台账（`publish_ledger.dart`，判据唯一处）。
   final Map<String, int> _snapshotPushSeq = {};
 
+  /// 各传输最近成功发布的全量快照内容指纹（kind → snapshotId）。
+  final Map<String, String> _snapshotPushId = {};
+
   int get lastSyncAt => _lastSyncAt;
 
   List<SyncLogEntry> get log => List.unmodifiable(_log);
@@ -95,6 +103,21 @@ class SyncActivityLog {
   void setSnapshotPushSeq(String kind, int seq) {
     if (_snapshotPushSeq[kind] == seq) return;
     _snapshotPushSeq[kind] = seq;
+    _onChanged();
+  }
+
+  /// 传输最近成功发布的全量快照内容指纹（'' = 尚未发布 / 未知）。
+  String snapshotPushId(String kind) => _snapshotPushId[kind] ?? '';
+
+  /// 只改内存 + 标脏；空串清除该传输的指纹。
+  void setSnapshotPushId(String kind, String id) {
+    final current = _snapshotPushId[kind] ?? '';
+    if (current == id) return;
+    if (id.isEmpty) {
+      _snapshotPushId.remove(kind);
+    } else {
+      _snapshotPushId[kind] = id;
+    }
     _onChanged();
   }
 
@@ -175,6 +198,7 @@ class SyncActivityLog {
     lastSyncAt: _lastSyncAt,
     transportLastSuccess: _transportLastSuccess,
     snapshotPushSeq: _snapshotPushSeq,
+    snapshotPushId: _snapshotPushId,
     log: _log,
     activity: _activity,
   );
@@ -188,6 +212,9 @@ class SyncActivityLog {
     _snapshotPushSeq
       ..clear()
       ..addAll(snapshot.snapshotPushSeq);
+    _snapshotPushId
+      ..clear()
+      ..addAll(snapshot.snapshotPushId);
     _log
       ..clear()
       ..addAll(snapshot.log);

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
         ValueNotifier,
         VoidCallback,
         immutable,
+        listEquals,
         visibleForTesting;
 import 'package:logging/logging.dart';
 
@@ -260,6 +261,10 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
   /// 只有错误清空、切歌或失败身份变化才作废旧提示。
   String? _lastObservedFailureKey;
 
+  /// 上一次 live 快照：按变化域只通知受影响类别，避免播放态 / 时长等非队列
+  /// 变化也持续驱动队列 / 托盘重建。
+  PlaybackSnapshot? _lastLiveSnapshot;
+
   /// 待展示的终态失败身份；静默窗口到期后仍与 live 快照一致才提示。
   String? _pendingFailureKey;
   Timer? _playbackErrorTimer;
@@ -399,6 +404,7 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     }();
     // 构造时同步一次快照（系统媒体会话可能在构造前已恢复曲目）。
     _handlePlaybackSnapshot();
+    _lastLiveSnapshot = _session.liveSnapshot;
   }
 
   /// 不可变快照：UI 经 `playbackProvider` 读它（每次 [changes] 通知后重建）。
@@ -897,12 +903,35 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     }
   }
 
-  /// 真实播放快照变化：处理失败并通知 UI（曲目/队列）；副作用扇出在
+  /// 真实播放快照变化：处理失败并按变化域通知 UI；副作用扇出在
   /// [PlaybackObserver] 的同源监听里，恢复态交接在 [PlaybackSessionCoordinator]。
   void _onLiveSnapshot() {
     _handlePlaybackSnapshot();
-    _notifyCategory('track');
-    _notifyCategory('queue');
+    final snapshot = _session.liveSnapshot;
+    final previous = _lastLiveSnapshot;
+    _lastLiveSnapshot = snapshot;
+    if (previous == snapshot) return;
+    final trackChanged =
+        previous == null ||
+        previous.current != snapshot.current ||
+        previous.isPlaying != snapshot.isPlaying ||
+        previous.isLoading != snapshot.isLoading ||
+        previous.duration != snapshot.duration ||
+        previous.quality != snapshot.quality ||
+        previous.error != snapshot.error;
+    final queueChanged =
+        previous == null ||
+        previous.currentIndex != snapshot.currentIndex ||
+        previous.next != snapshot.next ||
+        previous.previous != snapshot.previous ||
+        previous.previousOfPrevious != snapshot.previousOfPrevious ||
+        previous.mode != snapshot.mode ||
+        previous.context != snapshot.context ||
+        !listEquals(previous.queue, snapshot.queue) ||
+        !listEquals(previous.upNext, snapshot.upNext) ||
+        !listEquals(previous.upNextIndices, snapshot.upNextIndices);
+    if (trackChanged) _notifyCategory('track');
+    if (queueChanged) _notifyCategory('queue');
   }
 
   void _onSourceManagerChanged() {

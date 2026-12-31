@@ -68,6 +68,8 @@ Future<CoreStacks> buildCoreStacks({
     buildLibraryStack(catalog: catalog, deferStampSeed: true),
   ).wait;
   markStartupStep('本地数据/资料库栈', startup);
+  // 本地标题编辑与资料库写入共用同一事务仪式（发号 / 增量日志 / 变更广播）。
+  library.libraryRepository.bindLocalTitleStore(local.localMetadata.store);
   // 音源引擎随网络恢复自愈：断网把引擎打进 failed 后，换网 / 重连事件是
   // 比 UI 重试按钮更可靠的恢复时机（组合根持有订阅，进程销毁时取消）。
   final sourceEngineRecovery = SourceEngineNetworkRecovery(

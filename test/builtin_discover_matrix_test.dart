@@ -69,6 +69,7 @@ class _Stub {
   /// URL 子串 → 响应体；按插入顺序首个命中生效（更具体的串放前面）。
   final Map<String, String> routes;
   final List<Uri> requests = [];
+  final List<String?> cookies = [];
 
   /// 与 transport 共享的结果缓存：用例直接断言发现端点的缓存键。
   final RequestCache cache;
@@ -77,6 +78,7 @@ class _Stub {
     dio: mockDio((request) async {
       final url = request.uri.toString();
       requests.add(request.uri);
+      cookies.add(request.headers['Cookie']?.toString());
       for (final entry in routes.entries) {
         if (url.contains(entry.key)) {
           return bytesResponse(utf8.encode(entry.value), statusCode: 200);
@@ -952,6 +954,45 @@ void main() {
   group('咪咕发现矩阵', () {
     final discover = BuiltinDiscover.of('mg');
 
+    test('榜单（网络异常）：消耗重试预算并抛 BuiltinHttpException', () async {
+      final bad = _Stub(const {});
+      final badSource = bad.bind(discover);
+      await expectLater(
+        badSource.leaderboardTracks('27186466'),
+        throwsA(
+          isA<BuiltinHttpException>().having((e) => e.attempts, 'attempts', 4),
+        ),
+      );
+      expect(bad.requests, hasLength(4));
+    });
+
+    test('歌单：优先真实 totalCount，空页结束分页', () async {
+      final withTotal = _Stub({
+        'playlist-square-recommend': jsonEncode({
+          'code': '000000',
+          'data': {
+            'totalCount': '1',
+            'contents': [
+              {'resType': '2021', 'resId': 11, 'txt': '歌单一'},
+            ],
+          },
+        }),
+      });
+      final page = await withTotal.bind(discover).playlists('', 1);
+      expect(page.total, 1);
+      expect(page.hasMore, isFalse);
+
+      final empty = _Stub({
+        'musiclistplaza-listbytag': jsonEncode({
+          'code': '000000',
+          'data': {'contents': const []},
+        }),
+      });
+      final emptyPage = await empty.bind(discover).playlists('tag', 1);
+      expect(emptyPage.total, 0);
+      expect(emptyPage.hasMore, isFalse);
+    });
+
     test('榜单：经注入 client、解析曲目、失败重试 4 次', () async {
       final ok = _Stub({
         'querycontentbyId.do': jsonEncode({
@@ -1436,6 +1477,19 @@ void main() {
       _expectNotCachedKey(bad, 'wy:playlist-detail:123');
     });
 
+    test('歌单详情：MUSIC_U token 只随本次 rawId，无 token 不残留', () async {
+      final stub = _Stub({
+        'api/linux/forward': jsonEncode({
+          'code': 200,
+          'playlist': wyPlaylist(trackIds: const []),
+        }),
+      });
+      final source = stub.bind(discover);
+      await source.playlistDetail('111###token-111', 1);
+      await source.playlistDetail('222', 1);
+      expect(stub.cookies, ['MUSIC_U=token-111', null]);
+    });
+
     test('歌单详情：翻页复用详情壳，不重复下载整单', () async {
       // 1001 首：超过单页上限 1000，第二页只取剩余 1 首。
       final trackIds = [
@@ -1612,7 +1666,7 @@ void main() {
       expect(page.playlists.single.playCount, 81);
       expect(page.playlists.single.coverUrl, contains('douyinpic.com'));
       expect(page.playlists.single.createdAt, '2022-05-16');
-      expect(page.playlists.single.playCountText, '81');
+      expect(page.playlists.single.playCount, 81);
       expect(page.hasMore, isTrue);
       expect(stub.requests.single.path, '/luna/discover/mix');
     });

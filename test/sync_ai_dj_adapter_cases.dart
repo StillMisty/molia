@@ -176,6 +176,178 @@ void main() {
     expect(journal.changes.single.record.data, {'id': null});
   });
 
+  test('远端旧批次不复活本地已删除批次；更新版本落地并清墓碑', () async {
+    await store.saveBatch(batch('b1'), makeActive: true);
+    final beforeDelete = (await adapter.collect())[SyncCategory.aiDj]!;
+    final oldLive = beforeDelete.firstWhere((record) => record.key == 'b1');
+    journal.changes.clear();
+
+    now = 2000;
+    await store.deleteBatch('b1');
+    await adapter.collect();
+    final table = stamps.table(SyncStampTableKind.aiBatches);
+    final tombstone = table.tombstones['b1']!;
+    expect(tombstone.version.isNewerThan(oldLive.version), isTrue);
+
+    // 旧备份 / 全量快照携带删除前版本：不落地、不清墓碑。
+    final stale = await adapter.apply({
+      SyncCategory.aiDj: [oldLive],
+    });
+    expect(stale.applied, 0);
+    expect(stale.skipped, 1);
+    expect((await store.loadIndex()).entries, isEmpty);
+    expect(table.tombstones.containsKey('b1'), isTrue);
+
+    // 同版本也不算更新：仍被本地墓碑拦截。
+    final same = await adapter.apply({
+      SyncCategory.aiDj: [
+        SyncRecord(
+          key: 'b1',
+          version: tombstone.version,
+          data: batch('b1').toJson(),
+        ),
+      ],
+    });
+    expect(same.applied, 0);
+    expect(same.skipped, 1);
+
+    // 更新版本：落地并清除墓碑。
+    final newer = SyncVersion(
+      physical: tombstone.version.physical + 1000,
+      deviceId: 'devB',
+    );
+    final revived = await adapter.apply({
+      SyncCategory.aiDj: [
+        SyncRecord(
+          key: 'b1',
+          version: newer,
+          data: batch('b1', title: '复活标题').toJson(),
+        ),
+      ],
+    });
+    expect(revived.applied, 1);
+    expect(revived.skipped, 0);
+    expect((await store.loadIndex()).entries.single.id, 'b1');
+    expect((await store.loadBatch('b1'))!.items.single.title, '复活标题');
+    expect(table.stamps['b1']!.version, newer);
+    expect(table.tombstones.containsKey('b1'), isFalse);
+  });
+
+  test('远端墓碑 LWW：较旧墓碑不删较新本地批次，较新墓碑删除并登记', () async {
+    await store.saveBatch(batch('b1'), makeActive: true);
+    await adapter.collect();
+    final table = stamps.table(SyncStampTableKind.aiBatches);
+    final localVersion = table.stamps['b1']!.version;
+
+    final staleVersion = SyncVersion(
+      physical: localVersion.physical - 100,
+      deviceId: 'devB',
+    );
+    var outcome = await adapter.apply({
+      SyncCategory.aiDj: [
+        SyncRecord.tombstone(
+          key: 'b1',
+          version: staleVersion,
+          deletedAt: staleVersion.physical,
+        ),
+      ],
+    });
+    expect(outcome.applied, 0);
+    expect(outcome.skipped, 1);
+    expect((await store.loadIndex()).entries.single.id, 'b1');
+    expect(table.stamps['b1']!.version, localVersion);
+    expect(table.tombstones.containsKey('b1'), isFalse);
+
+    final newer = SyncVersion(
+      physical: localVersion.physical + 1000,
+      deviceId: 'devB',
+    );
+    outcome = await adapter.apply({
+      SyncCategory.aiDj: [
+        SyncRecord.tombstone(
+          key: 'b1',
+          version: newer,
+          deletedAt: newer.physical,
+        ),
+      ],
+    });
+    expect(outcome.applied, 1);
+    expect(outcome.skipped, 0);
+    expect((await store.loadIndex()).entries, isEmpty);
+    expect(table.stamps.containsKey('b1'), isFalse);
+    expect(table.tombstones['b1']!.version, newer);
+
+    // 删除之后陈旧 live 记录不复活。
+    outcome = await adapter.apply({
+      SyncCategory.aiDj: [
+        SyncRecord(
+          key: 'b1',
+          version: localVersion,
+          data: batch('b1').toJson(),
+        ),
+      ],
+    });
+    expect(outcome.applied, 0);
+    expect(outcome.skipped, 1);
+    expect((await store.loadIndex()).entries, isEmpty);
+  });
+
+  test('同版本批次：内容一致幂等跳过，内容不同按权威视图修回', () async {
+    final version = const SyncVersion(physical: 2000, deviceId: 'devB');
+    final remote = SyncRecord(
+      key: 'b1',
+      version: version,
+      data: batch('b1', title: '原标题').toJson(),
+    );
+    expect(
+      (await adapter.apply({
+        SyncCategory.aiDj: [remote],
+      })).applied,
+      1,
+    );
+    final again = await adapter.apply({
+      SyncCategory.aiDj: [remote],
+    });
+    expect(again.applied, 0);
+    expect(again.skipped, 1);
+
+    final repaired = await adapter.apply({
+      SyncCategory.aiDj: [
+        SyncRecord(
+          key: 'b1',
+          version: version,
+          data: batch('b1', title: '修回标题').toJson(),
+        ),
+      ],
+    });
+    expect(repaired.applied, 1);
+    expect((await store.loadBatch('b1'))!.items.single.title, '修回标题');
+  });
+
+  test('远端 active 指针 LWW：较旧版本不覆盖本地较新指针', () async {
+    await store.saveBatch(batch('b1'), makeActive: true);
+    await adapter.collect();
+    final table = stamps.table(SyncStampTableKind.aiBatches);
+    final localActive = table.active!;
+
+    final stale = await adapter.apply({
+      SyncCategory.aiDj: [
+        SyncRecord(
+          key: SyncRecordKeys.activeAiBatchKey,
+          version: SyncVersion(
+            physical: localActive.version.physical - 100,
+            deviceId: 'devB',
+          ),
+          data: const {'id': null},
+        ),
+      ],
+    });
+    expect(stale.applied, 0);
+    expect(stale.skipped, 1);
+    expect((await store.loadIndex()).activeBatchId, 'b1');
+    expect(table.active!.version, localActive.version);
+  });
+
   test('类别未请求：立即返回空，不读历史', () async {
     await store.saveBatch(batch('b1'), makeActive: true);
     final records = await adapter.collectForCategories({SyncCategory.settings});

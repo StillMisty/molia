@@ -212,6 +212,44 @@ void main() {
         throwsA(isA<SourceFailure>()),
       );
     });
+
+    test('分页：末页累计已解析数达标、空页都判定无更多', () {
+      final songs = _fixture('mg_songs');
+      final info = _fixture('mg_info');
+      // fixture 有 3 首、totalCount=13：page1/limit3 之外还有，page5 已越过总数。
+      expect(
+        MgAlbum.parse(
+          songs: songs,
+          info: info,
+          albumId: '1142521343',
+          page: 1,
+          limit: 3,
+        ).hasMore,
+        isTrue,
+      );
+      expect(
+        MgAlbum.parse(
+          songs: songs,
+          info: info,
+          albumId: '1142521343',
+          page: 5,
+          limit: 3,
+        ).hasMore,
+        isFalse,
+        reason: '累计 (5-1)*3 + 3 >= 13',
+      );
+      final empty = MgAlbum.parse(
+        songs: {
+          'code': '000000',
+          'data': {'songList': const [], 'totalCount': '13'},
+        },
+        info: info,
+        albumId: '1142521343',
+        page: 1,
+        limit: 3,
+      );
+      expect(empty.hasMore, isFalse, reason: '空页不能无限翻页');
+    });
   });
 
   group('BuiltinAlbums 调度', () {

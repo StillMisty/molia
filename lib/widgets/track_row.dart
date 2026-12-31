@@ -121,9 +121,9 @@ class TrackRowModel {
   /// 不进入多选视觉（不翻勾选、不改标题色、不隐藏当前播放音柱）。
   final bool highlighted;
 
-  /// 表格歌手列：全部歌手名以「、」连接；没有候选名时回退 [artist]。
-  String get tableArtist =>
-      artistNames.isEmpty ? artist : artistNames.join('、');
+  /// 表格歌手列：全部歌手名按当前语言的列表分隔符连接；空则回退 [artist]。
+  String tableArtist(String separator) =>
+      artistNames.isEmpty ? artist : artistNames.join(separator);
 }
 
 /// 一个列表表面的行呈现口径（同一列表的所有行共用）。
@@ -310,7 +310,11 @@ class TrackRow extends ConsumerWidget {
         : null;
     final artistLinks = model.artists;
     final TrackRowColumnSpec? tableSpec = surface.tableSpec;
-    final semanticArtist = tableSpec == null ? model.artist : model.tableArtist;
+    final artistSeparator =
+        l10n?.artistListSeparator ??
+        lookupAppLocalizations(const Locale('zh')).artistListSeparator;
+    final tableArtist = model.tableArtist(artistSeparator);
+    final semanticArtist = tableSpec == null ? model.artist : tableArtist;
     final semanticLabel = [
       semanticArtist.isEmpty ? model.title : '${model.title}, $semanticArtist',
       ?stateLabel,
@@ -373,7 +377,7 @@ class TrackRow extends ConsumerWidget {
               if (tableSpec != null) ...[
                 SizedBox(width: gap),
                 _buildColumn(
-                  model.tableArtist,
+                  tableArtist,
                   tableSpec.artistWidth,
                   type.bodyMedium.copyWith(color: supportingColor),
                 ),
@@ -676,10 +680,13 @@ class _ArtistLinksState extends State<_ArtistLinks> {
   @override
   Widget build(BuildContext context) {
     _releaseRecognizers();
+    final separator =
+        AppLocalizations.of(context)?.artistListSeparator ??
+        lookupAppLocalizations(const Locale('zh')).artistListSeparator;
     final spans = <TextSpan>[];
     for (var index = 0; index < widget.artists.length; index++) {
       final artist = widget.artists[index];
-      if (index > 0) spans.add(TextSpan(text: '、', style: widget.style));
+      if (index > 0) spans.add(TextSpan(text: separator, style: widget.style));
       final onTap = artist.onTap;
       final recognizer = onTap == null
           ? null

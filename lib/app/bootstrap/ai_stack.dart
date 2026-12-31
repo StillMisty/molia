@@ -90,9 +90,8 @@ AiStack buildAiStack({
     recommendationStore: historyStore,
   );
   // init 读本机凭据库 / 历史批次，由首帧后的 post_frame_init 触发；
-  // 页面直接打开时也会再调一次（幂等）。
-  playback.changes.addListener(aiDjProvider.onPlaybackChanged);
-  playback.position.addListener(aiDjProvider.onPositionChanged);
+  // 页面直接打开时也会再调一次（幂等）。订阅归 provider 所有，dispose 时摘除。
+  aiDjProvider.attachPlayback(playback);
 
   return (
     settingsStore: aiSettingsStore,

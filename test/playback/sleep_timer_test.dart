@@ -1153,4 +1153,30 @@ void main() {
     // 收尾取消 ticker，避免挂起的 periodic timer 影响测试清理。
     timer.cancel();
   });
+  testWidgets('dispose 重置模式并摘除生命周期监听：旧回调不再重建定时或到点', (tester) async {
+    final a = _track('a');
+    backend.emitFrame(_snapshot(current: a, queue: [a], duration: a.duration!));
+
+    timer.attachLifecycle();
+    timer.startCountdown(const Duration(minutes: 30));
+    final token = alarm.arms.last.$2;
+    final armsBefore = alarm.arms.length;
+
+    timer.dispose();
+    expect(alarm.disposed, isTrue);
+
+    // 已捕获的原生回调晚到：dispose 后必须早退。
+    alarm.fire(token);
+    now = now.add(const Duration(hours: 1));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    expect(fired, 0);
+    expect(alarm.arms.length, armsBefore, reason: '生命周期已 detach，不再重排定时');
+    // 已销毁控制器上的命令也是 no-op（不能重建定时器 / 再发布状态）。
+    timer.startCountdown(const Duration(seconds: 5));
+    expect(alarm.arms.length, armsBefore);
+    expect(timer.exitApp.value, isFalse);
+  });
 }

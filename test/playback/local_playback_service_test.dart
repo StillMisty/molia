@@ -19,6 +19,7 @@ import 'package:molia/playback/audio_session_lifecycle.dart';
 import 'package:molia/domain/models/playback.dart' show PlaybackOutputVolume;
 import 'package:molia/playback/local_playback_service.dart';
 import 'package:molia/playback/next_track_preloader.dart';
+import 'package:molia/playback/playback_power_policy.dart';
 import 'package:molia/playback/playing_track_cache_writer.dart';
 import 'package:molia/sources/source_track.dart';
 import 'package:molia/services/audio_cache_store.dart';
@@ -274,6 +275,23 @@ class _TaskPredownloader implements AudioPredownloader {
       done: Completer<void>().future,
       onCancel: () => cancelled.add(track.id),
     );
+  }
+}
+
+class _CountingAudioSessionLifecycle extends AudioSessionLifecycle {
+  _CountingAudioSessionLifecycle({
+    required super.port,
+    required super.playWithOtherApps,
+    super.platform,
+  });
+
+  /// [_startAudioSession] 每装配一次焦点监听就读取一次 interruptions。
+  int interruptionsAccesses = 0;
+
+  @override
+  Stream<AudioInterruptionEvent> get interruptions {
+    interruptionsAccesses++;
+    return super.interruptions;
   }
 }
 
@@ -1034,7 +1052,14 @@ void main() {
         // 真实非曲末错误仍要上报（不能过滤过头）。
         player.fail('Error decoding audio');
         await pumpEventQueue();
-        expect(service.lastError, contains('Error decoding audio'));
+        expect(
+          service.lastError,
+          isA<SourceFailure>().having(
+            (failure) => failure.message,
+            'message',
+            contains('Error decoding audio'),
+          ),
+        );
         expect(service.isPlaying, isFalse);
         expect(
           records.where(
@@ -1148,7 +1173,14 @@ void main() {
       service.changes.addListener(() => notifications++);
       player.fail('Error decoding audio');
       await pumpEventQueue();
-      expect(service.lastError, contains('Error decoding audio'));
+      expect(
+        service.lastError,
+        isA<SourceFailure>().having(
+          (failure) => failure.message,
+          'message',
+          contains('Error decoding audio'),
+        ),
+      );
       expect(service.isPlaying, isFalse);
 
       // 底层此时已停止；用户点播放重新起播应清掉旧失败快照。
@@ -1438,7 +1470,14 @@ void main() {
 
     expect(service.currentIndex, 0);
     expect(service.isPlaying, isFalse);
-    expect(service.lastError, contains('Error decoding audio'));
+    expect(
+      service.lastError,
+      isA<SourceFailure>().having(
+        (failure) => failure.message,
+        'message',
+        contains('Error decoding audio'),
+      ),
+    );
     expect(
       records.where(
         (record) =>
@@ -1473,7 +1512,14 @@ void main() {
 
     expect(service.currentIndex, 0);
     expect(service.isPlaying, isFalse);
-    expect(service.lastError, contains('Error decoding audio'));
+    expect(
+      service.lastError,
+      isA<SourceFailure>().having(
+        (failure) => failure.message,
+        'message',
+        contains('Error decoding audio'),
+      ),
+    );
   });
 
   test('取链 headers 透传到 AudioSource（B 站直链依赖 Referer）', () async {
@@ -2773,6 +2819,408 @@ void main() {
       final cleaned = await store.cleanupPartialsResult();
       expect(cleaned.deleted.count, 1);
       expect(part.existsSync(), isFalse);
+    });
+  });
+
+  group('缺陷回归：播放生命周期', () {
+    test('曲末错误上报后通知音频会话暂停并走宽限释放', () async {
+      final ctx = await startSession(
+        pauseGrace: const Duration(milliseconds: 20),
+      );
+      ctx.player.fail('Error decoding audio');
+      await pumpEventQueue();
+      expect(ctx.service.isPlaying, isFalse);
+      final failure = ctx.service.lastError;
+      expect(failure, isA<SourceFailure>());
+      expect(failure!.kind, FailureKind.playback);
+      expect(failure.l10nKey, 'playbackFailed');
+      expect(failure.retryable, isTrue);
+      expect(failure.cause, isA<PlayerException>());
+
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(ctx.port.deactivateCalls, 1);
+    });
+
+    test('切歌取链失败也通知音频会话暂停并走宽限释放', () async {
+      final player = _FakeAudioPlayer();
+      final port = FakePlatformAudioPort();
+      final settings = ValueNotifier<bool>(true);
+      final lifecycle = AudioSessionLifecycle(
+        port: port,
+        playWithOtherApps: settings,
+        platform: TargetPlatform.android,
+        pauseGrace: const Duration(milliseconds: 20),
+      );
+      var failNext = false;
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) async {
+          if (failNext) throw StateError('取链失败');
+          return PlayableStream(Uri.parse('file:///tmp/molia-test.mp3'));
+        },
+        player: player,
+        fadeDuration: Duration.zero,
+        audioSession: lifecycle,
+        playWithOtherApps: settings,
+      );
+      addTearDown(service.dispose);
+      addTearDown(settings.dispose);
+
+      await service.playTracks([_track(index: 0), _track(index: 1)], 0);
+      await pumpEventQueue();
+      expect(service.isPlaying, isTrue);
+
+      failNext = true;
+      await service.skipToNext();
+      await pumpEventQueue();
+      expect(service.isPlaying, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(port.deactivateCalls, 1);
+    });
+
+    test('顺序播放无下一首：撤销播放意图并通知会话暂停', () async {
+      final ctx = await startSession(
+        pauseGrace: const Duration(milliseconds: 20),
+      );
+      await ctx.service.setMode(PlayMode.sequential);
+      await ctx.service.skipToNext();
+      await pumpEventQueue();
+
+      expect(ctx.service.isPlaying, isFalse);
+      expect(ctx.player.calls, contains('pause'));
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(ctx.port.deactivateCalls, 1);
+
+      // 无下一首停机已撤销播放意图：原地重取保持暂停，不会意外续播。
+      ctx.player.calls.clear();
+      await ctx.service.reloadCurrentStream();
+      await pumpEventQueue();
+      expect(ctx.service.isPlaying, isFalse);
+      expect(ctx.player.calls, isNot(contains('play')));
+    });
+
+    test('装载中 stop：作废请求并清理加载 / 抑制状态', () async {
+      final player = _FakeAudioPlayer();
+      final gate = Completer<PlayableStream>();
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) => gate.future,
+        player: player,
+        fadeDuration: Duration.zero,
+      );
+      addTearDown(service.dispose);
+
+      final play = service.playTracks([_track(index: 0)], 0);
+      await pumpEventQueue();
+      expect(service.isLoading, isTrue);
+
+      await service.stop();
+      expect(service.isLoading, isFalse, reason: '被作废请求的 finally 不会再清 loading');
+      expect(service.isPlaying, isFalse);
+
+      gate.complete(PlayableStream(Uri.parse('file:///tmp/molia-test.mp3')));
+      await play;
+      await pumpEventQueue();
+      expect(service.isLoading, isFalse);
+      expect(service.currentSourceTrack, isNull);
+    });
+
+    test('切歌卸载空窗中 seek：保留播放意图，不把 seek 当取消播放', () async {
+      final player = _FakeAudioPlayer();
+      final gates = <Completer<PlayableStream>>[];
+      final track0 = _track(index: 0);
+      final track1 = _track(index: 1);
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) {
+          if (track.id == track1.id) {
+            final gate = Completer<PlayableStream>();
+            gates.add(gate);
+            return gate.future;
+          }
+          return Future.value(
+            PlayableStream(Uri.parse('file:///tmp/molia-test.mp3')),
+          );
+        },
+        player: player,
+        fadeDuration: Duration.zero,
+      );
+      addTearDown(service.dispose);
+
+      await service.playTracks([track0, track1], 0);
+      await pumpEventQueue();
+      final switching = service.skipToNext();
+      await pumpEventQueue();
+      expect(service.isLoading, isTrue);
+      expect(gates, hasLength(1));
+
+      final seeking = service.seek(const Duration(seconds: 10));
+      await pumpEventQueue();
+      expect(gates, hasLength(2), reason: '空窗 seek 走当前曲目重载');
+
+      for (final gate in gates) {
+        gate.complete(PlayableStream(Uri.parse('file:///tmp/molia-test.mp3')));
+      }
+      await switching;
+      await seeking;
+      await pumpEventQueue();
+      expect(service.currentIndex, 1);
+      expect(service.isPlaying, isTrue, reason: 'seek 不能取消原切歌播放意图');
+      expect(service.position, const Duration(seconds: 10));
+    });
+
+    test('自动切歌装载期间抑制旧曲目 EOF 位置事件', () async {
+      final player = _FakeAudioPlayer();
+      final gates = <Completer<PlayableStream>>[];
+      final track0 = _track(index: 0);
+      final track1 = _track(index: 1);
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) {
+          if (track.id == track1.id) {
+            final gate = Completer<PlayableStream>();
+            gates.add(gate);
+            return gate.future;
+          }
+          return Future.value(
+            PlayableStream(Uri.parse('file:///tmp/molia-test.mp3')),
+          );
+        },
+        player: player,
+        fadeDuration: Duration.zero,
+      );
+      addTearDown(service.dispose);
+
+      await service.playTracks([track0, track1], 0);
+      await pumpEventQueue();
+      player.complete();
+      await pumpEventQueue();
+      expect(service.currentIndex, 1);
+      expect(gates, hasLength(1));
+
+      player.emitPosition(const Duration(seconds: 30));
+      await pumpEventQueue();
+      expect(
+        service.position,
+        Duration.zero,
+        reason: '装载新源期间旧曲目 EOF 位置不能灌进新曲目',
+      );
+
+      gates[0].complete(
+        PlayableStream(Uri.parse('file:///tmp/molia-test.mp3')),
+      );
+      await pumpEventQueue();
+      expect(service.isPlaying, isTrue);
+      expect(service.position, Duration.zero);
+    });
+
+    test('曲末自动链路 await 期间用户暂停：旧链路不覆盖新状态', () async {
+      final (:service, :player) = await start(trackCount: 2);
+      final gate = Completer<void>();
+      player.pauseGate = gate;
+      player.complete();
+      await pumpEventQueue();
+      expect(player.calls, contains('pause'));
+
+      await service.pause();
+      expect(service.isPlaying, isFalse);
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(service.currentIndex, 0, reason: '旧完成链不能继续切下一首');
+      expect(service.isPlaying, isFalse);
+      expect(
+        player.calls.where((call) => call == 'setAudioSource'),
+        hasLength(1),
+        reason: '用户暂停后不能再装载下一首',
+      );
+    });
+
+    test('曲末完成按实际用户意图决定 autoplay', () async {
+      final (:service, :player) = await start(trackCount: 2);
+      await service.pause();
+      await pumpEventQueue();
+      expect(service.isPlaying, isFalse);
+      player.calls.clear();
+
+      player.complete();
+      await pumpEventQueue();
+      expect(service.currentIndex, 1);
+      expect(service.isPlaying, isFalse);
+      expect(
+        player.calls,
+        isNot(contains('play')),
+        reason: '完成触发时用户意图是暂停，下一首不能自动起播',
+      );
+    });
+
+    test('非延迟平台构造即启动音频会话与首次起播共用一次启动', () async {
+      final player = _FakeAudioPlayer();
+      final port = FakePlatformAudioPort();
+      final settings = ValueNotifier<bool>(true);
+      final lifecycle = _CountingAudioSessionLifecycle(
+        port: port,
+        playWithOtherApps: settings,
+        platform: TargetPlatform.android,
+      );
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) async =>
+            PlayableStream(Uri.parse('file:///tmp/molia-test.mp3')),
+        player: player,
+        fadeDuration: Duration.zero,
+        audioSession: lifecycle,
+        playWithOtherApps: settings,
+      );
+      addTearDown(service.dispose);
+      addTearDown(settings.dispose);
+
+      await service.playTracks([_track(index: 0)], 0);
+      await pumpEventQueue();
+      expect(lifecycle.interruptionsAccesses, 1, reason: '构造与起播不能重复装配会话');
+      expect(port.startCalls, 1);
+    });
+
+    test('回收播放器期间功耗策略变化：位置订阅绑到新 player', () async {
+      final players = <_FakeAudioPlayer>[];
+      final policy = PlaybackPowerPolicy();
+      addTearDown(policy.dispose);
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) async =>
+            PlayableStream(Uri.parse('file:///tmp/molia-test.mp3')),
+        playerFactory: () {
+          final player = _FakeAudioPlayer();
+          players.add(player);
+          return player;
+        },
+        fadeDuration: Duration.zero,
+        powerPolicy: policy,
+      );
+      addTearDown(service.dispose);
+
+      policy.markBackground();
+      await service.playTracks([_track(index: 0)], 0);
+      await pumpEventQueue();
+      expect(players, hasLength(1));
+      expect(service.positionStreamActive, isFalse);
+
+      final gate = Completer<void>();
+      players.first.pauseGate = gate;
+      final switching = service.playTracks([_track(index: 1)], 0);
+      await pumpEventQueue();
+      // 回收停在 old.pause()：此时策略切回前台高频采样。
+      policy.markForeground();
+      gate.complete();
+      await switching;
+      await pumpEventQueue();
+
+      expect(players, hasLength(2));
+      expect(service.positionStreamActive, isTrue);
+      players.last.emitPosition(const Duration(seconds: 7));
+      await pumpEventQueue();
+      expect(
+        service.position,
+        const Duration(seconds: 7),
+        reason: '位置订阅必须绑定回收后的新 player',
+      );
+    });
+
+    test('单曲循环 / shuffle 单曲队列不预取当前曲目', () async {
+      for (final mode in [PlayMode.listLoop, PlayMode.shuffle]) {
+        final predownloader = _TaskPredownloader();
+        final preloader = NextTrackPreloader(
+          resolver: (track, {String? quality}) async =>
+              PlayableStream(Uri.parse('https://cdn.example/${track.id}.mp3')),
+          predownloader: predownloader,
+        );
+        final player = _FakeAudioPlayer();
+        final service = LocalPlaybackService(
+          resolver: (track, {String? quality}) async =>
+              PlayableStream(Uri.parse('https://cdn.example/${track.id}.mp3')),
+          player: player,
+          fadeDuration: Duration.zero,
+          nextTrackPreloader: preloader,
+        );
+        addTearDown(service.dispose);
+        await service.setMode(mode);
+        await service.playTracks([_track(index: 0)], 0);
+        await pumpEventQueue();
+        expect(
+          predownloader.calls,
+          isEmpty,
+          reason: '${mode.name} 单曲队列不能预取当前曲目',
+        );
+        expect(preloader.hasPendingTask, isFalse);
+      }
+    });
+
+    test('上一首仍在写缓存时，切歌后的下一首预取也跳过同一目标', () async {
+      final dir = await Directory.systemTemp.createTemp('molia_cache_race');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      final completers = <Completer<bool>>[];
+      final predownloader = _TaskPredownloader();
+      final preloader = NextTrackPreloader(
+        resolver: (track, {String? quality}) async =>
+            PlayableStream(Uri.parse('https://cdn.example/${track.id}.mp3')),
+        predownloader: predownloader,
+      );
+      final player = _FakeAudioPlayer();
+      final tracks = [_track(index: 0), _track(index: 1)];
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) async =>
+            PlayableStream(Uri.parse('https://cdn.example/${track.id}.mp3')),
+        player: player,
+        fadeDuration: Duration.zero,
+        nextTrackPreloader: preloader,
+        cacheService: _CompletionCacheService(audioDir: dir.path),
+        audioCachePlatformSupported: () => true,
+        cachingAudioSourceFactory: (uri, path, {headers = const {}}) {
+          final completer = Completer<bool>();
+          completers.add(completer);
+          return CachingAudioSourceHandle(
+            source: AudioSource.uri(uri),
+            completed: completer.future,
+            cancel: () {
+              if (!completer.isCompleted) completer.complete(false);
+            },
+          );
+        },
+      );
+      addTearDown(service.dispose);
+
+      await service.playTracks(tracks, 0);
+      await pumpEventQueue();
+      expect(completers, hasLength(1), reason: 'A 正在写缓存');
+
+      await service.skipToNext();
+      await pumpEventQueue();
+      expect(completers, hasLength(2), reason: 'B 正在写缓存');
+      expect(
+        predownloader.calls.where((track) => track.id == tracks[0].id),
+        isEmpty,
+        reason: 'A 的 LockCaching 仍在写 .part，预取不能再写同一缓存目标',
+      );
+    });
+
+    test('取链抛出的 SourceFailure 原样保留类型 / cause', () async {
+      const failure = SourceFailure(
+        kind: FailureKind.network,
+        message: 'resolve failed',
+        retryable: true,
+      );
+      final service = LocalPlaybackService(
+        resolver: (track, {String? quality}) async => throw failure,
+        player: _FakeAudioPlayer(),
+        fadeDuration: Duration.zero,
+      );
+      addTearDown(service.dispose);
+      await service.playTracks([_track(index: 0)], 0);
+      await pumpEventQueue();
+      expect(service.lastError, same(failure));
+    });
+
+    test('seek 超过时长夹取到曲末：服务 position 即实际落点', () async {
+      final (:service, :player) = await start();
+      await service.seek(const Duration(seconds: 45));
+      expect(service.position, const Duration(seconds: 30));
+      expect(player.calls.last, 'seek:30000');
     });
   });
 }

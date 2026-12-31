@@ -7,6 +7,7 @@ import 'package:molia/data/settings/settings_keys.dart';
 import 'package:molia/data/settings/settings_registry.dart';
 import 'package:molia/data/settings/settings_secret_store.dart';
 import 'package:molia/domain/models/bili_account.dart';
+import 'package:molia/domain/models/failure.dart';
 import 'package:molia/services/bili_account_service.dart';
 import 'package:molia/sources/builtin/bili_client.dart';
 import 'package:molia/sources/builtin/bili_login.dart';
@@ -199,6 +200,23 @@ void main() {
         contains('SESSDATA=ticket-sess'),
       );
       expect(outcome.credentials?.userId, '99');
+    });
+
+    test('轮询空响应 / 非 JSON：归一为可重试 SourceFailure，不裸抛 FormatException', () async {
+      for (final body in ['', '<html>bad</html>']) {
+        final qr = loginWith(
+          (options) async => textResponse(body, statusCode: 200),
+        );
+        await expectLater(
+          qr.poll('k'),
+          throwsA(
+            isA<SourceFailure>()
+                .having((f) => f.kind, 'kind', FailureKind.unknown)
+                .having((f) => f.retryable, 'retryable', isTrue),
+          ),
+          reason: 'body=$body',
+        );
+      }
     });
 
     test('资料：nav isLogin + 昵称；-101 视为登录失效', () async {

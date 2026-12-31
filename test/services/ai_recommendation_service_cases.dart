@@ -32,6 +32,8 @@ class _FakeLlm extends LlmClient {
   String? lastSystemPrompt;
   bool? lastJsonMode;
   int? lastMaxTokens;
+  AiGenerationCancelToken? lastCancelToken;
+  Completer<void>? gate;
   int calls = 0;
 
   @override
@@ -42,12 +44,16 @@ class _FakeLlm extends LlmClient {
     double temperature = 0.8,
     int? maxTokens,
     bool jsonMode = false,
+    AiGenerationCancelToken? cancelToken,
   }) async {
     calls++;
     lastUserPrompt = userPrompt;
     lastSystemPrompt = systemPrompt;
     lastJsonMode = jsonMode;
     lastMaxTokens = maxTokens;
+    lastCancelToken = cancelToken;
+    final wait = gate;
+    if (wait != null) await wait.future;
     final failure = error;
     if (failure != null) throw failure;
     return response;
@@ -1158,6 +1164,45 @@ void main() {
       expect(llm.calls, 1, reason: '取消后不再继续解析');
     });
 
+    test('取消令牌贯穿到 LLM，且取消后不回调 onRawResponse', () async {
+      final token = AiGenerationCancelToken();
+      final gate = Completer<void>();
+      final rawResponses = <String>[];
+      llm
+        ..response = jsonEncode({
+          'songs': [
+            {'title': '歌', 'artist': '手'},
+          ],
+        })
+        ..gate = gate;
+      service = buildService([
+        _FakeSource('wy', [_track('a', '歌', '手')]),
+      ]);
+
+      final pending = service.generate(
+        config: config,
+        count: 1,
+        cancelToken: token,
+        onRawResponse: rawResponses.add,
+      );
+      await _waitUntil(() => llm.calls == 1);
+      expect(llm.lastCancelToken, same(token));
+      token.cancel();
+      gate.complete();
+
+      await expectLater(
+        pending,
+        throwsA(
+          isA<SourceFailure>().having(
+            (failure) => failure.kind,
+            'kind',
+            FailureKind.cancelled,
+          ),
+        ),
+      );
+      expect(rawResponses, isEmpty, reason: '取消检查必须先于 onRawResponse');
+    });
+
     test('未解析重试只重新搜索，不调用 LLM', () async {
       llm.response = jsonEncode({
         'songs': [
@@ -1268,6 +1313,33 @@ void main() {
       );
       final parsed = AiRecommendationService.parseRecommendations(content);
       expect(parsed.single.title, 'A');
+    });
+
+    test('字符串值里的中文引号原样保留（reason / 歌名 + 尾逗号）', () {
+      final parsed = AiRecommendationService.parseRecommendations(
+        '{"songs":[{"title":"“晴天”","artist":"周杰伦",'
+        '"reason":"像“青春”一样，"},]}',
+      );
+      expect(parsed.single.title, '“晴天”');
+      expect(parsed.single.artist, '周杰伦');
+      expect(parsed.single.reason, '像“青春”一样，');
+    });
+
+    test('字符串值里的中文引号在截断恢复时也不被破坏', () {
+      final parsed = AiRecommendationService.parseRecommendations(
+        '{"songs":[{"title":"A","artist":"B","reason":"他说“好”"},'
+        '{"title":"C","artist":',
+      );
+      expect(parsed.map((r) => r.title), ['A']);
+      expect(parsed.single.reason, '他说“好”');
+    });
+
+    test('中文引号作为 JSON 分隔符时仍可修复（含尾逗号）', () {
+      final parsed = AiRecommendationService.parseRecommendations(
+        '{“songs”:[{“title”：“晴天”,“artist”：“周杰伦”,}]}',
+      );
+      expect(parsed.single.title, '晴天');
+      expect(parsed.single.artist, '周杰伦');
     });
 
     test('纯文本列表不猜测', () {

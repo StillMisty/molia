@@ -80,7 +80,9 @@ class BiliLyric {
       final body = await _client.get(url, codePolicy: BiliCodePolicy.none);
       final lyric = _lrcOf(body);
       return lyric == null ? null : BuiltinLyricResult(lyric: lyric);
-    } catch (_) {
+    } catch (error) {
+      // 传输失败向上抛，派发层不缓存；业务失败 / 未登录按无字幕处理。
+      if (isRetryableBuiltinError(error)) rethrow;
       return null;
     }
   }

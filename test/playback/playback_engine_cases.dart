@@ -25,7 +25,7 @@ class _FakeService extends LocalPlaybackService {
   final bool _loading = false;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
-  String? _error;
+  SourceFailure? _error;
   PlayMode _mode = PlayMode.sequential;
   String? _contextName;
 
@@ -65,7 +65,7 @@ class _FakeService extends LocalPlaybackService {
   PlayMode get mode => _mode;
 
   @override
-  String? get lastError => _error;
+  SourceFailure? get lastError => _error;
 
   @override
   SourceTrack? get currentSourceTrack => hasTrack ? _queue[_index] : null;
@@ -113,7 +113,7 @@ class _FakeService extends LocalPlaybackService {
     bool playing = true,
     Duration duration = Duration.zero,
     Duration position = Duration.zero,
-    String? error,
+    SourceFailure? error,
     PlayMode? mode,
     List<int>? shuffleIndices,
     int? previousIndex,
@@ -136,7 +136,7 @@ class _FakeService extends LocalPlaybackService {
     notifyChanges();
   }
 
-  void change({bool? playing, Duration? position, String? error}) {
+  void change({bool? playing, Duration? position, SourceFailure? error}) {
     if (playing != null) _playing = playing;
     if (position != null) _position = position;
     if (error != null) _error = error;
@@ -219,10 +219,22 @@ class _FakeService extends LocalPlaybackService {
     notifyChanges();
   }
 
+  /// 模拟服务侧夹取 seek 落点（如超过时长 / 源重载）。
+  Duration? clampSeekTo;
+
+  /// 模拟服务侧 seek 异常。
+  Object? seekError;
+
   @override
   Future<void> seek(Duration position) async {
     calls.add('seek');
-    _position = position;
+    final error = seekError;
+    if (error != null) {
+      notifyChanges();
+      throw error;
+    }
+    final clamp = clampSeekTo;
+    _position = clamp != null && position > clamp ? clamp : position;
     notifyChanges();
   }
 
@@ -387,7 +399,7 @@ void main() {
       contextName: '集成测试',
       playing: true,
       duration: const Duration(seconds: 42),
-      error: 'LxEngineException: 音源不可用',
+      error: SourceFailure.from('LxEngineException: 音源不可用'),
     );
 
     final snapshot = engine.snapshot.value;
@@ -966,6 +978,48 @@ void main() {
     );
     expect(materialized, switched);
     expect(materialized.hashCode, switched.hashCode);
+  });
+
+  test('seek 以服务实际落点对齐进度通道，不无条件回写请求值', () async {
+    service.seed(
+      [_source('a')],
+      index: 0,
+      playing: true,
+      position: const Duration(seconds: 5),
+    );
+    service.clampSeekTo = const Duration(seconds: 10);
+
+    await engine.seek(const Duration(seconds: 20));
+
+    expect(service.calls.last, 'seek');
+    expect(
+      engine.position.value,
+      const Duration(seconds: 10),
+      reason: '服务夹取后的实际落点必须覆盖进度通道',
+    );
+  });
+
+  test('seek 异常归一化为 SourceFailure 且进度保持服务实际值', () async {
+    service.seed(
+      [_source('a')],
+      index: 0,
+      playing: true,
+      position: const Duration(seconds: 3),
+    );
+    final raw = StateError('seek failed');
+    service.seekError = raw;
+
+    await expectLater(
+      engine.seek(const Duration(seconds: 20)),
+      throwsA(
+        isA<SourceFailure>()
+            .having((f) => f.kind, 'kind', FailureKind.playback)
+            .having((f) => f.l10nKey, 'l10nKey', 'playbackFailed')
+            .having((f) => f.retryable, 'retryable', isTrue)
+            .having((f) => f.cause, 'cause', same(raw)),
+      ),
+    );
+    expect(engine.position.value, const Duration(seconds: 3));
   });
 }
 

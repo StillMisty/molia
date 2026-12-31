@@ -226,9 +226,41 @@ void main() {
     expect(row.songId, '900');
     // 内容时间：行保留旧值，同步日志与行同源（否则对端按换源时刻重排）。
     expect(row.playedAt, 100);
-    final record = (await journal.window(since: head)).single.record;
+    final changes = await journal.window(since: head);
+    expect(changes, hasLength(2), reason: '旧键墓碑 + 新键记录');
+    final record = changes.singleWhere((entry) => !entry.record.deleted).record;
+    expect(record.key, SyncRecordKeys.history('wy', '900'));
     expect(record.data?['playedAt'], 100);
     expect(record.data?['playedAt'], row.playedAt);
+    expect(record.version, row.syncVersion);
+    final tombstone = changes.singleWhere((entry) => entry.record.deleted);
+    expect(tombstone.record.key, SyncRecordKeys.history('wy', '1'));
+    expect(tombstone.record.version.isNewerThan(row.syncVersion), isTrue);
+    expect(
+      (await db.select(db.syncTombstones).get()).single.key,
+      SyncRecordKeys.history('wy', '1'),
+    );
+  });
+
+  test('历史换源：旧键缺失时不得误删目标键行', () async {
+    await engine.addHistoryEntry(history('2', playedAt: 200));
+    await flush();
+    events.clear();
+    final head = await journal.headSeq();
+
+    expect(
+      await engine.replaceHistoryEntry((
+        sourceKey: 'wy',
+        songId: '404',
+      ), history('2', playedAt: 999)),
+      isFalse,
+    );
+    await flush();
+    expect(events, isEmpty);
+    expect(await journal.window(since: head), isEmpty);
+    final row = (await db.select(db.playHistory).get()).single;
+    expect(row.songId, '2');
+    expect(row.playedAt, 200);
   });
 
   test('列表曲目加入：排序位 + 日志载荷带列表 syncId；重复加入不写不广播', () async {
@@ -397,11 +429,38 @@ void main() {
     );
     expect(swapped.sortOrder, before.sortOrder);
     expect(swapped.addedAt, before.addedAt, reason: '换源不改变加入时间');
+    final changes = await journal.window(since: head);
+    expect(changes, hasLength(2), reason: '旧键墓碑 + 新键记录');
+    final record = changes.singleWhere((entry) => !entry.record.deleted).record;
+    expect(record.version, swapped.syncVersion);
+    final tombstone = changes.singleWhere((entry) => entry.record.deleted);
+    final playlistSyncId = (await db.select(db.playlists).get()).single.syncId;
     expect(
-      swapped.syncVersion,
-      (await journal.window(since: head)).single.record.version,
+      tombstone.record.key,
+      SyncRecordKeys.playlistTrack(playlistSyncId!, 'wy', '1'),
     );
+    expect(tombstone.record.version.isNewerThan(record.version), isTrue);
     expect(events.single, isA<LibraryPlaylistTracksChange>());
+  });
+
+  test('列表换源：旧键缺失时不得误删目标键行', () async {
+    final playlistId = await createPlaylist();
+    await engine.addTrackToPlaylist(playlistId, track('2'));
+    await flush();
+    events.clear();
+    final head = await journal.headSeq();
+
+    expect(
+      await engine.replacePlaylistTrack(playlistId, (
+        sourceKey: 'wy',
+        songId: '404',
+      ), track('2')),
+      isFalse,
+    );
+    await flush();
+    expect(events, isEmpty);
+    expect(await journal.window(since: head), isEmpty);
+    expect(await orderedIds(playlistId), ['wy:2']);
   });
 
   test('收藏切换：加入时间走注入时钟，固定 syncId，广播与墓碑齐全', () async {
@@ -439,7 +498,7 @@ void main() {
     expect(tombstone.deletedAt, clockMs);
   });
 
-  test('导入：addedAt 由调用方给、不追 journal、0 新增也广播 import', () async {
+  test('导入：addedAt 由调用方给、追 journal 并推进日志头、0 新增也广播 import', () async {
     final playlistId = await createPlaylist();
     final head = await journal.headSeq();
 
@@ -455,14 +514,35 @@ void main() {
     final rows = await db.select(db.playlistTracks).get();
     expect(rows.map((row) => row.addedAt), everyElement(777));
     expect(rows.map((row) => row.sortOrder), [0, 1]);
-    // 导入路径不追加日志（既有口径：整批落库，见网关内说明）。
-    expect(await journal.headSeq(), head);
+    final imported = await journal.window(since: head);
+    expect(imported, hasLength(2));
+    expect(
+      imported.map((entry) => entry.record.key),
+      containsAll([
+        SyncRecordKeys.playlistTrack(
+          (await db.select(db.playlists).get()).single.syncId!,
+          'wy',
+          '1',
+        ),
+        SyncRecordKeys.playlistTrack(
+          (await db.select(db.playlists).get()).single.syncId!,
+          'wy',
+          '2',
+        ),
+      ]),
+    );
+    expect(
+      imported.map((entry) => entry.record.version).toSet(),
+      rows.map((row) => row.syncVersion).toSet(),
+    );
+    expect(await journal.headSeq(), head + 2);
 
-    // 全部重复：0 新增也广播（复用的列表要刷新）。
+    // 全部重复：0 新增也广播（复用的列表要刷新），且不再追加日志。
     events.clear();
     expect(await engine.importPlaylistTracks(playlistId, [track('1')]), 0);
     await flush();
     expect(events.single, isA<LibraryImportChange>());
+    expect(await journal.headSeq(), head + 2);
   });
 
   test('平台歌单导入：返回实际落库行（playlistId / sortOrder / addedAt）', () async {
@@ -502,6 +582,27 @@ void main() {
     expect(again.added, 0);
     expect(again.rows, isEmpty);
     expect(events, isEmpty);
+  });
+
+  test('批量加入并发去重：跳过的行不计入返回值 / journal', () async {
+    final playlistId = await createPlaylist();
+    final head = await journal.headSeq();
+
+    final results = await Future.wait([
+      engine.addTracksToPlaylist(playlistId, [track('1'), track('2')]),
+      engine.addTracksToPlaylist(playlistId, [track('2'), track('3')]),
+    ]);
+    await flush();
+
+    expect(results.reduce((a, b) => a + b), 3);
+    expect(await orderedIds(playlistId), hasLength(3));
+    final changes = await journal.window(since: head);
+    expect(changes, hasLength(3));
+    final rows = await db.select(db.playlistTracks).get();
+    expect(
+      changes.map((entry) => entry.record.version).toSet(),
+      rows.map((row) => row.syncVersion).toSet(),
+    );
   });
 
   test('空输入：不发号、不写、不广播', () async {

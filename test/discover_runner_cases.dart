@@ -137,6 +137,29 @@ void main() {
     expect(parseCalls, 1);
   });
 
+  test('网络异常参与重试预算，耗尽后抛 BuiltinHttpException', () async {
+    var requests = 0;
+    await expectLater(
+      runDiscoverCall(
+        DiscoverRequestCall<int>(
+          key: 'test:network-fail',
+          budget: 3,
+          request: () async {
+            requests++;
+            throw BuiltinHttpException('network down');
+          },
+          isInvalid: (_) => false,
+          parse: (_) => 1,
+        ),
+        transport,
+      ),
+      throwsA(
+        isA<BuiltinHttpException>().having((e) => e.attempts, 'attempts', 3),
+      ),
+    );
+    expect(requests, 3);
+  });
+
   test('预算与 message 原样转发给共享尝试循环', () async {
     var requests = 0;
     await expectLater(

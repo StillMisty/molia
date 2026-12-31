@@ -87,12 +87,13 @@ class DiscoverState {
 class DiscoverProvider extends _$DiscoverProvider {
   PlaybackProvider? _playback;
   LibraryProvider? _library;
-  late final BuiltinTransport _builtinTransport;
+  late BuiltinTransport _builtinTransport;
   ChannelSelection? _selection;
-  late final Map<String, DiscoverSource> _sources;
+  late Map<String, DiscoverSource> _sources;
 
   @override
   DiscoverState build() {
+    _disposed = false;
     _playback = ref.read(appRuntimeProvider).maybe<PlaybackProvider>();
     _library = ref.read(appRuntimeProvider).maybe<LibraryProvider>();
     _builtinTransport = ref.read(discoverBuiltinTransportProvider);
@@ -200,7 +201,11 @@ class DiscoverProvider extends _$DiscoverProvider {
 
   /// 热搜词（搜索框下方展示；失败静默为空；按平台分别缓存）。
   final Map<String, List<String>> _hotSearchesBySource = {};
-  bool _hotSearchLoading = false;
+
+  /// 按渠道的 in-flight 热搜加载：切渠道不吞新渠道请求，旧请求完成只写
+  /// 自己的缓存键，不误清新渠道的加载态。
+  final Map<String, Future<void>> _hotSearchLoads = {};
+  bool get _hotSearchLoading => _hotSearchLoads.containsKey(channelKey);
 
   List<String> get hotSearches => _hotSearchesBySource[channelKey] ?? const [];
 
@@ -277,21 +282,38 @@ class DiscoverProvider extends _$DiscoverProvider {
   }
 
   /// 加载当前平台热搜词（幂等；失败静默，不影响搜索）。
-  Future<void> loadHotSearches({bool force = false}) async {
+  ///
+  /// in-flight 按渠道 key 维护：当前渠道加载中再次调用复用同一 Future；
+  /// 切到另一渠道后新渠道可独立发起，不会被旧渠道的在途请求吞掉。
+  Future<void> loadHotSearches({bool force = false}) {
     final source = _source;
-    if (source == null || !source.supportsHotSearch) return;
-    if (_hotSearchLoading) return;
-    if (!force && _hotSearchesBySource.containsKey(channelKey)) return;
+    if (source == null || !source.supportsHotSearch) {
+      return Future.value();
+    }
     final key = channelKey;
-    _hotSearchLoading = true;
+    if (!force && _hotSearchesBySource.containsKey(key)) {
+      return Future.value();
+    }
+    final existing = _hotSearchLoads[key];
+    if (existing != null) return existing;
+    final load = _loadHotSearchesFor(key, source);
+    _hotSearchLoads[key] = load;
+    _emit();
+    return load;
+  }
+
+  Future<void> _loadHotSearchesFor(String key, DiscoverSource source) async {
+    // 先让调用方登记 in-flight，再真正发请求（同步抛错也不会漏掉清理）。
+    await null;
     try {
       final words = await source.hotSearches(_builtinTransport);
+      if (_disposed) return;
       _hotSearchesBySource[key] = words;
-      if (key == channelKey) _emit();
     } catch (e) {
       debugPrint('[Discover] 加载热搜词失败($key): $e');
     } finally {
-      _hotSearchLoading = false;
+      _hotSearchLoads.remove(key);
+      if (!_disposed && key == channelKey) _emit();
     }
   }
 

@@ -281,7 +281,14 @@ class SourceRouteExecutor {
           track,
           requestedQuality: requestedQuality,
         );
-        return PlayableStream(Uri.parse(url));
+        final uri = AnyListenSource.tryParsePlayableUri(url);
+        if (uri == null) {
+          throw const SourceFailure(
+            kind: FailureKind.unknown,
+            message: 'any-listen 返回的播放地址无效',
+          );
+        }
+        return PlayableStream(uri);
       } on AnyListenException catch (e) {
         throw e.toSourceFailure();
       }

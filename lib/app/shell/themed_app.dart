@@ -44,6 +44,10 @@ class _MyThemedAppState extends ConsumerState<MyThemedApp> {
   /// 更新弹窗未关闭前不再响应新通知；关闭时再处理排队中的最新一条。
   bool _updatePromptOpen = false;
 
+  /// 宿主（托盘休眠 / MaterialApp 卸载）暂不可展示时保留的通知：恢复可见
+  /// 后重试，不能在拿不到 Navigator 时当成已处理。
+  UpdateCheckNotice? _pendingUpdateNotice;
+
   @override
   void initState() {
     super.initState();
@@ -61,8 +65,14 @@ class _MyThemedAppState extends ConsumerState<MyThemedApp> {
     );
     _updateChecks = ref.read(updateCheckCoordinatorProvider);
     _updateChecks?.notice.addListener(_onUpdateNotice);
+    AppPresence.instance.addListener(_onPresenceChanged);
     // 检查可能在本 State 挂载前已完成（启动检查很快），补一次。
     _onUpdateNotice();
+  }
+
+  /// 托盘隐藏会卸载 MaterialApp / Navigator；恢复可见后补弹保存的通知。
+  void _onPresenceChanged() {
+    if (!AppPresence.instance.isTrayHidden) _onUpdateNotice();
   }
 
   /// 首次与某台设备真正交换数据：提示一次（名称缺失时用短设备 id 兜底）。
@@ -131,16 +141,22 @@ class _MyThemedAppState extends ConsumerState<MyThemedApp> {
 
   /// 自动检查发现应用 / 音源更新：在 root navigator 上弹合并提示。
   void _onUpdateNotice() {
-    if (_updateChecks?.notice.value == null || _updatePromptOpen) return;
+    final current = _updateChecks?.notice.value;
+    if (current == null) {
+      _pendingUpdateNotice = null;
+      return;
+    }
+    _pendingUpdateNotice = current;
+    if (_updatePromptOpen) return;
     _updatePromptOpen = true;
     // 通知可能来自启动尾巴（首帧之后），等一帧确保 Navigator 可用；回调里
-    // 重新读 notice，避免拿着已被合并替换的旧对象去展示 / 清空。
+    // 优先取待展示通知（宿主隐藏期间 coordinator 里的值可能继续合并）。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) {
         _updatePromptOpen = false;
         return;
       }
-      final notice = _updateChecks?.notice.value;
+      final notice = _updateChecks?.notice.value ?? _pendingUpdateNotice;
       if (notice == null) {
         _updatePromptOpen = false;
         return;
@@ -157,6 +173,7 @@ class _MyThemedAppState extends ConsumerState<MyThemedApp> {
       if (!mounted) return;
       // 只清掉已展示的内容；弹窗期间并入的新版本保留到下一轮。
       _updateChecks?.acknowledgeNotice(notice);
+      if (_pendingUpdateNotice == notice) _pendingUpdateNotice = null;
       final page = switch (action) {
         UpdatePromptAction.app => const UpdateSettingsPage(),
         UpdatePromptAction.sources => const SourcesPage(),
@@ -170,12 +187,12 @@ class _MyThemedAppState extends ConsumerState<MyThemedApp> {
       }
     } finally {
       _updatePromptOpen = false;
-      // 弹窗 / 设置页期间到达的新通知在这里补弹；宿主还没就绪时保持静默，
-      // 由下一次通知 / 回前台再触发，避免 post-frame 自循环。
-      if (mounted &&
-          _updateChecks?.notice.value != null &&
-          navigatorKey.currentContext != null) {
-        _onUpdateNotice();
+      // 弹窗 / 设置页期间到达的新通知在这里补弹；宿主尚未恢复时保留待展示
+      // 通知，由 AppPresence 恢复可见后重试。
+      if (mounted && _updateChecks?.notice.value != null) {
+        if (navigatorKey.currentContext != null) {
+          _onUpdateNotice();
+        }
       }
     }
   }
@@ -183,6 +200,7 @@ class _MyThemedAppState extends ConsumerState<MyThemedApp> {
   @override
   void dispose() {
     AppBrandingService.titleNotifier.removeListener(_onBrandingChanged);
+    AppPresence.instance.removeListener(_onPresenceChanged);
     _updateChecks?.notice.removeListener(_onUpdateNotice);
     unawaited(_peerConnected?.cancel());
     unawaited(_incomingPairing?.cancel());

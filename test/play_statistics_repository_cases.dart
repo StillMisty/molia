@@ -56,7 +56,11 @@ void main() {
 
   setUp(() async {
     db = openMemoryDatabase();
-    statisticsSync = testStatisticsSyncStore(() => db, deviceId: 'devA');
+    statisticsSync = testStatisticsSyncStore(
+      () => db,
+      clock: () => 1000,
+      deviceId: 'devA',
+    );
     repository = PlayStatisticsRepository(
       databaseProvider: () => db,
       statisticsSync: statisticsSync,
@@ -1041,4 +1045,10 @@ class _FakeStatisticsSyncWriter implements StatisticsSyncWriter {
 
   @override
   void noteExportInvalidated() {}
+
+  @override
+  Future<void> stampClearAll(
+    DatabaseConnectionUser executor, {
+    required int clearedAt,
+  }) async {}
 }

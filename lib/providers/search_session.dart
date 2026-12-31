@@ -543,6 +543,9 @@ class SearchSession implements SnapshotSource<SearchProjection> {
   /// registry 出现该渠道后由 [_onSourcesChanged] 补搜。
   void _onChannelChanged() {
     if (_disposed) return;
+    // 取消尚未触发的输入防抖：它触发时会按新渠道再搜一次，造成重复首屏。
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
     _ensureKindSupported();
     // 旧渠道的结果不属于新渠道：先清空所有类型，再按当前关键词重搜。
     _clearAll();

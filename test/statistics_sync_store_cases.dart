@@ -6,7 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/molia_database.dart';
 import 'package:molia/data/play_statistics_repository.dart';
 import 'package:molia/data/stats_payload_codec.dart';
+import 'package:molia/data/sync/adapters/change_detecting_adapter.dart';
+import 'package:molia/data/sync/adapters/statistics_sync_adapter.dart';
 import 'package:molia/data/sync/statistics_export_codec.dart';
+import 'package:molia/data/sync/sync_journal.dart';
 import 'package:molia/data/sync/statistics_sync_store.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/domain/models/play_statistics.dart';
@@ -807,6 +810,282 @@ void main() {
       expect(
         after.map((event) => event.syncKey),
         containsAll(['same-1', 'same-2', 'same-3']),
+      );
+    });
+
+    test('保留期过滤：旧快照事件不重新导入，未来 / 新事件正常落地', () async {
+      final now = DateTime.utc(2026, 1, 1).millisecondsSinceEpoch;
+      clock = now;
+      final dayMs = const Duration(days: 1).inMilliseconds;
+      final expired = remote(
+        'expired',
+        'expired-song',
+        startedAt: now - 400 * dayMs,
+        endedAt: now - 400 * dayMs + 1000,
+      );
+      final fresh = remote(
+        'fresh',
+        'fresh-song',
+        startedAt: now - 100,
+        endedAt: now - 50,
+      );
+
+      expect(await store.syncApplyEvents([expired, fresh]), (
+        applied: 1,
+        skipped: 1,
+      ));
+      final exported = await store.syncExportEvents();
+      expect(exported.map((event) => event.syncKey), ['fresh']);
+      expect((await tableRows(db, 'play_tracks')).map((row) => row['songId']), [
+        'fresh-song',
+      ], reason: '被保留期过滤的旧事件不能创建曲目内容行');
+
+      // 重复导入旧快照仍然跳过。
+      expect(await store.syncApplyEvents([expired]), (applied: 0, skipped: 1));
+    });
+
+    test('保留条数上限：旧入站事件不越界，新事件挤掉本机最旧事件', () async {
+      final db2 = openMemoryDatabase();
+      addTearDown(db2.close);
+      final store2 = testStatisticsSyncStore(
+        () => db2,
+        clock: () => clock,
+        deviceId: 'devA',
+        maxRetainedEvents: 2,
+      );
+      expect(
+        await store2.syncApplyEvents([
+          remote('keep-1', 's1', startedAt: 2000, endedAt: 3000),
+          remote('keep-2', 's2', startedAt: 3000, endedAt: 4000),
+        ]),
+        (applied: 2, skipped: 0),
+      );
+
+      // 入站旧事件被上限挡掉，不挤掉本机保留事件。
+      expect(
+        await store2.syncApplyEvents([
+          remote('old', 's0', startedAt: 1000, endedAt: 1500),
+        ]),
+        (applied: 0, skipped: 1),
+      );
+
+      // 更新的入站事件落地，并挤出本机最旧事件，总行数不超过上限。
+      expect(
+        await store2.syncApplyEvents([
+          remote('fresh', 's3', startedAt: 5000, endedAt: 6000),
+        ]),
+        (applied: 1, skipped: 0),
+      );
+      final rows = await db2
+          .customSelect(
+            'SELECT syncKey, startedAt FROM play_events '
+            'ORDER BY startedAt DESC',
+          )
+          .get();
+      expect(rows.map((row) => row.data['syncKey']), ['fresh', 'keep-2']);
+      final tracks = await db2
+          .customSelect('SELECT songId FROM play_tracks ORDER BY songId')
+          .get();
+      expect(tracks.map((row) => row.data['songId']), [
+        's2',
+        's3',
+      ], reason: '被挤出事件的孤儿内容行一并 GC');
+    });
+
+    test('clearAll 水位线持久化：旧备份 / 强制交付不复活，新事件保留', () async {
+      final now = DateTime.utc(2026, 1, 1).millisecondsSinceEpoch;
+      clock = now;
+      await play(songId: 'old-1', startedAt: now - 5000, endedAt: now - 4000);
+      await play(songId: 'old-2', startedAt: now - 3000, endedAt: now - 2000);
+
+      await repository.clearAll();
+      expect(await tableRows(db, 'play_events'), isEmpty);
+      expect(await tableRows(db, 'play_tracks'), isEmpty);
+      final clear = await store.syncExportClearWatermark();
+      expect(clear, isNotNull);
+      expect(clear!.clearedAt, now);
+
+      final oldEvent = remote(
+        'old-remote',
+        'old-remote-song',
+        startedAt: now - 6000,
+        endedAt: now - 5000,
+      );
+      expect(await store.syncApplyEvents([oldEvent]), (applied: 0, skipped: 1));
+      expect(await tableRows(db, 'play_events'), isEmpty);
+
+      // 同批 / 后续同步的强制交付同样被水位线拦截。
+      final pipeline = testRecordPipeline(
+        adapters: [
+          ChangeDetectingAdapter(
+            source: StatisticsSyncAdapter(store: store),
+            fingerprint: store.syncFingerprint,
+          ),
+        ],
+      );
+      await pipeline.collect({SyncCategory.statistics});
+      final forced = await pipeline.apply(
+        SyncEnvelope(
+          deviceId: 'devB',
+          producedAt: 1,
+          records: {
+            SyncCategory.statistics: [
+              SyncRecord(
+                key: oldEvent.syncKey,
+                version: const SyncVersion(physical: 12000, deviceId: 'devB'),
+                data: oldEvent.toData(),
+              ),
+            ],
+          },
+        ),
+        forcedKeys: const {
+          (category: SyncCategory.statistics, key: 'old-remote'),
+        },
+      );
+      expect(forced.applied, 0);
+      expect(await tableRows(db, 'play_events'), isEmpty);
+
+      // 晚于水位线的新事件照常落地，水位线保持有效。
+      final future = remote(
+        'future',
+        'future-song',
+        startedAt: now + 100,
+        endedAt: now + 500,
+      );
+      expect(await store.syncApplyEvents([future]), (applied: 1, skipped: 0));
+      final exported = await store.syncExportEvents();
+      expect(exported.map((event) => event.syncKey), ['future']);
+      expect(await store.syncExportClearWatermark(), isNotNull);
+
+      final records = await StatisticsSyncAdapter(store: store).exportRecords();
+      final list = records[SyncCategory.statistics]!;
+      expect(
+        list.where(
+          (record) =>
+              record.key == SyncRecordKeys.statisticsClearAllKey &&
+              !record.deleted &&
+              record.data?['clearedAt'] == now,
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('clearAll 水位线在同一事务写入增量日志', () async {
+      final now = DateTime.utc(2026, 1, 1).millisecondsSinceEpoch;
+      clock = now;
+      final journal = SyncJournalRepository(
+        databaseProvider: () => db,
+        clock: () => clock,
+      );
+      final journalStore = SqliteStatisticsSyncStore(
+        databaseProvider: () => db,
+        stamps: testStampIssuer(clock: () => clock, deviceId: 'devA'),
+        journal: journal,
+        clock: () => clock,
+      );
+      final journalRepo = PlayStatisticsRepository(
+        databaseProvider: () => db,
+        clock: () => clock,
+        statisticsSync: journalStore,
+      );
+      addTearDown(journalRepo.dispose);
+
+      await journalRepo.clearAll();
+      final entries = await journal.window();
+      expect(entries, hasLength(1));
+      expect(entries.single.category, SyncCategory.statistics);
+      expect(entries.single.record.key, SyncRecordKeys.statisticsClearAllKey);
+      expect(entries.single.record.deleted, isFalse);
+      expect(entries.single.record.data, {'clearedAt': now});
+    });
+
+    test('clearAll 水位线经适配器传播：对端删除旧事件、保留新事件且 LWW 收敛', () async {
+      final now = DateTime.utc(2026, 1, 1).millisecondsSinceEpoch;
+      clock = now;
+      await play(songId: 'a-old', startedAt: now - 1000, endedAt: now - 500);
+      await repository.clearAll();
+      await play(songId: 'a-new', startedAt: now + 100, endedAt: now + 200);
+      final aNewKey = (await store.syncExportEvents()).single.syncKey;
+      final recordsA = await StatisticsSyncAdapter(store: store)
+          .exportRecords();
+
+      final dbB = openMemoryDatabase();
+      addTearDown(dbB.close);
+      final storeB = testStatisticsSyncStore(
+        () => dbB,
+        clock: () => now,
+        deviceId: 'devB',
+      );
+      final repoB = PlayStatisticsRepository(
+        databaseProvider: () => dbB,
+        clock: () => now,
+        statisticsSync: storeB,
+      );
+      addTearDown(repoB.dispose);
+      expect(
+        await storeB.syncApplyEvents([
+          remote(
+            'b-old',
+            'b-old-song',
+            startedAt: now - 1000,
+            endedAt: now - 500,
+          ),
+          remote(
+            'b-new',
+            'b-new-song',
+            startedAt: now + 50,
+            endedAt: now + 150,
+          ),
+        ]),
+        (applied: 2, skipped: 0),
+      );
+
+      final adapterB = StatisticsSyncAdapter(store: storeB);
+      final outcome = await adapterB.apply(recordsA);
+      expect(outcome.applied, 2, reason: '水位线 + A 的新事件');
+      expect(
+        (await storeB.syncExportEvents()).map((event) => event.syncKey),
+        unorderedEquals([aNewKey, 'b-new']),
+      );
+      final watermark = await storeB.syncExportClearWatermark();
+      expect(watermark, isNotNull);
+
+      // 陈旧 clearAll 水位线不覆盖较新水位线。
+      final stale = await adapterB.apply({
+        SyncCategory.statistics: [
+          SyncRecord(
+            key: SyncRecordKeys.statisticsClearAllKey,
+            version: SyncVersion(
+              physical: watermark!.version.physical - 1,
+              deviceId: 'devC',
+            ),
+            data: const {'clearedAt': 0},
+          ),
+        ],
+      });
+      expect(stale.applied, 0);
+      expect(stale.skipped, 1);
+      expect(
+        (await storeB.syncExportClearWatermark())!.version,
+        watermark.version,
+      );
+
+      // 清空后旧事件即使版本更高、经快照再来也不复活（水位线按真实时间拦截）。
+      expect(
+        await storeB.syncApplyEvents([
+          remote(
+            'b-old',
+            'b-old-song',
+            physical: 999999999,
+            startedAt: now - 1000,
+            endedAt: now - 500,
+          ),
+        ]),
+        (applied: 0, skipped: 1),
+      );
+      expect(
+        (await storeB.syncExportEvents()).map((event) => event.syncKey),
+        unorderedEquals([aNewKey, 'b-new']),
       );
     });
   });

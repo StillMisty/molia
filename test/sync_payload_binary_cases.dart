@@ -276,6 +276,42 @@ void main() {
       throwsA(isA<SyncPayloadFormatException>()),
     );
   });
+  test('前缀压缩不切开代理对：emoji / 扩展汉字往返无 U+FFFD', () {
+    // 同一高代理、不同低代理：按 UTF-16 code unit 求公共前缀会停在高代理
+    // 之后；修复后必须退回到代理对之前，保持旧读取端格式兼容。
+    final prefix = '共享前缀很长的歌单标题用于前缀压缩测试' * 3;
+    const emoji = ['😀', '😁', '😂', '😃'];
+    const extensionB = ['𠮷', '𠮟', '𠮵', '𠮶'];
+    final titles = [for (var i = 0; i < 24; i++) '$prefix${emoji[i % 4]}-$i'];
+    final albums = [
+      for (var i = 0; i < 24; i++) '$prefix${extensionB[i % 4]}-$i',
+    ];
+    final envelope = SyncEnvelope(
+      deviceId: 'dev-a',
+      producedAt: 1728640000000,
+      records: {
+        SyncCategory.playlists: [
+          for (var i = 0; i < 24; i++)
+            SyncRecord(
+              key: 'p-$i',
+              version: SyncVersion(physical: 1000 + i, deviceId: 'dev-a'),
+              data: {'title': titles[i], 'album': albums[i]},
+            ),
+        ],
+      },
+    );
+
+    final bytes = SyncPayloadBinary.encode(envelope);
+    expect(bytes.length, lessThan(4000), reason: '构造的数据必须命中公共前缀列，否则覆盖不到代理对边界');
+    final decoded = encodeBinary(envelope);
+    expectEquivalent(envelope, decoded);
+    final decodedTitles = [
+      for (final record in decoded.recordsOf(SyncCategory.playlists))
+        record.data!['title'] as String,
+    ];
+    expect(decodedTitles, titles);
+    expect(decodedTitles.every((value) => !value.contains('�')), isTrue);
+  });
 }
 
 /// 递归按键排序（映射）；列表保持顺序。

@@ -84,13 +84,13 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
   DownloadRecords? downloads;
   LibraryProvider? library;
   PlayStatisticsRepository? statistics;
-  late final Duration debounce;
+  late Duration debounce;
 
-  /// 浏览索引超过该行数时搬到 isolate 构建（测试注入小值）。
-  late final int isolateThreshold;
-
+  late int isolateThreshold; // 超过该行数时搬到 isolate 构建（测试注入小值）。
   @override
   LocalLibraryState build() {
+    _disposed = false;
+    _paused = false;
     repository = ref.read(appRuntimeProvider).maybe<LibraryRepository>();
     downloads = ref.read(downloadRecordsControllerProvider);
     library = ref.read(localLibraryLibraryProvider);
@@ -112,6 +112,7 @@ class LocalLibraryProvider extends _$LocalLibraryProvider {
     lib.changes.addListener(_onLibraryProviderChanged);
     ref.onDispose(() {
       _disposed = true;
+      _cacheGeneration++;
       _timer?.cancel();
       for (final subscription in _subscriptions) {
         unawaited(subscription.cancel());

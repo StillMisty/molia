@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -62,6 +63,7 @@ class FakeScrobbleSink implements ScrobbleSink, ScrobbleCredentialSink {
 
   final List<ScrobbleListen> nowPlaying = [];
   final List<ScrobbleListen> submitted = [];
+  Completer<void>? submitGate;
   ScrobbleDelivery next = const ScrobbleDelivery.success();
   ScrobbleCredentialCheck credential = const ScrobbleCredentialCheck.valid(
     'tester',
@@ -76,6 +78,8 @@ class FakeScrobbleSink implements ScrobbleSink, ScrobbleCredentialSink {
   @override
   Future<ScrobbleDelivery> sendScrobble(ScrobbleListen listen) async {
     submitted.add(listen);
+    final wait = submitGate;
+    if (wait != null) await wait.future;
     return next;
   }
 
@@ -631,6 +635,92 @@ void main() {
       expect(service.hasActiveSession, isTrue, reason: 'Last.fm 仍在发送');
       await service.disconnect(ScrobbleTarget.lastFm);
       expect(service.hasActiveSession, isFalse);
+    });
+
+    test('dispose 后在途成功响应仍删除发件箱条目，重启不重复提交', () async {
+      await connect();
+      final gate = Completer<void>();
+      listenBrainz.submitGate = gate;
+      service.onSnapshot(snapshot(current: track()));
+      service.onPosition(const Duration(seconds: 90));
+      final pumping = service.pumpNow();
+      await Future<void>.delayed(Duration.zero);
+      expect(listenBrainz.submitted, hasLength(1));
+
+      service.dispose();
+      gate.complete();
+      await pumping;
+
+      expect(service.queuedFor(ScrobbleTarget.listenBrainz), 0);
+      final reloaded = ScrobbleOutbox(prefs: prefs, clock: () => now);
+      await reloaded.load();
+      expect(reloaded.length, 0);
+    });
+
+    test('重新开启总开关：为当前播放曲目重建会话并补发 now-playing', () async {
+      await connect();
+      final current = track();
+      service.onSnapshot(snapshot(current: current));
+      expect(listenBrainz.nowPlaying, hasLength(1));
+
+      await service.setMasterEnabled(false);
+      expect(service.hasActiveSession, isFalse);
+      await service.setMasterEnabled(true);
+
+      expect(service.hasActiveSession, isTrue);
+      expect(listenBrainz.nowPlaying, hasLength(2));
+    });
+
+    test('reloadFromPreferences 重算 needsAuthorization 并重建会话 / 调度', () async {
+      await connect();
+      listenBrainz.next = const ScrobbleDelivery.unauthorized();
+      service.onSnapshot(snapshot(current: track()));
+      service.onPosition(const Duration(seconds: 90));
+      await service.pumpNow();
+      expect(
+        service.statusOf(ScrobbleTarget.listenBrainz),
+        ScrobbleTargetStatus.needsAuthorization,
+      );
+
+      await service.preferences.writeCredential(
+        ScrobbleTarget.listenBrainz,
+        'new-token',
+      );
+      await service.reloadFromPreferences();
+      expect(
+        service.statusOf(ScrobbleTarget.listenBrainz),
+        ScrobbleTargetStatus.connected,
+      );
+      expect(service.hasActiveSession, isTrue);
+
+      final auto = ScrobbleService(
+        preferences: service.preferences,
+        outbox: ScrobbleOutbox(prefs: prefs, clock: () => now),
+        listenBrainzSink: listenBrainz,
+        lastFmSink: lastFm,
+        lastFmConfig: LastFmApiConfig.none,
+        clock: () => now,
+      );
+      addTearDown(auto.dispose);
+      await auto.init();
+      await auto.outbox.add(
+        ScrobbleEvent(
+          id: 'pending',
+          target: ScrobbleTarget.listenBrainz,
+          kind: ScrobbleEventKind.scrobble,
+          listen: ScrobbleListen(
+            track: scrobbleTrack(),
+            startedAt: DateTime.utc(2026),
+          ),
+          createdAt: DateTime.utc(2026),
+        ),
+      );
+      await auto.outbox.markRetry(
+        'pending',
+        retryAfter: const Duration(hours: 1),
+      );
+      await auto.reloadFromPreferences();
+      expect(auto.hasScheduledDelivery, isTrue);
     });
 
     test('发件箱按服务隔离，一个成功不删除另一个', () async {

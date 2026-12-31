@@ -54,32 +54,28 @@ class KgPic {
       'vip': 1,
     };
 
-    try {
-      final json = await lxHttpPost(
-        http,
-        'http://media.store.kugou.com/v1/get_res_privilege',
-        body: body,
-        headers: _headers,
-        retries: BuiltinTransport.defaultRetries,
-        retryIf: (value) => value is! Map || (value['error_code'] ?? 0) != 0,
-      );
-      if (json is! Map || json['error_code'] != 0) return null;
-      final data = json['data'];
-      if (data is! List || data.isEmpty || data.first is! Map) return null;
-      final info = (data.first as Map)['info'];
-      if (info is! Map) return null;
-      final image = info['image']?.toString();
-      if (image == null || image.isEmpty) return null;
-      final sizes = info['imgsize'];
-      if (sizes is List && sizes.isNotEmpty) {
-        final size = sizes.first?.toString();
-        if (size != null && size.isNotEmpty) {
-          return image.replaceAll('{size}', size);
-        }
+    final json = await lxHttpPost(
+      http,
+      'http://media.store.kugou.com/v1/get_res_privilege',
+      body: body,
+      headers: _headers,
+      retries: BuiltinTransport.defaultRetries,
+      retryIf: (value) => value is! Map || (value['error_code'] ?? 0) != 0,
+    );
+    if (json is! Map || json['error_code'] != 0) return null;
+    final data = json['data'];
+    if (data is! List || data.isEmpty || data.first is! Map) return null;
+    final info = (data.first as Map)['info'];
+    if (info is! Map) return null;
+    final image = info['image']?.toString();
+    if (image == null || image.isEmpty) return null;
+    final sizes = info['imgsize'];
+    if (sizes is List && sizes.isNotEmpty) {
+      final size = sizes.first?.toString();
+      if (size != null && size.isNotEmpty) {
+        return image.replaceAll('{size}', size);
       }
-      return image;
-    } catch (_) {
-      return null;
     }
+    return image;
   }
 }

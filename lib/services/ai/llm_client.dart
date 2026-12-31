@@ -40,6 +40,12 @@ class LlmClient {
 
   final Logger _logger = Logger('molia.llm_client');
 
+  static const SourceFailure _cancelledFailure = SourceFailure(
+    kind: FailureKind.cancelled,
+    message: 'AI 推荐生成已取消',
+    l10nKey: 'aiDjCancelled',
+  );
+
   /// 已确认不支持 `response_format` 的 `baseUrl|model`。
   ///
   /// 不支持的服务商每次都会先吃一个 400；记住后直接走纯提示词约束，避免
@@ -83,9 +89,11 @@ class LlmClient {
     double temperature = 0.8,
     int? maxTokens,
     bool jsonMode = false,
+    AiGenerationCancelToken? cancelToken,
   }) async {
     const maxAttempts = 2;
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      _checkCancelled(cancelToken);
       final decoded = await _chatCompletions(
         config: config,
         systemPrompt: systemPrompt,
@@ -94,7 +102,9 @@ class LlmClient {
         maxTokens: maxTokens,
         jsonMode: jsonMode,
         timeout: generationTimeout,
+        cancelToken: cancelToken,
       );
+      _checkCancelled(cancelToken);
       final content = extractAssistantContent(decoded);
       if (content != null && content.trim().isNotEmpty) return content;
       // 推理模型会把输出预算花在思维链上、正文留空：生成侧必须拿到正文，
@@ -105,6 +115,7 @@ class LlmClient {
       );
     }
     if (jsonMode) {
+      _checkCancelled(cancelToken);
       final fallback = await _chatCompletions(
         config: config,
         systemPrompt: systemPrompt,
@@ -113,7 +124,9 @@ class LlmClient {
         maxTokens: maxTokens,
         jsonMode: false,
         timeout: generationTimeout,
+        cancelToken: cancelToken,
       );
+      _checkCancelled(cancelToken);
       final content = extractAssistantContent(fallback);
       if (content != null && content.trim().isNotEmpty) {
         _logger.warning('AI JSON 模式正文为空，已回退纯提示词拿到内容');
@@ -124,6 +137,7 @@ class LlmClient {
         '${finishReasonOf(fallback) ?? '未知'}）',
       );
     }
+    _checkCancelled(cancelToken);
     throw const SourceFailure(
       kind: FailureKind.unknown,
       message: 'AI 服务返回空内容',
@@ -172,6 +186,7 @@ class LlmClient {
     required int? maxTokens,
     required Duration timeout,
     bool jsonMode = false,
+    AiGenerationCancelToken? cancelToken,
   }) async {
     final uri = chatCompletionsUri(config.baseUrl);
     Map<String, Object?> requestBody({required bool json}) => {
@@ -194,45 +209,69 @@ class LlmClient {
 
     final configKey = '${config.baseUrl.trim()}|${config.model.trim()}';
     final tryJsonMode = jsonMode && _jsonModeUnsupportedKey != configKey;
+    _checkCancelled(cancelToken);
+    final dioCancel = CancelToken();
+    final removeCancelListener = cancelToken?.addCancelListener(() {
+      if (!dioCancel.isCancelled) {
+        dioCancel.cancel('AI generation cancelled');
+      }
+    });
     Response<dynamic> response;
     try {
-      response = await _dio
-          .postUri(
-            uri,
-            data: jsonEncode(requestBody(json: tryJsonMode)),
-            options: Options(headers: headers),
-          )
-          .timeout(timeout);
-      if (tryJsonMode && response.httpStatus == 400) {
-        // 服务商不支持 response_format：退回一次纯提示词约束；成功才记住，
-        // 下次同配置不再先发带参数的请求。
-        final retry = await _dio
+      try {
+        response = await _dio
             .postUri(
               uri,
-              data: jsonEncode(requestBody(json: false)),
+              data: jsonEncode(requestBody(json: tryJsonMode)),
               options: Options(headers: headers),
+              cancelToken: dioCancel,
             )
             .timeout(timeout);
-        if (retry.httpStatus < 400) {
-          _jsonModeUnsupportedKey = configKey;
+        _checkCancelled(cancelToken);
+        if (tryJsonMode && response.httpStatus == 400) {
+          // 服务商不支持 response_format：退回一次纯提示词约束；成功才记住，
+          // 下次同配置不再先发带参数的请求。
+          _checkCancelled(cancelToken);
+          final retry = await _dio
+              .postUri(
+                uri,
+                data: jsonEncode(requestBody(json: false)),
+                options: Options(headers: headers),
+                cancelToken: dioCancel,
+              )
+              .timeout(timeout);
+          _checkCancelled(cancelToken);
+          if (retry.httpStatus < 400) {
+            _jsonModeUnsupportedKey = configKey;
+          }
+          response = retry;
         }
-        response = retry;
+      } on SourceFailure {
+        rethrow;
+      } on TimeoutException {
+        if (_isCancelled(dioCancel, null)) {
+          throw _cancelledFailure;
+        }
+        throw const SourceFailure(
+          kind: FailureKind.timeout,
+          message: 'AI 服务响应超时',
+          l10nKey: 'aiDjRequestFailed',
+          retryable: true,
+        );
+      } catch (e) {
+        if (_isCancelled(dioCancel, e)) {
+          throw _cancelledFailure;
+        }
+        throw SourceFailure(
+          kind: FailureKind.network,
+          message: 'AI 服务连接失败: ${e.runtimeType}',
+          l10nKey: 'aiDjRequestFailed',
+          cause: e,
+          retryable: true,
+        );
       }
-    } on TimeoutException {
-      throw const SourceFailure(
-        kind: FailureKind.timeout,
-        message: 'AI 服务响应超时',
-        l10nKey: 'aiDjRequestFailed',
-        retryable: true,
-      );
-    } catch (e) {
-      throw SourceFailure(
-        kind: FailureKind.network,
-        message: 'AI 服务连接失败: ${e.runtimeType}',
-        l10nKey: 'aiDjRequestFailed',
-        cause: e,
-        retryable: true,
-      );
+    } finally {
+      removeCancelListener?.call();
     }
 
     if (response.httpStatus == 401 || response.httpStatus == 403) {
@@ -332,6 +371,14 @@ class LlmClient {
     }
     return null;
   }
+
+  static void _checkCancelled(AiGenerationCancelToken? token) {
+    if (token?.isCancelled ?? false) throw _cancelledFailure;
+  }
+
+  static bool _isCancelled(CancelToken dioCancel, Object? error) =>
+      dioCancel.isCancelled ||
+      (error is DioException && CancelToken.isCancel(error));
 
   /// 去掉 UTF-8 BOM 与首尾空白：部分网关会在 JSON 前带 BOM，jsonDecode 会拒。
   static String _stripBom(String text) {

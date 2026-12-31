@@ -227,8 +227,7 @@ void main() {
   });
 
   test('缓存：失败不进缓存、成功命中缓存', () async {
-    // 取 wy 链路：平台拒绝时 `getList` 抛错（异常路径不缓存）；
-    // kw/mg/kg 内部把失败吞成 null，那是「成功返回无结果」，与本用例无关。
+    // 取 wy 链路：平台拒绝时 `getList` 抛错，异常路径不缓存。
     final song = track('wy', {'songmid': 1399112638});
     var calls = 0;
     var healthy = false;
@@ -252,5 +251,25 @@ void main() {
 
     expect(await dispatch.fetch(song), cover);
     expect(calls, 2, reason: '成功后命中缓存：同曲目不再请求');
+  });
+
+  test('null 封面不缓存：瞬时无结果后下一次调用重新请求', () async {
+    final song = track('kw', {'songmid': '228908'});
+    var calls = 0;
+    transport = testTransport(
+      dio: mockDio((request) async {
+        calls++;
+        if (calls == 1) return textResponse('NO_PIC', statusCode: 200);
+        return textResponse(
+          'https://img.example/kw-228908.jpg',
+          statusCode: 200,
+        );
+      }),
+    );
+
+    final dispatch = BuiltinPicDispatch(transport);
+    expect(await dispatch.fetch(song), isNull);
+    expect(await dispatch.fetch(song), 'https://img.example/kw-228908.jpg');
+    expect(calls, 2, reason: 'null 不入 5 分钟缓存');
   });
 }

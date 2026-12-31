@@ -123,12 +123,15 @@ class AudioFocusGuard {
       );
       switch (action) {
         case AudioFocusAction.pause:
+          // 代次必须在首个 await 之前捕获：restore 等待期间用户的新操作
+          // （暂停 / 切歌 / 停止）会让这次陈旧中断失效，不能再压过用户。
+          final actionGeneration = _actionGeneration;
           // 暂停落地即撤销 duck 记账：播放服务会同时把 duck 倍数复位。
           final wasDucked = _duckedForInterruption;
           _duckedForInterruption = false;
           if (wasDucked) await _onRestore();
           if (_detached || attachGeneration != _attachGeneration) return;
-          final actionGeneration = _actionGeneration;
+          if (actionGeneration != _actionGeneration) return;
           final paused = await _onPause();
           if (_detached || attachGeneration != _attachGeneration) return;
           if (actionGeneration != _actionGeneration) return;

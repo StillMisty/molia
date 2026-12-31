@@ -27,6 +27,8 @@ class FakeDiscoverSource implements DiscoverSource {
   int leaderboardCoverCalls = 0;
   int hotSearchCalls = 0;
   int tagCalls = 0;
+  List<String> hotWords = const ['晴天', '夜曲'];
+  Completer<void>? hotSearchGate;
 
   /// 榜单封面：默认给一个可直接断言的 URL；设为 null 时走首曲封面兜底。
   String? leaderboardCoverUrl = 'file:///tmp/board-cover.jpg';
@@ -177,9 +179,11 @@ class FakeDiscoverSource implements DiscoverSource {
   );
 
   @override
-  Future<List<String>> hotSearches(BuiltinTransport http) {
+  Future<List<String>> hotSearches(BuiltinTransport http) async {
     hotSearchCalls++;
-    return _guard(const ['晴天', '夜曲']);
+    final gate = hotSearchGate;
+    if (gate != null) await gate.future;
+    return _guard(hotWords);
   }
 }
 

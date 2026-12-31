@@ -41,12 +41,7 @@ SourceSearchResult parseLxSearchResult(
             candidate['totalCount'] ??
             candidate['total_count'],
       );
-      isEnd = parseSourceBool(
-        candidate['isEnd'] ??
-            candidate['is_end'] ??
-            candidate['end'] ??
-            candidate['noMore'],
-      );
+      isEnd = _parseIsEnd(candidate);
     } else {
       rawList = const [];
     }
@@ -54,14 +49,7 @@ SourceSearchResult parseLxSearchResult(
     total ??= parseSourceCount(
       data['total'] ?? data['totalCount'] ?? data['total_count'],
     );
-    isEnd ??= parseSourceBool(
-      data['isEnd'] ?? data['is_end'] ?? data['end'] ?? data['noMore'],
-    );
-    if (isEnd == null) {
-      // hasMore 语义与 isEnd 相反
-      final hasMore = parseSourceBool(data['hasMore'] ?? data['has_more']);
-      if (hasMore != null) isEnd = !hasMore;
-    }
+    isEnd ??= _parseIsEnd(data);
   } else {
     rawList = const [];
   }
@@ -122,4 +110,14 @@ SourceSearchResult parseLxSearchResult(
     total: total,
     isEnd: isEnd,
   );
+}
+
+/// 读取一层结构上的结束标记：显式 isEnd 优先，其次把 hasMore 取反。
+bool? _parseIsEnd(Map<dynamic, dynamic> map) {
+  final explicit = parseSourceBool(
+    map['isEnd'] ?? map['is_end'] ?? map['end'] ?? map['noMore'],
+  );
+  if (explicit != null) return explicit;
+  final hasMore = parseSourceBool(map['hasMore'] ?? map['has_more']);
+  return hasMore == null ? null : !hasMore;
 }

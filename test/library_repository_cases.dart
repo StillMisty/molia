@@ -1212,7 +1212,8 @@ void main() {
               row['category'] == SyncCategory.playlists.name &&
               row['key'] == 'dup-p',
         ),
-        hasLength(1),
+        isEmpty,
+        reason: '新版本记录落地后撤下已被覆盖的墓碑',
       );
       // 重复应用同一墓碑 + 同版本记录：幂等（旧列表已不存在）。
       expect(await repository.syncApplyLibrary(tombstones: [tombstone]), (
@@ -1261,6 +1262,81 @@ void main() {
         (await repository.listPlaylistTracks(playlist.id)).map((t) => t.songId),
         ['t2'],
       );
+    });
+
+    test('syncApplyLibrary 本地墓碑拦截旧 live 记录，较新记录落地并清除墓碑', () async {
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [
+            playlistRecord('p-old', '旧列表', physical: 500),
+            playlistRecord('p-track', '曲目宿主', physical: 500),
+          ],
+          tracks: [
+            trackRecord('p-track', 't1', physical: 500),
+            trackRecord('p-track', 't2', physical: 500),
+          ],
+        ),
+        (applied: 4, skipped: 0),
+      );
+      final trackKey = SyncRecordKeys.playlistTrack('p-track', 'wy', 't1');
+      expect(
+        await repository.syncApplyLibrary(
+          tombstones: [
+            tombstoneRecord(SyncCategory.playlists, 'p-old', physical: 600),
+            tombstoneRecord(
+              SyncCategory.playlistTracks,
+              trackKey,
+              physical: 600,
+            ),
+          ],
+        ),
+        (applied: 2, skipped: 0),
+      );
+      expect(await repository.findPlaylistByName('旧列表'), isNull);
+      final host = (await repository.findPlaylistByName('曲目宿主'))!;
+      expect(
+        (await repository.listPlaylistTracks(host.id)).map((t) => t.songId),
+        ['t2'],
+      );
+
+      // 旧快照 / 旧备份的 live 记录不旧于本地墓碑：跳过且不清墓碑。
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [playlistRecord('p-old', '旧快照列表', physical: 500)],
+          tracks: [trackRecord('p-track', 't1', physical: 500)],
+        ),
+        (applied: 0, skipped: 2),
+      );
+      expect(await repository.findPlaylistByName('旧快照列表'), isNull);
+      expect(
+        (await repository.listPlaylistTracks(host.id)).map((t) => t.songId),
+        ['t2'],
+      );
+      expect(await tableRows(db, 'sync_tombstones'), hasLength(2));
+
+      // 同版本也不算更新：仍被墓碑拦截。
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [playlistRecord('p-old', '同版本列表', physical: 600)],
+          tracks: [trackRecord('p-track', 't1', physical: 600)],
+        ),
+        (applied: 0, skipped: 2),
+      );
+
+      // 更新版本：落地并清除对应墓碑。
+      expect(
+        await repository.syncApplyLibrary(
+          playlists: [playlistRecord('p-old', '新列表', physical: 700)],
+          tracks: [trackRecord('p-track', 't1', physical: 700)],
+        ),
+        (applied: 2, skipped: 0),
+      );
+      expect(await repository.findPlaylistByName('新列表'), isNotNull);
+      expect(
+        (await repository.listPlaylistTracks(host.id)).map((t) => t.songId),
+        containsAll(['t1', 't2']),
+      );
+      expect(await tableRows(db, 'sync_tombstones'), isEmpty);
     });
 
     test('syncApplyLibrary 事务失败整体回滚', () async {

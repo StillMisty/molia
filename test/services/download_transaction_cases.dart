@@ -255,6 +255,57 @@ void main() {
     expect(store.records.recordFor('kw', '1'), isNotNull);
   });
 
+  test('新歌词无翻译：提交时清理旧翻译边车', () async {
+    storage.files[_translationPath] = utf8.encode('[00:01]旧译文');
+    final tx = makeTransaction();
+
+    final record = await tx.run(
+      input: makeInput(embedTags: false),
+      writeAudio: writeAudio,
+      resolveArtifacts: () async => const DownloadResolvedArtifacts(
+        lyrics: DownloadLyrics(lyric: '[00:01]新原文'),
+      ),
+      isCancelled: () => false,
+    );
+
+    expect(record.lyricPath, _lyricPath);
+    expect(record.translationLyricPath, _translationPath);
+    expect(storage.files.containsKey(_translationPath), isFalse);
+    expect(
+      storage.files.keys.where(
+        (path) =>
+            path.endsWith('.part') || path.startsWith('/download_journal/'),
+      ),
+      isEmpty,
+    );
+  });
+
+  test('清理旧翻译边车纳入提交回滚：后续 rename 失败时恢复旧翻译', () async {
+    storage.files[_translationPath] = utf8.encode('[00:01]旧译文');
+    storage.failRename = (from, to) => to == _coverPath;
+    final tx = makeTransaction();
+
+    await expectLater(
+      tx.run(
+        input: makeInput(embedTags: false),
+        writeAudio: writeAudio,
+        resolveArtifacts: () async => DownloadResolvedArtifacts(
+          lyrics: const DownloadLyrics(lyric: '[00:01]新原文'),
+          cover: DownloadResolvedCover(
+            bytes: Uint8List.fromList([1]),
+            url: 'https://img.example.com/cover.jpg',
+            mimeType: 'image/jpeg',
+          ),
+        ),
+        isCancelled: () => false,
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(storage.files[_translationPath], utf8.encode('[00:01]旧译文'));
+    expect(store.records.recordFor('kw', '1'), isNull);
+  });
+
   test('音频写入失败：清理暂存，不 rename、不写 marker / 记录', () async {
     storage.failWriteBytes = (path) => path.endsWith('.part');
     final tx = makeTransaction();

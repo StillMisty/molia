@@ -17,7 +17,11 @@ BrowseTrack _track(String id, {String artist = '曲目歌手'}) => BrowseTrack(
   durationMs: 200000,
 );
 
-Widget _host({bool reduceMotion = false}) => M3EMaterialApp(
+Widget _host({
+  bool reduceMotion = false,
+  bool twoPane = false,
+  List<LibraryBrowseGroup>? groups,
+}) => M3EMaterialApp(
   data: M3EThemeData.fromMaterial(ThemeData.light()),
   theme: ThemeData.light(),
   locale: const Locale('zh'),
@@ -32,20 +36,22 @@ Widget _host({bool reduceMotion = false}) => M3EMaterialApp(
       child: Scaffold(
         body: withCoverStore(
           LibraryBrowseView(
-            groups: [
-              LibraryBrowseGroup(
-                key: 'album-a',
-                title: '专辑 A',
-                subtitle: '歌手 A',
-                tracks: [_track('1')],
-              ),
-              const LibraryBrowseGroup(
-                key: 'album-b',
-                title: '专辑 B',
-                subtitle: '歌手 B',
-                tracks: [],
-              ),
-            ],
+            groups:
+                groups ??
+                [
+                  LibraryBrowseGroup(
+                    key: 'album-a',
+                    title: '专辑 A',
+                    subtitle: '歌手 A',
+                    tracks: [_track('1')],
+                  ),
+                  const LibraryBrowseGroup(
+                    key: 'album-b',
+                    title: '专辑 B',
+                    subtitle: '歌手 B',
+                    tracks: [],
+                  ),
+                ],
             modeName: 'albums',
             query: '',
             emptyTitle: '还没有专辑',
@@ -53,6 +59,7 @@ Widget _host({bool reduceMotion = false}) => M3EMaterialApp(
             searchEmpty: '没有匹配',
             selectHint: '选择一个专辑',
             resetSignature: 'albums||added',
+            twoPane: twoPane,
             isFavorite: (_) => false,
             onPlay: (_, _, {shuffle = false}) async {},
             onPlayTrack: (_) async {},
@@ -114,5 +121,55 @@ void main() {
     await tester.pumpAndSettle();
     expect(_outgoingLayer(), findsNothing);
     expect(find.text('专辑 A'), findsOneWidget);
+  });
+  testWidgets('两栏切换分组：清空分组级多选并回到详情顶部', (tester) async {
+    await tester.pumpWidget(_host(twoPane: true));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('专辑 A'));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('歌曲 1'));
+    await tester.pumpAndSettle();
+    final l10n = lookupAppLocalizations(const Locale('zh'));
+    expect(find.text(l10n.librarySelectedCount(1)), findsOneWidget);
+
+    await tester.tap(find.text('专辑 B'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(l10n.librarySelectedCount(1)),
+      findsNothing,
+      reason: '切换分组必须清除上一分组的选择',
+    );
+  });
+
+  testWidgets('重新进入分组：详情滚动回到顶部', (tester) async {
+    final many = LibraryBrowseGroup(
+      key: 'many',
+      title: '很多歌',
+      subtitle: '歌手',
+      tracks: [for (var i = 0; i < 30; i++) _track('$i')],
+    );
+    await tester.pumpWidget(_host(groups: [many]));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('很多歌'));
+    await tester.pumpAndSettle();
+    final detailList = find.byType(ListView);
+    await tester.drag(detailList, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ListView>(detailList).controller!.offset,
+      greaterThan(0),
+    );
+
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('很多歌'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).controller!.offset,
+      0,
+      reason: '切换分组应把详情列表滚回顶部',
+    );
   });
 }

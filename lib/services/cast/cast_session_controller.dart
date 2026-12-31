@@ -88,6 +88,13 @@ class CastSessionController implements SnapshotSource<CastSessionSnapshot> {
   /// 命令代号：每条新命令 +1；轮询返回时代号变了就丢弃。
   int _generation = 0;
 
+  /// 发现代号：连接 / 断开 / 新一次发现都会递增；过期的发现结果不覆盖会话。
+  int _discoveryGeneration = 0;
+  Future<List<CastDevice>>? _discoverInFlight;
+
+  /// 远端传输层是否已连接（disconnect 按实际状态收口，而不是只看 state）。
+  bool _transportConnected = false;
+
   /// 命令串行链：所有远端命令按调用顺序执行。
   Future<void> _tail = Future<void>.value();
 
@@ -109,30 +116,64 @@ class CastSessionController implements SnapshotSource<CastSessionSnapshot> {
   bool get isConnected => _state == CastSessionState.connected;
 
   /// 按需发现；空列表进入 error 并发一次 noDevices 提示。
-  Future<List<CastDevice>> discover() async {
-    _state = CastSessionState.discovering;
-    _lastRejection = null;
-    _notify();
-    try {
-      _devices = await discovery.discover();
-    } catch (_) {
-      _devices = const [];
+  ///
+  /// 单飞：并发调用共享同一次发现；发现不覆盖已连接 / 连接中的会话状态。
+  Future<List<CastDevice>> discover() {
+    final inFlight = _discoverInFlight;
+    if (inFlight != null) return inFlight;
+    late Future<List<CastDevice>> future;
+    future = _runDiscover().whenComplete(() {
+      if (identical(_discoverInFlight, future)) _discoverInFlight = null;
+    });
+    _discoverInFlight = future;
+    return future;
+  }
+
+  Future<List<CastDevice>> _runDiscover() async {
+    final generation = ++_discoveryGeneration;
+    final keepSession =
+        _state == CastSessionState.connected ||
+        _state == CastSessionState.connecting;
+    if (!keepSession) {
+      _state = CastSessionState.discovering;
+      _lastRejection = null;
+      _notify();
     }
-    if (_disposed) return const [];
-    _state = _devices.isEmpty ? CastSessionState.error : CastSessionState.idle;
-    if (_devices.isEmpty) _notice(CastNotice.noDevices);
+    List<CastDevice> devices;
+    try {
+      devices = await discovery.discover();
+    } catch (_) {
+      devices = const [];
+    }
+    if (_disposed || generation != _discoveryGeneration) return _devices;
+    _devices = devices;
+    final connected =
+        _state == CastSessionState.connected ||
+        _state == CastSessionState.connecting ||
+        _activeDevice != null ||
+        _transportConnected;
+    if (!connected) {
+      _state = _devices.isEmpty
+          ? CastSessionState.error
+          : CastSessionState.idle;
+      if (_devices.isEmpty) _notice(CastNotice.noDevices);
+    }
     _notify();
     return _devices;
   }
 
   Future<void> connect(CastDevice device) => _serialize(() async {
+    _discoveryGeneration++;
+    _discoverInFlight = null;
     _state = CastSessionState.connecting;
     _notify();
     try {
       await transport.connect(device);
       _activeDevice = device;
+      _transportConnected = true;
       _state = CastSessionState.connected;
     } catch (_) {
+      _transportConnected = false;
       _state = CastSessionState.error;
       _notice(CastNotice.failed);
     }
@@ -255,14 +296,39 @@ class CastSessionController implements SnapshotSource<CastSessionSnapshot> {
   }
 
   /// 断开：停远端、本地保持暂停、只提示一次。
+  ///
+  /// 以 activeDevice / transport 实际连接状态为准，不能被发现改回 idle 的
+  /// 假状态提前短路而漏掉远端 stop。
   Future<void> disconnect() => _serialize(() async {
-    if (_state == CastSessionState.idle) return;
+    final hasSession =
+        _activeDevice != null ||
+        _transportConnected ||
+        _state == CastSessionState.connecting ||
+        _state == CastSessionState.connected ||
+        _state == CastSessionState.error;
+    if (!hasSession) {
+      if (_state == CastSessionState.discovering) {
+        _discoveryGeneration++;
+        _discoverInFlight = null;
+        _state = CastSessionState.idle;
+        _notify();
+      }
+      return;
+    }
+    _discoveryGeneration++;
+    _discoverInFlight = null;
     try {
-      await transport.stop();
+      if (_transportConnected ||
+          _activeDevice != null ||
+          _state == CastSessionState.connecting ||
+          _state == CastSessionState.connected) {
+        await transport.stop();
+      }
     } catch (_) {
       // 远端已失联也照样收口本地状态。
     }
     _state = CastSessionState.idle;
+    _transportConnected = false;
     _activeDevice = null;
     _current = null;
     _remote = const CastRemoteState();

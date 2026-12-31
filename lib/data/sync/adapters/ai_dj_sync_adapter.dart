@@ -189,47 +189,110 @@ class AiDjSyncAdapter implements CategoryScopedSyncAdapter {
     final list = records[SyncCategory.aiDj] ?? const <SyncRecord>[];
     if (list.isEmpty) return SyncApplyOutcome.none;
 
-    final batches = <StoredAiBatch>[];
-    final batchStamps = <String, SyncStamp>{};
-    final deleted = <String>{};
-    final tombstones = <String, SyncStamp>{};
-    var activeSpecified = false;
+    final localStamps = <String, SyncStamp>{..._batches.stamps};
+    final localTombstones = <String, SyncStamp>{..._batches.tombstones};
+    final acceptedBatches = <String, StoredAiBatch>{};
+    final deletedKeys = <String>{};
     var skipped = 0;
+
+    var localActive = _batches.active;
+    var activeSpecified = false;
     String? activeId;
-    SyncStamp? activeStamp;
+    SyncVersion? activeVersion;
 
     for (final record in list) {
       if (record.key == SyncRecordKeys.activeAiBatchKey) {
-        activeSpecified = true;
         final raw = record.deleted ? null : record.data?['id']?.toString();
-        activeId = raw == null || raw.isEmpty ? null : raw;
-        activeStamp = SyncStamp(hash: activeId ?? '', version: record.version);
+        final target = raw == null || raw.isEmpty ? null : raw;
+        final effective = target ?? '';
+        if (localActive != null) {
+          if (localActive.version.isNewerThan(record.version)) {
+            skipped++;
+            continue;
+          }
+          if (localActive.version == record.version &&
+              localActive.hash == effective) {
+            skipped++;
+            continue;
+          }
+        }
+        localActive = SyncStamp(hash: effective, version: record.version);
+        activeSpecified = true;
+        activeId = target;
+        activeVersion = record.version;
         continue;
       }
+
+      final key = record.key;
       if (record.deleted) {
-        deleted.add(record.key);
-        tombstones[record.key] = SyncStamp(version: record.version);
+        // 墓碑 LWW：本地较新（或同版本）的批次 / 墓碑不能被陈旧删除抹掉。
+        final stamp = localStamps[key];
+        if (stamp != null && !record.version.isNewerThan(stamp.version)) {
+          skipped++;
+          continue;
+        }
+        final tombstone = localTombstones[key];
+        if (tombstone != null &&
+            !record.version.isNewerThan(tombstone.version)) {
+          skipped++;
+          continue;
+        }
+        acceptedBatches.remove(key);
+        deletedKeys.add(key);
+        localTombstones[key] = SyncStamp(version: record.version);
+        localStamps.remove(key);
         continue;
       }
+
       final batch = StoredAiBatch.fromJson(record.data);
       if (batch == null || batch.id.isEmpty || batch.id != record.key) {
         skipped++;
         continue;
       }
-      batches.add(batch);
-      batchStamps[batch.id] = SyncStamp(
-        hash: _hashOf(batch),
-        version: record.version,
-      );
+      final hash = _hashOf(batch);
+      final tombstone = localTombstones[batch.id];
+      if (tombstone != null && !record.version.isNewerThan(tombstone.version)) {
+        // 本地墓碑不旧于入站批次：旧备份 / 陈旧对端不能复活已删除批次。
+        skipped++;
+        continue;
+      }
+      final stamp = localStamps[batch.id];
+      if (stamp != null) {
+        if (stamp.version.isNewerThan(record.version)) {
+          skipped++;
+          continue;
+        }
+        if (stamp.version == record.version && stamp.hash == hash) {
+          // 同版本同内容：确认本地实际内容也一致才幂等跳过（文件缺失 /
+          // 被直接改写时仍需按权威视图修回）。
+          final pending = acceptedBatches[batch.id];
+          if (pending != null) {
+            if (_hashOf(pending) == hash) {
+              skipped++;
+              continue;
+            }
+          } else {
+            final current = await _store.loadBatch(batch.id);
+            if (current != null && _hashOf(current) == hash) {
+              skipped++;
+              continue;
+            }
+          }
+        }
+      }
+      acceptedBatches[batch.id] = batch;
+      deletedKeys.remove(batch.id);
+      localStamps[batch.id] = SyncStamp(hash: hash, version: record.version);
+      localTombstones.remove(batch.id);
     }
 
-    if (batches.isEmpty && deleted.isEmpty && !activeSpecified) {
+    if (acceptedBatches.isEmpty && deletedKeys.isEmpty && !activeSpecified) {
       return SyncApplyOutcome(skipped: skipped);
     }
 
     final result = await _store.applySyncedHistory(
-      batches: batches,
-      deletedIds: deleted,
+      batches: acceptedBatches.values.toList(),
+      deletedIds: deletedKeys,
       activeSpecified: activeSpecified,
       activeBatchId: activeId,
     );
@@ -238,23 +301,21 @@ class AiDjSyncAdapter implements CategoryScopedSyncAdapter {
       throw StateError('AI 推荐历史写回失败');
     }
 
-    for (final id in deleted) {
+    for (final id in deletedKeys) {
       _batches.remove(id);
-      final stamp = tombstones[id];
+      final stamp = localTombstones[id];
       if (stamp != null) _batches.putTombstone(id, stamp);
     }
-    for (final entry in batchStamps.entries) {
-      _batches.put(entry.key, entry.value);
-      _batches.removeTombstone(entry.key);
+    for (final id in acceptedBatches.keys) {
+      final stamp = localStamps[id];
+      if (stamp != null) _batches.put(id, stamp);
+      _batches.removeTombstone(id);
     }
-    if (activeSpecified && activeStamp != null) {
+    if (activeSpecified && activeVersion != null) {
       // 登记最终 active：远端指向未落地批次时会落到 null，下一轮 collect
       // 用新版本把这个纠正发回去。
       _batches.setActive(
-        SyncStamp(
-          hash: result.activeBatchId ?? '',
-          version: activeStamp.version,
-        ),
+        SyncStamp(hash: result.activeBatchId ?? '', version: activeVersion),
       );
     }
     try {
@@ -263,7 +324,10 @@ class AiDjSyncAdapter implements CategoryScopedSyncAdapter {
       // 重载失败只影响本机 UI 新鲜度，不能把已落地的记录变成失败。
     }
     return SyncApplyOutcome(
-      applied: batches.length + deleted.length + (activeSpecified ? 1 : 0),
+      applied:
+          acceptedBatches.length +
+          deletedKeys.length +
+          (activeSpecified ? 1 : 0),
       skipped: skipped,
     );
   }

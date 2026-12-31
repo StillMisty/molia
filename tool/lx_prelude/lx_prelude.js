@@ -22,6 +22,22 @@
   var __lxRequestHandler = null;
   var __lxHttpSeq = 0;
   var __lxHttpPending = {};
+  var __lxHttpInvokeReqId = {};
+  // 当前正在同步执行的 invoke 上下文：lx.request 带上 invokeReqId，宿主据此
+  // 把自适应超时预算只算到当前请求自己的在途 HTTP 上（见 lx_engine_native）。
+  var __lxCurrentInvokeReqId = null;
+
+  function __lxRunInInvoke(reqId, fn) {
+    if (reqId == null) return fn();
+    var prev = __lxCurrentInvokeReqId;
+    __lxCurrentInvokeReqId = reqId;
+    try {
+      return fn();
+    } finally {
+      __lxCurrentInvokeReqId = prev;
+    }
+  }
+
   var __lxNativeConsole = (typeof console !== 'undefined' && console) ? {
     log: console.log, info: console.info, warn: console.warn, error: console.error, debug: console.debug
   } : null;
@@ -90,13 +106,16 @@
     }
     globalThis.setTimeout = function (fn, ms) {
       var id = ++seq;
+      var invokeReqId = __lxCurrentInvokeReqId;
       nativeSetTimeout(function () {
         if (cancelled[id]) return;
-        try {
-          if (typeof fn === 'function') fn();
-        } catch (e) {
-          console.error(__lxErrMessage(e));
-        }
+        __lxRunInInvoke(invokeReqId, function () {
+          try {
+            if (typeof fn === 'function') fn();
+          } catch (e) {
+            console.error(__lxErrMessage(e));
+          }
+        });
       }, typeof ms === 'number' && ms >= 0 ? ms : 0);
       return id;
     };
@@ -106,13 +125,16 @@
     };
     globalThis.setInterval = function (fn, ms) {
       var flag = { cancelled: false };
+      var invokeReqId = __lxCurrentInvokeReqId;
       var handle = globalThis.setTimeout(function loop() {
         if (flag.cancelled) return;
-        try {
-          if (typeof fn === 'function') fn();
-        } finally {
-          if (!flag.cancelled) globalThis.setTimeout(loop, typeof ms === 'number' && ms >= 0 ? ms : 0);
-        }
+        __lxRunInInvoke(invokeReqId, function () {
+          try {
+            if (typeof fn === 'function') fn();
+          } finally {
+            if (!flag.cancelled) globalThis.setTimeout(loop, typeof ms === 'number' && ms >= 0 ? ms : 0);
+          }
+        });
       }, ms);
       return { __lxIntervalFlag: flag, __lxHandle: handle };
     };
@@ -361,8 +383,12 @@
         }
       }
     };
+    var invokeReqId = __lxCurrentInvokeReqId;
+    __lxHttpInvokeReqId[reqId] = invokeReqId;
     var payload = {
       reqId: reqId,
+      // 发起该 HTTP 的 invoke（用于按请求归属在途 HTTP 超时预算）。
+      invokeReqId: invokeReqId || null,
       url: String(url),
       method: options.method || 'GET',
       headers: options.headers || null,
@@ -381,6 +407,7 @@
       if (done) return;
       done = true;
       delete __lxHttpPending[reqId];
+      delete __lxHttpInvokeReqId[reqId];
       __lxSendNative('httpCancel', { reqId: reqId });
     };
   }
@@ -430,7 +457,9 @@
         __lxRespond(reqId, false, null, 'Request event is not defined');
         return;
       }
-      var result = __lxRequestHandler.call(globalThis, payload);
+      var result = __lxRunInInvoke(reqId, function () {
+        return __lxRequestHandler.call(globalThis, payload);
+      });
       Promise.resolve(result).then(function (data) {
         try {
           __lxRespond(reqId, true, __lxValidateResponse(action, data), null);
@@ -464,14 +493,18 @@
     if (msg.type === 'httpResult') {
       var cb = __lxHttpPending[msg.reqId];
       if (!cb) return;
-      if (msg.error) {
-        cb(new Error(String(msg.error)), null, null);
-        return;
-      }
-      var resp = msg.response || {};
-      resp.raw = msg.raw;
-      resp.body = __lxParseBody(msg);
-      cb(null, resp, resp.body);
+      var invokeReqId = __lxHttpInvokeReqId[msg.reqId];
+      delete __lxHttpInvokeReqId[msg.reqId];
+      __lxRunInInvoke(invokeReqId, function () {
+        if (msg.error) {
+          cb(new Error(String(msg.error)), null, null);
+          return;
+        }
+        var resp = msg.response || {};
+        resp.raw = msg.raw;
+        resp.body = __lxParseBody(msg);
+        cb(null, resp, resp.body);
+      });
       return;
     }
     if (msg.type === 'invoke') {

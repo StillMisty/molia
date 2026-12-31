@@ -7,6 +7,7 @@
 /// 基名 / 路径 / 写入结果，不读私有字段。
 library;
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -166,6 +167,15 @@ void main() {
       await unique(reserved: ['/downloads/歌手 - 测试歌曲.FLAC']),
       '歌手 - 测试歌曲 (2)',
     );
+    // 仅歌词 / 封面记录占用的 sidecar 基名同样保留，避免跨记录覆盖。
+    expect(
+      await unique(reserved: ['/downloads/lyrics/歌手 - 测试歌曲.lrc']),
+      '歌手 - 测试歌曲 (2)',
+    );
+    expect(
+      await unique(reserved: ['/downloads/covers/歌手 - 测试歌曲.jpg']),
+      '歌手 - 测试歌曲 (2)',
+    );
   });
 
   test('唯一基名：999 次递增后时间戳兜底', () async {
@@ -284,9 +294,50 @@ void main() {
     expect(storage.files.containsKey('/downloads/lyrics/B.t.lrc'), isFalse);
   });
 
-  test('写歌词失败：回滚主文件与翻译边车并返回 null（best-effort）', () async {
-    // 主文件写入失败。
-    final failing = _FailingWriteStorage(failSuffix: '.lrc');
+  test('写歌词：平台 rename 不覆盖时仍替换旧目标且不留备份', () async {
+    storage.renameOverwrites = false;
+    storage.files['/downloads/lyrics/A.lrc'] = utf8.encode('旧词');
+    storage.files['/downloads/lyrics/A.t.lrc'] = utf8.encode('旧译');
+
+    final path = await layout.writeLyrics(
+      '/downloads',
+      'A',
+      lyric: '新词',
+      translation: '新译',
+    );
+
+    expect(path, '/downloads/lyrics/A.lrc');
+    expect(storage.files['/downloads/lyrics/A.lrc'], utf8.encode('新词'));
+    expect(storage.files['/downloads/lyrics/A.t.lrc'], utf8.encode('新译'));
+    expect(storage.files.keys.where((p) => p.endsWith('.part')), isEmpty);
+  });
+
+  test('写歌词：无翻译时成功提交后清理旧翻译边车', () async {
+    storage.files['/downloads/lyrics/A.lrc'] = utf8.encode('[00:01]旧词');
+    storage.files['/downloads/lyrics/A.t.lrc'] = utf8.encode('[00:01]旧译');
+
+    final path = await layout.writeLyrics(
+      '/downloads',
+      'A',
+      lyric: '[00:01]新词',
+    );
+
+    expect(path, '/downloads/lyrics/A.lrc');
+    expect(storage.files['/downloads/lyrics/A.lrc'], utf8.encode('[00:01]新词'));
+    expect(storage.files.containsKey('/downloads/lyrics/A.t.lrc'), isFalse);
+    expect(storage.files.keys.where((p) => p.endsWith('.part')), isEmpty);
+  });
+
+  test('写歌词失败：只清理暂存、保留旧目标并返回 null（best-effort）', () async {
+    storage.files['/downloads/lyrics/A.lrc'] = utf8.encode('[00:01]旧词');
+    storage.files['/downloads/lyrics/A.t.lrc'] = utf8.encode('[00:01]旧译');
+
+    // 主文件暂存写入失败。
+    final failing = _FailingWriteStorage(
+      failWhen: (path) => path.contains('/A.lrc.'),
+    );
+    failing.files['/downloads/lyrics/A.lrc'] = utf8.encode('[00:01]旧词');
+    failing.files['/downloads/lyrics/A.t.lrc'] = utf8.encode('[00:01]旧译');
     final failingLayout = DownloadFileLayout(storage: failing);
     final path = await failingLayout.writeLyrics(
       '/downloads',
@@ -295,11 +346,20 @@ void main() {
       translation: '译',
     );
     expect(path, isNull);
-    expect(failing.files, isEmpty);
-    expect(failing.deleted, contains('/downloads/lyrics/A.lrc'));
+    expect(failing.files.keys.where((p) => p.endsWith('.part')), isEmpty);
+    expect(failing.deleted.any((p) => p.endsWith('.part')), isTrue);
+    expect(
+      failing.files.containsKey('/downloads/lyrics/A.lrc'),
+      isTrue,
+      reason: '失败不得删除已有目标',
+    );
 
-    // 翻译边车写入失败：已写的主文件一起回滚。
-    final half = _FailingWriteStorage(failSuffix: '.t.lrc');
+    // 翻译边车暂存写入失败：主文件尚未提交，旧目标保持原样。
+    final half = _FailingWriteStorage(
+      failWhen: (path) => path.contains('/A.t.lrc.'),
+    );
+    half.files['/downloads/lyrics/A.lrc'] = utf8.encode('[00:01]旧词');
+    half.files['/downloads/lyrics/A.t.lrc'] = utf8.encode('[00:01]旧译');
     final halfLayout = DownloadFileLayout(storage: half);
     expect(
       await halfLayout.writeLyrics(
@@ -310,14 +370,13 @@ void main() {
       ),
       isNull,
     );
-    expect(half.files, isEmpty);
-    expect(
-      half.deleted,
-      containsAll(['/downloads/lyrics/A.lrc', '/downloads/lyrics/A.t.lrc']),
-    );
+    expect(half.files.keys.where((p) => p.endsWith('.part')), isEmpty);
+    expect(half.deleted.any((p) => p.endsWith('.part')), isTrue);
+    expect(half.files['/downloads/lyrics/A.lrc'], isNotNull);
+    expect(half.files['/downloads/lyrics/A.t.lrc'], isNotNull);
   });
 
-  test('写封面：covers 子目录；失败清理并返回 null', () async {
+  test('写封面：covers 子目录；失败只清理暂存并返回 null', () async {
     final path = await layout.writeCover(
       root: '/downloads',
       base: 'A',
@@ -327,7 +386,10 @@ void main() {
     expect(path, '/downloads/covers/A.png');
     expect(storage.files[path], [9, 9]);
 
-    final failing = _FailingWriteStorage(failSuffix: '.jpg');
+    final failing = _FailingWriteStorage(
+      failWhen: (path) => path.contains('/B.jpg.'),
+    );
+    failing.files['/downloads/covers/B.jpg'] = [7, 7];
     final failingLayout = DownloadFileLayout(storage: failing);
     expect(
       await failingLayout.writeCover(
@@ -338,8 +400,9 @@ void main() {
       ),
       isNull,
     );
-    expect(failing.files, isEmpty);
-    expect(failing.deleted, contains('/downloads/covers/B.jpg'));
+    expect(failing.files.keys.where((p) => p.endsWith('.part')), isEmpty);
+    expect(failing.deleted.any((p) => p.endsWith('.part')), isTrue);
+    expect(failing.files['/downloads/covers/B.jpg'], [7, 7]);
   });
 
   test('记录引用文件集 / 失败清理文件集：与 sidecar 约定同源', () {
@@ -395,19 +458,19 @@ void main() {
 
 /// 指定后缀写入失败（验证 sidecar 写失败的回滚路径）。
 class _FailingWriteStorage extends FakeDownloadStorage {
-  _FailingWriteStorage({required this.failSuffix});
+  _FailingWriteStorage({required this.failWhen});
 
-  final String failSuffix;
+  final bool Function(String path) failWhen;
 
   @override
   Future<void> writeString(String path, String content) async {
-    if (path.endsWith(failSuffix)) throw Exception('写入失败: $path');
+    if (failWhen(path)) throw Exception('写入失败: $path');
     return super.writeString(path, content);
   }
 
   @override
   Future<void> writeBytes(String path, List<int> bytes) async {
-    if (path.endsWith(failSuffix)) throw Exception('写入失败: $path');
+    if (failWhen(path)) throw Exception('写入失败: $path');
     return super.writeBytes(path, bytes);
   }
 }

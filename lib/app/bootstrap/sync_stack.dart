@@ -62,7 +62,82 @@ typedef SyncStack = ({
 
 /// 装配跨设备数据同步（ADR-0003）：口令即信任根，加入同步的设备完全互信
 /// （含音源脚本与凭证），因此不逐项审批。
+///
+/// 同步是可选子系统：初始化失败降级为「未启用任何适配器 / 传输」的最小栈，
+/// 只记录日志，不阻断启动（否则桌面会停在无首帧的黑窗）。
 Future<SyncStack> buildSyncStack({
+  required CatalogStack catalog,
+  required LibraryStack library,
+  required PlaybackStack playback,
+  required AiStack ai,
+  required DataSaverService dataSaver,
+  required CustomCoverStore customCovers,
+  bool Function()? isForeground,
+}) async {
+  try {
+    return await _buildFullSyncStack(
+      catalog: catalog,
+      library: library,
+      playback: playback,
+      ai: ai,
+      dataSaver: dataSaver,
+      customCovers: customCovers,
+      isForeground: isForeground,
+    );
+  } catch (e, stackTrace) {
+    debugPrint('[Molia] 同步栈初始化失败（降级为未配置同步，继续启动）: $e\n$stackTrace');
+    return _buildDegradedSyncStack(library: library);
+  }
+}
+
+/// 降级同步栈：保留可读状态与空备份入口，但不注册任何适配器 / 传输，
+/// 避免一侧初始化失败把整个应用启动拦住。
+SyncStack _buildDegradedSyncStack({required LibraryStack library}) {
+  final syncState = library.syncState;
+  final transports = <String, SyncTransport>{};
+  final runtime = SyncTransportRuntime(
+    state: syncState,
+    transports: transports,
+  );
+  final engine = SyncEngine(
+    state: syncState,
+    adapters: const [],
+    transports: transports,
+    stamps: syncState.stampIssuer,
+    journal: library.syncJournal,
+    runtime: runtime,
+  );
+  final controlPlane = SyncControlPlane(
+    state: syncState,
+    transports: transports,
+    runtime: runtime,
+  );
+  final backup = SyncBackup(
+    state: syncState,
+    pipeline: engine.recordPipeline,
+    stamps: syncState.stampIssuer,
+  );
+  final scheduler = SyncScheduler(
+    host: engine,
+    queue: engine.roundQueue,
+    state: syncState,
+  );
+  final provider = SyncProvider(
+    engine: engine,
+    controlPlane: controlPlane,
+    backup: backup,
+    scheduler: scheduler,
+  );
+  return (
+    engine: engine,
+    controlPlane: controlPlane,
+    backup: backup,
+    scheduler: scheduler,
+    provider: provider,
+  );
+}
+
+Future<SyncStack> _buildFullSyncStack({
   required CatalogStack catalog,
   required LibraryStack library,
   required PlaybackStack playback,

@@ -284,14 +284,7 @@
       }
     }
   },
-  "posterGenerationFailed": "Poster generation failed: {error}",
-  "@posterGenerationFailed": {
-    "placeholders": {
-      "error": {
-        "type": "Object"
-      }
-    }
-  },
+  "posterGenerationFailed": "Poster generation failed",
   "noLyricsToSelect": "No lyrics available to select",
   "nowPlayingLabel": "Playing",
   "libraryLabel": "Discover",
@@ -359,7 +352,9 @@
   "anyListenServerUrlHint": "Address of your any-listen service",
   "anyListenServerUrlRequired": "Enter the server address first",
   "anyListenServerUrlRequiredToEnable": "Enter the server address before enabling",
-  "anyListenToken": "Access password (optional)",
+
+  "anyListenServerUrlInvalid": "Invalid server address",
+  "anyListenServerUrlScheme": "Server address must start with http:// or https://",  "anyListenToken": "Access password (optional)",
   "anyListenTokenPlaceholder": "After a successful test, paste the access password provided by the server",
   "anyListenTokenShow": "Show access password",
   "anyListenTokenHide": "Hide access password",
@@ -729,7 +724,8 @@
   "artistLoadFailed": "Failed to load artist",
   "artistNotFound": "Artist not found",
   "unknownArtist": "Unknown artist",
-  "artistSongCount": "{count} songs",
+
+  "artistListSeparator": ", ",  "artistSongCount": "{count} songs",
   "@artistSongCount": {
     "placeholders": {
       "count": {
@@ -1104,7 +1100,8 @@
   "statsTopTracks": "Most played",
   "statsTopArtists": "Top artists",
   "statsEmpty": "No listening history yet",
-  "statsEmptyHint": "Play some songs and come back",
+
+  "statsLoadFailed": "Couldn't load listening stats. Try again.",  "statsEmptyHint": "Play some songs and come back",
   "statsExport": "Export listening data",
   "statsExportFailed": "Export failed",
   "statsShareTitle": "Share listening stats",
@@ -2377,6 +2374,10 @@
   "downloadPickDirectory": "Choose folder",
   "downloadFilenameTemplate": "File name format",
   "downloadFilenameTemplateHint": "Variables: artist / title / album",
+
+  "downloadTemplateExampleArtist": "Artist",
+  "downloadTemplateExampleTitle": "Song title",
+  "downloadTemplateExampleAlbum": "Album",
   "downloadFilenamePreview": "Preview",
   "downloadReset": "Reset to default",
   "downloadEmbedTags": "Embed lyrics & cover tags",

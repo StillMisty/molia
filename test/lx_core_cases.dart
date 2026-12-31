@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/sources/builtin/crypto_utils.dart';
 import 'package:molia/sources/lx/lx_native_utils.dart';
 import 'package:molia/sources/lx/lx_script_info.dart';
+import 'package:molia/sources/lx/lx_search_parse.dart';
 
 /// 测试向量由 Node.js 的 crypto 模块生成，
 /// 用于校验 LX utils 与内置平台加密实现的正确性。
@@ -98,12 +99,63 @@ fLgI/d5rt6cbIlUMywIDAQAB
       final inflated = LxNativeUtils.zlibInflate(deflated);
       expect(utf8.decode(inflated), 'LX Music zlib roundtrip 测试');
     });
+
+    test('解压输出超过硬上限抛错（压缩炸弹不撑爆宿主堆）', () {
+      final payload = Uint8List(LxNativeUtils.maxInflateBytes + 1024);
+      final deflated = LxNativeUtils.zlibDeflate(payload);
+      expect(
+        () => LxNativeUtils.zlibInflate(deflated),
+        throwsA(isA<StateError>()),
+      );
+    });
   });
 
   group('LxNativeUtils.randomBytes', () {
     test('returns requested size', () {
       expect(LxNativeUtils.randomBytes(16).length, 16);
       expect(LxNativeUtils.randomBytes(0), isEmpty);
+    });
+
+    test('超过硬上限抛错，不分配巨型宿主 buffer', () {
+      expect(
+        () => LxNativeUtils.randomBytes(LxNativeUtils.maxRandomBytes + 1),
+        throwsA(isA<StateError>()),
+      );
+    });
+  });
+
+  group('parseLxSearchResult 嵌套分页', () {
+    test('嵌套 data.hasMore / has_more 正确转 isEnd', () {
+      final more = parseLxSearchResult(
+        'custom',
+        {
+          'data': {
+            'list': [
+              {'name': '歌一'},
+            ],
+            'hasMore': true,
+          },
+        },
+        page: 1,
+        limit: 20,
+      );
+      expect(more.tracks.single.title, '歌一');
+      expect(more.hasMore, isTrue);
+
+      final end = parseLxSearchResult(
+        'custom',
+        {
+          'data': {
+            'list': [
+              {'name': '歌一'},
+            ],
+            'has_more': false,
+          },
+        },
+        page: 1,
+        limit: 20,
+      );
+      expect(end.hasMore, isFalse);
     });
   });
 

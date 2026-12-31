@@ -26,6 +26,12 @@ class FakeWebDavServer {
   int propfindStatus = 207;
   int putStatus = 201;
 
+  /// 按文件名覆盖 PUT 状态码（返回 null 时走 [putStatus]）。
+  int? Function(String name)? putStatusFor;
+
+  /// 收到 PUT 的文件名序列（验证不可变数据块 / 快照先于 acks 写入）。
+  final List<String> putNames = [];
+
   /// 是否在 PROPFIND 中返回 `getetag`（false = 模拟不提供版本的服务端）。
   bool includeVersion = true;
 
@@ -75,13 +81,15 @@ class FakeWebDavServer {
           );
         case 'PUT':
           putCount++;
+          final name = request.uri.path.split('/').last;
+          putNames.add(name);
           final builder = BytesBuilder(copy: false);
           await for (final chunk in request) {
             builder.add(chunk);
           }
-          request.response.statusCode = putStatus;
-          if (putStatus >= 400) break;
-          final name = request.uri.path.split('/').last;
+          final status = putStatusFor?.call(name) ?? putStatus;
+          request.response.statusCode = status;
+          if (status >= 400) break;
           files[name] = builder.toBytes();
           etags[name] = '"${++_etagSeq}"';
         case 'DELETE':

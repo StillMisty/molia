@@ -223,4 +223,37 @@ void main() {
     expect((await dispatch.fetch(song))?.lyric, contains('你好'));
     expect(calls, 2, reason: '成功后命中缓存：同曲目不再请求');
   });
+
+  test('null 结果不缓存：瞬时无结果后下一次调用重新请求', () async {
+    final song = track('tx', {'songId': '123'});
+    var calls = 0;
+    transport = testTransport(
+      dio: mockDio((request) async {
+        calls++;
+        if (calls == 1) {
+          // 平台返回合法空歌词（适配器返回 null，不抛错）。
+          return textResponse(
+            jsonEncode({
+              'code': 0,
+              'req': {'code': 0, 'data': <String, dynamic>{}},
+            }),
+          );
+        }
+        return textResponse(
+          jsonEncode({
+            'code': 0,
+            'req': {
+              'code': 0,
+              'data': {'lyric': '[00:00.00]你好'},
+            },
+          }),
+        );
+      }),
+    );
+
+    final dispatch = BuiltinLyricDispatch(transport);
+    expect(await dispatch.fetch(song), isNull);
+    expect((await dispatch.fetch(song))?.lyric, contains('你好'));
+    expect(calls, 2, reason: 'null 不入 5 分钟缓存');
+  });
 }

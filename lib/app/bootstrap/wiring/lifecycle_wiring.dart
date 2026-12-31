@@ -41,6 +41,9 @@ class LifecycleWiring {
   final LyricsDisplayStack display;
   final LocalLibraryLifecycleGate localLibraryLifecycle;
 
+  /// 本段后台是否已通知过，避免移动端 onHide 紧接 onPause 重复整套 hidden 处理。
+  bool _hiddenNotified = false;
+
   /// 连续滑杆 / 封面 seed 用的是防抖写：窗口不可见或退后台前补一次，
   /// 避免用户拖完就关窗口时丢掉最后一段（派生缓存丢得起，设置 JSON 不该丢）。
   void flushDeferredWrites() {
@@ -52,17 +55,20 @@ class LifecycleWiring {
   /// `AppPresence`，且桌面播放保持前台节拍）；`onPause` / `onHide` 都先走
   /// 同一套「收后台工作」，只有 paused 额外触发会话提交 / 统计落盘。
   void onAppBackground({bool paused = false}) {
-    flushDeferredWrites();
-    // 移动端与桌面（含非 AppPresence 的系统隐藏）都暂停曲库聚合重建；
-    // 桌面最小化 / 托盘另由 AppPresence 门控暂停，恢复可见前不重建。
-    localLibraryLifecycle.onAppBackground();
-    if (mobilePowerPolicy) {
-      powerPolicy.markBackground();
-      // 移动端 30s 后回收图片缓存；快速切回时 onAppForeground 会取消。
-      // 桌面托盘走 AppPresence，生命周期不触发这里。
-      AppMemoryManager.instance.onAppBackground();
+    if (!_hiddenNotified) {
+      _hiddenNotified = true;
+      flushDeferredWrites();
+      // 移动端与桌面（含非 AppPresence 的系统隐藏）都暂停曲库聚合重建；
+      // 桌面最小化 / 托盘另由 AppPresence 门控暂停，恢复可见前不重建。
+      localLibraryLifecycle.onAppBackground();
+      if (mobilePowerPolicy) {
+        powerPolicy.markBackground();
+        // 移动端 30s 后回收图片缓存；快速切回时 onAppForeground 会取消。
+        // 桌面托盘走 AppPresence，生命周期不触发这里。
+        AppMemoryManager.instance.onAppBackground();
+      }
+      unawaited(coordinator.hidden());
     }
-    unawaited(coordinator.hidden());
     if (paused) unawaited(coordinator.paused());
   }
 
@@ -71,6 +77,7 @@ class LifecycleWiring {
   /// 移动端总是恢复；桌面只有窗口不在最小化 / 托盘隐藏时才补跑，避免平台
   /// resumed 事件在不可见状态提前重建。
   Future<void> onAppResumed() async {
+    _hiddenNotified = false;
     await localLibraryLifecycle.onAppResumed();
     if (mobilePowerPolicy) {
       powerPolicy.markForeground();

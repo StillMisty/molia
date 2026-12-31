@@ -600,8 +600,24 @@ abstract final class SyncPayloadBinary {
     while (i < max && a.codeUnitAt(i) == b.codeUnitAt(i)) {
       i++;
     }
+    // 前缀按 UTF-16 code unit 计数；不能落在代理对中间，否则 suffix 以孤立
+    // 低代理开头，utf8 编码会变成 U+FFFD（emoji / 扩展汉字被破坏）。退回到
+    // 高代理之前，与旧读取端保持同一格式（前缀仍是 code unit 数）。
+    if (i > 0 && _isHighSurrogate(a.codeUnitAt(i - 1))) {
+      final nextA = i < a.length ? a.codeUnitAt(i) : 0;
+      final nextB = i < b.length ? b.codeUnitAt(i) : 0;
+      if (_isLowSurrogate(nextA) || _isLowSurrogate(nextB)) {
+        i--;
+      }
+    }
     return i;
   }
+
+  static bool _isHighSurrogate(int codeUnit) =>
+      codeUnit >= 0xD800 && codeUnit <= 0xDBFF;
+
+  static bool _isLowSurrogate(int codeUnit) =>
+      codeUnit >= 0xDC00 && codeUnit <= 0xDFFF;
 
   /// 十六进制 → 字节。只接受**小写**且长度 ≥ 8 的偶数串：打包必须能逐字符
   /// 还原（大写会在往返后变成小写，内容指纹随之漂移）。

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
@@ -167,6 +168,14 @@ class UpdateInstaller {
 
     final exePath = Platform.resolvedExecutable;
     final installDir = File(exePath).parent;
+    if (!await isDedicatedAppDirectory(
+      installDirPath: installDir.path,
+      executablePath: exePath,
+      windows: windows,
+    )) {
+      _logger.warning('安装目录不是专用应用目录，降级为手动更新: ${installDir.path}');
+      return InstallOutcome.notWritable;
+    }
     if (!await _isWritable(installDir)) {
       _logger.info('安装目录不可写，降级为手动更新: ${installDir.path}');
       return InstallOutcome.notWritable;
@@ -240,6 +249,108 @@ class UpdateInstaller {
       await _deleteQuietly(staging);
       return InstallOutcome.failed;
     }
+  }
+
+  /// 桌面便携安装目录安全校验：必须是专用应用 bundle，且不能是用户主目录 /
+  /// 常见用户目录 / 系统根目录，也不能是这些目录的祖先（避免回滚递归删除用户数据）。
+  ///
+  /// 只认 Flutter 桌面发布 bundle 布局：可执行文件直接位于目录内，同时存在
+  /// `data/` 与 `lib/`（Linux）或 `flutter_windows.dll`（Windows）。便携版解压
+  /// 到 Downloads 下的独立子目录仍可用；直接解压到 Downloads / 主目录本身会被拒绝。
+  @visibleForTesting
+  static Future<bool> isDedicatedAppDirectory({
+    required String installDirPath,
+    required String executablePath,
+    required bool windows,
+    Map<String, String>? environment,
+    String? systemTempPath,
+  }) async {
+    final dirPath = p.normalize(p.absolute(installDirPath));
+    final exePath = p.normalize(p.absolute(executablePath));
+    if (!p.equals(p.dirname(exePath), dirPath)) return false;
+
+    final env = environment ?? Platform.environment;
+    final protected = <String>{};
+    void protect(String? path) {
+      final value = path?.trim() ?? '';
+      if (value.isNotEmpty) protected.add(p.normalize(p.absolute(value)));
+    }
+
+    final home = env['HOME'] ?? env['USERPROFILE'];
+    if (home != null && home.isNotEmpty) {
+      final normalizedHome = p.normalize(p.absolute(home));
+      protected.add(normalizedHome);
+      for (final name in const [
+        'Desktop',
+        'Downloads',
+        'Documents',
+        'Pictures',
+        'Videos',
+        'Music',
+        'Public',
+        'Templates',
+        'OneDrive',
+      ]) {
+        protected.add(p.join(normalizedHome, name));
+      }
+      for (final key in const [
+        'XDG_DOWNLOAD_DIR',
+        'XDG_DESKTOP_DIR',
+        'XDG_DOCUMENTS_DIR',
+        'XDG_PICTURES_DIR',
+        'XDG_VIDEOS_DIR',
+        'XDG_MUSIC_DIR',
+      ]) {
+        protect(env[key]);
+      }
+    }
+    protect(env['APPDATA']);
+    protect(env['LOCALAPPDATA']);
+    protect(systemTempPath ?? Directory.systemTemp.path);
+    for (final root in const [
+      '/',
+      '/home',
+      '/Users',
+      '/usr',
+      '/opt',
+      '/var',
+      '/etc',
+      '/tmp',
+      '/private',
+      '/Applications',
+    ]) {
+      protect(root);
+    }
+    if (windows) {
+      for (final root in const [
+        'C:\\',
+        r'C:\Windows',
+        r'C:\Program Files',
+        r'C:\Program Files (x86)',
+        r'C:\Users',
+      ]) {
+        protect(root);
+      }
+    }
+
+    for (final guarded in protected) {
+      if (p.equals(dirPath, guarded) || p.isWithin(dirPath, guarded)) {
+        return false;
+      }
+    }
+
+    final dir = Directory(dirPath);
+    if (!await dir.exists()) return false;
+    if (!await File(exePath).exists()) return false;
+    if (!await Directory(p.join(dirPath, 'data')).exists()) return false;
+    if (windows) {
+      if (!await File(p.join(dirPath, 'flutter_windows.dll')).exists()) {
+        return false;
+      }
+    } else {
+      if (!await Directory(p.join(dirPath, 'lib')).exists()) return false;
+    }
+    return true;
   }
 
   /// 安装日志：应用支持目录的 `updates/install.log`；拿不到目录时退回
@@ -329,7 +440,9 @@ class UpdateInstaller {
   static const String _posixHelperScript = r'''#!/bin/sh
 # Molia update helper: wait for the app, replace files, restart on success.
 pid="$1"; src="$2"; dst="$3"; exe="$4"; log="$5"
-backup="${dst}.molia-backup"
+backup="$src.molia-backup"
+manifest="$src.molia-manifest"
+manifest_dirs="$src.molia-manifest.dirs"
 
 mkdir -p "$(dirname "$log")" 2>/dev/null || true
 log_line() {
@@ -344,16 +457,39 @@ start_exe() {
   "$candidate" >/dev/null 2>&1 &
 }
 
+restore_from_backup() {
+  restore_ok=1
+  # Only touch files that belong to the update payload. Never delete $dst itself.
+  if [ -f "$manifest" ]; then
+    while IFS= read -r rel; do
+      [ -n "$rel" ] || continue
+      if [ -e "$backup/$rel" ] || [ -L "$backup/$rel" ]; then
+        mkdir -p "$dst/$(dirname "$rel")" 2>/dev/null || true
+        cp -a "$backup/$rel" "$dst/$rel" 2>/dev/null || restore_ok=0
+      else
+        rm -f "$dst/$rel" 2>/dev/null || restore_ok=0
+      fi
+    done < "$manifest"
+  fi
+  # Remove directories introduced by the update only when empty; rmdir never
+  # recurses into unrelated user data.
+  if [ -f "$manifest_dirs" ]; then
+    while IFS= read -r rel; do
+      [ -n "$rel" ] || continue
+      [ -d "$backup/$rel" ] || rmdir "$dst/$rel" 2>/dev/null || true
+    done < "$manifest_dirs"
+  fi
+  if [ "$restore_ok" -eq 1 ]; then
+    rm -rf "$backup" 2>/dev/null || true
+    rm -f "$manifest" "$manifest_dirs" 2>/dev/null || true
+  else
+    log_line "rollback incomplete; backup kept at $backup"
+  fi
+}
+
 rollback() {
   log_line "update failed: $1; rolling back"
-  rm -rf "$dst"
-  if [ -e "$dst" ]; then
-    log_line "rollback failed: cannot remove install dir"
-  elif mv "$backup" "$dst" 2>/dev/null; then
-    log_line "rollback completed"
-  else
-    log_line "rollback failed"
-  fi
+  restore_from_backup
   start_exe
 }
 
@@ -376,12 +512,43 @@ if [ ! -e "$src_exe" ]; then
   exit 1
 fi
 
-rm -rf "$backup"
-if ! cp -a "$dst" "$backup" 2>/dev/null; then
-  log_line "backup failed; restarting old app"
+rm -rf "$backup" 2>/dev/null || true
+rm -f "$manifest" "$manifest_dirs" 2>/dev/null || true
+mkdir -p "$backup" 2>/dev/null || {
+  log_line "backup dir create failed; restarting old app"
+  start_exe
+  exit 1
+}
+if ! (cd "$src" && find . \( -type f -o -type l \) -print | sed 's#^\./##') > "$manifest" 2>/dev/null; then
+  log_line "manifest failed; restarting old app"
+  rm -rf "$backup" 2>/dev/null || true
   start_exe
   exit 1
 fi
+(cd "$src" && find . -type d -print | sed 's#^\./##' | grep -v '^$' | sort -r) > "$manifest_dirs" 2>/dev/null || true
+
+backup_failed=0
+while IFS= read -r rel; do
+  [ -n "$rel" ] || continue
+  if [ -e "$dst/$rel" ] || [ -L "$dst/$rel" ]; then
+    mkdir -p "$backup/$(dirname "$rel")" 2>/dev/null || { backup_failed=1; break; }
+    cp -a "$dst/$rel" "$backup/$rel" 2>/dev/null || { backup_failed=1; break; }
+  fi
+done < "$manifest"
+if [ "$backup_failed" -ne 0 ]; then
+  log_line "backup failed; restarting old app"
+  rm -rf "$backup" 2>/dev/null || true
+  rm -f "$manifest" "$manifest_dirs" 2>/dev/null || true
+  start_exe
+  exit 1
+fi
+# Mark directories that already existed so rollback keeps them.
+while IFS= read -r rel; do
+  [ -n "$rel" ] || continue
+  if [ -d "$dst/$rel" ]; then
+    mkdir -p "$backup/$rel" 2>/dev/null || true
+  fi
+done < "$manifest_dirs"
 
 if ! cp -a "$src"/. "$dst"/ 2>/dev/null; then
   rollback "copy failed"
@@ -393,8 +560,8 @@ if [ ! -x "$exe" ]; then
   exit 1
 fi
 
-rm -rf "$backup"
-rm -rf "$src"
+rm -rf "$backup" "$manifest" "$manifest_dirs" 2>/dev/null || true
+rm -rf "$src" 2>/dev/null || true
 log_line "update completed"
 start_exe
 exit 0
@@ -412,7 +579,8 @@ exit 0
 )
 
 $ErrorActionPreference = 'Stop'
-$backup = "$Destination.molia-backup"
+$backup = "$Source.molia-backup"
+$manifest = @()
 
 function Write-Log {
     param([string]$Message)
@@ -453,20 +621,53 @@ function Remove-Path-Quiet {
     }
 }
 
+function Restore-Backup {
+    $restoreOk = $true
+    foreach ($item in $manifest) {
+        $target = Join-Path $Destination $item.Relative
+        $saved = Join-Path $backup $item.Relative
+        try {
+            if (Test-Path -LiteralPath $saved) {
+                if ($item.IsDirectory) {
+                    if (-not (Test-Path -LiteralPath $target)) {
+                        New-Item -ItemType Directory -Path $target -Force -ErrorAction Stop | Out-Null
+                    }
+                } else {
+                    $parent = Split-Path -Parent $target
+                    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+                        New-Item -ItemType Directory -Path $parent -Force -ErrorAction Stop | Out-Null
+                    }
+                    Copy-Item -LiteralPath $saved -Destination $target -Force -ErrorAction Stop
+                }
+            } elseif (-not $item.IsDirectory) {
+                Remove-Item -LiteralPath $target -Force -ErrorAction Stop
+            }
+        } catch {
+            $restoreOk = $false
+            Write-Log "restore failed: $target - $($_.Exception.Message)"
+        }
+    }
+    # Remove only empty directories introduced by the update; never recurse.
+    foreach ($item in ($manifest | Where-Object { $_.IsDirectory } | Sort-Object { $_.Relative.Length } -Descending)) {
+        $saved = Join-Path $backup $item.Relative
+        if (-not (Test-Path -LiteralPath $saved)) {
+            $target = Join-Path $Destination $item.Relative
+            Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if ($restoreOk) {
+        Remove-Path-Quiet $backup
+    } else {
+        Write-Log "rollback incomplete; backup kept at $backup"
+    }
+}
+
 function Invoke-Rollback {
     param([string]$Reason)
     Write-Log "update failed: $Reason; rolling back"
     try {
-        Remove-Path-Quiet $Destination
-        if (Test-Path -LiteralPath $Destination) {
-            throw "cannot remove partially updated directory"
-        }
-        if (Test-Path -LiteralPath $backup) {
-            Move-Item -LiteralPath $backup -Destination $Destination -Force -ErrorAction Stop
-            Write-Log "rollback completed"
-        } else {
-            Write-Log "rollback failed: backup missing"
-        }
+        Restore-Backup
+        Write-Log "rollback completed"
     } catch {
         Write-Log "rollback failed: $($_.Exception.Message)"
     }
@@ -507,10 +708,30 @@ if (Test-Path -LiteralPath $backup) {
     }
 }
 try {
+    $sourceRoot = (Resolve-Path -LiteralPath $Source).Path
+    $manifest = @(Get-ChildItem -LiteralPath $Source -Force -Recurse | ForEach-Object {
+        $rel = $_.FullName.Substring($sourceRoot.Length).TrimStart([char[]]@('\', '/'))
+        [pscustomobject]@{ Relative = $rel; IsDirectory = $_.PSIsContainer }
+    })
     New-Item -ItemType Directory -Path $backup -Force -ErrorAction Stop | Out-Null
-    Get-ChildItem -LiteralPath $Destination -Force | Copy-Item -Destination $backup -Recurse -Force -ErrorAction Stop
+    foreach ($item in $manifest) {
+        $target = Join-Path $Destination $item.Relative
+        if (Test-Path -LiteralPath $target) {
+            $saved = Join-Path $backup $item.Relative
+            if ($item.IsDirectory) {
+                New-Item -ItemType Directory -Path $saved -Force -ErrorAction Stop | Out-Null
+            } else {
+                $parent = Split-Path -Parent $saved
+                if ($parent) {
+                    New-Item -ItemType Directory -Path $parent -Force -ErrorAction Stop | Out-Null
+                }
+                Copy-Item -LiteralPath $target -Destination $saved -Force -ErrorAction Stop
+            }
+        }
+    }
 } catch {
     Write-Log "backup failed: $($_.Exception.Message); restarting old app"
+    Remove-Path-Quiet $backup
     Start-App
     exit 1
 }
@@ -531,6 +752,10 @@ Write-Log "update completed"
 Start-App
 exit 0
 ''';
+
+  /// 测试可见：POSIX 更新助手脚本原文。
+  @visibleForTesting
+  static String get posixHelperScript => _posixHelperScript;
 
   Future<bool> _isWritable(Directory dir) async {
     final probe = File(

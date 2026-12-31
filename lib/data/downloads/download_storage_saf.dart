@@ -99,8 +99,10 @@ class SafDownloadStorage implements DownloadStorage {
     if (start < 0 || length < 0) return null;
     try {
       return await _bridge.readRange(path, start, length);
-    } on SafBridgeException {
-      return null;
+    } on SafBridgeException catch (e) {
+      // 缺失可返回 null；权限撤销 / IO 失败不能伪装成 EOF。
+      if (e.kind == SafFailureKind.missing) return null;
+      rethrow;
     }
   }
 
@@ -119,7 +121,26 @@ class SafDownloadStorage implements DownloadStorage {
           ? size - offset
           : _streamChunkSize;
       final chunk = await readRange(path, offset, length);
-      if (chunk == null || chunk.isEmpty) return;
+      if (chunk == null) {
+        // 已 stat 到文件大小，中途读不到不是正常 EOF：抛错让调用方回滚 /
+        // 清理半成品，避免静默截断音频。
+        throw SafBridgeException(
+          SafFailureKind.missing,
+          'SAF 读取中途文件消失：$path @ $offset/$size',
+        );
+      }
+      if (chunk.isEmpty) {
+        throw SafBridgeException(
+          SafFailureKind.io,
+          'SAF 读取在 $offset/$size 提前返回空块',
+        );
+      }
+      if (chunk.length > length) {
+        throw SafBridgeException(
+          SafFailureKind.io,
+          'SAF 读取返回超长块：${chunk.length} > $length',
+        );
+      }
       yield chunk;
       offset += chunk.length;
     }
@@ -168,7 +189,8 @@ class SafDownloadStorage implements DownloadStorage {
   @override
   Future<void> rename(String from, String to) {
     if (isContentLocator(from) || isContentLocator(to)) {
-      return Future.value();
+      // SAF 文档只读：不能静默假装改名成功（调用方会误以为文件已落位）。
+      return Future.error(UnsupportedError('SAF locators are read-only'));
     }
     return _inner.rename(from, to);
   }

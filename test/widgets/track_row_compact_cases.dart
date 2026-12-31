@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:molia/l10n/app_localizations.dart';
 import 'package:molia/widgets/artist_row.dart';
 import 'package:molia/widgets/card_list_surface.dart';
 import 'package:molia/widgets/collection_track_list.dart';
@@ -161,6 +162,43 @@ void main() {
       expect(make(704).updateShouldNotify(make(705)), isFalse);
       expect(make(812).updateShouldNotify(make(811)), isTrue);
     });
+  });
+
+  testWidgets('表格歌手列按当前语言分隔多个歌手', (tester) async {
+    final model = const TrackRowModel(
+      title: 'Song',
+      artist: 'A',
+      artistNames: ['A', 'B'],
+    );
+    Future<void> pumpWithLocale(Locale locale) async {
+      await tester.pumpWidget(
+        withCoverStore(
+          M3EMaterialApp(
+            data: themeData,
+            theme: materialTheme,
+            locale: locale,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            supportedLocales: const [Locale('zh'), Locale('en')],
+            home: Center(
+              child: TrackRow(
+                model: model,
+                surface: const TrackRowSurface(
+                  tableSpec: TrackRowColumnSpec.standard,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await pumpWithLocale(const Locale('zh'));
+    expect(find.text('A、B'), findsOneWidget);
+    await pumpWithLocale(const Locale('en'));
+    expect(find.text('A, B'), findsOneWidget);
   });
 
   testWidgets('highlighted 只高亮行表面：不翻勾选、不改多选标题色', (tester) async {

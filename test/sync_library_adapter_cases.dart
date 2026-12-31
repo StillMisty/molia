@@ -222,6 +222,35 @@ void main() {
     expect(tracksB.single.sourceKey, 'kw');
   });
 
+  test('换源改主键：旧键墓碑同步到对端，对端不保留旧条目', () async {
+    final playlistId = await repoA.createPlaylist('歌单');
+    await repoA.addTrackToPlaylist(playlistId, track('t1'));
+    await adapterB.apply(await adapterA.exportRecords());
+    final inB = await repoB.findPlaylistByName('歌单');
+    expect(
+      (await repoB.listPlaylistTracks(inB!.id))
+          .map((t) => '${t.sourceKey}:${t.songId}'),
+      ['wy:t1'],
+    );
+
+    clock = 2000;
+    await repoA.replacePlaylistTrack(playlistId, (
+      sourceKey: 'wy',
+      songId: 't1',
+    ), track('t1', source: 'kw'));
+    final result = await adapterB.apply(await adapterA.exportRecords());
+    expect(result.applied, greaterThanOrEqualTo(2), reason: '旧键删除 + 新键写入');
+    final tracksB = await repoB.listPlaylistTracks(inB.id);
+    expect(tracksB.map((t) => '${t.sourceKey}:${t.songId}'), ['kw:t1']);
+
+    await adapterB.apply(await adapterA.exportRecords());
+    expect(
+      (await repoB.listPlaylistTracks(inB.id))
+          .map((t) => '${t.sourceKey}:${t.songId}'),
+      ['kw:t1'],
+    );
+  });
+
   test('本地下载曲目（local）不同步：曲目与墓碑都过滤', () async {
     final playlistId = await repoA.createPlaylist('混合');
     await repoA.addTrackToPlaylist(playlistId, track('t1'));
@@ -503,6 +532,72 @@ void main() {
       1,
       reason: '重复导入按 syncId LWW 合并，不造第二个列表',
     );
+  });
+  test('导入旧备份不复活已删除列表 / 曲目（forced 交付仍受本地墓碑保护）', () async {
+    SharedPreferences.setMockInitialValues({});
+    final keep = await repoA.createPlaylist('保留列表');
+    await repoA.createPlaylist('已删列表');
+    await repoA.addTrackToPlaylist(keep, track('t1'));
+    await repoA.addTrackToPlaylist(keep, track('t2'));
+
+    final stateA = SyncStateStore(
+      preferences: await SharedPreferences.getInstance(),
+      secrets: MemorySyncSecretStore(),
+      clock: () => clock,
+      deviceId: 'devA',
+    );
+    await stateA.init();
+    final backupA = SyncBackup(
+      state: stateA,
+      pipeline: testRecordPipeline(
+        adapters: [_detectingAdapter(repoA)],
+        deviceId: 'devA',
+      ),
+      stamps: stateA.stampIssuer,
+    );
+    final json = await backupA.exportBackupJson();
+
+    final stateB = SyncStateStore(
+      preferences: await SharedPreferences.getInstance(),
+      secrets: MemorySyncSecretStore(),
+      clock: () => clock,
+      deviceId: 'devB',
+    );
+    await stateB.init();
+    final backupB = SyncBackup(
+      state: stateB,
+      pipeline: testRecordPipeline(
+        adapters: [_detectingAdapter(repoB)],
+        deviceId: 'devB',
+      ),
+      stamps: stateB.stampIssuer,
+    );
+    await backupB.importBackupJson(json);
+    final keepB = (await repoB.findPlaylistByName('保留列表'))!;
+    expect(await repoB.findPlaylistByName('已删列表'), isNotNull);
+    expect(
+      (await repoB.listPlaylistTracks(keepB.id)).map((t) => t.songId),
+      containsAll(['t1', 't2']),
+    );
+
+    // 本机删除列表与曲目（取更新的版本写墓碑），再导入旧备份（全部 forced）。
+    clock = 2000;
+    await repoB.deletePlaylist((await repoB.findPlaylistByName('已删列表'))!.id);
+    await repoB.removeTrackFromPlaylist(keepB.id, 'wy', 't1');
+    final result = await backupB.importBackupJson(json);
+    expect(result.applied, 0);
+    expect(await repoB.findPlaylistByName('已删列表'), isNull);
+    expect((await repoB.listPlaylistTracks(keepB.id)).map((t) => t.songId), [
+      't2',
+    ]);
+    expect(await repoB.findPlaylistByName('保留列表'), isNotNull);
+    // 保留的未删列表仍幂等存在；重复导入同样不复活任何已删项。
+    final again = await backupB.importBackupJson(json);
+    expect(again.applied, 0);
+    expect(await repoB.findPlaylistByName('已删列表'), isNull);
+    expect((await repoB.listPlaylistTracks(keepB.id)).map((t) => t.songId), [
+      't2',
+    ]);
   });
 }
 

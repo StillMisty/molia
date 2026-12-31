@@ -937,6 +937,31 @@ void main() {
     });
   });
 
+  test('防抖窗口内切渠道：取消防抖计时器，只发一次新渠道首屏', () {
+    final kw = _FakeMusicSource('kw');
+    final tx = _FakeMusicSource('tx');
+    final registry = _FakeRegistry(
+      {'kw': kw, 'tx': tx},
+      [_descriptor('kw', '酷我'), _descriptor('tx', 'QQ音乐')],
+    );
+    addTearDown(registry.dispose);
+    final provider = buildProvider(registry);
+
+    fakeAsync((async) {
+      provider.updateSearchQuery('hello');
+      async.elapse(const Duration(milliseconds: 100));
+      selection.select('tx');
+      async.flushMicrotasks();
+      expect(tx.searchCalls, 1, reason: '切渠道立即发起一次新渠道首屏');
+      expect(kw.searchCalls, 0, reason: '旧渠道防抖请求被取消');
+
+      async.elapse(const Duration(seconds: 1));
+      async.flushMicrotasks();
+      expect(tx.searchCalls, 1, reason: '旧防抖计时器不能再次触发新渠道搜索');
+      expect(kw.searchCalls, 0);
+    });
+  });
+
   test('releaseSearchResults：取消待触发的防抖计时器', () {
     final kw = _FakeMusicSource('kw');
     final registry = _FakeRegistry({'kw': kw}, [_descriptor('kw', '酷我')]);

@@ -9,8 +9,9 @@
 ///
 /// 失败语义：
 /// - 非内置平台 / 平台缺少取词所需字段 → null；
-/// - 取词链路抛错 → null（交由上层歌词源继续回退）；失败不进缓存
-///   （下次调用会重试，见 `RequestCache` 的契约）。
+/// - 取词链路抛错 → null（交由上层歌词源继续回退）；
+/// - 只缓存有效歌词：null / 失败不进缓存（下次调用会重新请求），避免一次
+///   瞬时网络失败被当成「确实无歌词」钉住 5 分钟。
 library;
 
 import '../../data/cache/request_cache.dart';
@@ -49,6 +50,8 @@ class BuiltinLyricDispatch {
             lxlyric: _nonEmpty(info.lxlyric),
           );
         },
+        // 仅有效结果入缓存；null（瞬时失败或无歌词）本次可用但不保留。
+        ttlFor: (value) => value == null ? Duration.zero : _cache.ttl,
       );
     } catch (_) {
       return null;
@@ -57,8 +60,7 @@ class BuiltinLyricDispatch {
 
   /// 清掉某个平台的原生取词缓存（登录态变化后由组合根调用）。
   ///
-  /// 缓存 key 形如 `bili:BVxxx:lyric`；同时清掉缓存过的 null，否则 B 站
-  /// 登录后 5 分钟内仍会命中「无字幕」的旧结果。
+  /// 缓存 key 形如 `bili:BVxxx:lyric`；登录后强制重新取一次原生字幕。
   void invalidateSource(String sourceKey) {
     _cache.invalidatePrefix('$sourceKey:');
   }

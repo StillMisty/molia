@@ -175,13 +175,13 @@ class _DiagnosticsLogPageState extends ConsumerState<DiagnosticsLogPage> {
         else
           SettingsSectionCard(
             children: [
-              for (final entry in filtered.reversed)
+              for (var index = 0; index < filtered.length; index++)
                 _LogEntryRow(
                   key: ValueKey(
-                    'diagnosticsLogEntry-${entry.time.millisecondsSinceEpoch}-'
-                    '${entry.logger}',
+                    'diagnosticsLogEntry-${filtered[filtered.length - 1 - index].time.millisecondsSinceEpoch}-'
+                    '${filtered[filtered.length - 1 - index].logger}-$index',
                   ),
-                  entry: entry,
+                  entry: filtered[filtered.length - 1 - index],
                 ),
             ],
           ),

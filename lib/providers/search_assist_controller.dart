@@ -93,6 +93,12 @@ class SearchAssistController implements Listenable {
   void removeListener(VoidCallback listener) =>
       _changes.removeListener(listener);
 
+  /// 热搜词异步到达 / 渠道切换后由宿主触发重算（同一份建议逻辑不复制）。
+  void refreshHotKeywords() {
+    if (_disposed) return;
+    _recompute();
+  }
+
   /// 宿主输入框焦点变化：只有聚焦时才出现热搜 / 建议。
   void setFocused(bool value) {
     if (_focused == value) return;

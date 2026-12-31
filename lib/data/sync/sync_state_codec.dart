@@ -43,6 +43,7 @@ class SyncPersistedState {
     this.lastSyncAt = 0,
     Map<String, int> transportLastSuccess = const {},
     Map<String, int> snapshotPushSeq = const {},
+    Map<String, String> snapshotPushId = const {},
     List<SyncLogEntry> log = const [],
     List<SyncActivityEntry> activity = const [],
     List<SyncPeerState> peers = const [],
@@ -60,6 +61,7 @@ class SyncPersistedState {
        stamps = stamps ?? SyncStampBookState(),
        transportLastSuccess = Map.unmodifiable(transportLastSuccess),
        snapshotPushSeq = Map.unmodifiable(snapshotPushSeq),
+       snapshotPushId = Map.unmodifiable(snapshotPushId),
        log = List.unmodifiable(log),
        activity = List.unmodifiable(activity),
        peers = List.unmodifiable(peers),
@@ -98,6 +100,9 @@ class SyncPersistedState {
 
   /// 各传输最近成功发布的全量快照覆盖位置（kind → seq）。
   final Map<String, int> snapshotPushSeq;
+
+  /// 各传输最近成功发布的全量快照内容指纹（kind → snapshotId）。
+  final Map<String, String> snapshotPushId;
 
   /// 展示日志（新在前；上限 [SyncStateCodec.logLimit]）。
   final List<SyncLogEntry> log;
@@ -172,6 +177,8 @@ abstract final class SyncStateCodec {
         'transportLastSuccess': state.transportLastSuccess,
       if (state.snapshotPushSeq.isNotEmpty)
         'snapshotPush': state.snapshotPushSeq,
+      if (state.snapshotPushId.isNotEmpty)
+        'snapshotPushId': state.snapshotPushId,
       'log': [for (final entry in state.log) entry.toJson()],
       'activity': [for (final entry in state.activity) entry.toJson()],
       'peers': [for (final peer in state.peers) peer.toJson()],
@@ -269,6 +276,7 @@ abstract final class SyncStateCodec {
       lastSyncAt: _readInt(raw['lastSyncAt']),
       transportLastSuccess: _readIntMap(raw['transportLastSuccess']),
       snapshotPushSeq: _readIntMap(raw['snapshotPush']),
+      snapshotPushId: _readStringMap(raw['snapshotPushId']),
       log: _readLog(raw['log']),
       activity: _readActivity(raw['activity']),
       peers: peers.values.toList(),
@@ -367,6 +375,19 @@ abstract final class SyncStateCodec {
     for (final entry in raw.entries) {
       final value = entry.value;
       if (value is num) values[entry.key.toString()] = value.toInt();
+    }
+    return values;
+  }
+
+  /// 文本映射；非字符串条目跳过。
+  static Map<String, String> _readStringMap(Object? raw) {
+    final values = <String, String>{};
+    if (raw is! Map) return values;
+    for (final entry in raw.entries) {
+      final value = entry.value;
+      if (value is String && value.isNotEmpty) {
+        values[entry.key.toString()] = value;
+      }
     }
     return values;
   }

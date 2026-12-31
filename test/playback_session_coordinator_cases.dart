@@ -16,6 +16,7 @@ import 'package:molia/data/playback_session_repository.dart';
 import 'package:molia/data/settings/settings_access.dart';
 import 'package:molia/data/settings/settings_keys.dart';
 import 'package:molia/data/settings/settings_registry.dart';
+import 'package:molia/domain/models/failure.dart';
 import 'package:molia/domain/models/playback.dart';
 import 'package:molia/domain/models/track.dart';
 import 'package:molia/domain/models/play_mode.dart';
@@ -219,7 +220,7 @@ class _LoadingFacade extends FakePlaybackFacade {
 
   @override
   Future<void> playTracks(PlaybackRequest request) async {
-    await super.playTracks(request);
+    recordPlayRequest(request);
     final track = request.tracks[request.startIndex];
     emit(
       PlaybackSnapshot(
@@ -234,6 +235,74 @@ class _LoadingFacade extends FakePlaybackFacade {
     );
     final gate = this.gate;
     if (gate != null) await gate.future;
+    // 装载完成：真实后端在 playTracks 返回前已落成可用源并起播。
+    emit(
+      PlaybackSnapshot(
+        current: track,
+        queue: request.tracks,
+        currentIndex: request.startIndex,
+        isPlaying: true,
+        isLoading: false,
+        duration: track.duration ?? Duration.zero,
+        mode: snapshot.value.mode,
+        context: request.context,
+      ),
+    );
+  }
+}
+
+/// 模拟真实服务「装载失败收进快照而不是抛异常」：loading 后推 error 快照。
+class _FailingLoadFacade extends FakePlaybackFacade {
+  bool failNext = true;
+
+  @override
+  Future<void> playTracks(PlaybackRequest request) async {
+    recordPlayRequest(request);
+    final track = request.tracks[request.startIndex];
+    emit(
+      PlaybackSnapshot(
+        current: track,
+        queue: request.tracks,
+        currentIndex: request.startIndex,
+        isLoading: true,
+        duration: track.duration ?? Duration.zero,
+        mode: snapshot.value.mode,
+      ),
+      position: Duration.zero,
+    );
+    if (failNext) {
+      failNext = false;
+      emit(
+        PlaybackSnapshot(
+          current: track,
+          queue: request.tracks,
+          currentIndex: request.startIndex,
+          isPlaying: false,
+          isLoading: false,
+          duration: track.duration ?? Duration.zero,
+          mode: snapshot.value.mode,
+          error: const SourceFailure(
+            kind: FailureKind.playback,
+            message: 'boom',
+            l10nKey: 'playbackFailed',
+            retryable: true,
+          ),
+        ),
+      );
+      return;
+    }
+    emit(
+      PlaybackSnapshot(
+        current: track,
+        queue: request.tracks,
+        currentIndex: request.startIndex,
+        isPlaying: true,
+        isLoading: false,
+        duration: track.duration ?? Duration.zero,
+        mode: snapshot.value.mode,
+        context: request.context,
+      ),
+    );
   }
 }
 
@@ -272,7 +341,7 @@ class _QueueJumpFacade extends FakePlaybackFacade {
 class _ShuffleAwareFacade extends FakePlaybackFacade {
   @override
   Future<void> playTracks(PlaybackRequest request) async {
-    await super.playTracks(request);
+    recordPlayRequest(request);
     final index = request.startIndex.clamp(0, request.tracks.length - 1);
     final track = request.tracks[index];
     final order = request.shuffleIndices;
@@ -487,6 +556,34 @@ void main() {
     );
     expect(session.position.value, const Duration(seconds: 20));
     expect(session.livePosition.value, const Duration(seconds: 20));
+  });
+
+  test('恢复播放装载失败：保留恢复态与进度，重试成功后才丢弃', () async {
+    final facade = _FailingLoadFacade();
+    build(backendOverride: facade);
+    await seedSession(
+      PlaybackSession(
+        tracks: [_track('a'), _track('b')],
+        index: 0,
+        position: const Duration(seconds: 20),
+      ),
+    );
+    expect(await session.load(), isTrue);
+
+    expect(await session.resume(), PlaybackCommandOutcome.none);
+    expect(session.hasRestoredSession, isTrue);
+    expect(session.phase, PlaybackSessionPhase.restored);
+    expect(session.displaySnapshot.current?.id.id, 'a');
+    expect(session.displaySnapshot.isPlaying, isFalse);
+    expect(session.position.value, const Duration(seconds: 20));
+    expect(store.saves.last.position, const Duration(seconds: 20));
+
+    // 失败后再次恢复：这次装载成功，恢复态才真正交还 live。
+    expect(await session.resume(), PlaybackCommandOutcome.trackAndQueue);
+    expect(session.hasRestoredSession, isFalse);
+    expect(session.displaySnapshot.current?.id.id, 'a');
+    expect(session.displaySnapshot.isPlaying, isTrue);
+    expect(session.position.value, const Duration(seconds: 20));
   });
 
   test('恢复态列表循环：next / previous / previousOfPrevious / upNext 按队列回绕', () async {

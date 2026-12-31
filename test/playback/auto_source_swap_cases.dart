@@ -1515,5 +1515,73 @@ void main() {
         isTrue,
       );
     });
+
+    test('成功播放 / 切歌后同一首再次失败：原地重取与整首重试重新可用', () async {
+      final failing = track('fake', 'a');
+      final other = track('tx', 'z');
+      final h = buildRecovery();
+
+      h.box.value = failureSnapshot(failing);
+      h.recovery.onPlaybackError(h.box.value);
+      await pumpEventQueue();
+      expect(h.commands.steps, ['reload', 'playQueueIndex:0']);
+
+      // 成功播放（错误清空、装载结束）：本轮恢复结束，守卫释放。
+      h.box.value = PlaybackSnapshot(
+        current: failing,
+        queue: [failing],
+        currentIndex: 0,
+        isPlaying: true,
+      );
+      h.recovery.onPlaybackError(h.box.value);
+      h.box.value = failureSnapshot(failing);
+      h.recovery.onPlaybackError(h.box.value);
+      await pumpEventQueue();
+      expect(h.commands.steps, [
+        'reload',
+        'playQueueIndex:0',
+        'reload',
+        'playQueueIndex:0',
+      ]);
+
+      // 切到另一首再切回同一首：逐曲守卫同样重置。
+      h.commands.steps.clear();
+      h.box.value = PlaybackSnapshot(
+        current: other,
+        queue: [other],
+        currentIndex: 0,
+        isPlaying: true,
+      );
+      h.recovery.onPlaybackError(h.box.value);
+      h.box.value = failureSnapshot(failing);
+      h.recovery.onPlaybackError(h.box.value);
+      await pumpEventQueue();
+      expect(h.commands.steps, ['reload', 'playQueueIndex:0']);
+    });
+
+    test('装载中 error=null 的中间帧不重置守卫，避免同轮失败循环重试', () async {
+      final failing = track('fake', 'a');
+      final h = buildRecovery();
+      h.box.value = failureSnapshot(failing);
+      h.recovery.onPlaybackError(h.box.value);
+      await pumpEventQueue();
+      expect(h.commands.steps, ['reload', 'playQueueIndex:0']);
+
+      // 恢复命令内部清错误进入 loading：不是成功播放。
+      h.box.value = PlaybackSnapshot(
+        current: failing,
+        queue: [failing],
+        currentIndex: 0,
+        isLoading: true,
+      );
+      h.recovery.onPlaybackError(h.box.value);
+      h.box.value = failureSnapshot(failing);
+      h.recovery.onPlaybackError(h.box.value);
+      await pumpEventQueue();
+      expect(h.commands.steps, [
+        'reload',
+        'playQueueIndex:0',
+      ], reason: '同一轮内 loading 帧不能重置逐曲守卫');
+    });
   });
 }

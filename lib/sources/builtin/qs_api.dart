@@ -122,22 +122,26 @@ abstract final class QsApi {
     String path,
     Map<String, String> query, {
     int tries = defaultTries,
-  }) async {
+  }) {
     final uri = Uri.https('www.qishui.com', path, query);
-    final html = await _withEmptyRetry(
+    return _withEmptyRetry<Map<String, dynamic>>(
       http: http,
       tries: tries,
-      send: () => lxHttpGetText(
-        http,
-        uri.toString(),
-        headers: const {'User-Agent': webUserAgent},
-      ),
+      send: () async {
+        final html = await lxHttpGetText(
+          http,
+          uri.toString(),
+          headers: const {'User-Agent': webUserAgent},
+        );
+        // 解析与 marker 校验放在单次 attempt 内：不完整快照 / 缺 marker
+        // 与传输失败走同一条重试预算，tries 才真正生效。
+        final loader = _loaderDataOf(html);
+        if (loader == null) {
+          throw BuiltinHttpException('qs: 分享页缺少 _ROUTER_DATA（$path）');
+        }
+        return loader;
+      },
     );
-    final loader = _loaderDataOf(html);
-    if (loader == null) {
-      throw BuiltinHttpException('qs: 分享页缺少 _ROUTER_DATA（$path）');
-    }
-    return loader;
   }
 
   static Future<T> _withEmptyRetry<T>({

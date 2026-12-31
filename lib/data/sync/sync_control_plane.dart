@@ -246,6 +246,7 @@ class SyncControlPlane implements SnapshotSource<SyncControlPlaneState> {
       // 封面 / 数据永远到不了对端。只改内存 + 标脏，随下面的状态提交落盘。
       for (final kind in _transports.keys) {
         _state.setSnapshotPushSeq(kind, -1);
+        _state.setSnapshotPushId(kind, '');
       }
     }
     await _state.setCategory(category, value);

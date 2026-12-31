@@ -36,6 +36,7 @@ import '../../providers/app_providers.dart';
 import '../../providers/nav_provider.dart';
 import '../../providers/sync_provider.dart';
 import '../../providers/theme_provider.dart';
+import '../../services/app_presence.dart';
 import '../../services/app_branding_service.dart';
 import '../../services/back_ownership.dart';
 import '../../services/haptics.dart';
@@ -332,18 +333,12 @@ class _MyAppState extends ConsumerState<MyApp>
   void didChangeDependencies() {
     super.didChangeDependencies();
     // 可见性变化（如同步隐藏当前目的地）会改写有效选中项，但没有经过
-    // [_selectDestination]；把播放页 morph 状态对齐到新的有效选中项，
-    // 避免页面栈已回退、顶栏却仍停留在播放页形态（曲目区/进度条收起）。
-    final bool effectiveChanged = _presentation.syncVisibility(
+    // [_selectDestination]；把播放页 morph 状态对齐到新的有效选中项。
+    if (_presentation.syncVisibility(
       ref.read(navProvider).visibleDestinations,
-    );
-    if (!effectiveChanged) return;
-    _abortTransitionForRebuild();
-    _completeMorph();
-    _expansionTarget = null;
-    _morph.setPageHeaderHidden(false);
-    _morph.setBarHeaderHidden(!_presentation.state.showsPlayerBar);
-    _resetBottomBar();
+    )) {
+      _applyPresentationVisibilityReset();
+    }
   }
 
   @override
@@ -611,6 +606,11 @@ class _MyAppState extends ConsumerState<MyApp>
     // 订阅导航偏好：可见集合 / 底栏滚动隐藏开关变化要重建；渲染列表从
     // 展示模块取，与 selectedIndex 同一权威（didChangeDependencies 已同步）。
     final navState = ref.watch(navProvider);
+    // Riverpod 重建不会触发 didChangeDependencies：可见集合变化必须在这里
+    // 同步，否则底栏排序 / 隐藏与当前隐藏页回退要等下一次依赖变化才生效。
+    if (_presentation.syncVisibility(navState.visibleDestinations)) {
+      _schedulePresentationVisibilityReset();
+    }
     final visibleDestinations = _presentation.state.visibleDestinations;
     // 选中项被隐藏时回退到第一个可见目的地（重新显示后自动恢复）；
     // chrome、页面栈与点击判定共用同一 resolver。

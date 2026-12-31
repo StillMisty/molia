@@ -20,17 +20,13 @@ class KwPic {
     // 带前缀会直接返回 `NO_PIC`。
     final rid = songmid.trim().replaceFirst(RegExp('^MUSIC_'), '');
     if (rid.isEmpty) return null;
-    try {
-      final text = await lxHttpGetText(
-        http,
-        'http://artistpicserver.kuwo.cn/pic.web?corp=kuwo'
-        '&type=rid_pic&pictype=500&size=500&rid=$rid',
-        headers: _headers,
-      );
-      final trimmed = text.trim();
-      return RegExp(r'^http').hasMatch(trimmed) ? trimmed : null;
-    } catch (_) {
-      return null;
-    }
+    final text = await lxHttpGetText(
+      http,
+      'http://artistpicserver.kuwo.cn/pic.web?corp=kuwo'
+      '&type=rid_pic&pictype=500&size=500&rid=$rid',
+      headers: _headers,
+    );
+    final trimmed = text.trim();
+    return RegExp(r'^http').hasMatch(trimmed) ? trimmed : null;
   }
 }

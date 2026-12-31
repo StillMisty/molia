@@ -1280,8 +1280,8 @@ abstract class AppLocalizations {
   /// No description provided for @posterGenerationFailed.
   ///
   /// In en, this message translates to:
-  /// **'Poster generation failed: {error}'**
-  String posterGenerationFailed(Object error);
+  /// **'Poster generation failed'**
+  String get posterGenerationFailed;
 
   /// No description provided for @noLyricsToSelect.
   ///
@@ -1642,6 +1642,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter the server address before enabling'**
   String get anyListenServerUrlRequiredToEnable;
+
+  /// No description provided for @anyListenServerUrlInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid server address'**
+  String get anyListenServerUrlInvalid;
+
+  /// No description provided for @anyListenServerUrlScheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Server address must start with http:// or https://'**
+  String get anyListenServerUrlScheme;
 
   /// No description provided for @anyListenToken.
   ///
@@ -2957,6 +2969,12 @@ abstract class AppLocalizations {
   /// **'Unknown artist'**
   String get unknownArtist;
 
+  /// No description provided for @artistListSeparator.
+  ///
+  /// In en, this message translates to:
+  /// **', '**
+  String get artistListSeparator;
+
   /// No description provided for @artistSongCount.
   ///
   /// In en, this message translates to:
@@ -4204,6 +4222,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No listening history yet'**
   String get statsEmpty;
+
+  /// No description provided for @statsLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load listening stats. Try again.'**
+  String get statsLoadFailed;
 
   /// No description provided for @statsEmptyHint.
   ///
@@ -7836,6 +7860,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Variables: artist / title / album'**
   String get downloadFilenameTemplateHint;
+
+  /// No description provided for @downloadTemplateExampleArtist.
+  ///
+  /// In en, this message translates to:
+  /// **'Artist'**
+  String get downloadTemplateExampleArtist;
+
+  /// No description provided for @downloadTemplateExampleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Song title'**
+  String get downloadTemplateExampleTitle;
+
+  /// No description provided for @downloadTemplateExampleAlbum.
+  ///
+  /// In en, this message translates to:
+  /// **'Album'**
+  String get downloadTemplateExampleAlbum;
 
   /// No description provided for @downloadFilenamePreview.
   ///

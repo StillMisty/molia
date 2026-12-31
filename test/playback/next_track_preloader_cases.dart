@@ -778,6 +778,21 @@ void main() {
       expect(startAudioPredownload(uri: uri, targetPath: target), isNull);
     });
 
+    test('目标已存在播放侧 .part：预取直接跳过不启动第二个 writer', () async {
+      final dir = await Directory.systemTemp.createTemp('molia_predownload');
+      addTearDown(() => dir.delete(recursive: true));
+      final target = p.join(dir.path, 'has_part.mp3');
+      File('$target.part').writeAsBytesSync(const [7]);
+
+      final task = startAudioPredownload(
+        uri: Uri.parse('http://127.0.0.1:1/has_part.mp3'),
+        targetPath: target,
+      );
+      expect(task, isNull);
+      expect(File('$target.part').readAsBytesSync(), const [7]);
+      expect(File('$target.predl').existsSync(), isFalse);
+    });
+
     test('下载期间播放侧接手同一缓存文件（.part）：预取不落位', () async {
       final dir = await Directory.systemTemp.createTemp('molia_predownload');
       addTearDown(() => dir.delete(recursive: true));

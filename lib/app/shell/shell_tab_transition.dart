@@ -351,6 +351,23 @@ extension _ShellTabTransition on _MyAppState {
     _completeMorph();
   }
 
+  /// 可见集合变化绕过 [_selectDestination] 时，把播放页 morph / 顶栏 / 底栏
+  /// 对齐到新的有效目的地（调用时机须在帧后，避免构建期通知控制器）。
+  void _applyPresentationVisibilityReset() {
+    _abortTransitionForRebuild();
+    _completeMorph();
+    _expansionTarget = null;
+    _morph.setPageHeaderHidden(false);
+    _morph.setBarHeaderHidden(!_presentation.state.showsPlayerBar);
+    _resetBottomBar();
+  }
+
+  void _schedulePresentationVisibilityReset() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _applyPresentationVisibilityReset();
+    });
+  }
+
   void _handleOuterDragStart(DragStartDetails details) {
     final tr = _transition;
     if (tr == null) return;

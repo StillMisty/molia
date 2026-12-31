@@ -3,9 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:molia/domain/models/any_listen.dart';
 import 'package:molia/domain/models/failure.dart';
 import 'package:molia/domain/models/source.dart' as domain;
-import 'package:molia/sources/any_listen/any_listen_config.dart';
 import 'package:molia/sources/any_listen/any_listen_source.dart';
 import 'package:molia/sources/source_manager.dart';
 import 'package:molia/sources/source_track.dart';
@@ -13,6 +13,18 @@ import 'package:molia/sources/source_track.dart';
 import 'support/settings_test_support.dart';
 
 void main() {
+  test('validateServerUrl 返回类型化错误（文案交给 UI l10n）', () {
+    expect(AnyListenConfig.validateServerUrl('  '), AnyListenUrlError.empty);
+    expect(
+      AnyListenConfig.validateServerUrl('ftp://example.com'),
+      AnyListenUrlError.unsupportedScheme,
+    );
+    expect(
+      AnyListenConfig.validateServerUrl('http:///nohost'),
+      AnyListenUrlError.invalidFormat,
+    );
+    expect(AnyListenConfig.validateServerUrl('http://127.0.0.1:9500/'), isNull);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   // flutter_test 默认把 HttpClient 的请求全部短路为 HTTP 400（用于防止真实网络）；
@@ -222,6 +234,57 @@ void main() {
       expect(stream.uri.toString(), 'http://127.0.0.1:1/stream.mp3');
       expect(requests, containsAll(['/api/music/search', '/api/music/url']));
 
+      manager.dispose();
+      await server.close(force: true);
+    });
+
+    test('取链返回非法 URL：归一为 SourceFailure，不裸抛 FormatException', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        try {
+          request.response.headers.contentType = ContentType(
+            'application',
+            'json',
+            charset: 'utf-8',
+          );
+          if (request.uri.path == '/api/music/url') {
+            request.response.write(jsonEncode({'url': 'http://[invalid'}));
+          } else if (request.uri.path == '/api/music/search') {
+            request.response.write(
+              jsonEncode({
+                'list': [
+                  {'id': 'bad-url', 'name': '曲', 'singer': '手'},
+                ],
+                'total': 1,
+              }),
+            );
+          } else {
+            request.response
+              ..statusCode = 404
+              ..write('{}');
+          }
+          await request.response.close();
+        } catch (_) {
+          // 测试收尾时忽略写入异常
+        }
+      });
+
+      final manager = SourceManager(settings: testSettingsRegistry());
+      await manager.init();
+      await manager.updateAnyListenConfig(
+        AnyListenConfig(
+          serverUrl: 'http://127.0.0.1:${server.port}',
+          enabled: true,
+        ),
+      );
+      final result = await manager.searchWithMeta(
+        AnyListenSource.sourceKey,
+        'x',
+      );
+      await expectLater(
+        manager.resolveStream(result.tracks.single),
+        throwsA(isA<SourceFailure>()),
+      );
       manager.dispose();
       await server.close(force: true);
     });

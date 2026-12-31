@@ -236,10 +236,15 @@ class PlaybackSessionCoordinator
     return PlaybackSessionPhase.idle;
   }
 
-  /// 是否有可恢复的上次播放会话（无真实曲目时才生效）。
+  /// facade 是否已有真实播放接管（装载完成、无错误、不在 loading）。
+  bool get _facadeHasLivePlayback {
+    final live = _facade.snapshot.value;
+    return live.current != null && live.error == null && !live.isLoading;
+  }
+
+  /// 是否有可恢复的上次播放会话（真实播放尚未接管时才生效）。
   bool get hasRestoredSession =>
-      _restoredSession?.current != null &&
-      _facade.snapshot.value.current == null;
+      _restoredSession?.current != null && !_facadeHasLivePlayback;
 
   /// 恢复态本轮洗牌是否按权重生成（测试 / 诊断用）。
   bool get restoredRoundWeighted =>
@@ -864,6 +869,7 @@ class PlaybackSessionCoordinator
       session.tracks.length - 1,
     );
     final seekBack = index == session.index ? _restoredPosition : Duration.zero;
+    final previousShuffleOrder = _restoredShuffleOrder;
     // 装载期间保持显示恢复进度：后端装载会把进度通道对齐到 0，
     // 若立刻交还底层，进度条会先闪回首部再跳到恢复进度。
     _resumeRestoring = true;
@@ -887,6 +893,20 @@ class PlaybackSessionCoordinator
           shuffleIndices: shuffleIndices,
         ),
       );
+      final live = _facade.snapshot.value;
+      final target = session.tracks[index];
+      if (_otherTrackTookOver(live, target)) {
+        // 装载期间用户已经起了另一首真实播放：恢复态让位给新的 live。
+        _dropRestoredSession();
+        return PlaybackCommandOutcome.none;
+      }
+      // 真实后端契约：playTracks 返回时装载必须已落成目标曲目（current
+      // 指向该曲目、isLoading=false、error=null）；否则一律按装载失败处理，
+      // 保留恢复态可重试。
+      if (!_loadCompletedOn(live, target)) {
+        await _restoreSessionAfterFailedResume(session, previousShuffleOrder);
+        return PlaybackCommandOutcome.none;
+      }
       // 装载期间用户主动 seek（拖进度条/点歌词行）优先于保存进度。
       final targetSeek = _resumeSeekTarget ?? seekBack;
       if (targetSeek > Duration.zero) {
@@ -899,15 +919,49 @@ class PlaybackSessionCoordinator
       return PlaybackCommandOutcome.trackAndQueue;
     } catch (e) {
       _logger.severe('恢复上次播放失败', e);
-      // 已被真实播放接管（恢复快照已撤下）：交还进度通道，
-      // 避免一直停在旧的恢复进度。
-      if (_restoredSession == null) {
+      final live = _facade.snapshot.value;
+      final target = session.tracks[index];
+      if (_otherTrackTookOver(live, target)) {
+        // 已被另一首真实播放接管：交还进度通道。
         _dropRestoredSession();
+      } else {
+        // 装载失败保留恢复态与恢复进度，允许用户重试。
+        await _restoreSessionAfterFailedResume(session, previousShuffleOrder);
       }
       return PlaybackCommandOutcome.none;
     } finally {
       _resumeRestoring = false;
       _resumeSeekTarget = null;
+    }
+  }
+
+  /// 装载成功契约：快照已落到目标曲目且无错误、不在 loading。
+  bool _loadCompletedOn(PlaybackSnapshot live, Track target) =>
+      live.current?.id == target.id && live.error == null && !live.isLoading;
+
+  /// 装载期间已有另一首真实曲目接管播放。
+  bool _otherTrackTookOver(PlaybackSnapshot live, Track target) =>
+      live.current != null &&
+      live.current!.id != target.id &&
+      live.error == null &&
+      !live.isLoading;
+
+  /// 恢复播放装载失败后把恢复态 / 进度 / 持久化会话还原，供用户重试。
+  Future<void> _restoreSessionAfterFailedResume(
+    PlaybackSession session,
+    PlaybackShuffleOrder? shuffleOrder,
+  ) async {
+    final wasDropped = _restoredSession == null;
+    _restoredSession = session;
+    _restoredShuffleOrder = shuffleOrder;
+    _restoredPosition = session.position;
+    _position.setRestored(session.position);
+    _publishRestoredSnapshot();
+    if (wasDropped) {
+      // 装载期间快照监听可能已把 0 进度写进会话：恢复态重新落盘覆盖。
+      _lastWrittenSession = session;
+      await _store.save(session);
+      await _store.pendingWrite;
     }
   }
 

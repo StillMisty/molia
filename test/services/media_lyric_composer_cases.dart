@@ -225,6 +225,25 @@ void main() {
     );
   });
 
+  test('空 profile 不删除另一 profile 已写入的同目标字段', () async {
+    final s = await settings(
+      notification: true,
+      notificationTarget: LyricsMetadataTarget.artist,
+      notificationPause: LyricsPauseBehavior.keep,
+      bluetooth: true,
+      onlyWhenA2dp: false,
+      bluetoothTarget: LyricsMetadataTarget.artist,
+      bluetoothPause: LyricsPauseBehavior.clear,
+    );
+    final override = composer.compose(
+      presentation: presentation(isPlaying: false),
+      settings: s.state,
+      a2dpConnected: false,
+    );
+    expect(override, isNotNull);
+    expect(override!.artist, '歌词行');
+  });
+
   test('无歌词 / 前奏空行不写覆盖（保持原始元数据）', () async {
     final s = await settings(notification: true);
     expect(

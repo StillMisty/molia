@@ -348,6 +348,77 @@ void main() {
     expect(failure.retryable, isTrue);
   });
 
+  test('取消令牌监听：可注销、重复取消幂等、已取消后立即回调', () {
+    final token = AiGenerationCancelToken();
+    var calls = 0;
+    final remove = token.addCancelListener(() => calls++);
+    remove();
+    token.cancel();
+    token.cancel();
+    expect(calls, 0, reason: '注销后的监听不再触发');
+
+    var late = 0;
+    token.addCancelListener(() => late++);
+    expect(late, 1, reason: '已取消后注册的监听立即同步回调');
+  });
+
+  test('取消令牌：取消在途请求立即抛 cancelled', () async {
+    final gate = Completer<ResponseBody>();
+    final llm = LlmClient(dio: mockDio((_) => gate.future));
+    final token = AiGenerationCancelToken();
+
+    final pending = llm.complete(
+      config: config(),
+      systemPrompt: 's',
+      userPrompt: 'u',
+      cancelToken: token,
+    );
+    await Future<void>.delayed(Duration.zero);
+    token.cancel();
+
+    await expectLater(
+      pending,
+      throwsA(
+        isA<SourceFailure>().having(
+          (failure) => failure.kind,
+          'kind',
+          FailureKind.cancelled,
+        ),
+      ),
+    );
+    gate.complete(ok('late'));
+  });
+
+  test('取消令牌：重试 / JSON 回退前检查取消，不再发后续请求', () async {
+    var calls = 0;
+    final token = AiGenerationCancelToken();
+    final llm = LlmClient(
+      dio: mockDio((_) async {
+        calls++;
+        token.cancel();
+        return textResponse('unsupported', statusCode: 400);
+      }),
+    );
+
+    await expectLater(
+      llm.complete(
+        config: config(),
+        systemPrompt: 's',
+        userPrompt: 'u',
+        jsonMode: true,
+        cancelToken: token,
+      ),
+      throwsA(
+        isA<SourceFailure>().having(
+          (failure) => failure.kind,
+          'kind',
+          FailureKind.cancelled,
+        ),
+      ),
+    );
+    expect(calls, 1, reason: '取消后不再发送 400 回退请求');
+  });
+
   test('连接测试使用 connectionTimeout，生成超时不参与', () async {
     final llm = LlmClient(
       dio: mockDio((_) => Completer<ResponseBody>().future),

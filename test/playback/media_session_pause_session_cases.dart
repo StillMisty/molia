@@ -17,6 +17,7 @@ import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/mapping/track_mapper.dart';
 import 'package:molia/data/playback/playback_engine.dart';
+import 'package:molia/domain/models/failure.dart';
 import 'package:molia/domain/models/track.dart';
 import 'package:molia/domain/ports/music_source.dart' show PlayableStream;
 import 'package:molia/l10n/app_localizations.dart';
@@ -86,7 +87,7 @@ class _FakeService extends LocalPlaybackService {
   PlayMode get mode => _mode;
 
   @override
-  String? get lastError => null;
+  SourceFailure? get lastError => null;
 
   @override
   SourceTrack? get currentSourceTrack => hasTrack ? _queue[_index] : null;

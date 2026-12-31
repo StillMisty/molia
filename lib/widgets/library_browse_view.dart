@@ -106,11 +106,43 @@ class _LibraryBrowseViewState extends State<LibraryBrowseView> {
     if (oldWidget.resetSignature != widget.resetSignature) {
       _expanded.clear();
       _selectedTracks.clear();
+      _jumpListToStart();
     }
     if (_selectedKey != null &&
         !widget.groups.any((group) => group.key == _selectedKey)) {
       _selectedKey = null;
+      _selectedTracks.clear();
     }
+  }
+
+  void _jumpListToStart() {
+    if (_listController.hasClients) _listController.jumpTo(0);
+  }
+
+  void _jumpDetailToStart() {
+    if (_detailController.hasClients) _detailController.jumpTo(0);
+  }
+
+  void _openGroup(String key) {
+    setState(() {
+      _selectedKey = key;
+      _selectedTracks.clear();
+      _expanded.clear();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _jumpDetailToStart();
+    });
+  }
+
+  void _backToList() {
+    setState(() {
+      _selectedKey = null;
+      _selectedTracks.clear();
+      _expanded.clear();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _jumpListToStart();
+    });
   }
 
   @override
@@ -178,7 +210,7 @@ class _LibraryBrowseViewState extends State<LibraryBrowseView> {
                 supportingText: item.subtitle.isEmpty ? null : item.subtitle,
                 trailingText: '${item.tracks.length}',
                 selected: selected == item.key,
-                onTap: () => setState(() => _selectedKey = item.key),
+                onTap: () => _openGroup(item.key),
               );
             },
           );
@@ -335,7 +367,7 @@ class _LibraryBrowseViewState extends State<LibraryBrowseView> {
                   variant: M3EIconButtonVariant.standard,
                   icon: const Icon(Icons.arrow_back_rounded),
                   semanticLabel: l10n.backButton,
-                  onPressed: () => setState(() => _selectedKey = null),
+                  onPressed: _backToList,
                 ),
                 const SizedBox(width: 4),
                 Expanded(

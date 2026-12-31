@@ -22,6 +22,7 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 
 import '../domain/models/device_sync.dart';
+import '../domain/models/download.dart' show kLocalSourceKey;
 import '../domain/models/library.dart';
 import '../domain/models/playlist_folders.dart';
 import 'molia_database.dart';
@@ -35,6 +36,9 @@ import 'sync/sync_stamp.dart';
 /// 读写两侧共用同一字面量：写入侧（本文件，syncId 固定值）在此定义，
 /// 读取侧（`LibraryRepository`）导入使用。
 const String favoritesPlaylistRowName = '__favorites__';
+
+/// 本地标题更新事务的受影响范围（供提交后广播使用）。
+typedef LocalTitleUpdateResult = ({List<int> playlistIds, bool historyChanged});
 
 class LibraryWriteEngine {
   /// [_databaseProvider] 与仓库共用同一库（测试注入 in-memory drift 库）；
@@ -66,6 +70,9 @@ class LibraryWriteEngine {
   /// 写入前的就绪门（发号器基线种子）：首帧后 DB 最大戳查询完成前，
   /// 本机写入不得取号。null = 不需要等待（测试 / 无同步场景）。
   final Future<void> Function()? _beforeWrite;
+
+  /// 写入前就绪门（供在外部事务里直接调用写入原语的调用方等待）。
+  Future<void> ensureReady() => _ensureReady();
 
   Future<void> _ensureReady() async {
     final beforeWrite = _beforeWrite;
@@ -301,7 +308,9 @@ class LibraryWriteEngine {
   /// `playedAt`，行不写该列，同步日志也用它；[PlayHistoryEntry.playedAt]
   /// 不参与落库与传播（否则本机历史按旧时间排序，对端却按换源时刻重排）。
   ///
-  /// 旧键不存在返回 false；目标键行已存在时先删（历史唯一键语义）。
+  /// 旧键不存在返回 false（不触碰目标键行）；目标键行已存在时先删（历史
+  /// 唯一键语义），并为旧键写删除墓碑、进入同步日志——否则对端仍保留旧键，
+  /// 同步后旧条目会复活 / 与新键并存。
   /// 换源是一次本地修改：版本三列经发号器取新值，改动才能同步到对端。
   Future<bool> replaceHistoryEntry(
     TrackKey oldKey,
@@ -309,7 +318,6 @@ class LibraryWriteEngine {
   ) async {
     await _ensureReady();
     final db = _db;
-    final version = _nextVersion();
     final raw = jsonEncode(replacement.raw);
     var updated = 0;
     await db.transaction(() async {
@@ -320,10 +328,12 @@ class LibraryWriteEngine {
                     t.songId.equals(oldKey.songId),
               ))
               .getSingleOrNull();
+      if (oldRow == null) return;
       final sameKey =
           replacement.sourceKey == oldKey.sourceKey &&
           replacement.songId == oldKey.songId;
       if (!sameKey) {
+        // 同一事务内先确认旧键存在，再处理目标键冲突。
         await (db.delete(db.playHistory)..where(
               (t) =>
                   t.sourceKey.equals(replacement.sourceKey) &
@@ -331,6 +341,8 @@ class LibraryWriteEngine {
             ))
             .go();
       }
+      final recordVersion = _nextVersion();
+      final tombstoneVersion = sameKey ? null : _nextVersion();
       updated =
           await (db.update(db.playHistory)..where(
                 (t) =>
@@ -347,30 +359,38 @@ class LibraryWriteEngine {
                   coverUrl: Value(replacement.coverUrl),
                   durationMs: Value(replacement.durationMs),
                   raw: Value(raw),
-                  versionPhysical: Value(version.physical),
-                  versionCounter: Value(version.counter),
-                  deviceId: Value(version.deviceId),
+                  versionPhysical: Value(recordVersion.physical),
+                  versionCounter: Value(recordVersion.counter),
+                  deviceId: Value(recordVersion.deviceId),
                 ),
               );
-      if (updated > 0 && oldRow != null) {
-        await _appendJournal(
+      if (updated == 0) return;
+      if (tombstoneVersion != null) {
+        await _recordTombstone(
           db,
           SyncCategory.history.name,
-          _historySyncRecord(
-            sourceKey: replacement.sourceKey,
-            songId: replacement.songId,
-            title: replacement.title,
-            artist: replacement.artist,
-            album: replacement.album,
-            coverUrl: replacement.coverUrl,
-            durationMs: replacement.durationMs,
-            raw: raw,
-            // 与行内保留值同源：内容时间不因换源改写。
-            playedAt: oldRow.playedAt,
-            version: version,
-          ),
+          SyncRecordKeys.history(oldKey.sourceKey, oldKey.songId),
+          version: tombstoneVersion,
+          deletedAt: _nowMs(),
         );
       }
+      await _appendJournal(
+        db,
+        SyncCategory.history.name,
+        _historySyncRecord(
+          sourceKey: replacement.sourceKey,
+          songId: replacement.songId,
+          title: replacement.title,
+          artist: replacement.artist,
+          album: replacement.album,
+          coverUrl: replacement.coverUrl,
+          durationMs: replacement.durationMs,
+          raw: raw,
+          // 与行内保留值同源：内容时间不因换源改写。
+          playedAt: oldRow.playedAt,
+          version: recordVersion,
+        ),
+      );
     });
     if (updated > 0) notifyChanged(const LibraryChange.history());
     return updated > 0;
@@ -726,49 +746,14 @@ class LibraryWriteEngine {
     bool? addToTop,
   }) async {
     await _ensureReady();
-    final db = _db;
-    final existing =
-        await (db.select(db.playlistTracks)
-              ..where(
-                (t) =>
-                    t.playlistId.equals(playlistId) &
-                    t.sourceKey.equals(track.sourceKey) &
-                    t.songId.equals(track.songId),
-              )
-              ..limit(1))
-            .getSingleOrNull();
-    if (existing != null) return false;
-
-    final nextOrder = await _insertionStart(
-      db,
-      playlistId,
-      count: 1,
-      addToTop: addToTop ?? _insertAtTop,
-    );
-
-    final version = _nextVersion();
-    final built = _playlistTrackRow(
-      playlistId,
+    final result = await _insertPlaylistTrackRows(playlistId, [
       track,
-      sortOrder: nextOrder,
-      version: version,
-    );
-    var inserted = 0;
-    await db.transaction(() async {
-      inserted = await db
-          .into(db.playlistTracks)
-          .insert(built.row, mode: InsertMode.insertOrIgnore);
-      if (inserted > 0) {
-        await _appendPlaylistTrackJournal(db, playlistId, [
-          (track: built.track, version: version),
-        ]);
-      }
-    });
-    if (inserted == 0) return false;
+    ], addToTop: addToTop);
+    if (result.added == 0) return false;
     _notifyPlaylistTracksWrite(
       playlistId,
       favoriteChange: favoriteChange,
-      added: built.track,
+      added: result.rows.single,
     );
     return true;
   }
@@ -798,9 +783,8 @@ class LibraryWriteEngine {
   /// 返回实际落库行（`playlistId` / `sortOrder` / `addedAt` 已由写路径定好），
   /// 调用方据此直接预置缓存，不必再做一次去重与排序位分配。
   ///
-  /// 与 [importPlaylistTracks]（`.lxmc` 整批导入、不追 journal）不同：本路径
-  /// 与 `LibraryRepository.importTracks` 口径一致（常规五步仪式 + 列表曲目
-  /// 变更事件）。
+  /// 与 [importPlaylistTracks]（`.lxmc` 整批导入，同样走常规五步仪式，仅
+  /// 变更事件与刷新口径不同）共用同一批量插入实现。
   Future<({int added, List<PlaylistTrack> rows})> importTracks(
     int playlistId,
     List<PlaylistTrack> tracks,
@@ -812,6 +796,10 @@ class LibraryWriteEngine {
   );
 
   /// 批量插入列表曲目的唯一实现；返回实际新增数与落库行。
+  ///
+  /// 去重预读、插入与 journal 都在同一事务内：事务外预读会让并发写入把
+  /// insertOrIgnore 跳过的行仍计入返回值 / 写进日志。插入后用事务内回读
+  /// 过滤出真正落库的键，只对这些行写 journal 并作为返回行。
   Future<({int added, List<PlaylistTrack> rows})> _insertPlaylistTracks(
     int playlistId,
     List<PlaylistTrack> tracks, {
@@ -820,48 +808,68 @@ class LibraryWriteEngine {
   }) async {
     if (tracks.isEmpty) return (added: 0, rows: const <PlaylistTrack>[]);
     await _ensureReady();
-    final db = _db;
-    final knownRows =
-        await (db.selectOnly(db.playlistTracks)
-              ..addColumns([
-                db.playlistTracks.sourceKey,
-                db.playlistTracks.songId,
-              ])
-              ..where(db.playlistTracks.playlistId.equals(playlistId)))
-            .get();
-    final known = {
-      for (final row in knownRows)
-        '${row.read(db.playlistTracks.sourceKey)}:'
-            '${row.read(db.playlistTracks.songId)}',
-    };
-    // 先去重再定排序位：顶部插入要按实际新增数取连续序号。
-    final fresh = <PlaylistTrack>[];
-    for (final track in tracks) {
-      if (known.add('${track.sourceKey}:${track.songId}')) fresh.add(track);
-    }
-    if (fresh.isEmpty) return (added: 0, rows: const <PlaylistTrack>[]);
-    var nextOrder = await _insertionStart(
-      db,
+    final result = await _insertPlaylistTrackRows(
       playlistId,
-      count: fresh.length,
-      addToTop: addToTop ?? _insertAtTop,
+      tracks,
+      addToTop: addToTop,
     );
-    final rows = <PlaylistTracksCompanion>[];
-    final inserted = <PlaylistTrack>[];
-    final pending = <({PlaylistTrack track, SyncVersion version})>[];
-    for (final track in fresh) {
-      final version = _nextVersion();
-      final built = _playlistTrackRow(
-        playlistId,
-        track,
-        sortOrder: nextOrder++,
-        version: version,
-      );
-      rows.add(built.row);
-      inserted.add(built.track);
-      pending.add((track: built.track, version: version));
+    if (result.added > 0) {
+      _notifyPlaylistTracksWrite(playlistId, favoriteChange: favoriteChange);
     }
+    return result;
+  }
+
+  /// 列表曲目批量写入核心（调用方拥有外层事务 / 广播口径）。
+  Future<({int added, List<PlaylistTrack> rows})> _insertPlaylistTrackRows(
+    int playlistId,
+    List<PlaylistTrack> tracks, {
+    required bool? addToTop,
+  }) async {
+    if (tracks.isEmpty) return (added: 0, rows: const <PlaylistTrack>[]);
+    final db = _db;
+    var added = 0;
+    var insertedRows = const <PlaylistTrack>[];
     await db.transaction(() async {
+      final knownRows =
+          await (db.selectOnly(db.playlistTracks)
+                ..addColumns([
+                  db.playlistTracks.sourceKey,
+                  db.playlistTracks.songId,
+                ])
+                ..where(db.playlistTracks.playlistId.equals(playlistId)))
+              .get();
+      final known = {
+        for (final row in knownRows)
+          '${row.read(db.playlistTracks.sourceKey)}:'
+              '${row.read(db.playlistTracks.songId)}',
+      };
+      // 先去重再定排序位：顶部插入要按实际新增数取连续序号。
+      final fresh = <PlaylistTrack>[];
+      for (final track in tracks) {
+        if (known.add('${track.sourceKey}:${track.songId}')) {
+          fresh.add(track);
+        }
+      }
+      if (fresh.isEmpty) return;
+      var nextOrder = await _insertionStart(
+        db,
+        playlistId,
+        count: fresh.length,
+        addToTop: addToTop ?? _insertAtTop,
+      );
+      final rows = <PlaylistTracksCompanion>[];
+      final pending = <({PlaylistTrack track, SyncVersion version})>[];
+      for (final track in fresh) {
+        final version = _nextVersion();
+        final built = _playlistTrackRow(
+          playlistId,
+          track,
+          sortOrder: nextOrder++,
+          version: version,
+        );
+        rows.add(built.row);
+        pending.add((track: built.track, version: version));
+      }
       await db.batch(
         (batch) => batch.insertAll(
           db.playlistTracks,
@@ -869,10 +877,33 @@ class LibraryWriteEngine {
           mode: InsertMode.insertOrIgnore,
         ),
       );
-      await _appendPlaylistTrackJournal(db, playlistId, pending);
+      // 回读实际存在的新键：insertOrIgnore 静默跳过的行不能写 journal /
+      // 计入返回值（fresh 键在插入前已确认不在库内，出现即本次已插入）。
+      final afterRows =
+          await (db.selectOnly(db.playlistTracks)
+                ..addColumns([
+                  db.playlistTracks.sourceKey,
+                  db.playlistTracks.songId,
+                ])
+                ..where(db.playlistTracks.playlistId.equals(playlistId)))
+              .get();
+      final present = {
+        for (final row in afterRows)
+          '${row.read(db.playlistTracks.sourceKey)}:'
+              '${row.read(db.playlistTracks.songId)}',
+      };
+      final actual = [
+        for (final item in pending)
+          if (present.contains('${item.track.sourceKey}:${item.track.songId}'))
+            item,
+      ];
+      if (actual.isNotEmpty) {
+        await _appendPlaylistTrackJournal(db, playlistId, actual);
+      }
+      added = actual.length;
+      insertedRows = [for (final item in actual) item.track];
     });
-    _notifyPlaylistTracksWrite(playlistId, favoriteChange: favoriteChange);
-    return (added: inserted.length, rows: inserted);
+    return (added: added, rows: insertedRows);
   }
 
   Future<int> removeTrackFromPlaylist(
@@ -1051,10 +1082,11 @@ class LibraryWriteEngine {
 
   /// 换源：列表内**原位替换**曲目（保留 `id/sortOrder/addedAt` 与列表位置）。
   ///
-  /// 旧键不存在返回 false；目标键行已存在时先在事务内删除（去重），
-  /// 再把旧行更新为新曲目数据（`playlistId` 以参数为准，忽略
+  /// 旧键不存在返回 false（不触碰目标键行）；目标键行已存在时先在事务内
+  /// 删除（去重），再把旧行更新为新曲目数据（`playlistId` 以参数为准，忽略
   /// [replacement] 内的值）。[favoriteChange] 语义同
   /// [removeTracksFromPlaylist]：收藏列表内换源只做局部刷新。
+  /// 改主键时旧键写删除墓碑并进入同步日志，避免对端保留旧条目。
   /// 换源是一次本地修改：版本三列经发号器取新值，改动才能同步到对端。
   Future<bool> replacePlaylistTrack(
     int playlistId,
@@ -1064,14 +1096,25 @@ class LibraryWriteEngine {
   }) async {
     await _ensureReady();
     final db = _db;
-    final version = _nextVersion();
     final raw = jsonEncode(replacement.raw);
     var updated = 0;
     await db.transaction(() async {
+      final oldRow =
+          await (db.select(db.playlistTracks)
+                ..where(
+                  (t) =>
+                      t.playlistId.equals(playlistId) &
+                      t.sourceKey.equals(oldKey.sourceKey) &
+                      t.songId.equals(oldKey.songId),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      if (oldRow == null) return;
       final sameKey =
           replacement.sourceKey == oldKey.sourceKey &&
           replacement.songId == oldKey.songId;
       if (!sameKey) {
+        // 同一事务内先确认旧键存在，再删除目标键冲突行。
         await (db.delete(db.playlistTracks)..where(
               (t) =>
                   t.playlistId.equals(playlistId) &
@@ -1080,6 +1123,8 @@ class LibraryWriteEngine {
             ))
             .go();
       }
+      final recordVersion = _nextVersion();
+      final tombstoneVersion = sameKey ? null : _nextVersion();
       updated =
           await (db.update(db.playlistTracks)..where(
                 (t) =>
@@ -1097,31 +1142,51 @@ class LibraryWriteEngine {
                   coverUrl: Value(replacement.coverUrl),
                   durationMs: Value(replacement.durationMs),
                   raw: Value(raw),
-                  versionPhysical: Value(version.physical),
-                  versionCounter: Value(version.counter),
-                  deviceId: Value(version.deviceId),
+                  versionPhysical: Value(recordVersion.physical),
+                  versionCounter: Value(recordVersion.counter),
+                  deviceId: Value(recordVersion.deviceId),
                 ),
               );
-      if (updated > 0) {
-        final syncId = await _ensurePlaylistSyncId(db, playlistId);
-        if (syncId.isNotEmpty) {
-          final row =
-              await (db.select(db.playlistTracks)
-                    ..where(
-                      (t) =>
-                          t.playlistId.equals(playlistId) &
-                          t.sourceKey.equals(replacement.sourceKey) &
-                          t.songId.equals(replacement.songId),
-                    )
-                    ..limit(1))
-                  .getSingle();
-          await _appendJournal(
-            db,
-            SyncCategory.playlistTracks.name,
-            _trackSyncRecord(playlistSyncId: syncId, row: row),
-          );
-        }
+      if (updated == 0) return;
+      final syncId = await _ensurePlaylistSyncId(db, playlistId);
+      if (syncId.isEmpty) return;
+      if (tombstoneVersion != null) {
+        await _recordTombstone(
+          db,
+          SyncCategory.playlistTracks.name,
+          SyncRecordKeys.playlistTrack(syncId, oldKey.sourceKey, oldKey.songId),
+          version: tombstoneVersion,
+          deletedAt: _nowMs(),
+        );
       }
+      final row =
+          await (db.select(db.playlistTracks)
+                ..where(
+                  (t) =>
+                      t.playlistId.equals(playlistId) &
+                      t.sourceKey.equals(replacement.sourceKey) &
+                      t.songId.equals(replacement.songId),
+                )
+                ..limit(1))
+              .getSingle();
+      await _appendJournal(
+        db,
+        SyncCategory.playlistTracks.name,
+        _trackRecord(
+          playlistSyncId: syncId,
+          sourceKey: row.sourceKey,
+          songId: row.songId,
+          title: row.title,
+          artist: row.artist,
+          album: row.album,
+          coverUrl: row.coverUrl,
+          durationMs: row.durationMs,
+          raw: row.raw,
+          addedAt: row.addedAt,
+          sortOrder: row.sortOrder,
+          version: recordVersion,
+        ),
+      );
     });
     if (updated > 0) {
       notifyChanged(
@@ -1192,72 +1257,143 @@ class LibraryWriteEngine {
 
   /// 批量导入列表曲目（跳过重复、追加到末尾；返回实际新增数）。
   ///
-  /// 导入路径的口径与本模块其余写入不同，逐条列明：
   /// - `addedAt` 由调用方给（一次导入一个时刻，`.lxmc` 导入在调用侧取）；
-  /// - **不追 journal**：导入是「整批落库」，增量日志的覆盖范围属同步协议
-  ///   议题（见 ADR-0003 v2 §5），改动待独立评审；
+  /// - 去重、插入与增量日志在同一事务内完成（与常规列表写入同一五步仪式，
+  ///   对端能收到整批新增；列表缺 syncId 时同事务补齐并追日志）；
   /// - 无条件广播 [LibraryChange.import]（复用的列表即使 0 新增也要刷新）。
   Future<int> importPlaylistTracks(
     int playlistId,
     List<PlaylistTrack> tracks,
   ) async {
     await _ensureReady();
-    final db = _db;
-    final knownRows =
-        await (db.selectOnly(db.playlistTracks)
-              ..addColumns([
-                db.playlistTracks.sourceKey,
-                db.playlistTracks.songId,
-              ])
-              ..where(db.playlistTracks.playlistId.equals(playlistId)))
+    final result = await _insertPlaylistTrackRows(
+      playlistId,
+      tracks,
+      addToTop: false,
+    );
+    notifyChanged(const LibraryChange.import());
+    return result.added;
+  }
+
+  /// 更新资料库里本地曲目的标题（`playlist_tracks` / `play_history` 中
+  /// `sourceKey = local` 的行）：每行按五步仪式取新版本、写行、追增量日志、
+  /// 清除同名墓碑。必须在调用方的事务 [executor] 内执行（与下载记录 / 会话
+  /// 标题保持同一事务）；变更事件由调用方提交后经 [notifyLocalTitleChanged]
+  /// 广播。
+  Future<LocalTitleUpdateResult> updateLocalTitle(
+    DatabaseConnectionUser executor, {
+    required String songId,
+    required String title,
+  }) async {
+    final changedPlaylistIds = <int>{};
+    final playlistRows =
+        await (executor.select(_db.playlistTracks)..where(
+              (t) =>
+                  t.sourceKey.equals(kLocalSourceKey) & t.songId.equals(songId),
+            ))
             .get();
-    final knownKeys = {
-      for (final row in knownRows)
-        '${row.read(db.playlistTracks.sourceKey)}:'
-            '${row.read(db.playlistTracks.songId)}',
-    };
-
-    var nextOrder = await _nextSortOrder(db, playlistId);
-
-    var imported = 0;
-    final rows = <PlaylistTracksCompanion>[];
-    for (final track in tracks) {
-      final key = '${track.sourceKey}:${track.songId}';
-      if (knownKeys.contains(key)) continue;
-      knownKeys.add(key);
+    for (final row in playlistRows) {
       final version = _nextVersion();
-      rows.add(
-        PlaylistTracksCompanion.insert(
-          playlistId: playlistId,
-          sourceKey: track.sourceKey,
-          songId: track.songId,
-          title: track.title,
-          artist: Value(track.artist),
-          album: Value(track.album),
-          coverUrl: Value(track.coverUrl),
-          durationMs: Value(track.durationMs),
-          raw: Value(jsonEncode(track.raw)),
-          addedAt: track.addedAt,
-          sortOrder: Value(nextOrder++),
+      await (executor.update(
+        _db.playlistTracks,
+      )..where((t) => t.id.equals(row.id))).write(
+        PlaylistTracksCompanion(
+          title: Value(title),
           versionPhysical: Value(version.physical),
           versionCounter: Value(version.counter),
           deviceId: Value(version.deviceId),
         ),
       );
-      imported++;
-    }
-    if (imported > 0) {
-      await db.batch(
-        (batch) => batch.insertAll(
-          db.playlistTracks,
-          rows,
-          mode: InsertMode.insertOrIgnore,
-        ),
-      );
+      final syncId = await _ensurePlaylistSyncId(executor, row.playlistId);
+      if (syncId.isNotEmpty) {
+        final journalKey = SyncRecordKeys.playlistTrack(
+          syncId,
+          row.sourceKey,
+          row.songId,
+        );
+        await (executor.delete(_db.syncTombstones)..where(
+              (t) =>
+                  t.category.equals(SyncCategory.playlistTracks.name) &
+                  t.key.equals(journalKey),
+            ))
+            .go();
+        await _appendJournal(
+          executor,
+          SyncCategory.playlistTracks.name,
+          _trackRecord(
+            playlistSyncId: syncId,
+            sourceKey: row.sourceKey,
+            songId: row.songId,
+            title: title,
+            artist: row.artist,
+            album: row.album,
+            coverUrl: row.coverUrl,
+            durationMs: row.durationMs,
+            raw: row.raw,
+            addedAt: row.addedAt,
+            sortOrder: row.sortOrder,
+            version: version,
+          ),
+        );
+      }
+      changedPlaylistIds.add(row.playlistId);
     }
 
-    notifyChanged(const LibraryChange.import());
-    return imported;
+    var historyChanged = false;
+    final historyRows =
+        await (executor.select(_db.playHistory)..where(
+              (t) =>
+                  t.sourceKey.equals(kLocalSourceKey) & t.songId.equals(songId),
+            ))
+            .get();
+    for (final row in historyRows) {
+      final version = _nextVersion();
+      await (executor.update(_db.playHistory)..where(
+            (t) =>
+                t.sourceKey.equals(row.sourceKey) & t.songId.equals(row.songId),
+          ))
+          .write(
+            PlayHistoryCompanion(
+              title: Value(title),
+              versionPhysical: Value(version.physical),
+              versionCounter: Value(version.counter),
+              deviceId: Value(version.deviceId),
+            ),
+          );
+      await _clearHistoryTombstone(executor, row.sourceKey, row.songId);
+      await _appendJournal(
+        executor,
+        SyncCategory.history.name,
+        _historySyncRecord(
+          sourceKey: row.sourceKey,
+          songId: row.songId,
+          title: title,
+          artist: row.artist,
+          album: row.album,
+          coverUrl: row.coverUrl,
+          durationMs: row.durationMs,
+          raw: row.raw,
+          playedAt: row.playedAt,
+          version: version,
+        ),
+      );
+      historyChanged = true;
+    }
+
+    return (
+      playlistIds: changedPlaylistIds.toList(growable: false),
+      historyChanged: historyChanged,
+    );
+  }
+
+  /// 事务提交后广播标题更新涉及的失效范围（历史 / 各列表曲目）。
+  void notifyLocalTitleChanged(LocalTitleUpdateResult result) {
+    if (result.historyChanged) {
+      notifyChanged(const LibraryChange.history());
+    }
+    for (final playlistId in result.playlistIds) {
+      notifyChanged(LibraryChange.playlistTracks(playlistId));
+    }
   }
 
   // 同步面复用的写入原语
@@ -1445,24 +1581,6 @@ class LibraryWriteEngine {
     folder: normalizePlaylistFolderName(row.folder),
     coverKey: row.coverKey,
     version: version,
-  );
-
-  SyncRecord _trackSyncRecord({
-    required String playlistSyncId,
-    required PlaylistTrackRow row,
-  }) => _trackRecord(
-    playlistSyncId: playlistSyncId,
-    sourceKey: row.sourceKey,
-    songId: row.songId,
-    title: row.title,
-    artist: row.artist,
-    album: row.album,
-    coverUrl: row.coverUrl,
-    durationMs: row.durationMs,
-    raw: row.raw,
-    addedAt: row.addedAt,
-    sortOrder: row.sortOrder,
-    version: row.syncVersion,
   );
 
   SyncRecord _trackRecord({

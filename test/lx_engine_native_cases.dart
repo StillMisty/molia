@@ -133,6 +133,101 @@ void main() {
       expect((data['body'] as Map)['url'], 'http://cdn.example.com/9.mp3');
     }, skip: skip);
 
+    test('lx.request 超时覆盖响应体读取：响应体卡住也会结算', () async {
+      await engine.start(_scriptInfo(_probeScript(port)));
+
+      final stopwatch = Stopwatch()..start();
+      final result = await engine.search(
+        source: 'mock',
+        action: 'stall',
+        keyword: 'x',
+        timeout: const Duration(seconds: 5),
+      );
+      expect(result, contains('timeout'));
+      expect(
+        stopwatch.elapsed,
+        lessThan(const Duration(seconds: 2)),
+        reason: '响应体阶段的超时必须掐断请求，而不是等 invoke 超时',
+      );
+      expect(engine.isRunning, isTrue);
+    }, skip: skip);
+
+    test('invoke 超时只按自身在途 HTTP 延长，不被并发请求拖长', () async {
+      await engine.start(_scriptInfo(_probeScript(port)));
+
+      final slow = engine.search(
+        source: 'mock',
+        action: 'slow',
+        keyword: 'x',
+        timeout: const Duration(seconds: 5),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final stopwatch = Stopwatch()..start();
+      await expectLater(
+        engine.search(
+          source: 'mock',
+          action: 'hang',
+          keyword: 'x',
+          timeout: const Duration(milliseconds: 300),
+        ),
+        throwsA(isA<LxEngineTimeoutException>()),
+      );
+      expect(
+        stopwatch.elapsed,
+        lessThan(const Duration(seconds: 1)),
+        reason: 'hang 没有自己的在途 HTTP，不能被其它请求的慢 HTTP 延长',
+      );
+      expect(await slow, 'http://cdn.example.com/slow.mp3');
+    }, skip: skip);
+
+    test('dispose 立即让等待 ready 的 start 失败，不白等超时', () async {
+      final startFuture = engine.start(
+        _scriptInfo("console.log('never init')"),
+        timeout: const Duration(seconds: 30),
+      );
+      final startExpectation = expectLater(
+        startFuture,
+        throwsA(isA<LxEngineException>()),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      final stopwatch = Stopwatch()..start();
+      await engine.dispose();
+      await startExpectation;
+      expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
+    }, skip: skip);
+
+    test('并发 start：旧启动被取消，新引擎生效且旧 isolate 被清理', () async {
+      const slowScript = '''
+const { EVENT_NAMES, send } = globalThis.lx
+setTimeout(() => {
+  send(EVENT_NAMES.inited, {
+    sources: {
+      old: { name: '旧', type: 'music', actions: ['musicUrl'], qualitys: ['128k'] },
+    },
+  })
+}, 1000)
+''';
+      final slowFuture = engine.start(
+        _scriptInfo(slowScript),
+        timeout: const Duration(seconds: 5),
+      );
+      final slowExpectation = expectLater(
+        slowFuture,
+        throwsA(isA<LxEngineException>()),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      final sources = await engine.start(
+        _scriptInfo(_probeScript(port)),
+        timeout: const Duration(seconds: 5),
+      );
+      expect(sources.keys, contains('mock'));
+      expect(sources.keys, isNot(contains('old')));
+      await slowExpectation;
+      expect(engine.isRunning, isTrue);
+      final probe = await _probe(engine) as Map;
+      expect(probe['statusCode'], 200);
+    }, skip: skip);
+
     test('invoke 预算随脚本声明的在途 HTTP 超时自适应延长', () async {
       await engine.start(_scriptInfo(_probeScript(port)));
 
@@ -310,6 +405,12 @@ on(EVENT_NAMES.request, ({ source, action, info }) => {
         .then(({ body }) => body.url)
     case 'hang':
       return new Promise(() => {})
+    case 'stall':
+      return new Promise((resolve) => {
+        request(base + '/stall', { method: 'GET', timeout: 300 }, (err) => {
+          resolve(err ? String(err.message || err) : 'no-error')
+        })
+      })
     case 'micro':
       return Promise.resolve().then(() => Promise.resolve('micro-ok'))
     case 'musicUrl':
@@ -343,7 +444,7 @@ on(EVENT_NAMES.request, ({ source, action, info }) => {
 })
 console.log('probe script ready')
 send(EVENT_NAMES.inited, {
-  sources: { mock: { name: 'Mock', type: 'music', actions: ['musicUrl', 'probe', 'text', 'big', 'slow', 'hang', 'spin', 'micro', 'timer', 'redirect'], qualitys: ['128k'] } },
+  sources: { mock: { name: 'Mock', type: 'music', actions: ['musicUrl', 'probe', 'text', 'big', 'slow', 'hang', 'stall', 'spin', 'micro', 'timer', 'redirect'], qualitys: ['128k'] } },
 })
 ''';
 
@@ -396,6 +497,19 @@ Future<void> _handleRequest(HttpRequest request) async {
   }
   if (path == '/text') {
     _write(request, _textBody, contentType: 'text/html');
+    return;
+  }
+  if (path == '/stall') {
+    final response = request.response
+      ..statusCode = 200
+      ..headers.contentType = ContentType.json
+      ..write('{"url":"');
+    await response.flush();
+    try {
+      await response.done;
+    } catch (_) {
+      // 客户端超时取消连接会关闭 response。
+    }
     return;
   }
   if (path == '/big') {

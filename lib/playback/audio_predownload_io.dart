@@ -30,6 +30,8 @@ AudioPredownloadTask? startAudioPredownload({
 }) {
   // 已有完整缓存文件：边播边缓存会直接命中，无需重复下载。
   if (File(targetPath).existsSync()) return null;
+  // 同一缓存目标已有播放侧 `.part` writer：预取不再并发写另一份半成品。
+  if (File('$targetPath$audioCachePartSuffix').existsSync()) return null;
   // 同一路径已有在途预取：让现有 writer 写完，不并行写同一份半成品。
   if (!_activeTargets.add(targetPath)) return null;
 

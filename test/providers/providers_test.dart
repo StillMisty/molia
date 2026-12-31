@@ -17,6 +17,8 @@ import 'playback_feel_cases.dart' as providers_playback_feel;
 import 'playback_volume_cases.dart' as providers_playback_volume;
 import 'search_assist_controller_cases.dart'
     as providers_search_assist_controller;
+import 'theme_provider_cases.dart' as providers_theme_provider;
+import 'update_provider_cases.dart' as providers_update_provider;
 import 'ai_dj_provider_cases.dart' as providers_ai_dj_provider;
 
 void main() {
@@ -35,5 +37,7 @@ void main() {
   group('playback feel', providers_playback_feel.main);
   group('playback volume', providers_playback_volume.main);
   group('search assist controller', providers_search_assist_controller.main);
+  group('theme provider', providers_theme_provider.main);
+  group('update provider', providers_update_provider.main);
   group('ai dj provider', providers_ai_dj_provider.main);
 }

@@ -5,6 +5,7 @@ import 'dart:ui' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/l10n/app_localizations.dart';
 import 'package:molia/l10n/app_localizations_zh.dart';
+import 'package:molia/widgets/labels/discover_play_count_label.dart';
 
 /// 音源管理页 / 搜索结果页 l10n 回归测试。
 ///
@@ -95,5 +96,15 @@ void main() {
       enL10n.searchNoResultsInSource('Demo'),
       'No results found in “Demo”',
     );
+  });
+  test('发现播放量：边界 >= 且按语言本地化', () {
+    final zh = lookupAppLocalizations(const Locale('zh'));
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(discoverPlayCountLabel(zh, 81), zh.discoverPlayCount('81'));
+    expect(discoverPlayCountLabel(zh, 10000), contains('万'));
+    expect(discoverPlayCountLabel(zh, 100000000), contains('亿'));
+    final enMillion = discoverPlayCountLabel(en, 1000000);
+    expect(enMillion, isNot(contains('1000000')));
+    expect(enMillion, contains('M'));
   });
 }

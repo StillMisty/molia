@@ -296,6 +296,19 @@ void main() {
     expect(source.existsSync(), isTrue);
   });
 
+  test('下载存储 rename 创建目标父目录并搬移文件', () async {
+    final storage = IoDownloadStorage(rootOverride: root.path);
+    final source = File('${root.path}/audio/song.part')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('bytes');
+    final target = '${root.path}/nested/deep/song.mp3';
+
+    await storage.rename(source.path, target);
+
+    expect(File(target).readAsStringSync(), 'bytes');
+    expect(source.existsSync(), isFalse);
+  });
+
   test('目录迁移：补齐缺失文件、跳过已存在文件', () async {
     final oldDir = Directory('${legacy.path}/download_journal')
       ..createSync(recursive: true);

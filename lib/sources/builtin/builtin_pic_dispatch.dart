@@ -8,8 +8,9 @@
 ///
 /// 失败语义：
 /// - 非内置平台 / 平台缺少拼图所需字段 → null；
-/// - 取图链路抛错 → null（交由上层继续回退）；失败不进缓存
-///   （下次调用会重试，见 `RequestCache` 的契约）。
+/// - 取图链路抛错 → null（交由上层继续回退）；
+/// - 只缓存有效封面 URL：null / 失败不进缓存，避免瞬时失败被缓存成
+///   「确实无封面」5 分钟。
 library;
 
 import '../../data/cache/request_cache.dart';
@@ -43,6 +44,8 @@ class BuiltinPicDispatch {
       return await _cache.getOrCreate<String?>(
         '${track.id}:pic',
         () => adapter(http, track.raw),
+        ttlFor: (value) =>
+            (value == null || value.isEmpty) ? Duration.zero : _cache.ttl,
       );
     } catch (_) {
       return null;

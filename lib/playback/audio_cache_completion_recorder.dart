@@ -51,10 +51,13 @@ class AudioCacheCompletionRecorder {
   final LinkedHashMap<CachingAudioSourceHandle, Timer> _pending =
       LinkedHashMap<CachingAudioSourceHandle, Timer>();
 
-  /// pending handle → 完成时需要一并上报的缓存文件信息。
+  /// pending handle → 完成时需要一并上报的曲目与缓存文件信息。
+  ///
+  /// 曲目也存进 meta：超限淘汰最旧 handle 时上报的是被淘汰的曲目，
+  /// 不能误用本次新记录的曲目。
   final Map<
     CachingAudioSourceHandle,
-    ({String? cacheFilePath, String? quality})
+    ({SourceTrack track, String? cacheFilePath, String? quality})
   >
   _meta = {};
 
@@ -84,12 +87,14 @@ class AudioCacheCompletionRecorder {
       final oldest = _pending.keys.first;
       final meta = _meta.remove(oldest);
       _settle(oldest);
-      _notifyFinished(
-        track,
-        completed: false,
-        cacheFilePath: meta?.cacheFilePath,
-        quality: meta?.quality,
-      );
+      if (meta != null) {
+        _notifyFinished(
+          meta.track,
+          completed: false,
+          cacheFilePath: meta.cacheFilePath,
+          quality: meta.quality,
+        );
+      }
       oldest.cancel();
     }
 
@@ -99,7 +104,7 @@ class AudioCacheCompletionRecorder {
       final meta = _meta.remove(handle);
       _settle(handle);
       _notifyFinished(
-        track,
+        meta?.track ?? track,
         completed: false,
         cacheFilePath: meta?.cacheFilePath,
         quality: meta?.quality,
@@ -107,7 +112,11 @@ class AudioCacheCompletionRecorder {
       handle.cancel();
     });
     _pending[handle] = timer;
-    _meta[handle] = (cacheFilePath: cacheFilePath, quality: quality);
+    _meta[handle] = (
+      track: track,
+      cacheFilePath: cacheFilePath,
+      quality: quality,
+    );
 
     unawaited(
       handle.completed.then((completed) {
@@ -115,10 +124,11 @@ class AudioCacheCompletionRecorder {
         if (!_pending.containsKey(handle)) return;
         final meta = _meta.remove(handle);
         _settle(handle);
-        if (completed && !_disposed) _onCompleted(track);
+        final finishedTrack = meta?.track ?? track;
+        if (completed && !_disposed) _onCompleted(finishedTrack);
         if (!_disposed) {
           _notifyFinished(
-            track,
+            finishedTrack,
             completed: completed,
             cacheFilePath: meta?.cacheFilePath,
             quality: meta?.quality,

@@ -10,8 +10,9 @@
 /// 不持有下载服务，可脱离完整下载链路构造与测试。
 library;
 
-import 'dart:async';
 import 'dart:typed_data';
+
+import 'package:logging/logging.dart';
 
 import '../../data/downloads/download_storage.dart';
 import '../../domain/models/download.dart';
@@ -88,6 +89,7 @@ class DownloadTaskArtifacts {
   final DownloadFileLayout _layout;
   final DownloadArtifactRecords _records;
   final DownloadTagEmbedder _embedTags;
+  final Logger _logger = Logger('molia.download_task_artifacts');
 
   /// 本任务登记过的路径：收尾只撤销自己加的保护，不影响其它任务。
   final Set<String> _registered = <String>{};
@@ -119,6 +121,7 @@ class DownloadTaskArtifacts {
       base,
       lyric: lyrics.lyric,
       translation: lyrics.translation,
+      onStaging: register,
     );
   }
 
@@ -143,6 +146,7 @@ class DownloadTaskArtifacts {
       coverUrl: coverUrl,
       bytes: cover.bytes,
       mimeType: cover.mimeType,
+      onStaging: register,
     );
   }
 
@@ -173,7 +177,7 @@ class DownloadTaskArtifacts {
       );
     }
     await _records.upsertPart(track, lyricPath: path);
-    unawaited(_embedTags(track));
+    await _embedTagsBestEffort(track);
   }
 
   /// 独立封面任务骨架：基名 → 写边车 → 分项落库 → 补标签。
@@ -201,7 +205,16 @@ class DownloadTaskArtifacts {
       );
     }
     await _records.upsertPart(track, coverPath: path);
-    unawaited(_embedTags(track));
+    await _embedTagsBestEffort(track);
+  }
+
+  /// 标签补写是 best-effort：在任务内等待完成，失败只记日志，不阻断分项落库。
+  Future<void> _embedTagsBestEffort(Track track) async {
+    try {
+      await _embedTags(track);
+    } catch (e) {
+      _logger.warning('分项下载后补写标签失败: $e');
+    }
   }
 
   /// 任务收尾（成功 / 失败 / 取消）撤销本任务的孤儿保护。

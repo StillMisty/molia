@@ -9,6 +9,7 @@ import 'package:molia/data/sync/sync_known_store.dart';
 import 'package:molia/data/sync/sync_record_pipeline.dart';
 import 'package:molia/data/sync/sync_stamp.dart';
 import 'package:molia/domain/models/device_sync.dart';
+import 'package:molia/domain/models/play_statistics.dart';
 import 'package:molia/domain/models/sync_nearby_pairing.dart';
 import 'package:molia/domain/ports/library_sync_store.dart';
 import 'package:molia/domain/ports/sync_known_store.dart' show SyncKnownStore;
@@ -30,10 +31,16 @@ SqliteStatisticsSyncStore testStatisticsSyncStore(
   int Function()? clock,
   String deviceId = '',
   SyncJournalRepository? journal,
+  Duration? retention,
+  int? maxRetainedEvents,
 }) => SqliteStatisticsSyncStore(
   databaseProvider: databaseProvider,
   stamps: testStampIssuer(clock: clock, deviceId: deviceId),
   journal: journal,
+  clock: clock,
+  retention: retention ?? PlayStatisticsLimits.eventRetention,
+  maxRetainedEvents:
+      maxRetainedEvents ?? PlayStatisticsLimits.maxRetainedEvents,
 );
 
 /// 测试用记录管道：轮次与完整备份共用同一份收集 / 合并 / 登记实现。

@@ -173,12 +173,16 @@ class BiliQrLogin {
   }
 
   dynamic _decode(Response<dynamic> response) {
+    final text = bodyText(response);
+    if (text.trim().isEmpty) {
+      throw const SourceFailure(
+        kind: FailureKind.unknown,
+        message: 'bili: 扫码登录响应为空',
+        retryable: true,
+      );
+    }
     try {
-      final text = bodyText(response);
-      if (text.trim().isEmpty) throw const FormatException('empty body');
       return jsonDecode(text);
-    } on FormatException {
-      rethrow;
     } catch (_) {
       throw const SourceFailure(
         kind: FailureKind.unknown,

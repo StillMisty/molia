@@ -35,11 +35,12 @@ Future<void> importLocalAudioFilesFlow(BuildContext context) async {
       type: FileType.audio,
       dialogTitle: l10n.libraryImportLocalSongs,
     );
-  } catch (e) {
+  } catch (e, stackTrace) {
+    debugPrint('[Molia] 选择本地音频失败: $e\n$stackTrace');
     if (messengerContext.mounted) {
       showAppMessageFor(
         messengerContext,
-        l10n.libraryImportFailed('$e'),
+        l10n.libraryImportFailed(l10n.operationFailed),
         error: true,
       );
     }

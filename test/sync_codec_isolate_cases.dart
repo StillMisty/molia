@@ -66,6 +66,7 @@ void main() {
     final port = IsolateSyncCodecPort(iterations: 2000);
     await port.encrypt(envelope(), passphrase);
     await port.dispose();
+    expect(port.workerReady, isFalse);
     await port.dispose();
     await expectLater(
       port.encrypt(envelope(), passphrase),
@@ -89,6 +90,34 @@ void main() {
       contains('timer'),
       reason: '进程内实现会在返回 Future 前同步做完编码，这里验证工作确实在 worker 里',
     );
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('启动中释放：在途调用失败且不把已取消的 worker 写回', () async {
+    final port = IsolateSyncCodecPort(iterations: 2000);
+    final pending = port.encrypt(envelope(records: 100), passphrase);
+    await port.dispose();
+    await expectLater(pending, throwsA(isA<StateError>()));
+    expect(port.workerReady, isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(port.workerReady, isFalse, reason: '取消启动后不得缓存死端口');
+  });
+
+  test('worker 意外退出：在途请求失败，下一次调用重新拉起', () async {
+    final port = IsolateSyncCodecPort(iterations: 2000);
+    addTearDown(port.dispose);
+    await port.encrypt(envelope(), passphrase);
+    expect(port.workerReady, isTrue);
+
+    final pending = port.encrypt(envelope(records: 4000), passphrase);
+    port.debugKillWorker();
+    await expectLater(pending, throwsA(isA<StateError>()));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(port.workerReady, isFalse);
+
+    final bytes = await port.encrypt(envelope(), passphrase);
+    final decoded = await port.decrypt(bytes, passphrase);
+    expect(decoded.deviceId, 'dev-a');
+    expect(port.workerReady, isTrue);
   }, timeout: const Timeout(Duration(seconds: 30)));
 
   test('worker 帧可被进程内实现解码（同一协议）', () async {

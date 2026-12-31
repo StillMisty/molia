@@ -137,10 +137,10 @@ class AnyListenSource {
       quality: requestedQuality,
     );
     final url = _extractUrl(data);
-    if (url == null || url.isEmpty) {
-      throw AnyListenException.badResponse('取链响应缺少 url 字段');
+    if (tryParsePlayableUri(url) == null) {
+      throw AnyListenException.badResponse('取链响应缺少有效 url 字段');
     }
-    return url;
+    return url!;
   }
 
   /// 获取歌词。无歌词返回 null（上层回退现有歌词源）；格式错误抛异常。
@@ -273,11 +273,41 @@ class AnyListenSource {
     );
   }
 
+  /// 解析可播放的 http(s) URL；缺失 / 非法返回 null。
+  ///
+  /// 统一在这里定义播放地址契约，调用方（适配器与路由层）共用同一判断。
+  static Uri? tryParsePlayableUri(String? url) {
+    if (url == null) return null;
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !uri.hasScheme ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return null;
+    }
+    return uri;
+  }
+
   /// 从响应中提取 URL；缺失返回 null，响应类型不对则抛格式错误。
-  String? _extractUrl(dynamic data) {
+  ///
+  /// 接受字符串或 `{url}` / `{link}` / 嵌套 `{data: ...}` 对象。
+  String? _extractUrl(dynamic data) => _extractUrlAt(data, 0);
+
+  String? _extractUrlAt(dynamic data, int depth) {
     if (data is String) return _asText(data);
     if (data is Map) {
-      return _asText(data['url'] ?? data['data'] ?? data['link']);
+      if (depth >= 6) return null;
+      for (final key in const ['url', 'link', 'data']) {
+        final value = data[key];
+        if (value == null) continue;
+        final extracted = value is Map
+            ? _extractUrlAt(value, depth + 1)
+            : value is String
+            ? _asText(value)
+            : null;
+        if (extracted != null) return extracted;
+      }
+      return null;
     }
     throw AnyListenException.badResponse('响应格式错误：不是字符串或 JSON 对象');
   }

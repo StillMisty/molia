@@ -220,6 +220,36 @@ void main() {
     expect(listB.single.title, '换源标题');
   });
 
+  test('换源改主键：旧键墓碑同步到对端，旧条目不再复活 / 重复', () async {
+    await repoA.addHistoryEntry(entry('s1', playedAt: 1000, title: '旧曲'));
+    await adapterB.apply(await adapterA.exportRecords());
+    expect((await repoB.listHistory()).map((e) => e.songId), ['s1']);
+
+    nowA = 2000;
+    await repoA.replaceHistoryEntry(
+      (sourceKey: 'wy', songId: 's1'),
+      PlayHistoryEntry(
+        sourceKey: 'kw',
+        songId: 's1',
+        title: '换源曲',
+        raw: const {'id': 'kw-s1'},
+        playedAt: 1000,
+      ),
+    );
+    final result = await adapterB.apply(await adapterA.exportRecords());
+    expect(result.applied, greaterThanOrEqualTo(1));
+    final listB = await repoB.listHistory();
+    expect(listB.map((e) => '${e.sourceKey}:${e.songId}'), ['kw:s1']);
+    expect(listB.single.title, '换源曲');
+
+    // 未来/反熵再次全量应用也不会把旧键带回来。
+    await adapterB.apply(await adapterA.exportRecords());
+    expect(
+      (await repoB.listHistory()).map((e) => '${e.sourceKey}:${e.songId}'),
+      ['kw:s1'],
+    );
+  });
+
   test('历史键编解码', () {
     final key = SyncRecordKeys.history('wy', 'mid:1');
     final parsed = SyncRecordKeys.parseHistory(key)!;

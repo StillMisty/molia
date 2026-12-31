@@ -253,4 +253,40 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
     expect(find.text('w2 h7 v207'), findsNothing);
   });
+  testWidgets('日历热力图：跨月 / 跨年日期按日历日对齐可点选', (tester) async {
+    final first = DateTime(2025, 12, 29);
+    final last = DateTime(2026, 1, 4);
+    DateTime? tapped;
+    await pumpHeatmap(
+      tester,
+      CalendarHeatmap(
+        values: {
+          for (var i = 0; i < 7; i++)
+            DateTime(first.year, first.month, first.day + i): i,
+        },
+        firstDay: first,
+        lastDay: last,
+        tooltipFor: (day, value) =>
+            '${day.year}-${day.month}-${day.day}:$value',
+        onDayTap: (day) => tapped = day,
+      ),
+    );
+    // 2026-01-01 是周四（行 3）；范围从 2025-12-29 周一开始，
+    // 网格不足卡片宽时向左补列，目标落在最后一列。
+    final weeks =
+        (tester.getSize(find.byKey(calendarGridKey)).width / calendarPitch)
+            .round();
+    final target = cellCenter(
+      tester,
+      calendarGridKey,
+      3 * weeks + (weeks - 1),
+      columns: weeks,
+      pitch: calendarPitch,
+    );
+    await hoverAt(tester, target);
+    expect(find.text('2026-1-1:3'), findsOneWidget);
+    await tester.tapAt(target);
+    await tester.pump();
+    expect(tapped, DateTime(2026, 1, 1));
+  });
 }

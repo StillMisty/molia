@@ -134,6 +134,20 @@ class StatisticsSyncEvent {
   }
 }
 
+/// 听歌统计的 clearAll 水位线（`statistics` 类别单例同步记录的内容）。
+///
+/// `clearedAt` 是真实清除时间（内容时间，不参与 LWW）；[version] 决定水位线
+/// 自身的胜负。早于 / 等于 `clearedAt` 的旧事件视为已被清除。
+class StatisticsSyncClearWatermark {
+  const StatisticsSyncClearWatermark({
+    required this.version,
+    required this.clearedAt,
+  });
+
+  final SyncVersion version;
+  final int clearedAt;
+}
+
 /// 听歌统计的同步面端口：类型化记录出 / 入。
 ///
 /// 统计仓库只负责事件采集与查询；导出缓存、本地曲目过滤与
@@ -149,5 +163,13 @@ abstract interface class StatisticsSyncStore {
   /// 按 `syncKey` 去重合并远端事件（单事务、幂等）。
   Future<({int applied, int skipped})> syncApplyEvents(
     List<StatisticsSyncEvent> events,
+  );
+
+  /// 本机当前 clearAll 水位线；null = 从未清空过。
+  Future<StatisticsSyncClearWatermark?> syncExportClearWatermark();
+
+  /// 应用远端 clearAll 水位线（LWW）。采纳时删除本地早于水位线的旧事件。
+  Future<({int applied, int skipped})> syncApplyClearWatermark(
+    StatisticsSyncClearWatermark watermark,
   );
 }

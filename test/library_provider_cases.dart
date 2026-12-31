@@ -562,9 +562,11 @@ void main() {
     );
     await settle();
     await provider.refreshHistory(force: true);
-    await provider.playHistory(provider.history, 0);
-    // 最近播放排前：第一条是 song 2（保留原始 songmid）。
-    expect(backend.lastRequest!.tracks.first.payload['songmid'], 'orig');
+    // 播放行为会经观察者写入历史，顺序不再作为本用例断言点：显式挑出
+    // 已带规范 songmid 的 song 2 验证原有值保留。
+    final second = provider.history.firstWhere((entry) => entry.songId == '2');
+    await provider.playHistory([second], 0);
+    expect(backend.lastRequest!.tracks.single.payload['songmid'], 'orig');
   });
 
   test('收藏切换：状态缓存 + 默认收藏列表', () async {

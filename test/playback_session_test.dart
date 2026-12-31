@@ -58,7 +58,7 @@ class _LoadingFacade extends FakePlaybackFacade {
 
   @override
   Future<void> playTracks(PlaybackRequest request) async {
-    await super.playTracks(request);
+    recordPlayRequest(request);
     final track = request.tracks[request.startIndex];
     emit(
       PlaybackSnapshot(
@@ -73,6 +73,19 @@ class _LoadingFacade extends FakePlaybackFacade {
     );
     final gate = this.gate;
     if (gate != null) await gate.future;
+    // 装载完成：真实后端在 playTracks 返回前已落成可用源并起播。
+    emit(
+      PlaybackSnapshot(
+        current: track,
+        queue: request.tracks,
+        currentIndex: request.startIndex,
+        isPlaying: true,
+        isLoading: false,
+        duration: track.duration ?? Duration.zero,
+        mode: snapshot.value.mode,
+        context: request.context,
+      ),
+    );
   }
 }
 

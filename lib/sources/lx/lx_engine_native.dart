@@ -69,6 +69,13 @@ class LxEngine {
   int _seq = 0;
   int _pingSeq = 0;
 
+  /// 生命周期代次：每次 start / dispose 自增。旧一代 isolate 的消息一律忽略，
+  /// 在途启动在等待点发现代次变化后自行清理，不会覆盖新引擎。
+  int _generation = 0;
+
+  /// 生命周期操作串行锁（start / dispose 不会交错改写 isolate 字段）。
+  Future<void> _lifecycle = Future<void>.value();
+
   Stream<LxLogEntry> get logs => _logController.stream;
   Stream<LxUpdateAlert> get updateAlerts => _alertController.stream;
   Map<String, LxSourceDecl> get sources => Map.unmodifiable(_sources);
@@ -76,71 +83,121 @@ class LxEngine {
   bool get isRunning =>
       !_dead && _isolate != null && _readyCompleter?.isCompleted == true;
 
+  Future<T> _withLifecycleLock<T>(Future<T> Function() action) {
+    final previous = _lifecycle;
+    final gate = Completer<void>();
+    _lifecycle = gate.future;
+    return previous.then((_) async {
+      try {
+        return await action();
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+  }
+
+  void _cancelReady(String message) {
+    final completer = _readyCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.completeError(LxEngineException(message));
+    }
+  }
+
   /// 启动引擎并运行脚本，等待脚本发送 `inited` 事件。
   Future<Map<String, LxSourceDecl>> start(
     LxScriptInfo script, {
     Duration timeout = const Duration(seconds: 30),
-  }) async {
-    await dispose();
-    _dead = false;
-    _script = script;
-    _sources.clear();
+  }) {
+    final generation = ++_generation;
+    // 立刻唤醒上一代正在等待 ready 的 start：它会在锁内发现代次失效
+    // 并退出，而不是白等满 timeout（dispose 同理）。
+    _cancelReady('音源引擎启动已取消');
+    return _withLifecycleLock(() async {
+      if (generation != _generation) {
+        throw const LxEngineException('音源引擎启动已取消');
+      }
+      await _disposeResources();
+      if (generation != _generation) {
+        throw const LxEngineException('音源引擎启动已取消');
+      }
+      _dead = false;
+      _script = script;
+      _sources.clear();
 
-    final prelude = await _loadPrelude();
-    final receivePort = ReceivePort();
-    _receivePort = receivePort;
-    final readyCompleter = Completer<Map<String, LxSourceDecl>>();
-    _readyCompleter = readyCompleter;
-
-    _subscription = receivePort.listen(_onIsolateMessage);
-
-    final isolateErrorPort = ReceivePort();
-    _isolateErrorPort = isolateErrorPort;
-    _isolateErrorSubscription = isolateErrorPort.listen((message) {
-      if (kDebugMode) debugPrint('[LxEngine] isolate event: $message');
-    });
-
-    try {
-      _isolate = await Isolate.spawn(
-        _lxIsolateEntry,
-        <dynamic>[
-          receivePort.sendPort,
-          <String, dynamic>{
-            'prelude': prelude,
-            'script': script.script,
-            'info': {
-              'name': script.name,
-              'description': script.description,
-              'version': script.version,
-              'author': script.author,
-              'homepage': script.homepage,
-              'rawScript': script.script,
-            },
-          },
-        ],
-        debugName: 'lx-engine-${script.name}',
-        onError: isolateErrorPort.sendPort,
-        onExit: isolateErrorPort.sendPort,
-        errorsAreFatal: true,
+      final prelude = await _loadPrelude();
+      if (generation != _generation) {
+        throw const LxEngineException('音源引擎启动已取消');
+      }
+      final receivePort = ReceivePort();
+      _receivePort = receivePort;
+      final readyCompleter = Completer<Map<String, LxSourceDecl>>();
+      // dispose / 新一代 start 可能在真正 await 之前就 completeError：
+      // 先挂一个忽略处理器，避免“未处理异步异常”，原 future 仍可 await。
+      readyCompleter.future.ignore();
+      _readyCompleter = readyCompleter;
+      _subscription = receivePort.listen(
+        (message) => _onIsolateMessage(message, generation),
       );
-    } catch (e) {
-      _dead = true;
-      throw LxEngineException('无法启动音源引擎: $e');
-    }
 
-    try {
-      final sources = await readyCompleter.future.timeout(timeout);
-      // 通道自检：确认主 isolate -> 引擎 isolate 的命令通道可用
-      _commandPort?.send(const <String, dynamic>{'cmd': 'ping'});
-      return sources;
-    } on TimeoutException {
-      await dispose();
-      throw const LxEngineException('音源脚本初始化超时');
-    } catch (e) {
-      await dispose();
-      if (e is LxEngineException) rethrow;
-      throw LxEngineException('音源脚本初始化失败: $e');
-    }
+      final isolateErrorPort = ReceivePort();
+      _isolateErrorPort = isolateErrorPort;
+      _isolateErrorSubscription = isolateErrorPort.listen((message) {
+        if (kDebugMode) debugPrint('[LxEngine] isolate event: $message');
+      });
+
+      try {
+        final isolate = await Isolate.spawn(
+          _lxIsolateEntry,
+          <dynamic>[
+            receivePort.sendPort,
+            <String, dynamic>{
+              'prelude': prelude,
+              'script': script.script,
+              'info': {
+                'name': script.name,
+                'description': script.description,
+                'version': script.version,
+                'author': script.author,
+                'homepage': script.homepage,
+                'rawScript': script.script,
+              },
+            },
+          ],
+          debugName: 'lx-engine-${script.name}',
+          onError: isolateErrorPort.sendPort,
+          onExit: isolateErrorPort.sendPort,
+          errorsAreFatal: true,
+        );
+        if (generation != _generation) {
+          isolate.kill(priority: Isolate.immediate);
+          await _disposeResources();
+          throw const LxEngineException('音源引擎启动已取消');
+        }
+        _isolate = isolate;
+      } catch (e) {
+        await _disposeResources();
+        if (e is LxEngineException) rethrow;
+        _dead = true;
+        throw LxEngineException('无法启动音源引擎: $e');
+      }
+
+      try {
+        final sources = await readyCompleter.future.timeout(timeout);
+        if (generation != _generation) {
+          throw const LxEngineException('音源引擎启动已取消');
+        }
+        // 通道自检：确认主 isolate -> 引擎 isolate 的命令通道可用
+        _commandPort?.send(const <String, dynamic>{'cmd': 'ping'});
+        return sources;
+      } on TimeoutException {
+        await _disposeResources();
+        throw const LxEngineException('音源脚本初始化超时');
+      } catch (e) {
+        await _disposeResources();
+        if (e is LxEngineException) rethrow;
+        throw LxEngineException('音源脚本初始化失败: $e');
+      }
+    });
   }
 
   /// 获取音乐播放地址。
@@ -244,12 +301,14 @@ class LxEngine {
         return response.data;
       } on TimeoutException {
         waited += limit;
-        final health = await _probe();
+        final health = await _probe(reqId);
         if (!health.alive) {
           _pending.remove(reqId);
           await dispose();
           throw LxEngineException('音源请求超时（${timeout.inSeconds}s），引擎无响应已重启');
         }
+        // 只延长「当前这个 invoke 自己发起的在途 HTTP」：别的并发请求还在
+        // 等网络，不能把已经没在等网络的请求一起拖长。
         if (health.inflightHttp > 0 &&
             health.httpRemaining > Duration.zero &&
             waited < budget) {
@@ -267,16 +326,16 @@ class LxEngine {
   /// 探活：ping 由 isolate 内的 host 在事件循环空闲时回 pong。
   ///
   /// 脚本死循环时 isolate 一直卡在 QuickJS 的 FFI 调用里，命令通道不会被处理，
-  /// 探活即失败；顺带回传 isolate 侧的网络活动（在途 HTTP 数与最长剩余超时），
+  /// 探活即失败；顺带回传 isolate 侧该 invoke 自己的在途 HTTP 剩余超时，
   /// 供 [_invoke] 决定「继续等」还是「判超时」。
-  Future<_EngineHealth> _probe() async {
+  Future<_EngineHealth> _probe(String reqId) async {
     final port = _commandPort;
     if (_dead || port == null) return const _EngineHealth.dead();
     final id = ++_pingSeq;
     final completer = Completer<_EngineHealth>();
     _pongWaiters[id] = completer;
     try {
-      port.send(<String, dynamic>{'cmd': 'ping', 'id': id});
+      port.send(<String, dynamic>{'cmd': 'ping', 'id': id, 'reqId': reqId});
       return await completer.future.timeout(_probeTimeout);
     } on TimeoutException {
       return const _EngineHealth.dead();
@@ -292,7 +351,8 @@ class LxEngine {
     } catch (_) {}
   }
 
-  void _onIsolateMessage(dynamic message) {
+  void _onIsolateMessage(dynamic message, int generation) {
+    if (generation != _generation) return;
     if (message is! Map) return;
     final type = message['type'];
     switch (type) {
@@ -380,25 +440,34 @@ class LxEngine {
     }
   }
 
-  Future<void> dispose() async {
-    _dead = true;
+  /// 释放当前一代 isolate / 端口 / 等待者（必须在生命周期锁内调用）。
+  Future<void> _disposeResources() async {
     final port = _commandPort;
     if (port != null) {
       try {
         port.send(const <String, dynamic>{'cmd': 'dispose'});
       } catch (_) {}
     }
-    await _subscription?.cancel();
+    final subscription = _subscription;
     _subscription = null;
-    await _isolateErrorSubscription?.cancel();
+    if (subscription != null) await subscription.cancel();
+    final errSubscription = _isolateErrorSubscription;
     _isolateErrorSubscription = null;
+    if (errSubscription != null) await errSubscription.cancel();
     _isolateErrorPort?.close();
     _isolateErrorPort = null;
     _receivePort?.close();
     _receivePort = null;
     _commandPort = null;
-    _isolate?.kill(priority: Isolate.immediate);
+    final isolate = _isolate;
     _isolate = null;
+    isolate?.kill(priority: Isolate.immediate);
+    final ready = _readyCompleter;
+    _readyCompleter = null;
+    if (ready != null && !ready.isCompleted) {
+      // dispose / 新一代 start 立即让等待中的旧 start 失败，不白等 timeout。
+      ready.completeError(const LxEngineException('音源引擎已关闭'));
+    }
     for (final waiter in _pongWaiters.values) {
       if (!waiter.isCompleted) waiter.complete(const _EngineHealth.dead());
     }
@@ -409,6 +478,13 @@ class LxEngine {
       }
     }
     _pending.clear();
+  }
+
+  Future<void> dispose() async {
+    ++_generation;
+    _dead = true;
+    _cancelReady('音源引擎已关闭');
+    await _withLifecycleLock(_disposeResources);
   }
 
   Future<void> close() async {
@@ -522,6 +598,10 @@ class _LxIsolateHost {
 
   /// 在途脚本 HTTP 请求的截止时间（探活时回报给主 isolate，用于自适应 invoke 预算）。
   final Map<String, DateTime> _httpDeadlines = {};
+
+  /// HTTP 请求归属的 invoke reqId（prelude 发起请求时带上的上下文）；
+  /// 自适应预算只延长该 invoke 自己的在途 HTTP。
+  final Map<String, String?> _httpInvokeReqIds = {};
 
   /// isolate 内尚未回响应的 invoke（reqId 集合，idempotent 增删）。
   final Set<dynamic> _invokeInFlight = {};
@@ -717,12 +797,15 @@ class _LxIsolateHost {
           break;
         }
         // 探活应答：事件循环空闲才会走到这里（脚本被卡住时主侧收不到）。
-        // 顺带回报网络活动，供主侧决定 invoke 是「继续等」还是「判超时」。
+        // 只回报被探活的那个 invoke 自己发起的在途 HTTP，避免并发请求
+        // 互相把对方的超时预算拖长。
+        final probeReqId = message['reqId']?.toString();
         _mainPort.send(<String, dynamic>{
           'type': 'pong',
           'id': id,
-          'inflightHttp': _httpDeadlines.length,
-          'httpRemainingMs': _longestHttpRemaining().inMilliseconds,
+          'inflightHttp': _inflightHttpFor(probeReqId),
+          'httpRemainingMs': _longestHttpRemainingFor(probeReqId)
+              .inMilliseconds,
         });
         break;
       case 'dispose':
@@ -731,13 +814,26 @@ class _LxIsolateHost {
     }
   }
 
-  /// 在途 HTTP 请求里距离各自声明的超时还剩的最长时间。
-  Duration _longestHttpRemaining() {
+  /// 某个 invoke 当前属于自己的在途 HTTP 数量。
+  int _inflightHttpFor(String? invokeReqId) {
+    if (invokeReqId == null) return _httpDeadlines.length;
+    var count = 0;
+    for (final entry in _httpDeadlines.entries) {
+      if (_httpInvokeReqIds[entry.key] == invokeReqId) count++;
+    }
+    return count;
+  }
+
+  /// 某个 invoke 自己的在途 HTTP 里距离各自声明的超时还剩的最长时间。
+  Duration _longestHttpRemainingFor(String? invokeReqId) {
     if (_httpDeadlines.isEmpty) return Duration.zero;
     final now = DateTime.now();
     var longest = Duration.zero;
-    for (final deadline in _httpDeadlines.values) {
-      final remaining = deadline.difference(now);
+    for (final entry in _httpDeadlines.entries) {
+      if (invokeReqId != null && _httpInvokeReqIds[entry.key] != invokeReqId) {
+        continue;
+      }
+      final remaining = entry.value.difference(now);
       if (remaining > longest) longest = remaining;
     }
     return longest;
@@ -824,7 +920,15 @@ class _LxIsolateHost {
     final cancelToken = CancelToken();
     _cancelTokens[reqId] = cancelToken;
     _httpDeadlines[reqId] = DateTime.now().add(timeout);
+    var invokeReqId = data['invokeReqId']?.toString();
+    // 异步链（await 之后的回调）可能丢失 JS 同步上下文；若此时只有一个在途
+    // invoke，它必然属于这个请求，补上归属避免后续 HTTP 无法延长期限。
+    if (invokeReqId == null && _invokeInFlight.length == 1) {
+      invokeReqId = _invokeInFlight.first?.toString();
+    }
+    _httpInvokeReqIds[reqId] = invokeReqId;
     _syncPumpInterval();
+    final stopwatch = Stopwatch()..start();
 
     try {
       final headers = <String, String>{};
@@ -871,9 +975,18 @@ class _LxIsolateHost {
             ),
           )
           .timeout(timeout);
-      final raw = await const Utf8Decoder(allowMalformed: true)
-          .bind(streamBody(response).stream)
-          .join();
+      // 超时必须覆盖完整响应体读取：只包住响应头时，响应体卡住永远不会
+      // 结算，连接与请求状态也一直挂着。剩余预算不足直接判超时。
+      final remaining = timeout - stopwatch.elapsed;
+      if (remaining <= Duration.zero) {
+        cancelToken.cancel('request timeout');
+        throw TimeoutException('request timeout', timeout);
+      }
+      final raw = await _readBodyWithin(
+        streamBody(response).stream,
+        remaining,
+        cancelToken,
+      );
 
       // 只回原文（raw）：body 由 prelude 在 JS 侧 JSON.parse 还原。
       // 宿主侧同时回原文 + 解析好的 body 会让同一份数据走两遍
@@ -907,8 +1020,52 @@ class _LxIsolateHost {
     } finally {
       _cancelTokens.remove(reqId);
       _httpDeadlines.remove(reqId);
+      _httpInvokeReqIds.remove(reqId);
       _syncPumpInterval();
     }
+  }
+
+  /// 在 [timeout] 内读完响应体；超时取消底层流并让等待方立即拿到
+  /// [TimeoutException]（不依赖未来字节到达）。
+  Future<String> _readBodyWithin(
+    Stream<List<int>> stream,
+    Duration timeout,
+    CancelToken cancelToken,
+  ) {
+    final completer = Completer<String>();
+    final text = StringBuffer();
+    final decoded = const Utf8Decoder(allowMalformed: true).bind(stream);
+    StreamSubscription<String>? subscription;
+    Timer? timer;
+    void finishError(Object error, [StackTrace? stackTrace]) {
+      if (completer.isCompleted) return;
+      timer?.cancel();
+      cancelToken.cancel('request timeout');
+      final sub = subscription;
+      subscription = null;
+      if (sub != null) unawaited(sub.cancel());
+      completer.completeError(error, stackTrace);
+    }
+
+    timer = Timer(timeout, () {
+      finishError(TimeoutException('request timeout', timeout));
+    });
+    subscription = decoded.listen(
+      (chunk) {
+        if (!completer.isCompleted) text.write(chunk);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        finishError(error, stackTrace);
+      },
+      onDone: () {
+        if (completer.isCompleted) return;
+        timer?.cancel();
+        subscription = null;
+        completer.complete(text.toString());
+      },
+      cancelOnError: true,
+    );
+    return completer.future;
   }
 
   void _deliver(Map<String, dynamic> message) {
@@ -944,6 +1101,7 @@ class _LxIsolateHost {
     }
     _cancelTokens.clear();
     _httpDeadlines.clear();
+    _httpInvokeReqIds.clear();
     _invokeInFlight.clear();
     try {
       _runtime?.dispose();

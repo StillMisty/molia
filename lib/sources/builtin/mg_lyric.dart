@@ -74,26 +74,24 @@ class MgLyric {
   }
 
   /// 按 songId 取资源信息（mrc/lrc/trc URL、专辑封面）。
+  ///
+  /// 传输失败向上抛（不能伪装成「没有资源」）；结构缺失返回 null。
   static Future<Map<String, dynamic>?> resourceInfo(
     BuiltinTransport http,
     String songId,
   ) async {
-    try {
-      final json = await lxHttpPost(
-        http,
-        'https://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/'
-        'resourceinfo.do?resourceType=2',
-        form: true,
-        body: {'resourceId': songId},
-        retries: BuiltinTransport.defaultRetries,
-        retryIf: (value) => value is! Map,
-      );
-      final resource = json is Map ? json['resource'] : null;
-      if (resource is List && resource.isNotEmpty && resource.first is Map) {
-        return (resource.first as Map).cast<String, dynamic>();
-      }
-    } catch (_) {
-      // 资源信息失败按无资源处理。
+    final json = await lxHttpPost(
+      http,
+      'https://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/'
+      'resourceinfo.do?resourceType=2',
+      form: true,
+      body: {'resourceId': songId},
+      retries: BuiltinTransport.defaultRetries,
+      retryIf: (value) => value is! Map,
+    );
+    final resource = json is Map ? json['resource'] : null;
+    if (resource is List && resource.isNotEmpty && resource.first is Map) {
+      return (resource.first as Map).cast<String, dynamic>();
     }
     return null;
   }
@@ -112,13 +110,8 @@ class MgLyric {
   }
 
   /// 下载歌词文本（多媒体资源 URL，统一走咪咕请求头）。
-  static Future<String?> getText(BuiltinTransport http, String url) async {
-    try {
-      return await lxHttpGetText(http, url, headers: _headers);
-    } catch (_) {
-      return null;
-    }
-  }
+  static Future<String?> getText(BuiltinTransport http, String url) =>
+      lxHttpGetText(http, url, headers: _headers);
 
   /// MRC 正文解析（对照 LX `mrcTools.parseLyric`）：
   /// `[绝对开始ms,行时长]` → `[mm:ss.mmm]`；词时间 `(词开始ms,词时长)` →

@@ -111,6 +111,7 @@ Future<FakePlaybackFacade> pumpPerfApp(
   bool waitForHome = true,
   PerfRealLibrary? realLibrary,
   bool disableAnimations = false,
+  bool themedShell = false,
   void Function(AppRuntime runtime)? configureRuntime,
 
   /// 额外 provider overrides（预览 / 特定状态场景注入用）。
@@ -298,28 +299,30 @@ Future<FakePlaybackFacade> pumpPerfApp(
       ownership: backOwnership,
       child: UncontrolledProviderScope(
         container: container,
-        child: (wrap ?? (child) => child)(
-          MaterialApp(
-            locale: const Locale('zh'),
-            localizationsDelegates: const [
-              AppLocalizations.delegate,
-              ...GlobalMaterialLocalizations.delegates,
-            ],
-            supportedLocales: const [Locale('zh')],
-            // 系统「减弱动效」：部分用例验证 spatial 导航动效的直达终态。
-            builder: disableAnimations
-                ? (context, child) => MediaQuery(
-                    data: MediaQuery.of(context)
-                        .copyWith(disableAnimations: true),
-                    child: child!,
-                  )
-                : null,
-            home: MyApp(
-              desktopShell: desktopShell,
-              showOnboarding: showOnboarding,
-            ),
-          ),
-        ),
+        child: themedShell
+            ? MyThemedApp(showOnboarding: showOnboarding)
+            : (wrap ?? (child) => child)(
+                MaterialApp(
+                  locale: const Locale('zh'),
+                  localizationsDelegates: const [
+                    AppLocalizations.delegate,
+                    ...GlobalMaterialLocalizations.delegates,
+                  ],
+                  supportedLocales: const [Locale('zh')],
+                  // 系统「减弱动效」：部分用例验证 spatial 导航动效的直达终态。
+                  builder: disableAnimations
+                      ? (context, child) => MediaQuery(
+                          data: MediaQuery.of(context)
+                              .copyWith(disableAnimations: true),
+                          child: child!,
+                        )
+                      : null,
+                  home: MyApp(
+                    desktopShell: desktopShell,
+                    showOnboarding: showOnboarding,
+                  ),
+                ),
+              ),
       ),
     ),
   );

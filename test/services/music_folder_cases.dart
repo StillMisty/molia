@@ -76,6 +76,24 @@ void main() {
       expect(reloaded.folders.single.root, root);
     });
 
+    test('file:// 解析校验 authority 与非空绝对路径', () async {
+      final dir = await Directory.systemTemp.createTemp('molia_file_uri_');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = MusicFoldersStore();
+      await store.load();
+
+      expect(
+        await store.add('file://server/share/music'),
+        MusicFolderAddResult.invalid,
+      );
+      expect(await store.add('file://'), MusicFolderAddResult.invalid);
+      expect(store.folders, isEmpty);
+
+      final uri = Uri.file(dir.path).toString();
+      expect(await store.add(uri), MusicFolderAddResult.added);
+      expect(store.folders.single.root, p.normalize(dir.path));
+    });
+
     test('扫描摘要持久化', () async {
       final store = MusicFoldersStore();
       await store.load();

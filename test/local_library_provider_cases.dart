@@ -1276,4 +1276,29 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(session.resumed, 1);
   });
+  test('invalidate 重建后生命周期复位：仍能 refresh 并发布快照', () async {
+    final scope = ProviderTestScope(
+      overrides: [
+        localLibraryDebounceProvider.overrideWithValue(const Duration(days: 1)),
+        localLibraryIsolateThresholdProvider.overrideWithValue(2000),
+      ],
+    );
+    scope.put<LibraryRepository>(repository);
+    scope.put<PlayStatisticsRepository>(statistics);
+    scope.put<DownloadRecords>(downloads);
+    scope.put<LibraryProvider>(library);
+    final first = scope.container.read(localLibraryProvider.notifier);
+    await first.refresh();
+    expect(first.snapshot, isNotNull);
+
+    scope.container.invalidate(localLibraryProvider);
+    final rebuilt = scope.container.read(localLibraryProvider.notifier);
+    expect(rebuilt.snapshot, isNull, reason: '重建立即发布空初态');
+    await rebuilt.refresh();
+    expect(
+      rebuilt.snapshot,
+      isNotNull,
+      reason: '重建不能残留 _disposed=true 导致 refresh 永久 no-op',
+    );
+  });
 }

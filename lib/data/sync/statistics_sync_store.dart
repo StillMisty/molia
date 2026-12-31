@@ -18,6 +18,7 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 
 import '../../domain/models/device_sync.dart';
+import '../../domain/models/play_statistics.dart';
 import '../../domain/ports/statistics_sync_store.dart';
 import '../molia_database.dart';
 import '../stats_payload_codec.dart';
@@ -143,6 +144,14 @@ abstract interface class StatisticsSyncWriter {
 
   /// 批量 / 整体改动（清空、裁剪、收尾遗留）后推进指纹并让缓存整体失效。
   void noteExportInvalidated();
+
+  /// 在清空事务内取新版本戳、写入 clearAll 水位线并追加日志条目。
+  ///
+  /// [clearedAt] 与仓库的内容时间（`endedAt`）同源，避免两份时钟错位。
+  Future<void> stampClearAll(
+    DatabaseConnectionUser executor, {
+    required int clearedAt,
+  });
 }
 
 /// 统计同步面的 drift 实现（生产库 / 测试 in-memory 库同一套 SQL）。
@@ -155,7 +164,11 @@ class SqliteStatisticsSyncStore
     MoliaDatabase Function()? databaseProvider,
     required this._stamps,
     this._journal,
-  }) : _databaseProvider = databaseProvider ?? (() => MoliaDatabase.instance);
+    int Function()? clock,
+    this.retention = PlayStatisticsLimits.eventRetention,
+    this.maxRetainedEvents = PlayStatisticsLimits.maxRetainedEvents,
+  }) : _databaseProvider = databaseProvider ?? (() => MoliaDatabase.instance),
+       _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final MoliaDatabase Function() _databaseProvider;
 
@@ -164,6 +177,13 @@ class SqliteStatisticsSyncStore
 
   /// 增量日志（可选）：本机收尾事件在同一事务里追加。
   final SyncJournalRepository? _journal;
+
+  /// 内容时间时钟（clearAll 水位线 / 保留期过滤与仓库共用同一来源）。
+  final int Function() _clock;
+
+  /// 统计事件保留时长与条数上限（与仓库裁剪共用领域常量）。
+  final Duration retention;
+  final int maxRetainedEvents;
 
   final Random _random = Random.secure();
 
@@ -432,11 +452,18 @@ class SqliteStatisticsSyncStore
     List<StatisticsSyncEvent> events,
   ) async {
     if (events.isEmpty) return (applied: 0, skipped: 0);
-    final result = await applyStatisticsSyncEventsBatch(_db, events);
-    if (result.applied > 0 || result.contentChanged) {
+    final result = await applyStatisticsSyncEventsBatch(
+      _db,
+      events,
+      nowMs: _clock(),
+      retention: retention,
+      maxRetainedEvents: maxRetainedEvents,
+    );
+    if (result.applied > 0 || result.contentChanged || result.prunedLocal) {
       _syncRevision++;
       // 导出缓存增量维护：落地行数少且内容行变化未命中已缓存的其他事件
-      // 时逐行刷新；批量落地 / 已缓存曲目内容变化 / 仅内容行变化则整表失效。
+      // 时逐行刷新；批量落地 / 已缓存曲目内容变化 / 本机事件被保留上限
+      // 裁掉 / 仅内容行变化则整表失效。
       final cachedTrackIds = _exportRows?.values
           .map((row) => row.trackId)
           .toSet();
@@ -444,16 +471,62 @@ class SqliteStatisticsSyncStore
           result.changedTrackIds.isNotEmpty &&
           cachedTrackIds != null &&
           result.changedTrackIds.any(cachedTrackIds.contains);
-      if (result.applied > 0 && result.applied <= 64 && !affectsCachedRows) {
+      if (result.applied > 0 &&
+          result.applied <= 64 &&
+          !affectsCachedRows &&
+          !result.prunedLocal) {
         for (final id in result.appliedIds) {
           await _exportUpsert(id);
         }
-      } else if (result.applied > 0 || affectsCachedRows) {
+      } else if (result.applied > 0 ||
+          affectsCachedRows ||
+          result.prunedLocal) {
         _exportInvalidate();
       }
       onChanged?.call();
     }
     return (applied: result.applied, skipped: result.skipped);
+  }
+
+  @override
+  Future<StatisticsSyncClearWatermark?> syncExportClearWatermark() =>
+      readStatisticsClearWatermark(_db);
+
+  @override
+  Future<({int applied, int skipped})> syncApplyClearWatermark(
+    StatisticsSyncClearWatermark watermark,
+  ) async {
+    final result = await applyStatisticsSyncClearWatermark(_db, watermark);
+    if (result.applied > 0 || result.deleted > 0) {
+      _syncRevision++;
+      _exportInvalidate();
+      onChanged?.call();
+    }
+    return (applied: result.applied, skipped: result.skipped);
+  }
+
+  @override
+  Future<void> stampClearAll(
+    DatabaseConnectionUser executor, {
+    required int clearedAt,
+  }) async {
+    final watermark = StatisticsSyncClearWatermark(
+      version: _stamps.next(),
+      clearedAt: clearedAt,
+    );
+    await writeStatisticsClearWatermark(executor, watermark);
+    final journal = _journal;
+    if (journal == null) return;
+    await journal.append(executor, [
+      (
+        category: SyncCategory.statistics,
+        record: SyncRecord(
+          key: SyncRecordKeys.statisticsClearAllKey,
+          version: watermark.version,
+          data: {'clearedAt': watermark.clearedAt},
+        ),
+      ),
+    ]);
   }
 
   /// 已收尾事件 → 增量日志条目（形状与导出记录一致、记录自包含）。

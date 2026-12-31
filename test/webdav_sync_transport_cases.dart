@@ -489,6 +489,73 @@ void main() {
     );
   });
 
+  test('先写不可变数据再写 acks：数据写入失败不更新回执', () async {
+    final a = transport('devA');
+    addTearDown(a.stop);
+    await a.start();
+
+    await a.push(snapshotEnvelope('devA', coverage: 1));
+    expect(server.putNames, ['devA.p2.1.snapshot.msync', 'devA.p2.acks.msync']);
+    final acksBefore = List<int>.of(server.files['devA.p2.acks.msync']!);
+
+    // 新快照写入失败：回执保持旧头部，不暴露指向缺失数据的指针。
+    server.putStatusFor = (name) =>
+        name.endsWith('.snapshot.msync') ? 500 : 201;
+    final failedSnapshot = await a.push(snapshotEnvelope('devA', coverage: 2));
+    expect(failedSnapshot.failedPeers, 1);
+    expect(failedSnapshot.error?.code, SyncIssueCode.webdavUploadFailed);
+    expect(server.files.containsKey('devA.p2.2.snapshot.msync'), isFalse);
+    expect(server.files['devA.p2.acks.msync'], acksBefore);
+
+    // 增量块写入失败同理：不更新回执。
+    server.putStatusFor = null;
+    await a.push(
+      SyncEnvelope(
+        deviceId: 'devA',
+        producedAt: 1,
+        journalHead: 3,
+        windowStart: 3,
+        windowEnd: 3,
+        journal: [
+          SyncJournalEntry(
+            seq: 3,
+            category: SyncCategory.settings,
+            record: SyncRecord(
+              key: 'theme_mode',
+              version: const SyncVersion(physical: 10, deviceId: 'devA'),
+              data: const {'v': 'dark'},
+            ),
+          ),
+        ],
+      ),
+    );
+    final acksAfterChunk = List<int>.of(server.files['devA.p2.acks.msync']!);
+    server.putStatusFor = (name) => name.endsWith('.chunk.msync') ? 500 : 201;
+    final failedChunk = await a.push(
+      SyncEnvelope(
+        deviceId: 'devA',
+        producedAt: 1,
+        journalHead: 4,
+        windowStart: 4,
+        windowEnd: 4,
+        journal: [
+          SyncJournalEntry(
+            seq: 4,
+            category: SyncCategory.settings,
+            record: SyncRecord(
+              key: 'theme_mode',
+              version: const SyncVersion(physical: 11, deviceId: 'devA'),
+              data: const {'v': 'light'},
+            ),
+          ),
+        ],
+      ),
+    );
+    expect(failedChunk.failedPeers, 1);
+    expect(server.files.containsKey('devA.p2.4-4.chunk.msync'), isFalse);
+    expect(server.files['devA.p2.acks.msync'], acksAfterChunk);
+  });
+
   test('幽灵文件不参与合并；载荷身份不符的文件跳过', () async {
     // 非本协议命名的残留（幽灵设备遗留）、旧命名（不识别）
     // 与身份不符的块文件。

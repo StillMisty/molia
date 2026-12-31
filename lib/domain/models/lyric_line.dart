@@ -1,3 +1,5 @@
+import '../../utils/html_unescape/html_unescape.dart';
+
 /// 一行歌词中的一个词（时间轴为绝对时间；逐字歌词渲染用）。
 class LyricWord {
   const LyricWord({required this.start, required this.end, required this.text});
@@ -47,32 +49,35 @@ List<LyricLine> parseLyrics(String rawLyrics) {
   final result = <LyricLine>[];
   var sorted = true;
   for (final line in rawLyrics.split('\n')) {
-    final match = lrcTimeTagRegex.firstMatch(line);
-    if (match == null) continue;
+    final matches = lrcTimeTagRegex.allMatches(line).toList();
+    if (matches.isEmpty) continue;
     try {
-      final minutes = int.parse(match.group(1)!);
-      final seconds = int.parse(match.group(2)!);
-      final millisecondsStr = match.group(3);
-      var milliseconds = 0;
-      if (millisecondsStr != null) {
-        // 2 位为厘秒（×10），3 位为毫秒。
-        milliseconds = millisecondsStr.length == 2
-            ? int.parse(millisecondsStr) * 10
-            : int.parse(millisecondsStr);
-      }
-
-      // 一行可能带多个时间标签（同一句重复时间轴）：全部剥离后取文本。
-      final text = _decodeEntities(line.replaceAll(lrcTimeTagRegex, '').trim());
-      if (text.isEmpty) continue;
-      final timestamp = Duration(
-        minutes: minutes,
-        seconds: seconds,
-        milliseconds: milliseconds,
+      // 一行可能带多个时间标签（同一句重复时间轴）：每个标签都生成一行。
+      final text = _htmlUnescape.convert(
+        line.replaceAll(lrcTimeTagRegex, '').trim(),
       );
-      if (result.isNotEmpty && result.last.timestamp > timestamp) {
-        sorted = false;
+      if (text.isEmpty) continue;
+      for (final match in matches) {
+        final minutes = int.parse(match.group(1)!);
+        final seconds = int.parse(match.group(2)!);
+        final millisecondsStr = match.group(3);
+        var milliseconds = 0;
+        if (millisecondsStr != null) {
+          // 2 位为厘秒（×10），3 位为毫秒。
+          milliseconds = millisecondsStr.length == 2
+              ? int.parse(millisecondsStr) * 10
+              : int.parse(millisecondsStr);
+        }
+        final timestamp = Duration(
+          minutes: minutes,
+          seconds: seconds,
+          milliseconds: milliseconds,
+        );
+        if (result.isNotEmpty && result.last.timestamp > timestamp) {
+          sorted = false;
+        }
+        result.add(LyricLine(timestamp, text));
       }
-      result.add(LyricLine(timestamp, text));
     } catch (_) {
       // 单行解析失败：跳过该行。
     }
@@ -217,12 +222,4 @@ int lyricLineIndexAt(List<LyricLine> lines, Duration position) {
   return -1;
 }
 
-String _decodeEntities(String text) {
-  if (!text.contains('&')) return text;
-  return text
-      .replaceAll('&apos;', "'")
-      .replaceAll('&quot;', '"')
-      .replaceAll('&amp;', '&')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>');
-}
+final HtmlUnescape _htmlUnescape = HtmlUnescape();

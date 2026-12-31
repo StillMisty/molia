@@ -30,6 +30,19 @@ import '../support/sync_test_support.dart';
 import '../support/provider_test_scope.dart';
 import '../support/settings_test_support.dart';
 
+class _FailingStatisticsRepository extends PlayStatisticsRepository {
+  _FailingStatisticsRepository(MoliaDatabase db)
+    : super(
+        databaseProvider: () => db,
+        statisticsSync: testStatisticsSyncStore(() => db),
+      );
+
+  @override
+  Future<ListeningStatisticsSnapshot> snapshot({int? since}) async {
+    throw StateError('boom');
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -448,5 +461,15 @@ void main() {
         .getSize(find.byType(AppMetricTile).first)
         .height;
     expect(scaledHeight, greaterThan(84));
+  });
+  testWidgets('加载失败显示专用失败文案而非空态文案', (tester) async {
+    final failing = _FailingStatisticsRepository(db);
+    final failingScope = ProviderTestScope(
+      overrides: [playStatisticsRepositoryProvider.overrideWithValue(failing)],
+    );
+    await pumpPage(tester, withProviderScope: failingScope);
+    final l10n = lookupAppLocalizations(const Locale('zh'));
+    expect(find.text(l10n.statsLoadFailed), findsOneWidget);
+    expect(find.text(l10n.statsEmpty), findsNothing);
   });
 }

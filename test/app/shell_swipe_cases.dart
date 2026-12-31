@@ -933,6 +933,44 @@ void main() {
       expect(haptics.lightImpactCount, 1);
     });
 
+    testWidgets('运行期隐藏当前页 / 重排导航：底栏与有效页面立即同步', (tester) async {
+      await pumpShell(tester, home: 'favorites');
+      expect(_selectedIndex(tester), 0);
+      expect(_pageVisibility(tester, FavoritesPage).visible, isTrue);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(M3ENavigationBar)),
+      );
+      final nav = container.read(navProvider.notifier);
+
+      await nav.setVisible(ShellDestination.favorites, false);
+      await tester.pump();
+      expect(
+        tester
+            .widget<M3ENavigationBar>(find.byType(M3ENavigationBar))
+            .destinations,
+        hasLength(2),
+        reason: '隐藏目的地后底栏立即少一项，不依赖 didChangeDependencies',
+      );
+      expect(_pageVisibility(tester, FavoritesPage).visible, isFalse);
+      expect(_pageVisibility(tester, Library).visible, isTrue);
+      expect(_selectedIndex(tester), 0);
+
+      await nav.reorder(2, 0);
+      await tester.pump();
+      expect(_selectedIndex(tester), 0);
+      expect(tester.takeException(), isNull);
+
+      await nav.setVisible(ShellDestination.favorites, true);
+      await tester.pump();
+      expect(
+        tester
+            .widget<M3ENavigationBar>(find.byType(M3ENavigationBar))
+            .destinations,
+        hasLength(3),
+      );
+    });
+
     testWidgets('播放页不可收起版式重复点击：被拒绝的 no-op 不震动', (tester) async {
       await pumpShell(
         tester,

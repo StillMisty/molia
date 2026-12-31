@@ -5,6 +5,7 @@
 /// `DownloadService`，也不需要 drift / 取链 / 曲目解析。
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -67,11 +68,20 @@ void main() {
     );
 
     expect(path, lyricPath);
-    expect(writes, [lyricPath, translationPath]);
+    expect(writes, hasLength(2));
+    expect(writes[0], startsWith('$lyricPath.'));
+    expect(writes[0], endsWith('.part'));
+    expect(writes[1], startsWith('$translationPath.'));
+    expect(writes[1], endsWith('.part'));
     expect(
       registryAtWrite,
       everyElement(containsAll([lyricPath, translationPath])),
       reason: '两条期望路径都必须在写第一笔前登记',
+    );
+    expect(
+      registryAtWrite,
+      everyElement(containsAll(writes)),
+      reason: '暂存路径也必须登记为活跃输出',
     );
     expect(await storage.readString(lyricPath), '[00:01]原文');
     expect(await storage.readString(translationPath), '[00:01]译文');
@@ -92,8 +102,10 @@ void main() {
     );
 
     expect(path, coverPath);
-    expect(writes, [coverPath]);
-    expect(registryAtWrite.single, contains(coverPath));
+    expect(writes, hasLength(1));
+    expect(writes.single, startsWith('$coverPath.'));
+    expect(writes.single, endsWith('.part'));
+    expect(registryAtWrite.single, containsAll([coverPath, writes.single]));
     expect(storage.files[coverPath], [9, 8]);
   });
 
@@ -155,9 +167,12 @@ void main() {
       lyrics: const DownloadLyrics(lyric: '[00:01]词'),
     );
 
-    expect(writes, ['/downloads/lyrics/歌手 - 测试歌曲.lrc']);
-    expect(records.upserts.single.lyricPath, writes.single);
+    expect(writes, hasLength(1));
+    expect(writes.single, startsWith('/downloads/lyrics/歌手 - 测试歌曲.lrc.'));
+    expect(writes.single, endsWith('.part'));
+    expect(records.upserts.single.lyricPath, '/downloads/lyrics/歌手 - 测试歌曲.lrc');
     expect(records.upserts.single.coverPath, isNull);
+    expect(storage.files['/downloads/lyrics/歌手 - 测试歌曲.lrc'], isNotNull);
     expect(embeddedTracks, [track]);
   });
 
@@ -178,9 +193,12 @@ void main() {
 
     await artifacts.saveCoverPart(track, root: '/downloads', cover: cover);
 
-    expect(writes, ['/downloads/covers/旧封面.png']);
-    expect(records.upserts.single.coverPath, writes.single);
+    expect(writes, hasLength(1));
+    expect(writes.single, startsWith('/downloads/covers/旧封面.png.'));
+    expect(writes.single, endsWith('.part'));
+    expect(records.upserts.single.coverPath, '/downloads/covers/旧封面.png');
     expect(records.upserts.single.lyricPath, isNull);
+    expect(storage.files['/downloads/covers/旧封面.png'], [7, 7]);
     expect(embeddedTracks, [track]);
   });
 
@@ -225,6 +243,52 @@ void main() {
 
     expect(records.upserts, isEmpty);
     expect(embeddedTracks, isEmpty);
+  });
+
+  test('独立分项等待标签补写完成；补写失败只记日志不影响落库', () async {
+    final track = makeTrack();
+    final gate = Completer<void>();
+    final embedded = Completer<void>();
+    final slow = DownloadTaskArtifacts(
+      outputs: outputs,
+      layout: DownloadFileLayout(storage: storage),
+      records: records,
+      embedTags: (t) async {
+        await gate.future;
+        embedded.complete();
+      },
+    );
+    final future = slow.saveLyricsPart(
+      track,
+      root: '/downloads',
+      lyrics: const DownloadLyrics(lyric: '[00:01]词'),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(records.upserts, hasLength(1));
+    expect(embedded.isCompleted, isFalse, reason: '标签补写未完成前任务不应收尾');
+    gate.complete();
+    await future;
+    expect(embedded.isCompleted, isTrue);
+
+    final failing = DownloadTaskArtifacts(
+      outputs: outputs,
+      layout: DownloadFileLayout(storage: storage),
+      records: records,
+      embedTags: (t) async => throw StateError('tag failed'),
+    );
+    await expectLater(
+      failing.saveCoverPart(
+        track,
+        root: '/downloads',
+        cover: DownloadResolvedCover(
+          bytes: Uint8List.fromList([7]),
+          url: null,
+          mimeType: 'image/jpeg',
+        ),
+      ),
+      completes,
+    );
+    expect(records.upserts, hasLength(2));
   });
 
   test('活跃输出集合：add / removeAll 维护只读快照', () {

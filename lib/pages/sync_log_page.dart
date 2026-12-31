@@ -54,16 +54,16 @@ class SyncLogPage extends ConsumerWidget {
                 subtitle: '',
               )
             else
-              for (final entry in entries)
+              for (var index = 0; index < entries.length; index++)
                 SyncLogRow(
-                  key: Key('settingsSyncLogPage-${entry.at}'),
-                  entry: entry,
-                  onTap: syncLogEntryActionable(entry)
+                  key: Key('settingsSyncLogPage-${entries[index].at}-$index'),
+                  entry: entries[index],
+                  onTap: syncLogEntryActionable(entries[index])
                       ? () => unawaited(
                           showSyncIssueDialog(
                             context,
                             provider: provider,
-                            issue: entry.error,
+                            issue: entries[index].error,
                             l10n: l10n,
                             // 口令动作就在本页弹层。
                             onConfigurePassphrase: () =>

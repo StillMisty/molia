@@ -367,6 +367,14 @@ class _GlobalSearchViewState extends ConsumerState<_GlobalSearchView> {
       search: _search,
       hotKeywords: () => ref.read(discoverProvider).hotSearches,
     );
+    ref.listenManual(discoverProvider, (previous, next) {
+      if (!mounted || _closing) return;
+      _assist.refreshHotKeywords();
+      if (previous?.channelKey != next.channelKey) {
+        _scheduleLoadHotSearches();
+      }
+    });
+    _scheduleLoadHotSearches();
     // 快照变更（含预览高亮移动）都由 provider 合并后通知：不再直接订阅会话。
     ref.listenManual(searchProvider, (previous, next) {
       if (!mounted) return;
@@ -389,6 +397,14 @@ class _GlobalSearchViewState extends ConsumerState<_GlobalSearchView> {
     _focusNode.dispose();
     _channelFocusNode.dispose();
     super.dispose();
+  }
+
+  /// 热搜加载会写 provider 状态，不能在 build / initState 同步触发：排到帧末。
+  void _scheduleLoadHotSearches() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _closing) return;
+      unawaited(ref.read(discoverProvider.notifier).loadHotSearches());
+    });
   }
 
   /// 把焦点拉回搜索框并全选已有文本（Ctrl+F 已打开时的重新聚焦入口）。

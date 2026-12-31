@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -8,6 +9,7 @@ import 'package:flutter/foundation.dart' show compute;
 
 import '../../data/cache/request_cache.dart';
 import '../../data/http/app_dio.dart';
+import '../../domain/models/failure.dart';
 
 /// 内置平台请求失败：传输异常重试耗尽 / 空响应 / 非法 JSON。
 class BuiltinHttpException implements Exception {
@@ -362,12 +364,58 @@ abstract final class BuiltinRetryBudget {
   static const int wyLeaderboard = 6;
 }
 
+/// 是否是可重试的网络 / 超时异常（参与内置端点重试预算）。
+///
+/// 只按真实类型 / 枚举判断；编程错误（StateError / TypeError /
+/// UnsupportedError / FormatException 等）绝不在此列，应立刻上抛。
+bool isRetryableBuiltinError(Object error) {
+  if (error is BuiltinHttpException || error is TimeoutException) return true;
+  if (error is DioException) {
+    return switch (error.type) {
+      DioExceptionType.connectionError ||
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout ||
+      DioExceptionType.transformTimeout => true,
+      DioExceptionType.badResponse => _isRetryableStatus(
+        error.response?.statusCode,
+      ),
+      DioExceptionType.badCertificate || DioExceptionType.cancel => false,
+      DioExceptionType.unknown =>
+        error.error is SocketException ||
+            error.error is HttpException ||
+            error.error is HandshakeException ||
+            error.error is TlsException ||
+            error.error is TimeoutException,
+    };
+  }
+  if (error is SourceFailure) {
+    return switch (error.kind) {
+      FailureKind.network ||
+      FailureKind.timeout ||
+      FailureKind.rateLimited ||
+      FailureKind.engineRestarting => true,
+      _ => false,
+    };
+  }
+  return error is SocketException ||
+      error is HttpException ||
+      error is HandshakeException ||
+      error is TlsException;
+}
+
+bool _isRetryableStatus(int? statusCode) =>
+    statusCode == 429 || (statusCode != null && statusCode >= 500);
+
 /// 内置端点的共享尝试循环（唯一实现）。
 ///
 /// - [attempt] 返回 `null` 表示本次尝试失败，未达 [maxTries] 时继续；
-/// - [attempt] 抛异常直接向上传播（异常不是「本次尝试失败」，不重试也不吞）；
-/// - 用尽 [maxTries] 抛 [StateError]（[message] 是调用方与上游约定的信号，
-///   见 `wy_leaderboard` 对 `'try max num'` 的豁免）；
+/// - 可重试网络 / 超时异常（[isRetryableBuiltinError]）同样消耗一次尝试并
+///   在预算内重试，用尽后抛 [BuiltinHttpException] / 保留网络
+///   [SourceFailure]（边界归一为 network / retryable）；
+/// - 其它异常（编程错误）直接向上传播，不重试也不吞；
+/// - 全是 `null` 尝试用尽后抛 [StateError]（[message] 是调用方与上游约定的
+///   信号）；只有重试过程中真的遇到过网络异常，才以网络失败收尾；
 /// - 重试之间走 [delay]（调用方显式传入）→ [BuiltinTransport.retryBackoff]，
 ///   与传输层同一条指数退避 + 抖动策略。
 ///
@@ -378,13 +426,27 @@ Future<T> runBuiltinAttempts<T>({
   required Future<T?> Function(int tryNum) attempt,
   Future<void> Function(int attempt)? delay,
 }) async {
+  Object? lastRetryableError;
   for (var tryNum = 0; tryNum < maxTries; tryNum++) {
     if (tryNum > 0) {
       final wait = delay ?? BuiltinTransport.retryBackoff;
       await wait(tryNum);
     }
-    final result = await attempt(tryNum);
-    if (result != null) return result;
+    try {
+      final result = await attempt(tryNum);
+      if (result != null) return result;
+    } catch (error) {
+      if (!isRetryableBuiltinError(error)) rethrow;
+      lastRetryableError = error;
+    }
+  }
+  final error = lastRetryableError;
+  if (error != null) {
+    if (error is BuiltinHttpException) {
+      throw BuiltinHttpException(error.message, attempts: maxTries);
+    }
+    if (error is SourceFailure) throw error;
+    throw BuiltinHttpException('$error', attempts: maxTries);
   }
   throw StateError(message);
 }

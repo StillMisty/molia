@@ -218,7 +218,7 @@ class TxLyric {
     final m = int.tryParse(arr[0]) ?? 0;
     final s = int.tryParse(arr[1]) ?? 0;
     final ms = int.tryParse(arr[2]) ?? 0;
-    return m * 3600000 + s * 1000 + ms;
+    return m * 60000 + s * 1000 + ms;
   }
 
   static String _fixRlrcTimeTag(String rlrc, String lrc) {

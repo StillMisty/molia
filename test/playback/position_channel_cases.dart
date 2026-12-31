@@ -83,6 +83,34 @@ void main() {
     );
   });
 
+  group('live 快照通知分类', () {
+    test('非队列变化只走 track 类别，不再额外驱动 queue 通知', () async {
+      final facade = FakePlaybackFacade();
+      final provider = buildTestPlaybackProvider(facade: facade);
+      addTearDown(provider.dispose);
+
+      var notifies = 0;
+      provider.changes.addListener(() => notifies++);
+      final track = _track('a');
+      PlaybackSnapshot snapshot({required bool isPlaying}) => PlaybackSnapshot(
+        current: track,
+        queue: [track],
+        currentIndex: 0,
+        isPlaying: isPlaying,
+        duration: const Duration(seconds: 60),
+      );
+
+      facade.emit(snapshot(isPlaying: true));
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      final baseline = notifies;
+
+      // 只改播放态：track 类别立即通知一次；queue 类别不应再排任何定时。
+      facade.emit(snapshot(isPlaying: false));
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      expect(notifies, baseline + 1, reason: '非队列变化只触发一次 track 通知');
+    });
+  });
+
   group('ProgressBarSelector', () {
     testWidgets('position 更新仅重建进度条自身，不重建兄弟节点', (tester) async {
       final facade = FakePlaybackFacade();

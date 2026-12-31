@@ -310,6 +310,18 @@ PlaylistFileParseResult _parseM3u(
     }
 
     final kind = _classifyLocation(raw, baseDirectory: baseDirectory);
+    if (kind == null) {
+      problems.add(
+        PlaylistFileProblem(
+          kind: PlaylistFileProblemKind.malformedEntry,
+          line: pendingLine == 0 ? lineNumber : pendingLine,
+          text: raw,
+          reason: '无效的本地文件地址',
+        ),
+      );
+      resetPending();
+      continue;
+    }
     entries.add(
       PlaylistFileEntry(
         location: kind.location,
@@ -402,6 +414,17 @@ PlaylistFileParseResult _parsePls(String text, {String? baseDirectory}) {
       continue;
     }
     final kind = _classifyLocation(location, baseDirectory: baseDirectory);
+    if (kind == null) {
+      problems.add(
+        PlaylistFileProblem(
+          kind: PlaylistFileProblemKind.malformedEntry,
+          line: draft.line,
+          text: location,
+          reason: '无效的本地文件地址',
+        ),
+      );
+      continue;
+    }
     final title = draft.title ?? '';
     entries.add(
       PlaylistFileEntry(
@@ -438,7 +461,7 @@ String _artistFromPlsTitle(String title) {
 
 // 位置分类
 
-({String location, PlaylistLocationKind kind}) _classifyLocation(
+({String location, PlaylistLocationKind kind})? _classifyLocation(
   String raw, {
   String? baseDirectory,
 }) {
@@ -448,10 +471,17 @@ String _artistFromPlsTitle(String title) {
   }
   final uri = Uri.tryParse(raw);
   if (uri != null && uri.scheme == 'file') {
-    return (
-      location: p.normalize(uri.toFilePath()),
-      kind: PlaylistLocationKind.localPath,
-    );
+    if (uri.host.isNotEmpty || uri.path.isEmpty) return null;
+    final String path;
+    try {
+      path = uri.toFilePath();
+    } catch (_) {
+      return null;
+    }
+    if (path.isEmpty || !p.isAbsolute(path)) return null;
+    final normalized = p.normalize(path);
+    if (normalized == p.rootPrefix(normalized)) return null;
+    return (location: normalized, kind: PlaylistLocationKind.localPath);
   }
   if (_isWindowsDrivePath(raw)) {
     return (location: p.normalize(raw), kind: PlaylistLocationKind.localPath);

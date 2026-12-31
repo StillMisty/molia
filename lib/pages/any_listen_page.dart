@@ -102,13 +102,22 @@ class _AnyListenPageState extends ConsumerState<AnyListenPage> {
     enabled: _enabled,
   );
 
+  String? _urlErrorText(AppLocalizations l10n, AnyListenUrlError error) {
+    return switch (error) {
+      AnyListenUrlError.empty => l10n.anyListenServerUrlRequired,
+      AnyListenUrlError.invalidFormat => l10n.anyListenServerUrlInvalid,
+      AnyListenUrlError.unsupportedScheme => l10n.anyListenServerUrlScheme,
+    };
+  }
+
   /// 地址校验：未启用时允许留空（用于清除配置）。
   String? _validateAddress(AppLocalizations l10n) {
     final raw = _serverUrlController.text.trim();
     if (raw.isEmpty) {
       return _enabled ? l10n.anyListenServerUrlRequiredToEnable : null;
     }
-    return AnyListenConfig.validateServerUrl(raw);
+    final error = AnyListenConfig.validateServerUrl(raw);
+    return error == null ? null : _urlErrorText(l10n, error);
   }
 
   /// 文本变化：清掉旧错误并安排一次落盘。
@@ -183,7 +192,7 @@ class _AnyListenPageState extends ConsumerState<AnyListenPage> {
     final error = AnyListenConfig.validateServerUrl(raw);
     if (error != null) {
       setState(() {
-        _serverUrlError = error;
+        _serverUrlError = _urlErrorText(l10n, error);
         _testMessage = null;
       });
       return;

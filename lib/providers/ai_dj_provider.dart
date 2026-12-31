@@ -181,6 +181,7 @@ class AiDjProvider implements SnapshotSource<AiDjState> {
   }
 
   final PlaybackProvider _playbackProvider;
+  PlaybackProvider? _attachedPlayback;
   final LibraryProvider _libraryProvider;
   final AiRecommendationGenerator _recommendationService;
   final AiSettingsStore _settingsStore;
@@ -784,10 +785,25 @@ class AiDjProvider implements SnapshotSource<AiDjState> {
     }
   }
 
+  /// 把播放快照 / 进度订阅收进 provider 生命周期，dispose 时一并摘除。
+  void attachPlayback(PlaybackProvider playback) {
+    if (_disposed) return;
+    final previous = _attachedPlayback;
+    if (identical(previous, playback)) return;
+    if (previous != null) {
+      previous.changes.removeListener(onPlaybackChanged);
+      previous.position.removeListener(onPositionChanged);
+    }
+    _attachedPlayback = playback;
+    playback.changes.addListener(onPlaybackChanged);
+    playback.position.addListener(onPositionChanged);
+  }
+
   /// 播放快照变化：跳过判定 + 低水位静默补歌。
   ///
   /// 播放被停止或队列换成本地内容时只结束「电台」，功能保持启用。
   void onPlaybackChanged() {
+    if (_disposed) return;
     _handlePlaybackChanged();
     // 队列推进会让派生的 queuedCount 变小：这里按「上次展示值」补一次
     // 通知，页面上的「队列中还有 N 首推荐」才不会停在上一次生成时的数字。
@@ -809,6 +825,7 @@ class AiDjProvider implements SnapshotSource<AiDjState> {
 
   /// 进度 tick：记录当前 AI 曲目到达的最大位置（跳过判定用）。
   void onPositionChanged() {
+    if (_disposed) return;
     _radio.onPosition(_playbackProvider.currentPosition);
   }
 
@@ -1113,7 +1130,14 @@ class AiDjProvider implements SnapshotSource<AiDjState> {
   }
 
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
+    final playback = _attachedPlayback;
+    _attachedPlayback = null;
+    if (playback != null) {
+      playback.changes.removeListener(onPlaybackChanged);
+      playback.position.removeListener(onPositionChanged);
+    }
     _generation.state.removeListener(_onGenerationStateChanged);
     _generation.dispose();
   }

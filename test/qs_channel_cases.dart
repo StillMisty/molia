@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/sources/builtin/builtin_lyric_dispatch.dart';
 import 'package:molia/sources/builtin/builtin_transport.dart';
+import 'package:molia/sources/builtin/qs_api.dart';
 import 'package:molia/sources/builtin/qs_artist.dart';
 import 'package:molia/sources/builtin/qs_lyric.dart';
 import 'package:molia/sources/builtin/qs_search.dart';
@@ -164,6 +165,40 @@ void main() {
       final result = await QsSearch.searchWithMeta(transport, '没有这首歌');
       expect(result.failure, isNull);
       expect(result.tracks, isEmpty);
+    });
+  });
+
+  group('qs 分享页 SSR', () {
+    test('缺 marker / 不完整快照在单次 attempt 内重试，tries 生效', () async {
+      final artistPage = _fixture('artists/qs_page.json');
+      var calls = 0;
+      transport = testTransport(
+        dio: mockDio((request) async {
+          calls++;
+          if (calls < 3) return textResponse('<html>incomplete</html>');
+          return textResponse(_shareHtml({'artist_page': artistPage}));
+        }),
+      );
+      final loader = await QsApi.shareLoaderData(transport, '/share/artist', {
+        'artist_id': '1',
+      }, tries: 3);
+      expect(loader['artist_page'], isNotNull);
+      expect(calls, 3);
+
+      var calls2 = 0;
+      transport = testTransport(
+        dio: mockDio((request) async {
+          calls2++;
+          return textResponse('<html>no marker</html>');
+        }),
+      );
+      await expectLater(
+        QsApi.shareLoaderData(transport, '/share/artist', {
+          'artist_id': '1',
+        }, tries: 2),
+        throwsA(isA<BuiltinHttpException>()),
+      );
+      expect(calls2, 2);
     });
   });
 

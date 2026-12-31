@@ -206,10 +206,16 @@ class PlayStatisticsRepository {
   }
 
   /// 清空全部统计事件与曲目内容（不可撤销）。
+  ///
+  /// 同步写入点支持时在同一事务里落盘 clearAll 水位线并追加日志，让删除
+  /// 语义传播到对端；后续旧备份 / 对端全量快照的旧事件会被水位线拦截。
   Future<void> clearAll() async {
-    // 先事件后内容：`play_events.trackId` 是 ON DELETE RESTRICT。
-    await _db.delete(_db.playEvents).go();
-    await _db.delete(_db.playTracks).go();
+    await _db.transaction(() async {
+      // 先事件后内容：`play_events.trackId` 是 ON DELETE RESTRICT。
+      await _db.delete(_db.playEvents).go();
+      await _db.delete(_db.playTracks).go();
+      await _sync.stampClearAll(_db, clearedAt: _clock());
+    });
     _sync.noteExportInvalidated();
     _notifyChanged();
   }
@@ -734,8 +740,8 @@ class PlayStatisticsRepository {
   /// 统计口径全部「查询时计算」，裁剪只影响「全部」范围的可见历史；同步侧
   /// 的导出缓存 / 引擎指纹 / 每轮合并都是 O(已保留行数)，不设上限会随库龄
   /// 线性变慢。当前是快速演进的测试项目，不做长期数据保留承诺。
-  static const int maxRetainedEvents = 20000;
-  static const Duration eventRetention = Duration(days: 365);
+  static const int maxRetainedEvents = PlayStatisticsLimits.maxRetainedEvents;
+  static const Duration eventRetention = PlayStatisticsLimits.eventRetention;
 
   /// 载荷（gzip 后）总量预算：超出按「最近播放」（`updatedAt` 降序）保留，
   /// 其余曲目清空 `raw`。

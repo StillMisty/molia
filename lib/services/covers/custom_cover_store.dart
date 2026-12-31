@@ -811,7 +811,7 @@ class CustomCoverStore implements cover_resolution.CoverIndex {
 
   Future<void> _persist() async {
     final prefs = await _preferences();
-    await prefs.setString(
+    final written = await prefs.setString(
       prefsKey,
       jsonEncode({
         'version': 1,
@@ -825,6 +825,9 @@ class CustomCoverStore implements cover_resolution.CoverIndex {
         if (_defaultCover != null) 'default': _defaultCover!.toJson(),
       }),
     );
+    if (!written) {
+      throw StateError('自定义封面索引写入失败');
+    }
   }
 
   Future<bool> _fileExists(String path) async {

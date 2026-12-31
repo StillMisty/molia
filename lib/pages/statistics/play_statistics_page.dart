@@ -309,7 +309,7 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
 
   Widget _errorState(AppLocalizations l10n, PlayStatisticsProvider provider) {
     return AppStateView.failure(
-      message: l10n.statsEmpty,
+      message: l10n.statsLoadFailed,
       retryLabel: l10n.retry,
       onRetry: () => unawaited(provider.refresh()),
     );

@@ -96,7 +96,7 @@ class _TrackShareSheet extends ConsumerWidget {
               ? null
               : () {
                   Navigator.of(context).pop();
-                  unawaited(_shareText(context, pageUrl, message));
+                  unawaited(_shareText(pageUrl, message, l10n.exportFailed));
                 },
         ),
         M3EListItem(
@@ -138,14 +138,14 @@ class _TrackShareSheet extends ConsumerWidget {
   }
 
   Future<void> _shareText(
-    BuildContext context,
     String text,
     void Function(String) message,
+    String failureMessage,
   ) async {
     try {
       await SharePlus.instance.share(ShareParams(text: text));
     } catch (_) {
-      if (context.mounted) message(AppLocalizations.of(context)!.exportFailed);
+      message(failureMessage);
     }
   }
 

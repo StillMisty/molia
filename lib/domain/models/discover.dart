@@ -41,9 +41,6 @@ class DiscoverPlaylist {
     this.description,
     this.createdAt,
   });
-
-  /// 平台风格播放量文案（`x.x万` / `x.x亿`，与 LX `formatPlayCount` 一致）。
-  String get playCountText => formatDiscoverPlayCount(playCount);
 }
 
 /// 歌单分页结果。
@@ -123,15 +120,4 @@ class DiscoverTags {
   const DiscoverTags({this.hotTags = const [], this.categories = const []});
 
   bool get isEmpty => hotTags.isEmpty && categories.isEmpty;
-}
-
-/// 平台风格播放量格式化（移植自 LX `formatPlayCount`）。
-String formatDiscoverPlayCount(num count) {
-  if (count > 100000000) {
-    return '${(count ~/ 10000000) / 10}亿';
-  }
-  if (count > 10000) {
-    return '${(count ~/ 1000) / 10}万';
-  }
-  return '$count';
 }

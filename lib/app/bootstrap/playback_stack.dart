@@ -26,7 +26,6 @@ import '../../playback/platform_audio_port_factory.dart';
 import '../../playback/playback_power_policy.dart';
 import '../../playback/playback_session_coordinator.dart';
 import '../../providers/playback_provider.dart';
-import '../../providers/sleep_timer.dart';
 import '../../services/audio_focus_settings.dart';
 import '../../services/diagnostics/failure_ring_buffer.dart';
 import '../../services/playback_observer.dart';
@@ -231,8 +230,8 @@ Future<PlaybackStack> buildPlaybackStack({
 
   // 定时关闭补检：熄屏 / 后台时 Dart 定时器可能被节流或整段冻结，
   // 回到前台时按绝对 deadline 补触发（语义见 `providers/sleep_timer.dart`）。
-  // 与 App 同生命周期，不单独释放。
-  SleepTimerLifecycleRecheck(playbackProvider.sleepTimer).attach();
+  // 监听归 SleepTimerController 生命周期，dispose 时自动 detach。
+  playbackProvider.sleepTimer.attachLifecycle();
 
   // 系统媒体会话必须在 runApp 之前初始化，并复用同一个本地播放服务实例；
   // 平台不支持或初始化失败时工厂返回 null，自动降级为应用内播放。

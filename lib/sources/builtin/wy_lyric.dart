@@ -195,7 +195,7 @@ class WyLyricParser {
     final m = int.tryParse(arr[0]) ?? 0;
     final s = int.tryParse(arr[1]) ?? 0;
     final ms = int.tryParse(arr[2]) ?? 0;
-    return m * 3600000 + s * 1000 + ms;
+    return m * 60000 + s * 1000 + ms;
   }
 
   /// 以 [targetlrc] 的行序为准，把时间标签替换为 [lrc] 中最近（<100ms）的时间。
