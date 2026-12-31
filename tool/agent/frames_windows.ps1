@@ -26,7 +26,7 @@ $prefsPath = Join-Path $env:APPDATA 'top.stillmisty\molia\shared_preferences.jso
 if (Test-Path $prefsPath) {
   $prefs = Get-Content -Raw -Encoding UTF8 $prefsPath | ConvertFrom-Json
   $prefs.'flutter.favorites_scroll_offsets' = '{"favorites":0.0,"history":0.0,"downloads":0.0}'
-  $prefs.'flutter.shell_home_destination' = 'favorites'
+  $prefs.'flutter.shell_nav_layout_v1' = '{"order":["library","nowPlaying","favorites"],"hidden":[],"home":"favorites"}'
   $json = $prefs | ConvertTo-Json -Depth 20 -Compress
   [System.IO.File]::WriteAllText(
     $prefsPath, $json, (New-Object System.Text.UTF8Encoding($false))

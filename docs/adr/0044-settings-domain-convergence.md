@@ -107,7 +107,7 @@ key（中英文 arb 与生成物同步），旧「高级设置」页与选项行
 
 beta 不兼容历史数据：旧版导航三键 `shell_nav_order` / `shell_nav_hidden` /
 `shell_home_destination` 不再被 `NavProvider` 读取或写入，`kShellNavOrder` /
-`kShellNavHidden` 已从登记键总表删除；导航顺序、隐藏与首页统一由
+`kShellNavHidden` 已从登记键总表删除；`kShellHomeDestination` 也随之退役，导航顺序、隐藏与首页统一由
 `kShellNavLayout` 合并 JSON 承载。启动选择只投影到
 `kShellRestoreLastDestination` 与 `kShellNavLayout.home`，不再写
 `kShellHomeDestination`。布局 JSON 损坏时回退默认布局，其它导航偏好照常加载。

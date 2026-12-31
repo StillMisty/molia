@@ -26,7 +26,6 @@ const Set<String> _sizeWhitelist = {
   'lib/data/sync/transport/lan_discovery.dart',
   'lib/data/sync/transport/lan_sync_transport.dart',
   'lib/data/sync/transport/webdav_sync_transport.dart',
-  'lib/domain/models/ai_dj.dart',
   'lib/domain/models/device_sync.dart',
   'lib/playback/local_playback_service.dart',
   'lib/playback/playback_session_coordinator.dart',

@@ -52,7 +52,6 @@ Future<DiagnosticsSettingsSnapshot> gatherDiagnosticsSettings({
   values[kPureBlackEnabled.name] = await read(kPureBlackEnabled);
   values[kFollowArtworkEnabled.name] = await read(kFollowArtworkEnabled);
   values[kSelectedLanguage.name] = await read(kSelectedLanguage);
-  values[kShellHomeDestination.name] = await read(kShellHomeDestination);
   values[kDefaultPlayMode.name] = await read(kDefaultPlayMode);
   values[kRestoreSessionEnabled.name] = await read(kRestoreSessionEnabled);
   values[kPlayStatisticsEnabled.name] = await read(kPlayStatisticsEnabled);

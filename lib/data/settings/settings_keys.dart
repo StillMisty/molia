@@ -66,13 +66,6 @@ const kShellNavLayout = SettingsKey<String>(
   category: SyncCategory.settings,
 );
 
-/// 启动首页（跟人走，随设置同步）。值 = ShellDestination.name；非法值回退默认。
-const kShellHomeDestination = SettingsKey<String>(
-  'shell_home_destination',
-  'nowPlaying',
-  category: SyncCategory.settings,
-);
-
 /// 从其它一级页进入播放页时固定先显示歌词（跟人走，默认开）。
 ///
 /// 播放页会记住上次停留的 tab（队列 / 歌词 / 信息）；从资料、收藏进入时
@@ -325,7 +318,6 @@ const List<SettingsKey<Object?>> kAllSettingsKeys = [
   kAppDisplayTitle,
   kSelectedLanguage,
   kShellNavLayout,
-  kShellHomeDestination,
   kShellNowPlayingLyricsOnEnter,
   kShellRestoreLastDestination,
   kShellHideBottomBarOnScroll,

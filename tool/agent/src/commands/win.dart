@@ -84,7 +84,8 @@ void _resetPrefs() {
     if (decoded is! Map<String, Object?>) return;
     decoded['flutter.favorites_scroll_offsets'] =
         '{"favorites":0.0,"history":0.0,"downloads":0.0}';
-    decoded['flutter.shell_home_destination'] = 'favorites';
+    decoded.remove('flutter.shell_home_destination');
+    decoded['flutter.shell_nav_layout_v1'] = '{"order":["library","nowPlaying","favorites"],"hidden":[],"home":"favorites"}';
     file.writeAsStringSync(jsonEncode(decoded));
   } on FormatException {
     // 坏 prefs 不阻塞采样。

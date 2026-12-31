@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/domain/models/ai_dj.dart';
@@ -13,6 +14,7 @@ import 'package:molia/services/ai/ai_recommendation_store.dart';
 import 'package:molia/services/ai/ai_settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/ai_dj_test_support.dart';
 import '../support/fake_ai_generator.dart';
 import '../support/fake_library_repository.dart';
 import '../support/fakes.dart';
@@ -82,6 +84,9 @@ class _GatedEnqueueFacade extends FakePlaybackFacade {
 
 /// 删除 / 清空恒失败：验证 Provider 不发通知、不丢内存状态。
 class _FailingHistoryStore extends AiRecommendationStore {
+  _FailingHistoryStore(Directory directory)
+    : super(directoryProvider: () async => directory, synchronousFileIo: true);
+
   @override
   Future<AiDjHistoryMutationResult> deleteBatch(String id) async =>
       (ok: false, index: AiDjHistoryIndex.empty);
@@ -100,6 +105,7 @@ void main() {
   late FakeAiDjGenerator generator;
   late MemorySettingsSecretStore secrets;
   late AiDjProvider provider;
+  late Directory aiHistoryDir;
 
   Future<void> pumpProvider({
     bool withConfig = true,
@@ -127,7 +133,9 @@ void main() {
       settingsStore: AiSettingsStore(
         settings: testSettingsRegistry(preferences: prefs, secrets: secrets),
       ),
-      recommendationStore: recommendationStore,
+      recommendationStore:
+          recommendationStore ??
+          testAiRecommendationStore(directory: aiHistoryDir),
     );
     await provider.init();
   }
@@ -154,6 +162,10 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    aiHistoryDir = Directory.systemTemp.createTempSync('molia-ai-provider-');
+    addTearDown(() {
+      if (aiHistoryDir.existsSync()) aiHistoryDir.deleteSync(recursive: true);
+    });
     secrets = MemorySettingsSecretStore();
     backend = FakePlaybackFacade();
     playbackProvider = buildTestPlaybackProvider(facade: backend);
@@ -1273,7 +1285,11 @@ void main() {
 
   test('删除 / 清空失败不通知且保留内存状态', () async {
     provider.dispose();
-    await pumpProvider(recommendationStore: _FailingHistoryStore());
+    final failingDir = Directory.systemTemp.createTempSync('molia-ai-failing-');
+    addTearDown(() {
+      if (failingDir.existsSync()) failingDir.deleteSync(recursive: true);
+    });
+    await pumpProvider(recommendationStore: _FailingHistoryStore(failingDir));
     await enableWithList();
     final activeId = provider.state.activeBatchId;
     var notifications = 0;
