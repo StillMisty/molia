@@ -2,9 +2,9 @@
 
 Pigeon 按域小步迁移，每域一份 schema。**默认**使用 stable 的 channel 模式
 （当前：`downloads_publisher.dart`、`download_notifications.dart`、`saf.dart`）；
-widget 域是 **native interop（`useJni`）preview 试点**（issue #78），只此一域，
-旧通道保留为 fallback。选型与迁移边界见 `docs/adr/0038-native-interop.md`
-§9 / §10 / §11 / §12。
+widget 域是 **native interop（`useJni`）preview 试点**（issue #78），只此一域。
+每个域只保留 Pigeon 当前路径，旧手写 `MethodChannel` 已移除。选型与迁移边界见
+`docs/adr/0038-native-interop.md` §9 / §10 / §11 / §12。
 
 ## 约定
 
@@ -16,7 +16,7 @@ widget 域是 **native interop（`useJni`）preview 试点**（issue #78），�
   共享逻辑可复用 `sharedDarwinSource` 风格；不需要 `package:objective_c`，
   也不生成 Objective-C / FFIgen 绑定；
 - 正在迁 JNI / FFI 的通道不做 Pigeon 迁移，避免同一域两份契约；
-- 旧的手写 `MethodChannel` 实现保留到契约测试通过，再删旧路径；
+- 旧的手写 `MethodChannel` 实现在契约测试通过后已删除，不要为新域保留双路径；
 - 手写适配器不得与生成物同名（`<域>_adapter.dart`），否则 source_gen 会删除
   同名 `.g.dart`。
 
@@ -39,13 +39,15 @@ dart run pigeon --input tool/pigeon/downloads_publisher.dart \
 
 运行时契约：
 
-- 原生 MediaStore 逻辑在 `DownloadsPublisherHost`，旧
-  `top.stillmisty.molia/downloads` 通道与 `DownloadsPublisherImpl` 共用；
-  `MainActivity.configureFlutterEngine` 注册 `DownloadsPublisherApi.setUp(...)`。
+- 原生 MediaStore 逻辑在 `DownloadsPublisherHost`，仅供
+  `DownloadsPublisherImpl` 使用；`MainActivity.configureFlutterEngine` 注册
+  `DownloadsPublisherApi.setUp(...)`。
 - Dart 适配器 `lib/platform/pigeon/downloads_publisher_adapter.dart` 只封装
-  Pigeon transport；fallback 组合在
-  `lib/data/downloads/downloads_publisher_io.dart`（平台层不得 import data）。
-  transport 异常 / 未注册时回退旧通道；正常返回 null / false 不重试。
+  Pigeon transport（平台守卫、空参数校验、异常静默并标记不可用）；
+  `lib/data/downloads/downloads_publisher_io.dart` 的 `PigeonDownloadsPublisher`
+  把 transport 映射成数据层端口（平台层不得 import data）。
+- 异常 / 未注册时静默返回 null / false（best-effort），不重试；正常返回
+  null / false 原样透传。
 - 非 Android 保持 `NoopDownloadsPublisher` 语义。
 - 生成物 drift 不在 CI：改 schema 后本地重跑上面的命令并提交生成物（widget
   native interop 链仍走 `tool/pigeon/generate.sh`，需 JDK 21）。
@@ -84,14 +86,13 @@ dart run pigeon --input tool/pigeon/download_notifications.dart \
   「不改」、`max = 0` 表示「总大小未知」。错误类名
   `DownloadNotificationsPigeonError` 与同包其它生成物隔离。
 - 原生逻辑仍在 `DownloadNotificationService.kt` 的 `DownloadNotifications`；
-  旧 `top.stillmisty.molia/download_notifications` 通道与
-  `DownloadNotificationsImpl` 共用。`MainActivity.configureFlutterEngine`
+  `DownloadNotificationsImpl` 委托它。`MainActivity.configureFlutterEngine`
   注册 `DownloadNotificationsApi.setUp(...)`。
 - Pigeon 的 Dart `int` 在 Kotlin 侧是 `Long`，host 实现统一 `toInt()`。
 - Dart 适配器 `lib/platform/pigeon/download_notifications_adapter.dart` 只封装
-  Pigeon transport；fallback 组合在
-  `lib/data/downloads/download_notifications_io.dart`
-  （`PigeonFirstDownloadNotifications`）。transport 异常 / 未注册时回退旧通道；
+  Pigeon transport；`lib/data/downloads/download_notifications_io.dart` 的
+  `PigeonDownloadNotifications` 把 transport 映射成数据层端口并把渠道枚举转成
+  wire 字符串（平台层不得 import data）。异常 / 未注册时静默 no-op；
   正常完成（含原生权限降级 no-op）不重试；非 Android 保持
   `NoopDownloadNotifications`。
 - 生成物 drift 不在 CI：改 schema 后本地重跑上面的命令并提交生成物。
@@ -132,21 +133,19 @@ dart run pigeon --input tool/pigeon/saf.dart \
 - 所有方法用 `@asyncCallback`：Kotlin host 由 Pigeon 的后台 task queue 回调，
   文件 / `ContentResolver` I/O 仍交给 `SafHost` 现有 executor；**不要**在
   平台主线程执行 SAF I/O。
-- 原生逻辑抽在 `top.stillmisty.molia.saf.SafHost`（`@Keep`），旧
-  `top.stillmisty.molia/saf` 通道 `SafChannelHandler` 与 `SafApiImpl` 共用
-  同一个 host 实例（会话 token 互通）；错误码 MISSING / PERMISSION_DENIED /
-  UNSUPPORTED / IO 由 host 统一映射，Pigeon 侧再转 `SafPigeonError`。
+- 原生逻辑集中在 `top.stillmisty.molia.saf.SafHost`（`@Keep`），仅供
+  `SafApiImpl` 使用；错误码 MISSING / PERMISSION_DENIED / UNSUPPORTED / IO
+  由 host 统一映射，Pigeon 侧再转 `SafPigeonError`。
   `MainActivity.configureFlutterEngine` 注册 `SafApi.setUp(...)`，
   `cleanUpFlutterEngine` 调 `SafHost.dispose()` 关闭会话。
 - Dart 适配器 `lib/platform/pigeon/saf_adapter.dart` 只封装 Pigeon transport
-  （平台守卫、`channel-error` → `SafTransportUnavailable`、业务错误 →
-  `SafPigeonException`）；fallback 组合在
-  `lib/data/saf/pigeon_saf_bridge.dart`（`PigeonFirstSafBridge`）——平台层
-  不得 import data。
-- 流式 `listTree` 只在**首批之前** transport 失败时回退旧通道；已经产出条目
-  后中途失败抛 `SafBridgeException`，不从头重扫（避免重复条目）。原生业务
-  错误（权限撤销 / 文件缺失）不换 transport。非 Android 走 `createSafBridge()`
-  返回 null，继续 `dart:io` 文件树。
+  （平台守卫、`channel-error` / `MissingPluginException` / 编解码失败 →
+  `SafTransportUnavailable`、业务错误 → `SafPigeonException`）；
+  `lib/data/saf/pigeon_saf_bridge.dart` 的 `PigeonSafBridge` 把两类错误统一
+  映射为 `SafBridgeException`（连接层失败归 `io`），每批 `batchSize = 100`；
+  平台层不得 import data。
+- 流式中途失败统一抛 `SafBridgeException`，不从头重扫（避免重复条目）。
+  非 Android 走 `createSafBridge()` 返回 null，继续 `dart:io` 文件树。
 - 生成物 drift 不在 CI：改 schema 后本地重跑上面的命令并提交生成物。
 
 验证：
@@ -213,10 +212,10 @@ dart run pigeon --input tool/pigeon/widget.dart \
 运行时契约：
 
 - Android `MainActivity.configureFlutterEngine` 注册 `WidgetApiRegistrar`
-  （实现类 `@Keep`，只持有 `applicationContext`）；更新逻辑与旧通道共用
+  （实现类 `@Keep`，只持有 `applicationContext`）；更新逻辑在
   `MusicWidgetUpdater`；
-- Dart 默认优先 `WidgetApi.createWithNativeInteropApi()`；解析 / 调用失败后
-  永久回退旧 `top.stillmisty.molia/widget` 通道，非 Android no-op；
+- Dart 只调用 `WidgetApi.createWithNativeInteropApi()`；解析 / 调用失败后
+  静默 no-op 并缓存不可用，非 Android no-op；
 - HostApi 在调用线程同步执行；根 isolate 即平台主线程，widget 更新是低频
   单向调用，不放后台 isolate；不迁移 Activity / Service / 回调域。
 

@@ -6,6 +6,10 @@
     debug 任务已移除；生成物改本地重跑提交，跨平台验证走 release dry-run。
   - 2026-12-28 注：桌面 JNI 运行时剔除已下沉到 `linux/`、`windows/` 的 CMake
     安装规则，debug / release 一致，`release.yml` 不再构建后手删。
+  - 2026-12-31 注：`DownloadsPublisher` / `DownloadNotifications` / `SAF` 的
+    旧 `MethodChannel` 通道与 Dart fallback 组合已删除，三个域只保留 Pigeon
+    当前路径；widget 适配器也只走 native interop（不可用时静默 no-op）。
+    §9–§12 中保留 fallback 的描述是当时的决策记录，当前口径见 §14。
 - 日期：2026-11-19
 - 相关：issue #65、issue #66、issue #71、`lib/platform/`、`tool/jnigen.dart`、
   `tool/ffigen_system.dart`、`tool/pigeon/`、`test/architecture/native_interop_test.dart`、
@@ -427,6 +431,39 @@ Dart，收益与风险不成比例。
 - **重新评估条件**：出现 60Hz 窗口几何 / 音频可视化 / 每秒多次任务栏进度，
   或需要从后台 isolate 同步调用 UI/COM/GTK API 时，才考虑把逻辑抽成 **C ABI
   native asset 库**；不要直接 FFI 进 runner exe。
+
+## 14. 修订（2026-12-31）：移除旧 MethodChannel fallback
+
+beta 期明确不兼容历史数据与协议，可维护性优先：契约测试与 Android 冒烟已通过，
+删除四条原生交互域的双路径，只保留 Pigeon / 当前 native interop。历史决策记录
+（§9–§12）不回改。
+
+- **Dart**：删除 `MethodChannelDownloadsPublisher`、
+  `PigeonFirstDownloadsPublisher`、`MethodChannelDownloadNotifications`、
+  `PigeonFirstDownloadNotifications`、`MethodChannelSafBridge`、
+  `PigeonFirstSafBridge` 与 `lib/data/saf/method_channel_saf_bridge.dart`。
+  工厂 `createDownloadsPublisher()` / `createDownloadNotifications()` 在 Android
+  直接返回 Pigeon 数据层包装（`PigeonDownloadsPublisher` /
+  `PigeonDownloadNotifications`），其它平台仍是 Noop；transport 异常 /
+  未注册保持 null / false / no-op 静默降级。SAF 的 `createSafBridge()` 在
+  Android 直接返回 `PigeonSafBridge`，连接层 `SafTransportUnavailable` 与业务
+  错误都收敛为 `SafBridgeException`（连接失败归 `io`），`batchSize = 100` 保留。
+  `widget_adapter.dart` 删除旧 `top.stillmisty.molia/widget` 通道，只走
+  `WidgetApi.createWithNativeInteropApi()`，不可用时缓存标记并静默 no-op。
+  `lib/platform/pigeon/*_adapter.dart` 保留 host / transport 注入接口与平台守卫，
+  只移除 fallback 说明与审计字段语义。
+- **Android Kotlin**：`MainActivity` 删除 `top.stillmisty.molia/widget`、
+  `/saf`、`/downloads`、`/download_notifications` 的 `MethodChannel` 注册 / handler
+  与旧 widget 控制字段、`SafChannelHandler.kt`；共享实现
+  `DownloadsPublisherHost` / `DownloadNotifications` / `MusicWidgetUpdater` /
+  `SafHost` 仍由 Pigeon impl 使用。语言、设备存储、歌词、电池、权限、安装器、
+  通知权限等其它通道保持不变；`DownloadNotifications.CHANNEL` 与
+  `SafHost.CHANNEL_NAME` 常量随旧通道删除。
+- **测试与集成**：单测改为覆盖 Pigeon 适配器 / 数据层端口 / `SafBridgeException`
+  映射；`integration_test/downloads_publisher_pigeon_test.dart`、
+  `download_notifications_pigeon_test.dart`、`widget_pigeon_test.dart` 只覆盖
+  Pigeon 路径。`tool/pigeon/README.md` 与 `lib/platform/README.md` 同步当前口径。
+- **回滚**：回退本修订提交；不重新引入旧通道双路径。
 
 ## 阶段与验收
 

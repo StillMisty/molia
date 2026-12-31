@@ -10,9 +10,9 @@ import top.stillmisty.molia.saf.asSafFailure
 /**
  * SAF 的 Pigeon host（issue #85）。
  *
- * 与旧 `top.stillmisty.molia/saf` MethodChannel 共用同一个 [SafHost]：文件 /
- * ContentResolver I/O 由 host 的 executor 执行，本类只在回调里做 wire 映射与
- * 错误类转换。生成契约是 `@asyncCallback`，平台主线程不会被 SAF I/O 阻塞。
+ * 文件 / ContentResolver I/O 由 [SafHost] 的 executor 执行，本类只在回调里
+ * 做 wire 映射与错误类转换。生成契约是 `@asyncCallback`，平台主线程不会被
+ * SAF I/O 阻塞。
  *
  * `SafFailure` 必须转成生成的 `SafPigeonError`，否则 Pigeon 会把异常类名当
  * error code，Dart 侧无法区分 MISSING / PERMISSION_DENIED。

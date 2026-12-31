@@ -4,9 +4,9 @@
 /// `saf.g.dart`。手写适配器刻意不与生成物同名（source_gen 会删除同名
 /// `.g.dart`）。
 ///
-/// 旧 `top.stillmisty.molia/saf` 通道保留为 fallback：本层只负责 Pigeon
-/// transport，fallback 组合在 `lib/data/saf/pigeon_saf_bridge.dart` 完成
-/// （平台层不得反向依赖 data 层，ADR-0038）。非 Android 不调用生成 API。
+/// 本层只负责 Pigeon transport；data 层端口映射在
+/// `lib/data/saf/pigeon_saf_bridge.dart`（平台层不得反向依赖 data 层，
+/// ADR-0038）。非 Android 不调用生成 API。
 library;
 
 import 'dart:io' show Platform;
@@ -17,8 +17,8 @@ import 'saf.g.dart';
 
 /// Pigeon transport 不可用（原生未注册 / 引擎未就绪 / 连接中断）。
 ///
-/// 只有这一类失败允许调用方回退旧 MethodChannel；原生返回的业务错误
-/// （权限 / 文件缺失）走 [SafPigeonException]，不能靠换 transport 解决。
+/// data 层会把它映射为 `SafBridgeException(io)`；原生返回的业务错误
+/// （权限 / 文件缺失）走 [SafPigeonException]。
 class SafTransportUnavailable implements Exception {
   const SafTransportUnavailable([this.message]);
 
@@ -88,12 +88,12 @@ class GeneratedSafHostApi implements SafHostApi {
       _api.readRange(uri, start, length);
 }
 
-/// Pigeon transport 的窄接口，供 fallback 组合与单测注入。
+/// Pigeon transport 的窄接口，供 data 层端口映射与单测注入。
 abstract interface class SafPigeonTransport {
   /// 当前平台是否支持 SAF 访问（仅 Android）。
   bool get supported;
 
-  /// Pigeon transport 是否仍可用；连接失败后置 false，后续调用直接走 fallback。
+  /// Pigeon transport 是否仍可用；连接失败后置 false，后续调用直接失败。
   bool get transportAvailable;
 
   Future<SafDocumentMessage?> stat(String uri);
@@ -121,8 +121,8 @@ class PigeonSafAdapter implements SafPigeonTransport {
   final SafHostApi _api;
   final bool _isAndroid;
 
-  /// 首次 transport 失败即视为 Pigeon 缺失（旧版原生未注册 / 引擎未就绪），
-  /// 后续调用直接走 fallback，避免每次多一次失败往返。
+  /// 首次 transport 失败即视为 Pigeon 不可用（原生未注册 / 引擎未就绪），
+  /// 后续调用直接失败，避免每次多一次失败往返。
   bool _unavailable = false;
 
   @override
@@ -163,7 +163,7 @@ class PigeonSafAdapter implements SafPigeonTransport {
       return await call();
     } on PlatformException catch (e) {
       // Pigeon 未注册时 BasicMessageChannel 返回 null reply，生成代码抛
-      // `channel-error`；这是唯一可回退的连接层错误。
+      // `channel-error`，归为连接层失败。
       if (e.code == 'channel-error') {
         _unavailable = true;
         throw SafTransportUnavailable(e.message);
@@ -173,7 +173,7 @@ class PigeonSafAdapter implements SafPigeonTransport {
       _unavailable = true;
       throw SafTransportUnavailable(e.message);
     } catch (e) {
-      // 编解码失败 / 生成代码结构不匹配：视为 transport 不可用，交由旧通道。
+      // 编解码失败 / 生成代码结构不匹配：视为 transport 不可用。
       _unavailable = true;
       throw SafTransportUnavailable(e.toString());
     }

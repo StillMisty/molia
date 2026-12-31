@@ -9,12 +9,12 @@ import android.provider.MediaStore
 import java.io.File
 
 /**
- * 公共 Downloads（MediaStore）发布逻辑，供旧 `top.stillmisty.molia/downloads`
- * 通道与 Pigeon `DownloadsPublisherApi` host 共用（issue #80）。
+ * 公共 Downloads（MediaStore）发布逻辑，供 Pigeon `DownloadsPublisherApi`
+ * host 使用（issue #80）。
  *
- * 只持有 applicationContext：两种 transport 的注册都与引擎同生命周期，不能
- * 捕获 Activity。公共副本是**发布副本**，播放取链仍只认应用目录里的原文件；
- * 失败一律返回 null / false，由 Dart 侧 best-effort 处理。
+ * 只持有 applicationContext：注册与引擎同生命周期，不能捕获 Activity。
+ * 公共副本是**发布副本**，播放取链仍只认应用目录里的原文件；失败一律返回
+ * null / false，由 Dart 侧 best-effort 处理。
  */
 class DownloadsPublisherHost(context: Context) {
     private val appContext = context.applicationContext
@@ -49,7 +49,7 @@ class DownloadsPublisherHost(context: Context) {
         mimeType: String?,
         relativeDir: String?,
     ): String? {
-        // minSdk 35 实际不会走到；保留分支只作语义声明（与旧通道一致）。
+        // minSdk 35 实际不会走到；保留分支只作语义声明。
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val source = File(sourcePath)
         if (!source.exists()) return null

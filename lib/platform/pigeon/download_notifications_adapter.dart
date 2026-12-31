@@ -4,10 +4,9 @@
 /// `download_notifications.g.dart`。手写适配器刻意不与生成物同名
 /// （source_gen 会删除同名 `.g.dart`）。
 ///
-/// 旧 `top.stillmisty.molia/download_notifications` 通道保留为 fallback：本层
-/// 只负责 Pigeon transport，fallback 组合在
-/// `lib/data/downloads/download_notifications_io.dart` 完成（平台层不得反向
-/// 依赖 data 层，ADR-0038）。非 Android 不调用生成 API，一律 no-op。
+/// 本层只负责 Pigeon transport；data 层端口包装在
+/// `lib/data/downloads/download_notifications_io.dart`（平台层不得反向依赖
+/// data 层，ADR-0038）。非 Android 不调用生成 API，一律 no-op。
 ///
 /// 渠道用 wire 字符串（`downloads` / `update`）而不是 data 层的 enum：平台层
 /// 不能 import `download_notifications_types.dart`，映射由 data 层完成。
@@ -45,12 +44,12 @@ class GeneratedDownloadNotificationsHostApi
   Future<void> stop(String id) => _api.stop(id);
 }
 
-/// Pigeon transport 的窄接口，供 fallback 组合与单测注入。
+/// Pigeon transport 的窄接口，供 data 层端口包装与单测注入。
 abstract interface class DownloadNotificationsTransport {
   /// 当前平台是否支持系统下载 / 更新通知（仅 Android）。
   bool get supported;
 
-  /// Pigeon transport 是否仍可用；首次异常后置 false，后续调用直接走 fallback。
+  /// Pigeon transport 是否仍可用；首次异常后置 false，后续调用直接静默降级。
   bool get transportAvailable;
 
   Future<void> start({
@@ -79,8 +78,8 @@ abstract interface class DownloadNotificationsTransport {
 
 /// Pigeon 优先的通知实现：Android 调生成 API，其余平台与异常一律静默降级。
 ///
-/// 与旧通道语义保持一致：空 id 不触碰 transport（原生也会忽略），通知失败
-/// 只吞掉异常并永久标记 transport 不可用，不影响下载链路。
+/// 空 id 不触碰 transport（原生也会忽略），通知失败只吞掉异常并永久标记
+/// transport 不可用，不影响下载链路。
 class PigeonDownloadNotificationsAdapter
     implements DownloadNotificationsTransport {
   PigeonDownloadNotificationsAdapter({

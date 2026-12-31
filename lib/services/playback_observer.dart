@@ -41,7 +41,7 @@ import 'notification_permission.dart';
 
 final _logger = Logger('molia.playback_observer');
 
-/// 桌面小组件更新器（Android；Pigeon native interop 优先，旧通道兜底）。
+/// 桌面小组件更新器（Android；Pigeon native interop，失败静默）。
 ///
 /// 默认实现见 `lib/platform/pigeon/widget_adapter.dart`；测试注入记录器断言
 /// 调用与顺序。

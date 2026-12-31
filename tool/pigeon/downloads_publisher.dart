@@ -6,18 +6,16 @@
 //     --kotlin_out android/app/src/main/kotlin/top/stillmisty/molia/pigeon/DownloadsPublisherApi.g.kt \
 //     --kotlin_package top.stillmisty.molia.pigeon
 //
-// 方法与参数顺序和 `DownloadsPublisher` 端口一致；旧
-// `top.stillmisty.molia/downloads` 通道保留为 fallback，契约测试 / Android
-// 冒烟通过前不删 transport。下载发布本身是 I/O，channel 稳定且足够，不用
-// native interop（`useJni`）。
+// 方法与参数顺序和 `DownloadsPublisher` 端口一致。下载发布本身是 I/O，
+// channel 稳定且足够，不用 native interop（`useJni`）。
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(
   PigeonOptions(
     kotlinOptions: KotlinOptions(
       // 同包还有 widget 域的 Pigeon 生成文件：每个文件默认都定义
-      // `FlutterError`，同一 Kotlin 包里会重复声明。用独立的错误类名保持两份
-      // 生成物互不依赖（widget 试点将来移除也不影响本文件）。
+      // `FlutterError`，同一 Kotlin 包里会重复声明。用独立的错误类名保持各
+      // 生成物互不依赖。
       errorClassName: 'DownloadsPublisherPigeonError',
     ),
   ),

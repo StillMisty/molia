@@ -2,7 +2,7 @@
 ///
 /// 独立成文件：工厂（`downloads_publisher.dart`）与实现
 /// （`downloads_publisher_io.dart`）各自只依赖本文件的类型，
-/// `dart:io` / MethodChannel 不会泄漏给调用方。
+/// `dart:io` / Pigeon transport 不会泄漏给调用方。
 library;
 
 /// 公共 Downloads 发布器（Android MediaStore）。

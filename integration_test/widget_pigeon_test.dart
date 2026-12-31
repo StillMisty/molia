@@ -35,7 +35,7 @@ void main() {
     );
   });
 
-  testWidgets('适配器路径（含 channel fallback）不抛异常', (tester) async {
+  testWidgets('适配器路径不抛异常', (tester) async {
     if (!Platform.isAndroid) {
       debugPrint('widget_pigeon_test skipped: 仅 Android 跑 native interop');
       return;

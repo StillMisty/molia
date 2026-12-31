@@ -47,7 +47,7 @@ private enum class NotificationChannelSpec(
     );
 
     companion object {
-        /// 旧调用不传 channel 时保持「歌曲下载」语义。
+        /// 缺省 channel 时保持「歌曲下载」语义。
         fun fromWire(value: String?): NotificationChannelSpec =
             if (value == CHANNEL_UPDATE) Update else Downloads
     }
@@ -67,12 +67,9 @@ private enum class NotificationChannelSpec(
 /// 不启动前台服务、也不发通知——否则会留下「没有可见通知的前台服务」，部分 ROM
 /// 会限制 / 提示；此时下载照常进行（与没有本功能前完全一致）。
 ///
-/// 线程：全部状态只在主线程访问（MethodChannel 回调、Service 与 Handler 回调
-/// 都在主线程）。
+/// 线程：全部状态只在主线程访问（Pigeon 回调、Service 与 Handler 回调都在
+/// 主线程）。
 object DownloadNotifications {
-    /// 通道名（与 Dart 侧 `kDownloadNotificationsChannel` 对齐）。
-    const val CHANNEL = "top.stillmisty.molia/download_notifications"
-
     /// 通知 id 基数：任务在会话内顺序取号（避免字符串 hashCode 撞号）；
     /// [PLACEHOLDER_ID] 留给「前台服务契约占位」。
     private const val ID_BASE = 4200
