@@ -10,9 +10,8 @@
 /// pitfalls #93）。文件只承载单批，写入不会波及其它设置。
 ///
 /// LLM 原始返回与实际提示词只存内存：批次 JSON 不包含它们。历史详情懒加载，
-/// 启动只读索引 + active 批次。旧版 `ai_dj_history_batch_v1:<id>` 键在首次
-/// 读取索引 / 批次时一次性迁移为文件后删除；文件后端不可用时退回旧 prefs 键，
-/// 避免受限平台（含不注册 path_provider 的单元测试）丢历史。
+/// 启动只读索引 + active 批次。批次载荷只走文件后端：应用支持目录不可用或
+/// 读写失败时按降级语义返回空 / 不落盘，不回退到 prefs 大 JSON 键。
 library;
 
 import 'dart:async';
@@ -200,10 +199,10 @@ class AiRecommendationStore {
     this._preferences,
     DateTime Function()? clock,
     this._directoryProvider,
+    this.synchronousFileIo = false,
   }) : _clock = clock ?? DateTime.now;
 
   static const String indexKey = 'ai_dj_history_index_v1';
-  static const String batchKeyPrefix = 'ai_dj_history_batch_v1:';
 
   /// 批次文件子目录名（位于应用支持目录下）。
   static const String batchDirectoryName = 'ai_history';
@@ -217,17 +216,18 @@ class AiRecommendationStore {
   final SharedPreferences? _preferences;
   final DateTime Function() _clock;
 
-  /// 覆盖批次文件目录；返回 null 表示「没有文件后端」，调用方退回 prefs。
+  /// 覆盖批次文件目录；返回 null 表示「没有文件后端」，批次读写降级为空 / 不落盘。
   final Future<Directory?> Function()? _directoryProvider;
 
-  /// 目录解析只算一次：解析失败后本实例退回旧 prefs 键，避免每次读写都
+  /// 仅测试注入目录时使用：在 Flutter widget 测试的假异步环境中同步完成
+  /// 文件读写（生产默认异步 I/O，避免阻塞 UI）。
+  final bool synchronousFileIo;
+
+  /// 目录解析只算一次：解析失败后本实例直接使用降级语义，避免每次读写都
   /// 重复调用 path_provider（也避免测试里反复走平台通道）。
   Future<Directory?>? _directoryFuture;
 
-  /// 旧 prefs 批次是否已全部迁移；只在全部成功时置位，失败下次读取再试。
-  bool _legacyMigrated = false;
-
-  /// 写操作串行化：索引与批次键必须按顺序落盘，避免并发写读旧索引。
+  /// 写操作串行化：索引与批次文件必须按顺序落盘，避免并发写读旧索引。
   Future<void> _writeQueue = Future<void>.value();
 
   Future<SharedPreferences?> _prefsOrNull() async {
@@ -251,56 +251,28 @@ class AiRecommendationStore {
   }
 
   /// 读取索引；不存在 / 损坏时返回空索引。
-  ///
-  /// 读取前先做一次旧载荷迁移：索引还在 prefs 里，历史详情却已换代；必须在
-  /// 用户打开历史前把 `<prefix>:<id>` 转成文件，否则删掉旧键后会永久丢批次。
   Future<AiDjHistoryIndex> loadIndex() async {
     try {
       final prefs = await _prefsOrNull();
       if (prefs == null) return AiDjHistoryIndex.empty;
-      await _migrateLegacyBatches(prefs);
       return _decodeIndex(prefs.getString(indexKey)) ?? AiDjHistoryIndex.empty;
     } catch (_) {
       return AiDjHistoryIndex.empty;
     }
   }
 
-  /// 按 id 加载完整批次（历史详情懒加载）。
-  ///
-  /// 文件不存在时回退旧 prefs 键一次：升级后的首个详情请求可能早于索引
-  /// 迁移；读到后立即转存文件并删除旧键，后续只读文件。
+  /// 按 id 加载完整批次（历史详情懒加载）；文件不可读时返回 null。
   Future<StoredAiBatch?> loadBatch(String id) async {
     if (id.isEmpty) return null;
     try {
-      final prefs = await _prefsOrNull();
       final directory = await _batchDirectory();
-      if (directory != null) {
-        final file = File(_batchFilePath(directory, id));
-        try {
-          if (await file.exists()) {
-            final batch = StoredAiBatch.fromJson(
-              jsonDecode(await file.readAsString()),
-            );
-            if (batch != null) return batch;
-          }
-        } catch (_) {
-          // 文件存在但读 / 解析失败：继续尝试旧键（可能还有一份完整副本）。
-        }
-      }
-
-      if (prefs == null) return null;
-      final legacyKey = '$batchKeyPrefix$id';
-      final raw = prefs.getString(legacyKey);
-      if (raw == null || raw.isEmpty) return null;
-      final batch = StoredAiBatch.fromJson(jsonDecode(raw));
-      if (batch == null) return null;
-      if (directory != null) {
-        // 写文件成功才删旧键：失败时旧键仍是唯一副本，下次继续回退。
-        if (await _writeBatchFile(directory, id, raw)) {
-          await _removeLegacyKey(prefs, id);
-        }
-      }
-      return batch;
+      if (directory == null) return null;
+      final file = File(_batchFilePath(directory, id));
+      final raw = synchronousFileIo
+          ? (file.existsSync() ? file.readAsStringSync() : null)
+          : (await file.exists() ? await file.readAsString() : null);
+      if (raw == null) return null;
+      return StoredAiBatch.fromJson(jsonDecode(raw));
     } catch (_) {
       return null;
     }
@@ -314,26 +286,12 @@ class AiRecommendationStore {
         try {
           final prefs = await _prefsOrNull();
           if (prefs == null) return;
-          final raw = jsonEncode(batch.toJson());
           final directory = await _batchDirectory();
-          if (directory != null) {
-            // 先落载荷、后写索引：索引写失败时旧索引仍引用完整批次；反之
-            // 会留下「索引有条目、文件不存在」的坏条目。
-            if (!await _writeBatchFile(directory, batch.id, raw)) return;
-            // 同一 id 的旧 prefs 载荷已由文件取代，顺手删掉，避免 prefs 里
-            // 残留大 JSON 继续被整文件重写放大。删失败时让下次 loadIndex 再试。
-            if (!await _removeLegacyKey(prefs, batch.id)) {
-              _legacyMigrated = false;
-            }
-          } else {
-            // 目录不可用（极简平台 / 未注册 path_provider 的测试）：退回旧
-            // prefs 键，至少不丢历史；生产正常路径永远走文件。
-            final saved = await prefs.setString(
-              '$batchKeyPrefix${batch.id}',
-              raw,
-            );
-            if (!saved) return;
-          }
+          if (directory == null) return;
+          final raw = jsonEncode(batch.toJson());
+          // 先落载荷、后写索引：索引写失败时旧索引仍引用完整批次；反之
+          // 会留下「索引有条目、文件不存在」的坏条目。
+          if (!await _writeBatchFile(directory, batch.id, raw)) return;
           var index =
               _decodeIndex(prefs.getString(indexKey)) ??
               const AiDjHistoryIndex(entries: []);
@@ -351,7 +309,7 @@ class AiRecommendationStore {
           // 批次；留下的多余载荷只是无害的孤儿。
           final wrote = await _writeIndex(prefs, trimmed.index);
           if (!wrote) return;
-          await _deleteBatchPayloads(prefs, trimmed.removed);
+          await _deleteBatchPayloads(trimmed.removed);
           _notifyLocalChange();
         } catch (_) {
           // 持久化失败降级为内存状态。
@@ -401,7 +359,7 @@ class AiRecommendationStore {
           // 先写索引、后删载荷：写失败时索引仍引用完整批次，不会出现
           // 「索引有条目、载荷已没」的坏条目；删失败只留下孤儿载荷。
           final wrote = await _writeIndex(prefs, updated);
-          if (wrote) await _deleteBatchPayload(prefs, id);
+          if (wrote) await _deleteBatchPayload(id);
           if (wrote) _notifyLocalChange();
           return (ok: wrote, index: wrote ? updated : index);
         } catch (_) {
@@ -438,7 +396,7 @@ class AiRecommendationStore {
       if (wrote) {
         for (final entry in index.entries) {
           if (entry.id != activeId) {
-            await _deleteBatchPayload(prefs, entry.id);
+            await _deleteBatchPayload(entry.id);
           }
         }
         _notifyLocalChange();
@@ -464,7 +422,6 @@ class AiRecommendationStore {
     try {
       final prefs = await _prefsOrNull();
       if (prefs == null) return (ok: false, activeBatchId: null);
-      await _migrateLegacyBatches(prefs);
       final existing =
           _decodeIndex(prefs.getString(indexKey)) ??
           const AiDjHistoryIndex(entries: []);
@@ -475,23 +432,15 @@ class AiRecommendationStore {
       var failed = false;
       for (final batch in batches) {
         if (batch.id.isEmpty) continue;
+        if (directory == null) {
+          failed = true;
+          continue;
+        }
         final raw = jsonEncode(batch.toJson());
-        if (directory != null) {
-          // 先落载荷、后写索引：索引失败时旧索引仍引用完整批次。
-          if (!await _writeBatchFile(directory, batch.id, raw)) {
-            failed = true;
-            continue;
-          }
-          await _removeLegacyKey(prefs, batch.id);
-        } else {
-          final saved = await prefs.setString(
-            '$batchKeyPrefix${batch.id}',
-            raw,
-          );
-          if (!saved) {
-            failed = true;
-            continue;
-          }
+        // 先落载荷、后写索引：索引失败时旧索引仍引用完整批次。
+        if (!await _writeBatchFile(directory, batch.id, raw)) {
+          failed = true;
+          continue;
         }
         entries[batch.id] = batch.toHistoryEntry();
       }
@@ -529,10 +478,10 @@ class AiRecommendationStore {
       final wrote = await _writeIndex(prefs, updated);
       if (!wrote) return (ok: false, activeBatchId: existing.activeBatchId);
       for (final id in deletedIds) {
-        await _deleteBatchPayload(prefs, id);
+        await _deleteBatchPayload(id);
       }
       for (final entry in trimmed.removed) {
-        await _deleteBatchPayload(prefs, entry.id);
+        await _deleteBatchPayload(entry.id);
       }
       return (ok: true, activeBatchId: active);
     } catch (_) {
@@ -620,93 +569,25 @@ class AiRecommendationStore {
     );
   }
 
-  Future<void> _deleteBatchPayloads(
-    SharedPreferences prefs,
-    Iterable<AiDjHistoryEntry> entries,
-  ) async {
+  Future<void> _deleteBatchPayloads(Iterable<AiDjHistoryEntry> entries) async {
     for (final entry in entries) {
-      await _deleteBatchPayload(prefs, entry.id);
+      await _deleteBatchPayload(entry.id);
     }
   }
 
   /// 删载荷失败只留下孤儿（索引已经写好），不能反过来把成功写成失败。
-  Future<void> _deleteBatchPayload(SharedPreferences prefs, String id) async {
-    // 先删旧键再删文件：反过来的话，旧键删除失败会让 loadBatch 从旧键把
-    // 已删除的批次「复活」。旧键删不掉时保留文件，至少数据完整。
-    final legacyRemoved = await _removeLegacyKey(prefs, id);
-    if (!legacyRemoved) {
-      _legacyMigrated = false;
-      return;
-    }
+  Future<void> _deleteBatchPayload(String id) async {
     final directory = await _batchDirectory();
     if (directory == null) return;
     try {
       final file = File(_batchFilePath(directory, id));
-      if (await file.exists()) await file.delete();
+      if (synchronousFileIo) {
+        if (file.existsSync()) file.deleteSync();
+      } else if (await file.exists()) {
+        await file.delete();
+      }
     } catch (_) {
       // 孤儿文件无害，下次保存 / 清理会再尝试；索引已经不再引用它。
-    }
-  }
-
-  /// 一次性迁移旧版 `ai_dj_history_batch_v1:<id>` 键。
-  ///
-  /// 逐条写文件成功才删旧键：中途失败 / 进程被杀时旧键还在，下次读取继续
-  /// 迁移；文件已存在则直接删旧键，避免用更旧的载荷覆盖新文件。
-  Future<void> _migrateLegacyBatches(SharedPreferences prefs) async {
-    if (_legacyMigrated) return;
-    try {
-      final legacyKeys = [
-        for (final key in prefs.getKeys())
-          if (key.startsWith(batchKeyPrefix)) key,
-      ];
-      if (legacyKeys.isEmpty) {
-        _legacyMigrated = true;
-        return;
-      }
-      final directory = await _batchDirectory();
-      if (directory == null) return;
-      var allMigrated = true;
-      for (final key in legacyKeys) {
-        final id = key.substring(batchKeyPrefix.length);
-        final raw = prefs.getString(key);
-        if (id.isEmpty || raw == null) {
-          allMigrated = false;
-          continue;
-        }
-        var ready = false;
-        try {
-          ready = await File(_batchFilePath(directory, id)).exists();
-        } catch (_) {
-          // 探测失败按未就绪处理，交给写入再试一次。
-        }
-        ready = ready || await _writeBatchFile(directory, id, raw);
-        if (!ready) {
-          allMigrated = false;
-          continue;
-        }
-        try {
-          final removed = await prefs.remove(key);
-          if (!removed) {
-            // 平台拒绝删除时旧键还在：不缓存「已迁移」，下次读取再试。
-            allMigrated = false;
-          }
-        } catch (_) {
-          // 旧键删除失败：文件已就位，下次读取会再清一次。
-          allMigrated = false;
-        }
-      }
-      if (allMigrated) _legacyMigrated = true;
-    } catch (_) {
-      // 扫描 / 解析失败不阻塞索引读取；旧键还在，下次读取再试。
-    }
-  }
-
-  Future<bool> _removeLegacyKey(SharedPreferences prefs, String id) async {
-    try {
-      return await prefs.remove('$batchKeyPrefix$id');
-    } catch (_) {
-      // 旧键残留不影响文件优先读取，下次保存 / 清理会再尝试。
-      return false;
     }
   }
 
@@ -719,7 +600,7 @@ class AiRecommendationStore {
       if (provider != null) return await provider();
       return await _defaultBatchDirectory();
     } catch (_) {
-      // path_provider 不可用（单元测试 / 极简平台）：调用方退回旧 prefs 键。
+      // path_provider 不可用（单元测试 / 极简平台）：调用方按无文件后端降级。
       return null;
     }
   }
@@ -751,13 +632,23 @@ class AiRecommendationStore {
       '${DateTime.now().microsecondsSinceEpoch}.tmp',
     );
     try {
-      await directory.create(recursive: true);
-      await temp.writeAsString(raw, flush: true);
-      await temp.rename(target.path);
+      if (synchronousFileIo) {
+        directory.createSync(recursive: true);
+        temp.writeAsStringSync(raw, flush: true);
+        temp.renameSync(target.path);
+      } else {
+        await directory.create(recursive: true);
+        await temp.writeAsString(raw, flush: true);
+        await temp.rename(target.path);
+      }
       return true;
     } catch (_) {
       try {
-        if (await temp.exists()) await temp.delete();
+        if (synchronousFileIo) {
+          if (temp.existsSync()) temp.deleteSync();
+        } else if (await temp.exists()) {
+          await temp.delete();
+        }
       } catch (_) {
         // 临时文件清理失败不影响「未写入」的结果。
       }

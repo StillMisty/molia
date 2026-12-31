@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/adapters/ai_dj_sync_adapter.dart';
 import 'package:molia/data/sync/sync_book.dart';
@@ -15,6 +17,7 @@ void main() {
 
   late SharedPreferences prefs;
   late AiRecommendationStore store;
+  late Directory tempDir;
   late SyncStampBook stamps;
   late _RecordingJournal journal;
   late AiDjSyncAdapter adapter;
@@ -43,14 +46,14 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
+    tempDir = await Directory.systemTemp.createTemp('molia-ai-sync-');
     now = 1000;
     reapplied = 0;
     localChanges = 0;
     store = AiRecommendationStore(
       preferences: prefs,
       clock: () => DateTime.fromMillisecondsSinceEpoch(now),
-      // 强制走 prefs 后端：测试不注册 path_provider。
-      directoryProvider: () async => null,
+      directoryProvider: () async => tempDir,
     );
     store.onLocalChange = () => localChanges++;
     stamps = SyncStampBook(
@@ -65,6 +68,10 @@ void main() {
       journal: journal,
       onApplied: () async => reapplied++,
     );
+  });
+
+  tearDown(() async {
+    if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
   test('首次收集：批次 + active 指针，变化追加日志；内容未变不重复追加', () async {

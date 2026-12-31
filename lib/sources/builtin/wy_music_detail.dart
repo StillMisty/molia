@@ -214,9 +214,7 @@ class WyMusicDetail {
     return names.join('、');
   }
 
-  /// 歌手列表（`ar` / `artists`）→ 歌手引用（名字 + 平台 id）。
-  ///
-  /// 旧版接口用 `artists` 键、搜索用 `ar`，结构相同；缺 id 时保留名字。
+  /// 歌手列表（`ar`）→ 歌手引用（名字 + 平台 id）；缺 id 时保留名字。
   static List<SourceArtistRef> artistRefsOf(Object? artists) =>
       artistRefsOfItems(artists);
 }

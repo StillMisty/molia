@@ -3,9 +3,8 @@ import '../source_track.dart';
 
 /// 解析 LX 脚本扩展搜索的返回数据（社区约定，字段兼容性尽力而为）。
 ///
-/// 纯函数（无宿主状态）：优先识别
-/// isEnd / hasMore / total，兼容 `{ data: { list: [...], total: n } }`
-/// 之类的两层结构；无法识别的条目跳过。
+/// 纯函数（无宿主状态）：识别顶层列表 / `list` / `data` / `songs` / `result`
+/// / `results` 以及 isEnd / hasMore / total；无法识别的条目跳过。
 SourceSearchResult parseLxSearchResult(
   String sourceKey,
   dynamic data, {
@@ -25,31 +24,11 @@ SourceSearchResult parseLxSearchResult(
         data['songs'] ??
         data['result'] ??
         data['results'];
-    if (candidate is List) {
-      rawList = candidate;
-    } else if (candidate is Map) {
-      // 兼容 { data: { list: [...], total: n } } 之类的两层结构
-      final nested =
-          candidate['list'] ??
-          candidate['data'] ??
-          candidate['songs'] ??
-          candidate['result'] ??
-          candidate['results'];
-      rawList = nested is List ? nested : const [];
-      total = parseSourceCount(
-        candidate['total'] ??
-            candidate['totalCount'] ??
-            candidate['total_count'],
-      );
-      isEnd = _parseIsEnd(candidate);
-    } else {
-      rawList = const [];
-    }
-
-    total ??= parseSourceCount(
+    rawList = candidate is List ? candidate : const [];
+    total = parseSourceCount(
       data['total'] ?? data['totalCount'] ?? data['total_count'],
     );
-    isEnd ??= _parseIsEnd(data);
+    isEnd = _parseIsEnd(data);
   } else {
     rawList = const [];
   }

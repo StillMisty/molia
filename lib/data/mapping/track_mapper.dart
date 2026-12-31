@@ -82,7 +82,7 @@ Artwork? _artworkFrom(String? coverUrl) {
   return Artwork(uri: uri);
 }
 
-/// 字符串来源 → 领域枚举（未知来源按脚本源处理，与本地播放语义一致）。
+/// 当前字符串来源 → 领域枚举（未知来源按脚本源处理，与本地播放语义一致）。
 TrackOrigin originFromWire(String origin) {
   switch (origin) {
     case 'builtin':
@@ -90,11 +90,8 @@ TrackOrigin originFromWire(String origin) {
     case 'lx':
       return TrackOrigin.lx;
     case 'any_listen':
-    case 'anyListen':
       return TrackOrigin.anyListen;
     case 'localFile':
-    case 'local_file':
-    case 'local':
       return TrackOrigin.localFile;
     default:
       return TrackOrigin.lx;

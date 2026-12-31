@@ -2,11 +2,6 @@ import '../../data/settings/settings_access.dart';
 import '../../data/settings/settings_keys.dart';
 import '../../domain/models/any_listen.dart';
 
-/// 领域模型定义在 `lib/domain/models/any_listen.dart`，这里 export 以保持既有
-/// `sources/any_listen/any_listen_config.dart` import 的下游（测试/适配器/管理器）
-/// 零改动。
-export '../../domain/models/any_listen.dart' show AnyListenConfig;
-
 /// [AnyListenConfig] 的持久化（经设置注册表，键见 settings_keys.dart）。
 ///
 /// 「零影响」原则：读取失败（如测试环境无插件、存储损坏）静默返回默认配置，

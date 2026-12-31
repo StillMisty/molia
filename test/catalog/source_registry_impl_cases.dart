@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:molia/domain/models/any_listen.dart';
 import 'package:molia/data/catalog/local_music_source.dart';
 import 'package:molia/data/catalog/source_registry_impl.dart';
 import 'package:molia/domain/models/source.dart' as domain;
 import 'package:molia/domain/models/track.dart';
-import 'package:molia/sources/any_listen/any_listen_config.dart';
 import 'package:molia/sources/any_listen/any_listen_source.dart';
 import 'package:molia/sources/source_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';

@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +13,7 @@ import 'package:molia/providers/ai_dj_provider.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/services/ai/ai_recommendation_store.dart';
 import 'package:molia/services/ai/ai_settings_store.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/ai_dj_test_support.dart';
@@ -66,12 +69,19 @@ Future<_HistoryHarness> _pumpHistory(
     playbackProvider: playback,
   );
   final generator = FakeAiDjGenerator(batchFactory: () => _batch(0));
+  final tempDir = Directory.systemTemp.createTempSync('molia-ai-history-');
+  addTearDown(() {
+    if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+  });
   final ai = AiDjProvider(
     playbackProvider: playback,
     libraryProvider: library,
     recommendationService: generator,
     settingsStore: AiSettingsStore(settings: settings),
-    recommendationStore: testAiRecommendationStore(preferences: prefs),
+    recommendationStore: testAiRecommendationStore(
+      preferences: prefs,
+      directory: tempDir,
+    ),
   );
   await ai.init();
   await ai.grantConsent();
@@ -186,6 +196,10 @@ void main() {
       repository: FakeLibraryRepository(),
       playbackProvider: playback,
     );
+    final tempDir = Directory.systemTemp.createTempSync('molia-ai-history-');
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
     final ai = AiDjProvider(
       playbackProvider: playback,
       libraryProvider: library,
@@ -193,7 +207,10 @@ void main() {
       settingsStore: AiSettingsStore(
         settings: testSettingsRegistry(preferences: prefs),
       ),
-      recommendationStore: testAiRecommendationStore(preferences: prefs),
+      recommendationStore: testAiRecommendationStore(
+        preferences: prefs,
+        directory: tempDir,
+      ),
     );
     await ai.init();
     addTearDown(() {
@@ -247,10 +264,8 @@ void main() {
       generatedAt: entry.generatedAt,
       origin: AiDjOrigin.refresh,
     );
-    await prefs.setString(
-      '${AiRecommendationStore.batchKeyPrefix}$brokenId',
-      jsonEncode(stored.toJson()),
-    );
+    File(p.join(tempDir.path, '${sha1.convert(utf8.encode(brokenId))}.json'))
+        .writeAsStringSync(jsonEncode(stored.toJson()));
 
     await tester.tap(find.byKey(Key('aiDjHistoryRetry_$brokenId')));
     await tester.pumpAndSettle();

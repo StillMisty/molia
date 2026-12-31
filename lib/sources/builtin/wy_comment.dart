@@ -145,7 +145,7 @@ class WyComment {
     if (raw is! Map) return null;
     final id = commentTextOf(raw['commentId']);
     final text = restoreEmoji(raw['content']?.toString() ?? '');
-    // 空 id / 空文本多为列表分隔占位（旧接口的「热门评论」分节项）。
+    // 过滤空 id / 空文本的列表分隔占位项。
     if (id == null || id == '0' || text.isEmpty) return null;
     final user = raw['user'] is Map ? raw['user'] as Map : const {};
     return Comment(

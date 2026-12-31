@@ -4,9 +4,8 @@ import 'builtin_transport.dart';
 /// 酷我封面获取（移植自 lx-music-mobile `kw/pic.js`）。
 ///
 /// 搜索 / 榜单 / 歌单 / 专辑响应里通常已带封面字段，由
-/// `builtin_cover_urls.dart` 直接解析；旧 payload 或字段缺失时，才按 rid
-/// 请求 pic.web（接口返回纯文本，正文即封面 URL，`^http` 校验，非法内容按
-/// 无封面处理）。
+/// `builtin_cover_urls.dart` 直接解析；字段缺失时，才按 rid 请求 pic.web
+/// （接口返回纯文本，正文即封面 URL，`^http` 校验，非法内容按无封面处理）。
 class KwPic {
   KwPic._();
 
@@ -16,9 +15,7 @@ class KwPic {
 
   /// 获取封面 URL；失败返回 null。
   static Future<String?> fetch(BuiltinTransport http, String songmid) async {
-    // 旧 payload / 导入数据可能保留 `MUSIC_` 前缀；pic.web 只认数字 rid，
-    // 带前缀会直接返回 `NO_PIC`。
-    final rid = songmid.trim().replaceFirst(RegExp('^MUSIC_'), '');
+    final rid = songmid.trim();
     if (rid.isEmpty) return null;
     final text = await lxHttpGetText(
       http,

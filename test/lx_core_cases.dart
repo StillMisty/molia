@@ -124,17 +124,15 @@ fLgI/d5rt6cbIlUMywIDAQAB
     });
   });
 
-  group('parseLxSearchResult 嵌套分页', () {
-    test('嵌套 data.hasMore / has_more 正确转 isEnd', () {
+  group('parseLxSearchResult 分页', () {
+    test('顶层 list 的 hasMore / has_more 正确转 isEnd', () {
       final more = parseLxSearchResult(
         'custom',
         {
-          'data': {
-            'list': [
-              {'name': '歌一'},
-            ],
-            'hasMore': true,
-          },
+          'list': [
+            {'name': '歌一'},
+          ],
+          'hasMore': true,
         },
         page: 1,
         limit: 20,
@@ -145,12 +143,10 @@ fLgI/d5rt6cbIlUMywIDAQAB
       final end = parseLxSearchResult(
         'custom',
         {
-          'data': {
-            'list': [
-              {'name': '歌一'},
-            ],
-            'has_more': false,
-          },
+          'list': [
+            {'name': '歌一'},
+          ],
+          'has_more': false,
         },
         page: 1,
         limit: 20,

@@ -1,10 +1,8 @@
 /// B 站扫码登录：生成二维码、轮询状态、从 Set-Cookie / crossDomain ticket
 /// 提取账号 Cookie，以及登录后的账号资料读取。
 ///
-/// 登录成功格式有两代：
-/// - 旧：`data.url` 的 query 里直接带 `SESSDATA` 等 Cookie；
-/// - 新（2026-08 起）：`data.url` 是 crossDomain ticket，真实 Cookie 在
-///   `Set-Cookie` 响应头（poll 本身或跟跳后的 302）。两种都要兼容。
+/// 登录成功格式（2026-08 起）：`data.url` 是 crossDomain ticket，真实 Cookie
+/// 在 `Set-Cookie` 响应头（poll 本身或跟跳后的 302）。
 ///
 /// **安全**：二维码 URL、qrcode_key、Cookie 都不写日志。
 library;
@@ -192,8 +190,8 @@ class BiliQrLogin {
     }
   }
 
-  /// 合并 poll 响应头、data.url（旧格式）与 crossDomain ticket（新格式）的
-  /// Cookie；Set-Cookie 优先，URL 只补缺。
+  /// 合并 poll 响应头与 crossDomain ticket 跟跳响应的 Set-Cookie；
+  /// poll 本身已带 SESSDATA 时不再跟跳。
   Future<Map<String, String>> _cookiesOf(
     Response<dynamic> response,
     Map data,
@@ -205,10 +203,7 @@ class BiliQrLogin {
       if (value != null) cookies[name] = value;
     }
     final url = data['url']?.toString().trim() ?? '';
-    if (cookies['SESSDATA'] == null && url.isNotEmpty) {
-      cookies.addAll(_cookiesFromUrl(url));
-    }
-    if (cookies['SESSDATA'] == null && url.isNotEmpty) {
+    if ((cookies['SESSDATA'] ?? '').isEmpty && url.isNotEmpty) {
       try {
         cookies.addAll(await _cookiesFromTicket(url));
       } catch (e) {
@@ -271,23 +266,6 @@ class BiliQrLogin {
       if (value.isNotEmpty) return value;
     }
     return null;
-  }
-
-  /// 旧格式：直接解析 data.url 的原始 query，保留 `%2C` 等编码。
-  static Map<String, String> _cookiesFromUrl(String url) {
-    final result = <String, String>{};
-    final uri = Uri.tryParse(url);
-    final query = uri?.query ?? '';
-    if (query.isEmpty) return result;
-    for (final part in query.split('&')) {
-      final equals = part.indexOf('=');
-      if (equals <= 0) continue;
-      final name = Uri.decodeComponent(part.substring(0, equals));
-      if (!_cookieNames.contains(name)) continue;
-      final value = part.substring(equals + 1).trim();
-      if (value.isNotEmpty) result[name] = value;
-    }
-    return result;
   }
 
   static int? _codeOf(dynamic response) {

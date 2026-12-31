@@ -47,7 +47,7 @@ Future<String?> kgBuiltinPic(BuiltinTransport http, Map<String, dynamic> raw) {
   return KgPic.fetch(
     http,
     songmid: raw['songmid']?.toString() ?? '',
-    audioId: (raw['audioId'] ?? raw['albumAudioId'])?.toString(),
+    audioId: raw['audioId']?.toString(),
     albumId: raw['albumId']?.toString(),
     hash: raw['hash']?.toString(),
     name: raw['name']?.toString(),
