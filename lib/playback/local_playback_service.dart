@@ -262,7 +262,8 @@ class LocalPlaybackService
   /// 端口最近上报的挂接状态（与 [_appSessionAttached] 分开：挂接切换需要
   /// 先写会话音量、等生效后才把播放器基值撤掉）。
   bool _portAppAttached = false;
-  int _appAttachGeneration = 0;
+  bool _appReconcileRequested = false;
+  Future<void>? _appReconcileFuture;
 
   /// 外部（系统混音器）改动应用音量 / 静音时向 provider 单向广播。
   final StreamController<PlaybackOutputVolume> _outputVolumeChanges =
@@ -622,6 +623,11 @@ class LocalPlaybackService
   /// 桌面输出监听端口没有会话实现，但会送 `outputLost`（`emitsOutputLost`），
   /// 因此事件接线独立于会话能力位，不能再用 `supported` 一并短路（ADR-0036）。
   Future<void> _startAudioSession() async {
+    // 先订阅再启动端口：端口 start（Windows getState 握手 / Linux 初始刷新）
+    // 期间发出的外部音量与挂接事件不能因为订阅晚到而丢失（broadcast 流不重放）。
+    if (_audioSession.supportsAppVolume) {
+      _subscribeAppVolumeSession();
+    }
     try {
       await _audioSession.start();
     } catch (e) {
@@ -642,7 +648,7 @@ class LocalPlaybackService
   }
 
   /// 订阅系统应用会话的挂接状态与外部音量变化（只桌面 Windows / Linux）。
-  Future<void> _attachAppVolumeSession() async {
+  void _subscribeAppVolumeSession() {
     if (_disposed || _playerDisposed) return;
     _appExternalVolumeSubscription ??= _audioSession.appVolumeChanges.listen(
       _onExternalAppVolume,
@@ -652,70 +658,106 @@ class LocalPlaybackService
       _onAppVolumeAttachedChanged,
       onError: (Object e) => debugPrint('[LocalPlayback] 应用会话挂接事件失败: $e'),
     );
+  }
+
+  /// 启动完成后对齐当前挂接状态（启动期间提前到达的事件已由订阅处理）。
+  Future<void> _attachAppVolumeSession() async {
+    if (_disposed || _playerDisposed) return;
     _portAppAttached = _audioSession.appVolumeAttached;
-    if (_portAppAttached) {
-      await _handleAppVolumeAttachedChanged(true);
-    }
+    await _scheduleAppVolumeReconcile();
   }
 
-  /// 系统应用会话挂接状态变化。
-  ///
-  /// 挂接：先把目标音量 / 静音写到会话，等真正落地后再撤掉播放器里的用户
-  /// 基值（先写会话、后撤播放器），避免两层叠加期间瞬间变响；断开：立即
-  /// 把用户基值 / 静音乘回播放器，保证始终可调、可静音。
-  Future<void> _onAppVolumeAttachedChanged(bool attached) async {
-    await _handleAppVolumeAttachedChanged(attached);
-  }
-
-  Future<void> _handleAppVolumeAttachedChanged(bool attached) async {
+  /// 系统应用会话挂接状态变化：记录端口最新状态并串行协调。
+  void _onAppVolumeAttachedChanged(bool attached) {
     if (_disposed || _playerDisposed) return;
     _portAppAttached = attached;
-    final generation = ++_appAttachGeneration;
-    if (!attached) {
-      if (!_appSessionAttached) return;
-      _appSessionAttached = false;
-      await _enqueueVolumeWrite(_effectiveVolume);
-      return;
-    }
-    await _writeAppVolumeTarget();
-    if (_disposed ||
-        _playerDisposed ||
-        generation != _appAttachGeneration ||
-        !_portAppAttached) {
-      return;
-    }
-    _appSessionAttached = true;
-    await _enqueueVolumeWrite(_effectiveVolume);
+    unawaited(_scheduleAppVolumeReconcile());
   }
 
-  /// 把当前最新目标写到会话；等待期间基值 / 静音被外部事件或用户命令改变
-  /// 时继续重写，确保挂接完成时会话与实际状态一致（不会用旧目标挂接）。
-  Future<void> _writeAppVolumeTarget() async {
-    if (!_audioSession.supportsAppVolume) return;
+  Future<void> _scheduleAppVolumeReconcile() {
+    _appReconcileRequested = true;
+    final existing = _appReconcileFuture;
+    if (existing != null) return existing;
+    late final Future<void> future;
+    future = _drainAppVolumeReconcile()
+        .catchError((Object e) {
+          debugPrint('[LocalPlayback] 协调应用会话挂接失败: $e');
+        })
+        .whenComplete(() {
+          if (identical(_appReconcileFuture, future)) {
+            _appReconcileFuture = null;
+          }
+          if (_appReconcileRequested && !_disposed && !_playerDisposed) {
+            unawaited(_scheduleAppVolumeReconcile());
+          }
+        });
+    _appReconcileFuture = future;
+    return future;
+  }
+
+  /// 挂接状态协调（串行）：挂接时先把目标音量 / 静音写到会话，全部写入
+  /// 成功后再撤掉播放器里的用户基值；写入失败保持未挂接并回退播放器音量，
+  /// 等下一次写入目标 / 挂接事件再次重试。断开时立即把用户基值乘回播放器。
+  Future<void> _drainAppVolumeReconcile() async {
+    while (_appReconcileRequested && !_disposed && !_playerDisposed) {
+      _appReconcileRequested = false;
+      final desired = _portAppAttached && _audioSession.appVolumeAttached;
+      if (desired == _appSessionAttached) continue;
+      if (!desired) {
+        _appSessionAttached = false;
+        await _enqueueVolumeWrite(_effectiveVolume);
+        continue;
+      }
+      final wrote = await _writeAppVolumeTarget();
+      if (_disposed || _playerDisposed) return;
+      if (!_portAppAttached || !_audioSession.appVolumeAttached) {
+        // 写入期间目标断开：重新按最新 desired 处理。
+        _appReconcileRequested = true;
+        continue;
+      }
+      if (!wrote) {
+        _appSessionAttached = false;
+        await _applyEffectiveVolume();
+        // 保持未挂接；下一次 setOutputVolume / 挂接事件会重试。
+        return;
+      }
+      _appSessionAttached = true;
+      await _enqueueVolumeWrite(_effectiveVolume);
+    }
+  }
+
+  /// 把当前最新目标写到会话；任何一步失败返回 false（由调用方回退）。
+  /// 等待期间基值 / 静音被外部事件或用户命令改变时继续重写，确保挂接完成
+  /// 时会话与实际状态一致（不会用旧目标挂接）。
+  Future<bool> _writeAppVolumeTarget() async {
+    if (!_audioSession.supportsAppVolume) return false;
     while (!_disposed && !_playerDisposed) {
       final volume = _baseVolume;
       final muted = _muted;
-      await _safeSetAppVolume(volume);
-      if (_disposed || _playerDisposed) return;
-      await _safeSetAppMuted(muted);
-      if (_disposed || _playerDisposed) return;
-      if (volume == _baseVolume && muted == _muted) return;
+      if (!await _safeSetAppVolume(volume)) return false;
+      if (_disposed || _playerDisposed) return false;
+      if (!await _safeSetAppMuted(muted)) return false;
+      if (_disposed || _playerDisposed) return false;
+      if (volume == _baseVolume && muted == _muted) return true;
     }
+    return false;
   }
 
-  Future<void> _safeSetAppVolume(double volume) async {
+  Future<bool> _safeSetAppVolume(double volume) async {
     try {
-      await _audioSession.setAppVolume(volume);
+      return await _audioSession.setAppVolume(volume);
     } catch (e) {
       debugPrint('[LocalPlayback] 写入应用会话音量失败: $e');
+      return false;
     }
   }
 
-  Future<void> _safeSetAppMuted(bool muted) async {
+  Future<bool> _safeSetAppMuted(bool muted) async {
     try {
-      await _audioSession.setAppMuted(muted);
+      return await _audioSession.setAppMuted(muted);
     } catch (e) {
       debugPrint('[LocalPlayback] 写入应用会话静音失败: $e');
+      return false;
     }
   }
 
@@ -1901,8 +1943,24 @@ class LocalPlaybackService
     _baseVolume = clamped;
     _muted = muted;
     if (_audioSession.supportsAppVolume) {
-      if (volumeChanged) await _safeSetAppVolume(clamped);
-      if (mutedChanged) await _safeSetAppMuted(muted);
+      var writesOk = true;
+      if (volumeChanged && !await _safeSetAppVolume(clamped)) {
+        writesOk = false;
+      }
+      if (mutedChanged && !await _safeSetAppMuted(muted)) {
+        writesOk = false;
+      }
+      if (!writesOk) {
+        // 通道写入失败：不能继续声称已挂接，回退播放器音量路径；端口仍
+        // 报 attached 时等下一次写入 / 挂接事件重试。
+        _appSessionAttached = false;
+      } else if (_portAppAttached &&
+          _audioSession.appVolumeAttached &&
+          !_appSessionAttached &&
+          _appReconcileFuture == null) {
+        // 之前挂接写入失败，目标写入恢复后重试完整挂接。
+        await _scheduleAppVolumeReconcile();
+      }
     }
     if (!_appSessionAttached) {
       await _applyEffectiveVolume();

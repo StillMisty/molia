@@ -75,23 +75,40 @@ seam：
 
 - runner 新增 `AudioSessionVolume`（`windows/runner/audio_session_volume.*`），
   在默认 render 端点（`eMultimedia` 优先、回退 `eConsole`，与
-  `AudioOutputWatcher` / mpv 一致）上通过 `IAudioSessionManager2` 枚举会话，按
-  `IAudioSessionControl2::GetProcessId == GetCurrentProcessId()` 匹配本进程，
-  控制 `ISimpleAudioVolume` 的 `MasterVolume / Mute`。
-- 监听 `IMMNotificationClient`（默认输出 / 设备变化）与
-  `IAudioSessionNotification`（新会话，回调线程先按 `GetProcessId` 过滤，只有
-  本进程的新会话才触发刷新）以及 `IAudioSessionEvents`
-  （`OnSimpleVolumeChanged` / 断开），在窗口线程重建 / 重放目标。同一轮同时
-  挂起外部音量事件与刷新时先消费外部改动再刷新，避免刷新重放旧目标覆盖真实
-  外部改动。
-- COM 回调线程只登记事件 + `PostMessage`（`AudioSessionVolume::kSessionMessage`），
-  所有枚举、COM 读写、Flutter 通道调用都在窗口线程；生命周期归
-  `FlutterWindow` 的 `unique_ptr`，`OnDestroy` 先 `Stop()` 注销通知再销毁。
-- 自己写入触发的 `OnSimpleVolumeChanged` 在窗口线程重读实际值后与目标比对，
-  一致即按回声丢弃；不同才 `volumeChanged` 回传 Dart。
+  `AudioOutputWatcher` / mpv 一致）上通过 `IAudioSessionManager2` 枚举会话，
+  显式区分 `IAudioSessionControl2::GetProcessId` 的 `S_OK` 与
+  `AUDCLNT_S_NO_SINGLE_PROCESS`：当前只支持进程内 libmpv 的单进程会话，
+  仅 `S_OK` 且 pid 等于当前进程才匹配，控制 `ISimpleAudioVolume` 的
+  `MasterVolume / Mute`。
+- 常驻 COM MTA worker 线程（`CoInitializeEx(COINIT_MULTITHREADED)`）：设备枚举、
+  `IAudioSessionManager2` 创建与通知注册、会话匹配、`ISimpleAudioVolume`
+  读写、通知注销全部在 worker 线程执行；窗口线程（STA）只处理窗口消息与
+  Flutter 通道，经线程安全任务队列 + `PostMessage`
+  （`AudioSessionVolume::kSessionMessage`）交互，生命周期归 `FlutterWindow`
+  的 `unique_ptr`。
+- `OnSessionCreated` 回调内只 `AddRef` 并保存接口到线程安全队列 + `PostMessage`，
+  随后由 worker 线程 `QueryInterface` / 判定 PID / 挂接并注册通知；保留当前
+  匹配会话列表，不假设 `GetSessionEnumerator` 立即可见。
+- `Start` / `Stop` 用 `stopping` 标志 + 活跃回调计数 / 条件变量门闩：所有回调
+  在锁内检查停止标志并只在窗口仍有效时 `PostMessage`；`Stop` 先置停止、清空
+  窗口句柄，再在 worker 线程注销接口（不在回调栈内注册 / 注销），最后等待
+  活跃回调归零再析构。
+- 监听 `IMMNotificationClient`（默认输出 / 设备变化）、
+  `IAudioSessionNotification`（新会话）与 `IAudioSessionEvents`
+  （`OnSimpleVolumeChanged` / 断开），在 worker 线程重建 / 重放目标。同一轮
+  同时挂起外部音量事件与刷新时先消费外部改动再刷新，避免刷新重放旧目标
+  覆盖真实外部改动。
+- 自己写入触发的 `OnSimpleVolumeChanged` 在 worker 线程重读实际值后与目标
+  比对，一致即按回声丢弃；不同才 `volumeChanged` 回传 Dart。写入 API 失败时
+  不更新 `actual` 快照，并把真实（或上次已知）读数回传 Dart 纠偏。
 - 新通道 `top.stillmisty.molia/app_volume`：Dart→原生 `setVolume` / `setMuted` /
   `getState`；原生→Dart `volumeChanged {volume, muted}` /
-  `attachmentChanged {attached}`。未挂接时原生记住目标待新会话应用；失败静默。
+  `attachmentChanged {attached}`。`setVolume` / `setMuted` 返回布尔 accepted
+  （目标已记录并排队，不保证 worker 已同步写完）；未挂接时原生记住目标待新
+  会话应用。`getState` 在已挂接时优先返回真实 `ISimpleAudioVolume` 读数，
+  未挂接返回保存目标；启动握手采纳原生已有目标，Dart 只在确有权威新值时覆盖。
+  Dart → 原生通道调用受 `appVolumeTimeout`（默认
+  `defaultPactlProcessTimeout`）约束，超时按失败处理。
 - 只用系统 COM / WASAPI，新增源文件进 runner `CMakeLists.txt`。
 
 ### Linux：pactl sink-input
@@ -136,7 +153,7 @@ seam：
   不碰会话、外部事件不回写、静音双向、会话重建重放最新目标。
 - 假 `PlaybackFacade` → provider：独立 `volume/muted` 下发、外部变化更新状态 /
   独立通道 / 防抖持久化、不反向写会话。
-- Windows 假 MethodChannel：`getState` / `setVolume` / `setMuted`、外部事件、
-  回声过滤、dispose 后失效。
+- Windows 假 MethodChannel：`getState` / `setVolume` / `setMuted`、原生目标采纳、
+  通道超时 / 写入失败、外部事件、回声过滤、dispose 后失效。
 - Linux 原生 `pactl` 子进程、Windows 原生 COM 与真机混音器同步见 checklist
   人工验证项。

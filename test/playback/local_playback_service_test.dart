@@ -331,6 +331,8 @@ void main() {
     bool sessionSupported = true,
     bool supportsAppVolume = false,
     bool appVolumeAttached = false,
+    void Function(FakePlatformAudioPort port)? configurePort,
+    void Function(LocalPlaybackService service)? onServiceCreated,
   }) async {
     final player = _FakeAudioPlayer()..failPlay = failFirstPlay;
     final port = FakePlatformAudioPort(
@@ -338,6 +340,7 @@ void main() {
       supportsAppVolume: supportsAppVolume,
       appVolumeAttached: appVolumeAttached,
     )..onActivate = onActivate;
+    configurePort?.call(port);
     final settings = ValueNotifier<bool>(playWithOtherApps);
     final lifecycle = AudioSessionLifecycle(
       port: port,
@@ -354,6 +357,7 @@ void main() {
       audioSession: lifecycle,
       playWithOtherApps: settings,
     );
+    onServiceCreated?.call(service);
     addTearDown(service.dispose);
     addTearDown(settings.dispose);
     addTearDown(port.dispose);
@@ -2104,6 +2108,80 @@ void main() {
         closeTo(1.0, 1e-9),
         reason: '重放静音与音量后再回到包络 × duck',
       );
+    });
+    test('先订阅后启动：端口 start 期间提前到达的外部音量 / 挂接事件不丢失', () async {
+      final earlyEvents = <PlaybackOutputVolume>[];
+      final ctx = await startSession(
+        supportsAppVolume: true,
+        configurePort: (port) {
+          port.onStart = () async {
+            port.emitExternalAppVolume(0.6, muted: true);
+            port.emitAppVolumeAttached(true);
+          };
+        },
+        onServiceCreated: (service) {
+          service.outputVolumeChanges.listen(earlyEvents.add);
+        },
+      );
+      await pumpEventQueue();
+      expect(ctx.service.volume, closeTo(0.6, 1e-9));
+      expect(ctx.service.muted, isTrue);
+      expect(earlyEvents, [
+        const PlaybackOutputVolume(volume: 0.6, muted: true),
+      ]);
+      expect(ctx.service.appSessionAttached, isTrue);
+      expect(ctx.port.appVolumes.last, closeTo(0.6, 1e-9));
+      expect(ctx.port.appMutes.last, isTrue);
+    });
+
+    test('挂接写入只有全部成功才提交 attached；失败回退播放器并可重试', () async {
+      final ctx = await startSession(supportsAppVolume: true);
+      await ctx.service.setOutputVolume(volume: 0.4, muted: false);
+      ctx.port.appMuteWriteResult = false;
+
+      ctx.port.emitAppVolumeAttached(true);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isFalse);
+      expect(
+        ctx.player.volumeCalls.last,
+        closeTo(0.4, 1e-9),
+        reason: '挂接失败必须回退到播放器音量路径',
+      );
+
+      ctx.port.appMuteWriteResult = true;
+      await ctx.service.setOutputVolume(volume: 0.5, muted: false);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isTrue);
+      expect(ctx.port.appVolumes.last, closeTo(0.5, 1e-9));
+      expect(ctx.port.appMutes.last, isFalse);
+      expect(
+        ctx.player.volumeCalls.last,
+        closeTo(1.0, 1e-9),
+        reason: '重试成功后播放器只保留包络 × duck',
+      );
+    });
+
+    test('已挂接后通道写入失败：立即回退播放器并等待重试', () async {
+      final ctx = await startSession(
+        supportsAppVolume: true,
+        appVolumeAttached: true,
+      );
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isTrue);
+      ctx.player.volumeCalls.clear();
+
+      ctx.port.appVolumeWriteResult = false;
+      await ctx.service.setOutputVolume(volume: 0.2, muted: false);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isFalse);
+      expect(ctx.player.volumeCalls.last, closeTo(0.2, 1e-9));
+
+      ctx.port.appVolumeWriteResult = true;
+      await ctx.service.setOutputVolume(volume: 0.3, muted: false);
+      await pumpEventQueue();
+      expect(ctx.service.appSessionAttached, isTrue);
+      expect(ctx.port.appVolumes.last, closeTo(0.3, 1e-9));
+      expect(ctx.player.volumeCalls.last, closeTo(1.0, 1e-9));
     });
   });
 

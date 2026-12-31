@@ -62,9 +62,10 @@ abstract class PlatformAudioPort {
   Stream<AppVolumeState> get appVolumeChanges;
 
   /// 写应用会话音量（0..1）与静音；未挂接时端口应记住目标，等新会话出现
-  /// 时重放。失败静默。
-  Future<void> setAppVolume(double volume);
-  Future<void> setAppMuted(bool muted);
+  /// 时重放。返回是否真正写入成功（平台通道不可用 / 原生拒绝 / 进程写入
+  /// 失败时为 false）；失败静默，由播放服务回退播放器音量并等待重试。
+  Future<bool> setAppVolume(double volume);
+  Future<bool> setAppMuted(bool muted);
 
   /// 建立平台连接（移动端解析 `AudioSession` 单例）。幂等、失败只记日志。
   Future<void> start();
@@ -112,10 +113,10 @@ class NoopPlatformAudioPort implements PlatformAudioPort {
   Stream<AppVolumeState> get appVolumeChanges => const Stream.empty();
 
   @override
-  Future<void> setAppVolume(double volume) async {}
+  Future<bool> setAppVolume(double volume) async => false;
 
   @override
-  Future<void> setAppMuted(bool muted) async {}
+  Future<bool> setAppMuted(bool muted) async => false;
 
   @override
   Future<void> start() async {}
