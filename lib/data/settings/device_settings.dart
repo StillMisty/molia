@@ -45,7 +45,7 @@ class DeviceSettingKey<T extends Object> implements DeviceSettingEntry {
 ///
 /// 多个标量合并进同一个键时，字段形状由键表定义一次，store 不再各自解析
 /// `Map<String, dynamic>`。解码返回 `null` 表示字段缺失 / 类型不符 /
-/// 非有限数值；读取入口按「缺键」处理，调用方可据此走旧版兜底。
+/// 非有限数值；读取入口按「缺键」处理。
 class DeviceJsonSettingKey<T extends Object> implements DeviceSettingEntry {
   const DeviceJsonSettingKey(
     this.name,
@@ -74,7 +74,7 @@ class DeviceJsonSettingKey<T extends Object> implements DeviceSettingEntry {
 ///
 /// 列表型状态（如音乐文件夹配置）的存盘形状就是 JSON 数组：用对象键包一层
 /// 会改变已有数据的形状。元素形状仍由键表声明一次，store 不解析原始 JSON；
-/// [decode] 返回 `null` 表示该元素损坏，读取时跳过，与迁移前的逐项过滤一致。
+/// [decode] 返回 `null` 表示该元素损坏，读取时跳过。
 class DeviceJsonListSettingKey<E extends Object> implements DeviceSettingEntry {
   const DeviceJsonListSettingKey(
     this.name,
@@ -113,10 +113,10 @@ class DeviceJsonListSettingKey<E extends Object> implements DeviceSettingEntry {
 /// `SharedPreferences.getInstance()` 取（缓存由它自己负责），这样测试在
 /// 构造后替换 mock 存储不会被旧实例挡住。
 ///
-/// 写动作按偏好文件（`SharedPreferences` 实例）共享一条链：迁移后的 store
-/// 各自构造 `DeviceSettings`，每个实例一条链仍会让不同 store 的写交叉重写
-/// 同一个偏好文件。按实例分链而不是全局单链，还能让测试替换 mock 存储后
-/// 不被上一实例里未完成的写拖住。
+/// 写动作按偏好文件（`SharedPreferences` 实例）共享一条链：各 store 各自
+/// 构造 `DeviceSettings`，每个实例一条链仍会让不同 store 的写交叉重写同一个
+/// 偏好文件。按实例分链而不是全局单链，还能让测试替换 mock 存储后不被上一
+/// 实例里未完成的写拖住。
 class DeviceSettings {
   /// 生产 / 测试共用构造：`preferences` 为空时走 SharedPreferences 单例。
   DeviceSettings({this._preferences}) : _open = SharedPreferences.getInstance;
@@ -145,9 +145,6 @@ class DeviceSettings {
   /// 不做「其它类型都当 String」的兜底：那会让 `DeviceSettingKey<num>` /
   /// `<DateTime>` 读取时静默回默认、写入时在失败策略里被吞掉。类型不受支持
   /// 属于声明错误，必须在读写前直接抛 `ArgumentError`。
-  /// 整数键读到的 `num` 统一收成 `int`；`int` 原样保留。
-  static Object? _tolerantInt(Object? raw) => raw is num ? raw.toInt() : raw;
-
   static _ValueKind _kindOf<T extends Object>(DeviceSettingKey<T> key) {
     if (key is DeviceSettingKey<bool>) return _ValueKind.boolean;
     if (key is DeviceSettingKey<int>) return _ValueKind.integer;
@@ -164,19 +161,7 @@ class DeviceSettings {
 
   /// 读取标量；缺键 / 读取失败回退 [DeviceSettingKey.defaultValue]。
   Future<T> read<T extends Object>(DeviceSettingKey<T> key) async =>
-      (await tryRead(key)).value;
-
-  /// 读取标量并保留失败状态。
-  ///
-  /// `ok == false` 表示打开存储或读取抛错（含存储里的值类型不符）；
-  /// `ok == true` 且值为默认值只表示缺键。需要「整组回退」的调用方
-  /// （如旧版音量两键）据此决定是否把整组值一起回默认。
-  Future<({bool ok, T value})> tryRead<T extends Object>(
-    DeviceSettingKey<T> key,
-  ) async {
-    final stored = await _readScalar(key);
-    return (ok: stored.ok, value: stored.value);
-  }
+      (await _readScalar(key)).value;
 
   /// 读取标量；没有存过（或读取失败 / 类型不符）返回 `null`。
   ///
@@ -187,7 +172,7 @@ class DeviceSettings {
     return stored.present ? stored.value : null;
   }
 
-  Future<({bool ok, bool present, T value})> _readScalar<T extends Object>(
+  Future<({bool present, T value})> _readScalar<T extends Object>(
     DeviceSettingKey<T> key,
   ) async {
     // 类型校验放在 try 之外：声明错误不能被读失败策略吞成「默认值」。
@@ -196,24 +181,20 @@ class DeviceSettings {
       final prefs = await _openPreferences();
       final stored = switch (kind) {
         _ValueKind.boolean => prefs.getBool(key.name),
-        // 整数键宽容 num：旧版 `_readInt` 会把存储里的 double 收成 int。
-        // 用 `prefs.get` 而不是 `getInt`，否则 double 会抛类型错误被当成
-        // 「缺键」（缓存上限会回退设备容量建议，用户设置静默丢失）。
-        _ValueKind.integer => _tolerantInt(prefs.get(key.name)),
+        _ValueKind.integer => prefs.getInt(key.name),
         _ValueKind.decimal => prefs.getDouble(key.name),
         _ValueKind.text => prefs.getString(key.name),
         _ValueKind.stringList => prefs.getStringList(key.name),
       };
       if (stored == null) {
-        return (ok: true, present: false, value: key.defaultValue);
+        return (present: false, value: key.defaultValue);
       }
-      if (stored is T) return (ok: true, present: true, value: stored);
-      // 存储里的类型与键声明不一致（手工改偏好 / 旧版本残留）。
+      if (stored is T) return (present: true, value: stored);
       _log('读取 ${key.name} 的类型是 ${stored.runtimeType}，回退默认值');
-      return (ok: false, present: false, value: key.defaultValue);
+      return (present: false, value: key.defaultValue);
     } catch (error) {
       _log('读取 ${key.name} 失败，回退默认值：$error');
-      return (ok: false, present: false, value: key.defaultValue);
+      return (present: false, value: key.defaultValue);
     }
   }
 
@@ -249,8 +230,7 @@ class DeviceSettings {
   /// 读取 JSON 键；缺键、非对象、字段损坏都回 `null`。
   ///
   /// 字段形状由 [DeviceJsonSettingKey.decode] 定义；返回 `null` 而不是默认
-  /// 值，让需要旧版兜底的调用方（如音量两键）能区分「没有新键」与「新键
-  /// 有效」。
+  /// 值，让调用方区分「没有记录 / 损坏」与「有有效值」。
   Future<T?> readJson<T extends Object>(DeviceJsonSettingKey<T> key) async {
     try {
       final prefs = await _openPreferences();
@@ -284,7 +264,7 @@ class DeviceSettings {
   /// 读取 JSON 数组键；缺键、非数组、整体解析失败都回 `null`。
   ///
   /// 单个元素损坏由 [DeviceJsonListSettingKey.decode] 返回 `null` 跳过，
-  /// 不会让整份配置作废（与迁移前的逐项过滤一致）。
+  /// 不会让整份配置作废。
   Future<List<E>?> readJsonList<E extends Object>(
     DeviceJsonListSettingKey<E> key,
   ) async {

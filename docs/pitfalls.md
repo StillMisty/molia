@@ -1001,8 +1001,8 @@
     prefs、再按 1Hz 写进度，会让应用持续按 MB/s 写盘（Windows 大队列实测约
     2MB/s）。行为数据 / 会话 / 大 JSON 必须进 SQLite（`molia_database_v2.sqlite`）；
     进度这类高频小字段只 UPDATE 单行 cursor，且只在动作时写，不要用定时器
-    周期性落盘。旧 prefs 会话键要一次性删除，否则小设置写入仍会反复重写那
-    2MB 大对象。
+    周期性落盘。会话只写 SQLite；beta 不兼容历史数据，不保留旧 prefs 会话键
+    的读取或一次性清理逻辑。
 94. **搜索渠道要跟随全局唯一当前渠道，而不是在构造期固定**：组合根在首帧前
     构造 `SearchProvider`，那时通常只有 B 站同时具备搜索与原生取链，五个音乐平台
     要等 LX 脚本加载后才可搜索。`lib/providers/channel_selection.dart` 的

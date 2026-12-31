@@ -90,3 +90,11 @@ MB/s 写盘（Windows 实测约 2MB/s）。同时 Windows 的应用支持目录�
   不再存在；prefs 回退读取路径保留。
 - 单实例锁的旧 Roaming 锁升级守卫（决策 5 末条 / ADR-0020）不在本次范围。
 - 上文决策 6 与后果中关于旧目录复制 / 缓存迁移 / 旧歌词清理的表述仅记录历史。
+
+### 播放会话 prefs 清理（同日）
+
+beta 不兼容历史数据：旧 prefs 会话键 `playback_session_v1`、
+`playback_session_state_v1`、`playback_session_position_v1` 的常量与一次性删除
+逻辑全部移除，恢复开关关闭时也不再触发旧键清理。播放会话只读写主库两张表；
+`PlaybackSessionStore` 不再依赖 `SharedPreferences`。
+>>>>>>> chore/compat-settings-prefs

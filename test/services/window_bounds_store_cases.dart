@@ -6,7 +6,7 @@ import 'package:molia/data/settings/device_settings.dart';
 import 'package:molia/services/window/window_bounds_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 窗口几何持久化：几何合并为单键写入，最大化标记独立，旧键只读兜底。
+/// 窗口几何持久化：几何合并为单键写入，最大化标记独立，按虚拟桌面分组。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -71,38 +71,6 @@ void main() {
     expect(await (await buildStore()).load(), isNull);
   });
 
-  test('旧版四键只读兜底，不写回也不影响升级后恢复', () async {
-    const legacy = {
-      'window_bounds_x': 1.0,
-      'window_bounds_y': 2.0,
-      'window_bounds_width': 640.0,
-      'window_bounds_height': 480.0,
-    };
-    SharedPreferences.setMockInitialValues({...legacy});
-
-    final store = await buildStore();
-    final loaded = await store.load();
-
-    expect(loaded?.bounds, const Rect.fromLTWH(1, 2, 640, 480));
-    final prefs = await SharedPreferences.getInstance();
-    expect(
-      prefs.getString(WindowBoundsStore.keyBounds),
-      isNull,
-      reason: '只读兜底不迁移写；下次拖动落定时才写新键',
-    );
-  });
-
-  test('旧键几何非法时同样返回 null', () async {
-    SharedPreferences.setMockInitialValues({
-      'window_bounds_x': 0.0,
-      'window_bounds_y': 0.0,
-      'window_bounds_width': -1.0,
-      'window_bounds_height': 100.0,
-    });
-
-    expect(await (await buildStore()).load(), isNull);
-  });
-
   group('按虚拟桌面分组', () {
     const desktopA = 'aaaaaaaa-1111-2222-3333-444444444444';
     const desktopB = 'bbbbbbbb-1111-2222-3333-444444444444';
@@ -146,7 +114,7 @@ void main() {
       expect(state?.maximized, isTrue);
     });
 
-    test('没有该桌面记录时回退最近使用的分组，再回退旧全局键', () async {
+    test('没有该桌面记录时回退最近使用的分组，再回退全局键', () async {
       final store = await buildStore();
       const boundsA = Rect.fromLTWH(10, 10, 800, 600);
       const boundsB = Rect.fromLTWH(20, 20, 900, 650);
@@ -161,13 +129,15 @@ void main() {
       expect(unknown?.bounds, boundsB, reason: '最近一次落盘的桌面');
 
       SharedPreferences.setMockInitialValues({
-        'window_bounds_x': 1.0,
-        'window_bounds_y': 2.0,
-        'window_bounds_width': 640.0,
-        'window_bounds_height': 480.0,
+        WindowBoundsStore.keyBounds: jsonEncode({
+          'x': 1.0,
+          'y': 2.0,
+          'w': 640.0,
+          'h': 480.0,
+        }),
       });
-      final legacy = await (await buildStore()).loadPreferred(null);
-      expect(legacy?.bounds, const Rect.fromLTWH(1, 2, 640, 480));
+      final global = await (await buildStore()).loadPreferred(null);
+      expect(global?.bounds, const Rect.fromLTWH(1, 2, 640, 480));
     });
 
     test('只读指定桌面：没有记录时不继承其它桌面的几何 / 最大化', () async {
@@ -206,13 +176,15 @@ void main() {
       );
     });
 
-    test('分组 JSON 损坏 / 条目非法时忽略并回退旧键', () async {
+    test('分组 JSON 损坏 / 条目非法时忽略并回退全局键', () async {
       SharedPreferences.setMockInitialValues({
         WindowBoundsStore.keyBoundsByDesktop: '{oops',
-        'window_bounds_x': 5.0,
-        'window_bounds_y': 6.0,
-        'window_bounds_width': 700.0,
-        'window_bounds_height': 500.0,
+        WindowBoundsStore.keyBounds: jsonEncode({
+          'x': 5.0,
+          'y': 6.0,
+          'w': 700.0,
+          'h': 500.0,
+        }),
       });
 
       final state = await (await buildStore()).loadPreferred(desktopA);

@@ -42,7 +42,6 @@ class UpdatePreferences {
   UpdatePreferences({DeviceSettings? settings})
     : _settings = settings ?? DeviceSettings();
 
-  static const String keyAutoCheck = kUpdateAutoCheckKeyName;
   static const String keyCheckOnStartup = kUpdateCheckOnStartupKeyName;
   static const String keyChannel = kUpdateChannelKeyName;
   static const String keyManifestOverride = kUpdateManifestOverrideKeyName;
@@ -55,13 +54,6 @@ class UpdatePreferences {
   /// 必须由用户显式开启（设置页「启动时检查」）。
   static const bool defaultCheckOnStartup = kDefaultUpdateCheckOnStartup;
   static const UpdateChannel defaultChannel = UpdateChannel.stable;
-
-  /// 旧版「每日检查」键：只读迁移用，新代码不再写入。
-  static const String legacyCheckDailyKey = 'update_check_daily';
-  static const DeviceSettingKey<bool> _legacyCheckDaily = DeviceSettingKey(
-    legacyCheckDailyKey,
-    false,
-  );
 
   final DeviceSettings _settings;
 
@@ -85,20 +77,7 @@ class UpdatePreferences {
 
   Future<void> load() async {
     try {
-      // 旧版有「自动检查」单开关与「每日检查」键。只保留启动检查后：
-      // 新键缺失时取「每日检查」或旧单开关；任一旧键为 true 都迁移为
-      // 启动检查开启，并写回启动键、清掉旧每日键，之后只看新键。
-      final startup = await _settings.readIfPresent(kUpdateCheckOnStartupKey);
-      final legacyDaily = await _settings.readIfPresent(_legacyCheckDaily);
-      if (startup != null && legacyDaily == null) {
-        _checkOnStartup = startup;
-      } else if (startup != null || legacyDaily != null) {
-        _checkOnStartup = (startup ?? false) || (legacyDaily ?? false);
-        await _settings.write(kUpdateCheckOnStartupKey, _checkOnStartup);
-        await _settings.remove(_legacyCheckDaily);
-      } else {
-        _checkOnStartup = await _settings.read(kUpdateAutoCheckKey);
-      }
+      _checkOnStartup = await _settings.read(kUpdateCheckOnStartupKey);
       _channel = UpdateChannel.fromWire(
         await _settings.read(kUpdateChannelKey),
       );
@@ -129,7 +108,6 @@ class UpdatePreferences {
   Future<void> setCheckOnStartup(bool value) async {
     _checkOnStartup = value;
     await _settings.write(kUpdateCheckOnStartupKey, value);
-    await _settings.remove(_legacyCheckDaily);
   }
 
   Future<void> setChannel(UpdateChannel channel) async {

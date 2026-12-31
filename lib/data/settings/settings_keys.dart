@@ -66,18 +66,6 @@ const kShellNavLayout = SettingsKey<String>(
   category: SyncCategory.settings,
 );
 
-// 旧版三键：只读兜底（升级后首次启动仍能恢复用户的导航定制），不再写入。
-const kShellNavOrder = SettingsKey<List<String>>('shell_nav_order', [
-  'library',
-  'nowPlaying',
-  'favorites',
-], category: SyncCategory.settings);
-const kShellNavHidden = SettingsKey<List<String>>(
-  'shell_nav_hidden',
-  <String>[],
-  category: SyncCategory.settings,
-);
-
 /// 启动首页（跟人走，随设置同步）。值 = ShellDestination.name；非法值回退默认。
 const kShellHomeDestination = SettingsKey<String>(
   'shell_home_destination',
@@ -337,8 +325,6 @@ const List<SettingsKey<Object?>> kAllSettingsKeys = [
   kAppDisplayTitle,
   kSelectedLanguage,
   kShellNavLayout,
-  kShellNavOrder,
-  kShellNavHidden,
   kShellHomeDestination,
   kShellNowPlayingLyricsOnEnter,
   kShellRestoreLastDestination,

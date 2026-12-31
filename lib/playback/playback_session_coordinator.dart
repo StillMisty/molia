@@ -280,10 +280,6 @@ class PlaybackSessionCoordinator
   /// 会话恢复）三种情况都不装载，已有真实播放不会被恢复态覆盖。
   Future<bool> load() async {
     try {
-      // 即使用户关闭了恢复开关，也要清掉旧 prefs 会话（不读内容）。
-      // 清理会写回整份偏好文件，不占首帧关键路径；失败自己记日志并允许
-      // 下次重试。
-      unawaited(_store.cleanupLegacyPreferences());
       _restoreSessionEnabled = await _settings.read(kRestoreSessionEnabled);
       if (!_restoreSessionEnabled) return false;
       final session = await _store.load(startup: true);

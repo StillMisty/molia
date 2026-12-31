@@ -101,3 +101,11 @@ Win32 没有公开接口把「已贴靠」状态跨进程重启恢复，因此�
 - Windows 真机构建与上述人工清单（本机为 Linux，`flutter build windows` 需在
   Windows 侧执行）；探针窗口在远程桌面 / 虚拟桌面服务异常时的行为只按「失败
   静默」设计，未实测。
+
+## 追加（2026-12-31）：移除旧窗口几何四键兜底
+
+beta 不兼容历史数据：`window_bounds_x` / `window_bounds_y` / `window_bounds_width` /
+`window_bounds_height` 四键常量、`DeviceSettings` 声明与 `_loadLegacyBounds`
+回退全部删除。当前只保留按虚拟桌面分组的 `window_bounds_by_desktop` /
+`window_maximized_by_desktop`，以及无桌面信息时使用的全局单键 `window_bounds` /
+`window_maximized`；分组键与全局键损坏时直接按「没有保存过」处理。

@@ -337,7 +337,7 @@ void main() {
 
   testWidgets('启动恢复到上次停留的页面（而不是启动页）', (tester) async {
     SharedPreferences.setMockInitialValues({
-      'shell_home_destination': 'favorites',
+      'shell_nav_layout_v1': '{"order":["library","nowPlaying","favorites"],"hidden":[],"home":"favorites"}',
       kShellLastDestinationKeyName: 'library',
     });
     await pumpPerfApp(
@@ -592,7 +592,7 @@ void main() {
 
   testWidgets('设置开：从其它一级页进入播放页固定落歌词页', (tester) async {
     SharedPreferences.setMockInitialValues({
-      'shell_home_destination': 'favorites',
+      'shell_nav_layout_v1': '{"order":["library","nowPlaying","favorites"],"hidden":[],"home":"favorites"}',
       kShellNowPlayingLyricsOnEnter.name: true,
     });
     await pumpPerfApp(
@@ -623,7 +623,7 @@ void main() {
 
   testWidgets('设置关：回播放页保留上次停留的 tab', (tester) async {
     SharedPreferences.setMockInitialValues({
-      'shell_home_destination': 'favorites',
+      'shell_nav_layout_v1': '{"order":["library","nowPlaying","favorites"],"hidden":[],"home":"favorites"}',
       kShellNowPlayingLyricsOnEnter.name: false,
     });
     await pumpPerfApp(

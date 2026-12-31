@@ -76,60 +76,26 @@ void main() {
     expect(loaded.muted, isTrue);
   });
 
-  test('新键里的非有限音量按损坏处理，整组回旧版兜底', () async {
+  test('非有限音量 / 损坏 JSON 按损坏处理，回默认值', () async {
     final prefs = await SharedPreferences.getInstance();
     final store = PlaybackVolumeStore(
       settings: DeviceSettings(preferences: prefs),
     );
 
-    // 1e999 解码成 Infinity：不能写进滑块 / 后端；按损坏字段走旧版两键，
-    // 旧版键也不存在，因此音量与静音一起回默认（不会保留 state 里的 muted）。
+    // 1e999 解码成 Infinity：不能写进滑块 / 后端；音量与静音一起回默认
+    // （不会保留 state 里的 muted）。
     await prefs.setString(
       PlaybackVolumeStore.keyState,
       '{"volume":1e999,"muted":true}',
     );
-    final loaded = await store.load();
-    expect(loaded.volume, PlaybackVolumeStore.defaultVolume);
-    expect(loaded.muted, PlaybackVolumeStore.defaultMuted);
-  });
+    final nonFinite = await store.load();
+    expect(nonFinite.volume, PlaybackVolumeStore.defaultVolume);
+    expect(nonFinite.muted, PlaybackVolumeStore.defaultMuted);
 
-  test('旧版音量 / 静音两键只读兜底', () async {
-    SharedPreferences.setMockInitialValues({
-      PlaybackVolumeStore.keyVolume: 0.25,
-      PlaybackVolumeStore.keyMuted: true,
-    });
-    final prefs = await SharedPreferences.getInstance();
-    final store = PlaybackVolumeStore(
-      settings: DeviceSettings(preferences: prefs),
-    );
-
-    final loaded = await store.load();
-    expect(loaded.volume, closeTo(0.25, 1e-9));
-    expect(loaded.muted, isTrue);
-    expect(
-      prefs.getString(PlaybackVolumeStore.keyState),
-      isNull,
-      reason: '只读兜底不迁移写；下次保存才写新键',
-    );
-  });
-
-  test('旧版音量类型损坏时音量与静音整组回默认', () async {
-    SharedPreferences.setMockInitialValues({
-      PlaybackVolumeStore.keyVolume: 'not-a-double',
-      PlaybackVolumeStore.keyMuted: true,
-    });
-    final prefs = await SharedPreferences.getInstance();
-    final store = PlaybackVolumeStore(
-      settings: DeviceSettings(preferences: prefs),
-    );
-
-    final loaded = await store.load();
-    expect(loaded.volume, PlaybackVolumeStore.defaultVolume);
-    expect(
-      loaded.muted,
-      PlaybackVolumeStore.defaultMuted,
-      reason: '单键读取失败不能把另一键的 true 留在默认音量上',
-    );
+    await prefs.setString(PlaybackVolumeStore.keyState, '{broken');
+    final broken = await store.load();
+    expect(broken.volume, PlaybackVolumeStore.defaultVolume);
+    expect(broken.muted, PlaybackVolumeStore.defaultMuted);
   });
 
   test('无法编码为非有限音量时保存不抛出', () async {

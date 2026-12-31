@@ -106,19 +106,21 @@ class NavState {
 /// SharedPreferences 持久化。
 @Riverpod(keepAlive: true, name: 'navProvider')
 class NavProvider extends _$NavProvider {
-  /// 默认顺序来自登记键默认值（资料 / 播放 / 收藏），避免两处各写一份。
+  static const List<ShellDestination> _defaultOrder = [
+    ShellDestination.library,
+    ShellDestination.nowPlaying,
+    ShellDestination.favorites,
+  ];
+
+  static const ShellDestination _defaultHome = ShellDestination.nowPlaying;
+
+  /// 默认顺序（资料 / 播放 / 收藏）。
   static List<ShellDestination> get defaultOrder =>
-      List<ShellDestination>.unmodifiable(
-        _orderOf(kShellNavOrder.defaultValue),
-      );
+      List<ShellDestination>.unmodifiable(_defaultOrder);
 
   /// 本 provider 读写的登记设置键：组合根按这份表挂载 `SettingsScope`。
   static const List<SettingsKey<Object?>> settingsKeys = [
     kShellNavLayout,
-    // 旧版三键只读兜底：升级后首次启动仍能恢复导航定制，下次编辑写新键。
-    kShellNavOrder,
-    kShellNavHidden,
-    kShellHomeDestination,
     // 进入播放页的歌词偏好与导航布局同属壳层导航偏好，共用一次重载。
     kShellNowPlayingLyricsOnEnter,
     kShellRestoreLastDestination,
@@ -145,8 +147,8 @@ class NavProvider extends _$NavProvider {
     _preferencesReady = _loadPreferences(++_generation);
     return NavState(
       order: defaultOrder,
-      hidden: _hiddenOf(kShellNavHidden.defaultValue),
-      homeDestination: _homeOf(kShellHomeDestination.defaultValue),
+      hidden: const <ShellDestination>{},
+      homeDestination: _defaultHome,
       showLyricsOnEnter: kShellNowPlayingLyricsOnEnter.defaultValue,
       restoreLastDestination: kShellRestoreLastDestination.defaultValue,
       hideBottomBarOnScroll: kShellHideBottomBarOnScroll.defaultValue,
@@ -343,14 +345,8 @@ class NavProvider extends _$NavProvider {
       if (!current()) return;
       final layout = _decodeLayout(await _settings.read(kShellNavLayout));
       if (!current()) return;
-      if (layout != null) {
-        final hidden = Set<ShellDestination>.of(layout.hidden);
-        final order = layout.order;
-        if (order.every(hidden.contains)) hidden.remove(order.first);
+      if (layout == null) {
         state = state.copyWith(
-          order: order,
-          hidden: hidden,
-          homeDestination: layout.home,
           showLyricsOnEnter: showLyrics,
           restoreLastDestination: restore,
           hideBottomBarOnScroll: hideOnScroll,
@@ -358,22 +354,13 @@ class NavProvider extends _$NavProvider {
         );
         return;
       }
-
-      final names = await _settings.read(kShellNavOrder);
-      if (!current()) return;
-      final hiddenNames = await _settings.read(kShellNavHidden);
-      if (!current()) return;
-      final homeName = await _settings.read(kShellHomeDestination);
-      if (!current()) return;
-      final order = names.isNotEmpty ? _orderOf(names) : state.order;
-      final hidden = hiddenNames.isNotEmpty
-          ? _hiddenOf(hiddenNames)
-          : Set<ShellDestination>.of(state.hidden);
+      final hidden = Set<ShellDestination>.of(layout.hidden);
+      final order = layout.order;
       if (order.every(hidden.contains)) hidden.remove(order.first);
       state = state.copyWith(
         order: order,
         hidden: hidden,
-        homeDestination: _homeOf(homeName),
+        homeDestination: layout.home,
         showLyricsOnEnter: showLyrics,
         restoreLastDestination: restore,
         hideBottomBarOnScroll: hideOnScroll,
@@ -428,10 +415,7 @@ class NavProvider extends _$NavProvider {
   static ShellDestination _homeOf(String name) =>
       ShellDestination.values.firstWhere(
         (destination) => destination.name == name,
-        orElse: () => ShellDestination.values.firstWhere(
-          (destination) =>
-              destination.name == kShellHomeDestination.defaultValue,
-        ),
+        orElse: () => _defaultHome,
       );
 
   static ShellDestination? _destinationOf(String name) {

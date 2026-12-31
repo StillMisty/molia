@@ -1,8 +1,8 @@
-/// 设备本地设置键总表：迁移到 [DeviceSettings] 的键只在这里声明。
+/// 设备本地设置键总表：设备本地设置键只在这里声明。
 ///
-/// 键名字符串与迁移前逐字一致（无数据迁移）；默认值也集中在此，store 的
-/// 公开常量引用这里，避免同一默认值出现两份。JSON 键在这里同时声明字段
-/// 形状（decode / encode），store 不再各自解析原始 Map。
+/// 默认值集中在此，store 的公开常量引用这里，避免同一默认值出现两份。
+/// JSON 键在这里同时声明字段形状（decode / encode），store 不再各自解析
+/// 原始 Map。
 ///
 /// 这些键**不**进入 `settings_keys.dart` / `kAllSettingsKeys`：设备本地
 /// 状态（听感、音量、首次引导）不跟人走，也不进完整备份。
@@ -21,10 +21,6 @@ const String kPlaybackFeelStateKeyName = 'playback_feel_state_v1';
 
 /// 音量与静音合并键。
 const String kPlaybackVolumeStateKeyName = 'playback_volume_state_v1';
-
-/// 旧版音量两键：只读兜底，新键缺失时才读。
-const String kPlaybackVolumeKeyName = 'playback_volume';
-const String kPlaybackMutedKeyName = 'playback_muted';
 
 /// 首次引导完成标记。
 const String kOnboardingCompletedKeyName = 'onboarding_completed_v1';
@@ -91,14 +87,6 @@ kPlaybackVolumeStateKey = DeviceJsonSettingKey(
   encode: _encodePlaybackVolume,
 );
 
-const DeviceSettingKey<double> kPlaybackVolumeKey = DeviceSettingKey(
-  kPlaybackVolumeKeyName,
-  kDefaultPlaybackVolume,
-);
-const DeviceSettingKey<bool> kPlaybackMutedKey = DeviceSettingKey(
-  kPlaybackMutedKeyName,
-  kDefaultPlaybackMuted,
-);
 const DeviceSettingKey<bool> kOnboardingCompletedKey = DeviceSettingKey(
   kOnboardingCompletedKeyName,
   false,
@@ -219,8 +207,6 @@ const DeviceSettingKey<bool> kDataSaverCoversKey = DeviceSettingKey(
 // 应用内更新（安装渠道）
 // ---------------------------------------------------------------------------
 
-/// 旧版单开关：只读迁移用，新代码不再写入。
-const String kUpdateAutoCheckKeyName = 'update_auto_check';
 const String kUpdateCheckOnStartupKeyName = 'update_check_on_startup';
 const String kUpdateChannelKeyName = 'update_channel';
 const String kUpdateManifestOverrideKeyName = 'update_manifest_override';
@@ -230,7 +216,6 @@ const String kUpdatePendingVersionKeyName = 'update_pending_version';
 const String kUpdatePendingBuildKeyName = 'update_pending_build';
 
 /// 自动检查默认关闭：更新是低频行为，且桌面端会自动替换文件。
-const bool kDefaultUpdateAutoCheck = false;
 const bool kDefaultUpdateCheckOnStartup = false;
 
 /// 更新渠道缺键回稳定版；未知值同样由 `UpdateChannel.fromWire` 回退。
@@ -239,10 +224,6 @@ const String kDefaultUpdateText = '';
 const int kDefaultUpdateLastCheckAt = 0;
 const int kDefaultUpdatePendingBuild = 0;
 
-const DeviceSettingKey<bool> kUpdateAutoCheckKey = DeviceSettingKey(
-  kUpdateAutoCheckKeyName,
-  kDefaultUpdateAutoCheck,
-);
 const DeviceSettingKey<bool> kUpdateCheckOnStartupKey = DeviceSettingKey(
   kUpdateCheckOnStartupKeyName,
   kDefaultUpdateCheckOnStartup,
@@ -280,7 +261,7 @@ const DeviceSettingKey<int> kUpdatePendingBuildKey = DeviceSettingKey(
 const String kSourceUpdatePolicyKeyName = 'source_update_policy';
 const String kSourceUpdateSilentKeyName = 'source_update_silent';
 
-/// 缺键（含旧版未开自动检查）默认不自动检查；静默应用默认关闭。
+/// 缺键默认不自动检查；静默应用默认关闭。
 const String kDefaultSourceUpdatePolicyWireName = 'never';
 const bool kDefaultSourceUpdateSilent = false;
 
@@ -303,12 +284,6 @@ const String kWindowMaximizedKeyName = 'window_maximized';
 const String kWindowBoundsKeyName = 'window_bounds';
 const String kWindowBoundsByDesktopKeyName = 'window_bounds_by_desktop';
 const String kWindowMaximizedByDesktopKeyName = 'window_maximized_by_desktop';
-
-/// 旧版四键：只读兜底，新键缺失时才读。
-const String kLegacyWindowBoundsXKeyName = 'window_bounds_x';
-const String kLegacyWindowBoundsYKeyName = 'window_bounds_y';
-const String kLegacyWindowBoundsWidthKeyName = 'window_bounds_width';
-const String kLegacyWindowBoundsHeightKeyName = 'window_bounds_height';
 
 const bool kDefaultTrayCloseToTray = true;
 const bool kDefaultWindowRememberBounds = true;
@@ -429,23 +404,6 @@ kWindowMaximizedByDesktopKey = DeviceJsonSettingKey(
   <String, WindowDesktopMaximized>{},
   decode: _decodeWindowMaximizedByDesktop,
   encode: _encodeWindowMaximizedByDesktop,
-);
-
-const DeviceSettingKey<double> kLegacyWindowBoundsXKey = DeviceSettingKey(
-  kLegacyWindowBoundsXKeyName,
-  0,
-);
-const DeviceSettingKey<double> kLegacyWindowBoundsYKey = DeviceSettingKey(
-  kLegacyWindowBoundsYKeyName,
-  0,
-);
-const DeviceSettingKey<double> kLegacyWindowBoundsWidthKey = DeviceSettingKey(
-  kLegacyWindowBoundsWidthKeyName,
-  0,
-);
-const DeviceSettingKey<double> kLegacyWindowBoundsHeightKey = DeviceSettingKey(
-  kLegacyWindowBoundsHeightKeyName,
-  0,
 );
 
 // ---------------------------------------------------------------------------
@@ -654,12 +612,10 @@ kDiagnosticFailureHistoryKey = DeviceJsonListSettingKey(
   encode: _encodeDiagnosticFailureRecord,
 );
 
-/// 已迁移的设备本地键（顺序即登记顺序；唯一性由测试核对）。
+/// 设备本地设置键表（顺序即登记顺序；唯一性由测试核对）。
 const List<DeviceSettingEntry> kDeviceSettingsKeys = [
   kPlaybackFeelStateKey,
   kPlaybackVolumeStateKey,
-  kPlaybackVolumeKey,
-  kPlaybackMutedKey,
   kOnboardingCompletedKey,
   kHapticsEnabledKey,
   kDownloadSaveDirKey,
@@ -675,7 +631,6 @@ const List<DeviceSettingEntry> kDeviceSettingsKeys = [
   kDataSaverEnabledKey,
   kDataSaverQualityKey,
   kDataSaverCoversKey,
-  kUpdateAutoCheckKey,
   kUpdateCheckOnStartupKey,
   kUpdateChannelKey,
   kUpdateManifestOverrideKey,
@@ -691,10 +646,6 @@ const List<DeviceSettingEntry> kDeviceSettingsKeys = [
   kWindowBoundsKey,
   kWindowBoundsByDesktopKey,
   kWindowMaximizedByDesktopKey,
-  kLegacyWindowBoundsXKey,
-  kLegacyWindowBoundsYKey,
-  kLegacyWindowBoundsWidthKey,
-  kLegacyWindowBoundsHeightKey,
   kLibraryBrowseModeKey,
   kPlaylistFolderCollapsedKey,
   kMusicFoldersKey,

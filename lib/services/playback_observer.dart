@@ -95,11 +95,6 @@ class PlaybackObserver {
   /// JSON 后，切歌时最多触发一次整文件重写。
   static const String _lastPlayedTrackKey = 'last_played_track_v1';
 
-  // v1 前的旧三键：只读一次做一次迁移，之后删除。
-  static const String _legacyLastPlayedImageKey = 'last_played_image_url';
-  static const String _legacyLastPlayedTrackNameKey = 'last_played_track_name';
-  static const String _legacyLastPlayedArtistsKey = 'last_played_artists';
-
   final PlaybackFacade _facade;
   final DataSaverService? _dataSaver;
 
@@ -297,38 +292,22 @@ class PlaybackObserver {
 
   /// 读取「最后播放」信息（构造时发起；[ready] 暴露给组合根 / provider）。
   ///
-  /// 新键读取失败 / 不存在时回退旧三键（只显示一次），并顺手迁移成单键，
-  /// 避免旧数据一直残留导致后续设置写入继续重写几份重复值。
+  /// 键不存在或内容损坏时保持空值，不影响启动。
   Future<void> _loadLastPlayedTrackInfo() async {
     try {
       final sp = await SharedPreferences.getInstance();
       final raw = sp.getString(_lastPlayedTrackKey);
-      if (raw != null) {
-        try {
-          final decoded = jsonDecode(raw);
-          if (decoded is Map) {
-            _applyLastPlayedJson(decoded);
-            _markLastPlayedPersisted();
-            _logger.fine(
-              '已加载最后播放歌曲信息: $_lastPlayedTrackName - $_lastPlayedArtists',
-            );
-            return;
-          }
-        } catch (_) {
-          // 新键损坏：继续尝试旧三键，至少恢复一次展示。
-        }
+      if (raw == null) return;
+      Map<dynamic, dynamic>? decoded;
+      try {
+        final value = jsonDecode(raw);
+        decoded = value is Map ? value : null;
+      } catch (_) {
+        decoded = null;
       }
-
-      final imageUrl = sp.getString(_legacyLastPlayedImageKey);
-      final trackName = sp.getString(_legacyLastPlayedTrackNameKey);
-      final artists = sp.getString(_legacyLastPlayedArtistsKey);
-      if (imageUrl == null && trackName == null && artists == null) return;
-      _lastPlayedImageUrl = imageUrl;
-      _lastPlayedTrackName = trackName;
-      _lastPlayedArtists = artists;
-      if (await _migrateLegacyLastPlayed(sp)) {
-        _markLastPlayedPersisted();
-      }
+      if (decoded == null) return;
+      _applyLastPlayedJson(decoded);
+      _markLastPlayedPersisted();
       _logger.fine('已加载最后播放歌曲信息: $_lastPlayedTrackName - $_lastPlayedArtists');
     } catch (e) {
       _logger.severe('加载最后播放歌曲信息失败', e);
@@ -339,27 +318,6 @@ class PlaybackObserver {
     _lastPlayedImageUrl = _stringOf(json['imageUrl']);
     _lastPlayedTrackName = _stringOf(json['trackName']);
     _lastPlayedArtists = _stringOf(json['artists']);
-  }
-
-  /// 旧三键 → 单 JSON 键；失败只记日志，下次启动再试。
-  Future<bool> _migrateLegacyLastPlayed(SharedPreferences sp) async {
-    try {
-      final written = await sp.setString(
-        _lastPlayedTrackKey,
-        _lastPlayedJson(),
-      );
-      if (!written) {
-        _logger.warning('最后播放信息迁移写入被平台拒绝（下次启动重试）');
-        return false;
-      }
-      await sp.remove(_legacyLastPlayedImageKey);
-      await sp.remove(_legacyLastPlayedTrackNameKey);
-      await sp.remove(_legacyLastPlayedArtistsKey);
-      return true;
-    } catch (e) {
-      _logger.warning('最后播放信息迁移失败（下次启动重试）: $e');
-      return false;
-    }
   }
 
   Future<void> _saveLastPlayedTrackInfo({

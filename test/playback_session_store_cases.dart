@@ -1,10 +1,9 @@
-/// 播放会话存储：主库 payload / cursor 两表、动作落盘、旧 prefs 清理。
+/// 播放会话存储：主库 payload / cursor 两表、动作落盘。
 ///
 /// 关键断言：
 /// - 队列实例未变时只写 cursor 单行，payload 行内容与时间都不动；
 /// - 队列 / 模式 / 上下文变化时 payload + cursor 同一事务写入；
-/// - 远端应用与本地保存共用同一个 `pendingWrite` 队列；
-/// - 旧 prefs 三个键首次读取时删除且不导入内容。
+/// - 远端应用与本地保存共用同一个 `pendingWrite` 队列。
 library;
 
 import 'dart:async';
@@ -17,29 +16,8 @@ import 'package:molia/domain/models/playback.dart';
 import 'package:molia/domain/models/track.dart';
 import 'package:molia/domain/models/play_mode.dart';
 import 'package:molia/services/playback_session_store.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-// 仅测试用：模拟平台 remove 返回 false（不是 lib 的依赖）。
-// ignore: depend_on_referenced_packages
-import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'support/memory_database.dart';
-
-/// 可拒绝删除旧会话键的平台实现：验证 false 不被当作成功永久缓存。
-class _RejectingRemovePrefsStore extends InMemorySharedPreferencesStore {
-  _RejectingRemovePrefsStore(super.data) : super.withData();
-
-  bool reject = true;
-  final List<String> rejected = [];
-
-  @override
-  Future<bool> remove(String key) async {
-    if (reject && key.contains('playback_session')) {
-      rejected.add(key);
-      return false;
-    }
-    return super.remove(key);
-  }
-}
 
 /// 记录写入口径并可暂停 saveAll 的仓库（验证串行队列）。
 class _GatedRepository extends PlaybackSessionRepository {
@@ -124,7 +102,6 @@ void main() {
     db = openMemoryDatabase();
     repository = _GatedRepository(db);
     clockMs = 1000;
-    SharedPreferences.setMockInitialValues({});
   });
 
   tearDown(() async {
@@ -494,13 +471,7 @@ void main() {
     expect((await payloadRow())!.json, payload!.json);
   });
 
-  test('clear：删两行并清理旧 prefs 会话键', () async {
-    SharedPreferences.setMockInitialValues({
-      'playback_session_v1': '{"tracks":[{"id":"old"}]}',
-      'playback_session_state_v1': '{"index":1}',
-      'playback_session_position_v1': 1234,
-      'keep_setting': true,
-    });
+  test('clear：删两行', () async {
     final value = store();
     await value.save(PlaybackSession(tracks: [_track('a')], index: 0));
     expect(await payloadRow(), isNotNull);
@@ -509,47 +480,6 @@ void main() {
     await value.clear();
     expect(await payloadRow(), isNull);
     expect(await cursorRow(), isNull);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.containsKey('playback_session_v1'), isFalse);
-    expect(prefs.containsKey('playback_session_state_v1'), isFalse);
-    expect(prefs.containsKey('playback_session_position_v1'), isFalse);
-    expect(prefs.getBool('keep_setting'), isTrue);
-  });
-
-  test('旧 prefs 会话不导入：首次读取只删除，不返回旧队列', () async {
-    SharedPreferences.setMockInitialValues({
-      'playback_session_v1': '{"savedAt":1,"tracks":[{"sourceKey":"fake","id":"old","title":"Old"}]}',
-      'playback_session_position_v1': 5000,
-    });
-    final value = store();
-
-    expect(await value.load(), isNull);
-    expect(await value.loadRaw(), isNull);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.containsKey('playback_session_v1'), isFalse);
-    expect(prefs.containsKey('playback_session_position_v1'), isFalse);
-  });
-
-  test('旧 prefs 删除被平台拒绝：不缓存成功，下次读取重试', () async {
-    final platform = _RejectingRemovePrefsStore({
-      'flutter.playback_session_v1': '{"tracks":[{"id":"old"}]}',
-      'flutter.playback_session_position_v1': 1234,
-    });
-    SharedPreferences.resetStatic();
-    SharedPreferencesStorePlatform.instance = platform;
-    final value = store();
-
-    expect(await value.loadRaw(), isNull);
-    expect(platform.rejected, isNotEmpty);
-    final firstRejects = platform.rejected.length;
-
-    // 平台恢复后再次读取：清理重试成功。
-    platform.reject = false;
-    expect(await value.loadRaw(), isNull);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.containsKey('playback_session_v1'), isFalse);
-    expect(prefs.containsKey('playback_session_position_v1'), isFalse);
-    expect(platform.rejected.length, firstRejects, reason: '恢复后不应再被拒绝');
   });
 
   test('远端应用排在在途本地保存之后：同一个 pendingWrite 队列', () async {

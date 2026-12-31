@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:logging/logging.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/molia_database.dart';
 import '../data/playback_session_codec.dart';
@@ -106,33 +105,20 @@ class PlaybackSession {
 ///
 /// 写请求仍经 [pendingWrite] 串行：后一个写不会先于前一个落盘，`clear()` 也
 /// 不会被在途的保存「复活」；系统控制路径 await 它，保证动作返回前已写回。
-///
-/// 旧 prefs 会话（三个键）**不迁移、不读取**：首次读取时一次性删除，避免
-/// 2MB 继续留在 prefs 里被后续设置写入反复整文件重写。删除失败只记日志。
 class PlaybackSessionStore {
-  static const String _key = 'playback_session_v1';
-
-  /// 旧版高频进度键（毫秒 int）：只用于清理。
-  static const String _positionKey = 'playback_session_position_v1';
-
-  /// 旧版游标键：只用于清理。
-  static const String _stateKey = 'playback_session_state_v1';
-
   /// 写入时间戳键（跨设备同步用它判断会话新旧）。
   static const String savedAtKey = kPlaybackSessionSavedAtKey;
 
-  /// [preferences] / [clock] / [repository] 仅测试注入。
+  /// [clock] / [repository] 仅测试注入。
   PlaybackSessionStore({
     PlaybackSessionRepository? repository,
     MoliaDatabase Function()? database,
-    Future<SharedPreferences> Function()? preferences,
     DateTime Function()? clock,
   }) : _repository =
            repository ??
            PlaybackSessionRepository(
              database: database ?? debugDatabaseOverride,
            ),
-       _preferences = preferences ?? SharedPreferences.getInstance,
        _clock = clock ?? DateTime.now;
 
   /// 测试统一注入内存库（`flutter_test_config.dart` 每个用例重置）；生产为 null。
@@ -152,7 +138,6 @@ class PlaybackSessionStore {
   void Function()? onSaved;
 
   final PlaybackSessionRepository _repository;
-  final Future<SharedPreferences> Function() _preferences;
   final DateTime Function() _clock;
 
   final Logger _logger = Logger('molia.playback_session_store');
@@ -180,9 +165,6 @@ class PlaybackSessionStore {
 
   /// 最近一次本地保存的轻量摘要（cursor 保存也会更新）。
   PlaybackSessionSaveSnapshot? _lastSaveSnapshot;
-
-  /// 旧 prefs 清理只做一次；失败清掉 future，下次启动 / 读取会重试。
-  Future<void>? _legacyCleanup;
 
   /// 启动埋点只记第一次读取（同步轮询 loadRaw / 恢复态重载不刷日志）。
   bool _loadTimingLogged = false;
@@ -400,7 +382,7 @@ class PlaybackSessionStore {
   /// 读取已保存会话；[startup] 为 true 时（冷启动恢复）在首次写入前可走
   /// Android 启动快读，避免首帧等待后台 SQLite isolate。
   Future<PlaybackSession?> load({bool startup = false}) async {
-    // 启动埋点：首帧前的恢复态读取（含首次开库 / Windows 旧库迁移成本）。
+    // 启动埋点：首帧前的恢复态读取（含首次开库成本）。
     final watch = Stopwatch()..start();
     final cacheEpoch = _queueCacheEpoch;
     try {
@@ -436,7 +418,6 @@ class PlaybackSessionStore {
   Future<({Map<String, dynamic>? raw, String? queueHash})> _loadDecoded({
     bool startup = false,
   }) async {
-    await cleanupLegacyPreferences();
     try {
       return await _repository.loadDecoded(startup: startup && !_wroteAnything);
     } catch (e) {
@@ -474,37 +455,7 @@ class PlaybackSessionStore {
     _invalidateQueueCache();
     return _enqueueWrite((repository) async {
       await repository.clear();
-      await cleanupLegacyPreferences();
       return true;
     });
-  }
-
-  /// 旧 prefs 会话键一次性删除：不读内容、不导入，只清掉大对象。
-  ///
-  /// 协调者启动时即使「恢复上次播放」开关关闭也会调用它，保证旧 2MB 不会
-  /// 因为跳过会话读取而长期留在 prefs 里。失败只记日志并允许下次重试。
-  Future<void> cleanupLegacyPreferences() {
-    return _legacyCleanup ??= () async {
-      var failed = false;
-      try {
-        final prefs = await _preferences();
-        for (final key in [_key, _stateKey, _positionKey]) {
-          if (!prefs.containsKey(key)) continue;
-          // 平台写入失败会返回 false（不抛错）：不能当成功缓存，否则旧 2MB
-          // 键再也不会被重试。
-          final removed = await prefs.remove(key);
-          if (!removed) {
-            failed = true;
-            _logger.warning('清理旧播放会话 prefs 被平台拒绝: $key');
-          }
-        }
-      } catch (e) {
-        failed = true;
-        _logger.warning('清理旧播放会话 prefs 失败: $e');
-      } finally {
-        // 任一键失败都不缓存：下次启动 / 读取 / 清除再试一次。
-        if (failed) _legacyCleanup = null;
-      }
-    }();
   }
 }

@@ -58,11 +58,7 @@ void main() {
     await prefs.remove(kLxSourceOrder.name);
     await prefs.remove(kLxChannelDisabled.name);
     await preferences.load();
-    expect(
-      preferences.preferredQuality,
-      '320k',
-      reason: '音质键缺失回落到键默认值（合法值，与迁移前一致）',
-    );
+    expect(preferences.preferredQuality, '320k', reason: '音质键缺失回落到键默认值（合法值）');
     expect(preferences.sourceOrder, ['wy'], reason: '空顺序表按「保留已有」处理');
     expect(preferences.disabledChannels, {'mg'}, reason: '空停用表按「保留已有」处理');
   });
@@ -234,7 +230,7 @@ void main() {
 
     await manager.setPreferredQuality('999k');
     expect(manager.preferredQuality, 'flac');
-    expect(notifications, 4, reason: '非法音质与迁移前一致不通知');
+    expect(notifications, 4, reason: '非法音质不通知');
 
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(kLxDefaultQuality.name), 'flac');

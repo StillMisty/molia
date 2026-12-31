@@ -2,8 +2,7 @@
 ///
 /// 这些键是设备本地事实（不同设备可以不同，也不进备份），因此只经
 /// [DeviceSettings] 读写，不登记进 `SettingsRegistry`。状态以只读快照 +
-/// 变更信号暴露（ADR-0041「启动期状态对象」），首次读取时把旧版应用更新
-/// 开关一次性迁移成音源检查频率。
+/// 变更信号暴露（ADR-0041「启动期状态对象」）。
 library;
 
 import 'package:flutter/foundation.dart';
@@ -31,11 +30,6 @@ class SourceUpdatePreferences implements SnapshotSource<SourceUpdateSettings> {
 
   static const String keyPolicy = kSourceUpdatePolicyKeyName;
   static const String keySilent = kSourceUpdateSilentKeyName;
-
-  /// 旧版「每日检查」键：只读迁移用，新代码不再写入。
-  static const String legacyUpdateCheckDailyKey = 'update_check_daily';
-  static const DeviceSettingKey<bool> _legacyUpdateCheckDaily =
-      DeviceSettingKey(legacyUpdateCheckDailyKey, false);
 
   static const SourceUpdatePolicy defaultPolicy = SourceUpdatePolicy.never;
   static const bool defaultSilent = kDefaultSourceUpdateSilent;
@@ -65,44 +59,13 @@ class SourceUpdatePreferences implements SnapshotSource<SourceUpdateSettings> {
 
   Future<void> _load() async {
     try {
-      final storedPolicy = await _settings.readIfPresent(
-        kSourceUpdatePolicyKey,
+      _policy = SourceUpdatePolicy.fromWire(
+        await _settings.read(kSourceUpdatePolicyKey),
       );
-      if (storedPolicy == null) {
-        _policy = await _migratePolicy();
-        // 一次性迁移：写回后旧版应用更新开关不再影响音源检查。
-        await _settings.write(kSourceUpdatePolicyKey, _policy.wireName);
-      } else {
-        _policy = SourceUpdatePolicy.fromWire(storedPolicy);
-        if (storedPolicy != _policy.wireName) {
-          // 旧版「每日」等已下线的值归一化写回，避免每次读取重复迁移。
-          await _settings.write(kSourceUpdatePolicyKey, _policy.wireName);
-        }
-      }
       _silent = await _settings.read(kSourceUpdateSilentKey);
     } catch (_) {
       // 存储不可用按默认值处理，不阻塞启动或自动检查。
     }
-  }
-
-  /// 旧版没有独立的音源开关，沿用应用更新自动检查的选择作为初始值。
-  ///
-  /// 新键只要存在就以它为准（显式 false 也是用户决定），不能因为读成
-  /// false 又回落到旧版单开关，否则用户关掉的音源检查会被重新打开。
-  /// 旧版「每日」或旧单开关开启都迁移为「每次启动」。
-  Future<SourceUpdatePolicy> _migratePolicy() async {
-    final startup = await _settings.readIfPresent(kUpdateCheckOnStartupKey);
-    final daily = await _settings.readIfPresent(_legacyUpdateCheckDaily);
-    if (startup != null || daily != null) {
-      if ((startup ?? false) || (daily ?? false)) {
-        return SourceUpdatePolicy.startup;
-      }
-      return SourceUpdatePolicy.never;
-    }
-    if (await _settings.read(kUpdateAutoCheckKey)) {
-      return SourceUpdatePolicy.startup;
-    }
-    return SourceUpdatePolicy.never;
   }
 
   Future<void> setPolicy(SourceUpdatePolicy value) async {
