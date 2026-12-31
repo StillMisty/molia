@@ -536,6 +536,9 @@ void main() {
   });
 
   test('零应答只提示一次：成功接触后重新武装', () async {
+    // 显式注入时钟：每个轮次之间推进时间，避免同一毫秒内的旧 presence
+    // 被下一轮误判为「本轮听到」（CI 快机器上会出现该竞态）。
+    var now = 1000000;
     final transportA = LanSyncTransport(
       runtime: lanRuntime(
         codec: codec,
@@ -562,6 +565,7 @@ void main() {
       snapshotProvider: () async => envelope('devB'),
       probeTargets: const [(host: '127.0.0.1', port: 47981)],
       probeWindow: const Duration(milliseconds: 250),
+      nowMs: () => now,
     );
     addTearDown(() async {
       await transportA.stop();
@@ -576,6 +580,7 @@ void main() {
     expect(contact.error, isNull);
 
     // 对端下线后的第一轮零应答：提示一次。
+    now += 1000;
     await transportA.stop();
     final firstSilent = await transportB.pull();
     expect(firstSilent.contacted, isFalse);
@@ -584,15 +589,18 @@ void main() {
 
     // 第二轮仍是零应答，但不重复上报。接触面为空（peersSeen=0、
     // contacted=false）时引擎仍判 noPeers，提示消失不改变结论。
+    now += 1000;
     final secondSilent = await transportB.pull();
     expect(secondSilent.contacted, isFalse);
     expect(secondSilent.peersSeen, 0);
     expect(secondSilent.error, isNull, reason: '同一段静默只提示一次');
 
     // 成功接触（拉取成功路径）后重新武装：对端再次下线时还应提示。
+    now += 1000;
     await transportA.start();
     final contactAgain = await transportB.pull();
     expect(contactAgain.contacted, isTrue);
+    now += 1000;
     await transportA.stop();
     final silentAgain = await transportB.pull();
     expect(silentAgain.error?.code, SyncIssueCode.discoverySilent);
