@@ -17,16 +17,14 @@ import java.util.concurrent.RejectedExecutionException
 /**
  * SAF 的共享实现：本地曲库的文件夹枚举与只读字节读取。
  *
- * 旧 `top.stillmisty.molia/saf` MethodChannel（[SafChannelHandler]）与 Pigeon
- * `SafApiImpl` 共用本类，锁定 stat / begin-next-close / readHead / readRange
- * 与错误码只有一份（issue #85）。只用系统 `DocumentsContract` API，不新增
+ * Pigeon `SafApiImpl` 唯一使用本类，承载 stat / begin-next-close / readHead /
+ * readRange 与错误码（issue #85）。只用系统 `DocumentsContract` API，不新增
  * 依赖：Dart 侧保存 picker 返回的 `content://` 树 URI，这里按树授权查询子
  * 文档、stat、读取标签头。
  *
  * 所有文件 / ContentResolver I/O 都在 [ioExecutor] 或会话自己的单线程 executor
  * 上执行；调用线程（平台主线程 / Pigeon 的后台 task queue）只做参数校验与
- * 派发。失败统一映射为 MISSING / PERMISSION_DENIED / UNSUPPORTED / IO，
- * 两个 transport 拿到的错误码一致。
+ * 派发。失败统一映射为 MISSING / PERMISSION_DENIED / UNSUPPORTED / IO。
  */
 @Keep
 class SafHost(context: Context) {
@@ -348,8 +346,6 @@ class SafHost(context: Context) {
     }
 
     companion object {
-        const val CHANNEL_NAME = "top.stillmisty.molia/saf"
-
         private val PROJECTION = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -401,7 +397,7 @@ class SafHost(context: Context) {
     }
 }
 
-/** 结构化 stat 结果；旧通道 map 与 Pigeon 消息都由它映射。 */
+/** 结构化 stat 结果；Pigeon 消息由它映射。 */
 @Keep
 data class SafDocumentData(
     val uri: String,
@@ -444,7 +440,7 @@ class SafFailure(
     cause: Throwable? = null,
 ) : Exception(message, cause)
 
-/** 任意异常 → 稳定错误码；两个 transport 在回调前都经过这里。 */
+/** 任意异常 → 稳定错误码；回调前统一经过这里。 */
 internal fun Throwable.asSafFailure(): SafFailure = when (this) {
     is SafFailure -> this
     is SecurityException -> SafFailure("PERMISSION_DENIED", message, this)

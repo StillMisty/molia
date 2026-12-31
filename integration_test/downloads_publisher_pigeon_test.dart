@@ -3,7 +3,7 @@ import 'dart:io' show Directory, File, Platform;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:molia/data/downloads/downloads_publisher_io.dart';
+import 'package:molia/data/downloads/downloads_publisher.dart';
 import 'package:molia/platform/pigeon/downloads_publisher_adapter.dart';
 
 /// DownloadsPublisher 域 Pigeon channel 冒烟（issue #80）。
@@ -12,9 +12,9 @@ import 'package:molia/platform/pigeon/downloads_publisher_adapter.dart';
 /// flutter test integration_test/downloads_publisher_pigeon_test.dart -d <android-device>
 /// ```
 ///
-/// 验证 Pigeon host 在 `MainActivity.configureFlutterEngine` 注册成功、MediaStore
-/// 发布 / 删除闭环可跑，以及旧 `top.stillmisty.molia/downloads` 通道仍可用作
-/// fallback。非 Android 直接跳过（其它平台下载根目录本身即公共目录）。
+/// 验证 Pigeon host 在 `MainActivity.configureFlutterEngine` 注册成功、
+/// MediaStore 发布 / 删除闭环与工厂默认实现可跑。非 Android 直接跳过（其它平台
+/// 下载根目录本身即公共目录）。
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -51,20 +51,7 @@ void main() {
     }
   });
 
-  testWidgets('旧 downloads 通道仍可用（fallback 契约）', (tester) async {
-    if (!Platform.isAndroid) {
-      debugPrint('downloads_publisher_pigeon_test skipped: 仅 Android');
-      return;
-    }
-
-    final legacy = MethodChannelDownloadsPublisher();
-    expect(legacy.supported, isTrue);
-    expect(await legacy.publicRoot(), endsWith('Download/Molia'));
-    // 空参数与旧语义一致：原生校验后返回 false，不抛异常。
-    expect(await legacy.remove(''), isFalse);
-  });
-
-  testWidgets('工厂默认走 Pigeon 优先组合，publicRoot 可用', (tester) async {
+  testWidgets('工厂默认走 Pigeon 实现，publicRoot 可用', (tester) async {
     if (!Platform.isAndroid) {
       debugPrint('downloads_publisher_pigeon_test skipped: 仅 Android');
       return;

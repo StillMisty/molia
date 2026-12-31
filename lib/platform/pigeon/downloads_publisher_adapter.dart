@@ -4,10 +4,9 @@
 /// `downloads_publisher.g.dart`。手写适配器刻意不与生成物同名
 /// （source_gen 会删除同名 `.g.dart`）。
 ///
-/// 旧 `top.stillmisty.molia/downloads` 通道保留为 fallback：本层只负责 Pigeon
-/// transport，fallback 组合在 `lib/data/downloads/downloads_publisher_io.dart`
-/// 完成（平台层不得反向依赖 data 层，ADR-0038）。非 Android 不调用生成 API，
-/// 一律返回 null / false。
+/// 本层只负责 Pigeon transport；data 层端口包装在
+/// `lib/data/downloads/downloads_publisher_io.dart`（平台层不得反向依赖 data
+/// 层，ADR-0038）。非 Android 不调用生成 API，一律返回 null / false。
 library;
 
 import 'dart:io' show Platform;
@@ -50,12 +49,12 @@ class GeneratedDownloadsPublisherHostApi implements DownloadsPublisherHostApi {
   Future<bool> remove(String uri) => _api.remove(uri);
 }
 
-/// Pigeon transport 的窄接口，供 fallback 组合与单测注入。
+/// Pigeon transport 的窄接口，供 data 层端口包装与单测注入。
 abstract interface class DownloadsPublisherTransport {
   /// 当前平台是否支持公共目录发布（仅 Android）。
   bool get supported;
 
-  /// Pigeon transport 是否仍可用；首次异常后置 false，后续调用直接走 fallback。
+  /// Pigeon transport 是否仍可用；首次异常后置 false，后续调用直接静默降级。
   bool get transportAvailable;
 
   Future<String?> publicRoot();
@@ -72,8 +71,8 @@ abstract interface class DownloadsPublisherTransport {
 
 /// Pigeon 优先的发布器：Android 调生成 API，其余平台与异常一律静默降级。
 ///
-/// 与旧通道语义保持一致：空 `sourcePath` / `displayName` 返回 null，空 uri
-/// 返回 false（原生侧同样校验）；参数校验失败不触碰 transport。
+/// 参数语义：空 `sourcePath` / `displayName` 返回 null，空 uri 返回 false
+/// （原生侧同样校验）；参数校验失败不触碰 transport。
 class PigeonDownloadsPublisherAdapter implements DownloadsPublisherTransport {
   PigeonDownloadsPublisherAdapter({
     DownloadsPublisherHostApi? api,

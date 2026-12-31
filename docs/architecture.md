@@ -83,7 +83,7 @@
    domain / data / sources / playback / services / providers / pages /
    widgets / app / main。FFIgen 只生成桌面 C 绑定；Apple 原生实现统一
    Swift + Pigeon；Android 继续走通道的域用 Pigeon channel 模式（下载发布 /
-   下载通知 / SAF，旧通道保留 fallback），widget 是唯一 native interop
+   下载通知 / SAF，只保留 Pigeon 当前路径），widget 是唯一 native interop
    preview 试点；Windows / Linux runner 通道保留 MethodChannel（ADR-0038 §13）。
    `objective_c` 仅作为上游插件传递依赖，我们的代码不得直接 import 或使用。
    手写 FFI 白名单已清空（`native_interop_test.dart` 只保留空表），新增原生
@@ -152,8 +152,8 @@
   快照，扫描进度只走 `progressListenable`，不进快照）、`local_write_gate.dart`（扫描导入 / 手动导入 / 探测共用一条串行
   写队列）。树实现：桌面 `data/files/music_folder_tree_io.dart`（`dart:io`，保留深度 /
   符号链接 / 隐藏文件 / 排序规则），Android `data/saf/*`（`SafBridge` 端口：Pigeon
-  channel 主路径、旧 `top.stillmisty.molia/saf` 通道回退；树枚举 + stat +
-  readHead / readRange，`createSafBridge()` 唯一装配点；不新增依赖）。
+  channel；树枚举 + stat + readHead / readRange，`createSafBridge()` 唯一装配点；
+  不新增依赖）。
   本地音频 locator 的路径 / URI 规则收在 `data/files/local_locator.dart`；下载存储的
   `content://` 分支由 `data/downloads/download_storage_saf.dart` 装饰器路由到 bridge，
   下载 / 封面 / 歌词仍走 `dart:io`。SAF 曲目只读：标题编辑直接降级为「只在 Molia 中修改」，
@@ -1368,8 +1368,7 @@ presenter 是独立 module（见下）：
   回收副本；API 29+ `insert + openOutputStream`（应用自己创建的行无需存储
   权限，`IS_PENDING` 防半成品可见），< 29 返回 null 不支持；平台 seam
   `DownloadsPublisher`（`lib/data/downloads/downloads_publisher.dart`：
-  Android 优先 Pigeon channel、旧 `top.stillmisty.molia/downloads` 通道回退；
-  失败 / 通道缺失一律 no-op 只记日志）；发布开关
+  Android 走 Pigeon channel；失败 / transport 不可用一律 no-op 只记日志）；发布开关
   `DownloadSettings.publishToPublicDir`（默认开，仅 Android 显示），管理页
   提供「补发布到公共目录」回收旧记录；
 - **另存目录（导出）**：`lib/services/save_as.dart` 统一所有用户可见的文件
@@ -1528,9 +1527,8 @@ presenter 是独立 module（见下）：
   `downloads/lyrics/`（翻译 `.t.lrc` 边车），且 `LyricsService` 对本地
   曲目禁用网络回退（离线播放不触网）；
 - **下载通知（Android）**：`DownloadNotificationService`（`dataSync` 前台服务）+
-  Dart 侧 seam `lib/data/downloads/download_notifications*.dart`（Pigeon channel
-  主路径，旧 `top.stillmisty.molia/download_notifications` 通道回退；生命周期
-  编排在通知 presenter 模块）；进行中显示进度（批量共享
+  Dart 侧 seam `lib/data/downloads/download_notifications*.dart`（Pigeon channel；
+  生命周期编排在通知 presenter 模块）；进行中显示进度（批量共享
   「N/N」），完成 / 失败 / 取消收尾；API 33+ 未授权通知 → 降级为无通知继续下载；
   开关 `download_notifications`（设备本地键，默认开）。
 - **同步过滤**：歌单曲目 / 历史 / 统计 / 播放会话适配器都过滤

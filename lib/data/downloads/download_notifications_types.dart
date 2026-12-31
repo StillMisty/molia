@@ -2,7 +2,7 @@
 ///
 /// 独立成文件：工厂（`download_notifications.dart`）与实现
 /// （`download_notifications_io.dart`）各自只依赖本文件的类型，
-/// `dart:io` / MethodChannel 不会泄漏给调用方
+/// `dart:io` / Pigeon transport 不会泄漏给调用方
 /// （与 `downloads_publisher_types.dart` 同构）。
 library;
 
@@ -16,7 +16,7 @@ enum DownloadNotificationChannel {
 
   const DownloadNotificationChannel(this.wireName);
 
-  /// MethodChannel 上传递的渠道值。
+  /// Pigeon 契约上传递的渠道值。
   final String wireName;
 }
 

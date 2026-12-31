@@ -191,7 +191,7 @@ class SafPigeonError (
 ) : RuntimeException()
 
 /**
- * `stat` 的结构化结果（字段与旧通道 map 对齐；`mime` 不参与 Dart 端口）。
+ * `stat` 的结构化结果（`mime` 不参与 Dart 端口）。
  *
  * Generated class from Pigeon that represents data sent in messages.
  */

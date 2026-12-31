@@ -41,12 +41,14 @@ class _FakeTransport implements SafPigeonTransport {
 
   @override
   Future<SafDocumentMessage?> stat(String uri) async {
+    if (!transportAvailable) throw const SafTransportUnavailable();
     if (statError != null) throw statError!;
     return statResult;
   }
 
   @override
   Future<String?> listTreeBegin(String uri, int maxDepth) async {
+    if (!transportAvailable) throw const SafTransportUnavailable();
     beginCalls++;
     if (beginError != null) throw beginError!;
     return beginResult;
@@ -57,6 +59,7 @@ class _FakeTransport implements SafPigeonTransport {
     String token,
     int maxEntries,
   ) async {
+    if (!transportAvailable) throw const SafTransportUnavailable();
     nextCalls++;
     lastMaxEntries = maxEntries;
     if (nextError != null && nextCalls >= nextErrorOnCall) throw nextError!;
@@ -73,55 +76,16 @@ class _FakeTransport implements SafPigeonTransport {
 
   @override
   Future<Uint8List?> readHead(String uri, int length) async {
+    if (!transportAvailable) throw const SafTransportUnavailable();
     if (headError != null) throw headError!;
     return headResult;
   }
 
   @override
   Future<Uint8List?> readRange(String uri, int start, int length) async {
+    if (!transportAvailable) throw const SafTransportUnavailable();
     if (rangeError != null) throw rangeError!;
     return rangeResult;
-  }
-}
-
-/// 旧通道 fallback 的假实现。
-class _FakeFallbackBridge implements SafBridge {
-  int statCalls = 0;
-  int listTreeCalls = 0;
-  int readHeadCalls = 0;
-  int readRangeCalls = 0;
-  SafDocument? statResult;
-  final List<SafTreeEvent> treeEvents = [];
-
-  @override
-  Future<SafDocument?> stat(String uri) async {
-    statCalls++;
-    return statResult;
-  }
-
-  @override
-  Stream<SafTreeEvent> listTree(
-    String uri, {
-    required int maxDepth,
-    bool Function()? isCancelled,
-  }) async* {
-    listTreeCalls++;
-    for (final event in treeEvents) {
-      if (isCancelled?.call() == true) return;
-      yield event;
-    }
-  }
-
-  @override
-  Future<Uint8List?> readHead(String uri, int length) async {
-    readHeadCalls++;
-    return Uint8List.fromList([9]);
-  }
-
-  @override
-  Future<Uint8List?> readRange(String uri, int start, int length) async {
-    readRangeCalls++;
-    return Uint8List.fromList([8]);
   }
 }
 
@@ -264,7 +228,7 @@ void main() {
       expect(transport.closeCalls, 1);
     });
 
-    test('listTreeBegin 返回 null → UNSUPPORTED（与旧通道一致）', () async {
+    test('listTreeBegin 返回 null → UNSUPPORTED', () async {
       final transport = _FakeTransport()..beginResult = null;
       await expectLater(
         PigeonSafBridge(transport).listTree('content://tree/1', maxDepth: 8),
@@ -281,7 +245,7 @@ void main() {
       expect(transport.closeCalls, 0);
     });
 
-    test('readHead / readRange 参数语义与旧通道一致', () async {
+    test('readHead / readRange 参数语义', () async {
       final transport = _FakeTransport()
         ..headResult = Uint8List.fromList([1, 2])
         ..rangeResult = Uint8List.fromList([3]);
@@ -295,93 +259,43 @@ void main() {
     });
   });
 
-  group('PigeonFirstSafBridge', () {
-    test('连接层失败 → 回退旧通道', () async {
+  group('连接层失败', () {
+    test('SafTransportUnavailable 映射为 SafBridgeException(io)', () async {
       final transport = _FakeTransport()
         ..statError = const SafTransportUnavailable('gone')
         ..headError = const SafTransportUnavailable('gone')
         ..rangeError = const SafTransportUnavailable('gone')
         ..beginError = const SafTransportUnavailable('gone');
-      final fallback = _FakeFallbackBridge()
-        ..statResult = const SafDocument(
-          uri: 'content://tree/1',
-          displayName: 'Music',
-          isDirectory: true,
-          sizeBytes: 0,
-          mtimeMs: 0,
-        )
-        ..treeEvents.add(_fallbackEntry());
-      final bridge = PigeonFirstSafBridge(
-        pigeon: transport,
-        fallback: fallback,
-      );
+      final bridge = PigeonSafBridge(transport);
 
-      expect((await bridge.stat('content://tree/1'))?.displayName, 'Music');
-      expect(await bridge.readHead('content://x', 2), [9]);
-      expect(await bridge.readRange('content://x', 0, 2), [8]);
-      expect(
-        await bridge.listTree('content://tree/1', maxDepth: 8).toList(),
-        hasLength(1),
-      );
-      expect(fallback.statCalls, 1);
-      expect(fallback.readHeadCalls, 1);
-      expect(fallback.readRangeCalls, 1);
-      expect(fallback.listTreeCalls, 1);
-    });
-
-    test('业务错误不换 transport', () async {
-      final transport = _FakeTransport()
-        ..statError = const SafPigeonException('PERMISSION_DENIED');
-      final fallback = _FakeFallbackBridge();
-      final bridge = PigeonFirstSafBridge(
-        pigeon: transport,
-        fallback: fallback,
-      );
-
-      await expectLater(
-        bridge.stat('content://tree/1'),
-        throwsA(
-          isA<SafBridgeException>().having(
-            (e) => e.kind,
-            'kind',
-            SafFailureKind.permissionDenied,
-          ),
+      final matcher = throwsA(
+        isA<SafBridgeException>().having(
+          (e) => e.kind,
+          'kind',
+          SafFailureKind.io,
         ),
       );
-      expect(fallback.statCalls, 0);
+      await expectLater(bridge.stat('content://tree/1'), matcher);
+      await expectLater(bridge.readHead('content://x', 2), matcher);
+      await expectLater(bridge.readRange('content://x', 0, 2), matcher);
+      await expectLater(
+        bridge.listTree('content://tree/1', maxDepth: 8).toList(),
+        matcher,
+      );
     });
 
-    test('首批之前连接失败 → 回退；已产出条目不回退', () async {
-      final firstBatch = _FakeTransport()
-        ..nextError = const SafTransportUnavailable('gone');
-      final fallback = _FakeFallbackBridge()..treeEvents.add(_fallbackEntry());
-      final bridge = PigeonFirstSafBridge(
-        pigeon: firstBatch,
-        fallback: fallback,
-      );
-
-      final events = await bridge
-          .listTree('content://tree/1', maxDepth: 8)
-          .toList();
-      expect(events, hasLength(1));
-      expect(fallback.listTreeCalls, 1);
-      expect(firstBatch.closeCalls, 1);
-
-      final midStream = _FakeTransport()
+    test('已产出条目后中途连接失败：抛 SafBridgeException(io)，不重扫', () async {
+      final transport = _FakeTransport()
         ..batches.add(
           SafTreeBatchMessage(entries: [_entry('a.mp3')], done: false),
         )
         ..nextError = const SafTransportUnavailable('gone')
         ..nextErrorOnCall = 2;
-      final midFallback = _FakeFallbackBridge();
-      final midBridge = PigeonFirstSafBridge(
-        pigeon: midStream,
-        fallback: midFallback,
-      );
+      final bridge = PigeonSafBridge(transport);
 
       final seen = <SafTreeEvent>[];
       await expectLater(
-        midBridge.listTree('content://tree/1', maxDepth: 8).forEach(seen.add),
+        bridge.listTree('content://tree/1', maxDepth: 8).forEach(seen.add),
         throwsA(
           isA<SafBridgeException>().having(
             (e) => e.kind,
@@ -391,21 +305,28 @@ void main() {
         ),
       );
       expect(seen.whereType<SafTreeEntry>(), hasLength(1));
-      expect(midFallback.listTreeCalls, 0);
-      expect(midStream.closeCalls, 1);
+      expect(transport.closeCalls, 1);
     });
 
-    test('transport 初始不可用 → 直接走旧通道', () async {
+    test('transport 不可用时抛 SafBridgeException，不触达原生', () async {
       final transport = _FakeTransport()..available = false;
-      final fallback = _FakeFallbackBridge()..treeEvents.add(_fallbackEntry());
-      final bridge = PigeonFirstSafBridge(
-        pigeon: transport,
-        fallback: fallback,
-      );
+      final bridge = PigeonSafBridge(transport);
 
-      await bridge.listTree('content://tree/1', maxDepth: 8).toList();
+      await expectLater(
+        bridge.stat('content://tree/1'),
+        throwsA(
+          isA<SafBridgeException>().having(
+            (e) => e.kind,
+            'kind',
+            SafFailureKind.io,
+          ),
+        ),
+      );
+      await expectLater(
+        bridge.listTree('content://tree/1', maxDepth: 8).toList(),
+        throwsA(isA<SafBridgeException>()),
+      );
       expect(transport.beginCalls, 0);
-      expect(fallback.listTreeCalls, 1);
     });
   });
 
@@ -414,24 +335,10 @@ void main() {
       expect(createSafBridge(isAndroid: false), isNull);
     });
 
-    test('Android 组合 Pigeon 优先 + 旧通道 fallback', () {
+    test('Android 返回 Pigeon bridge', () {
       final transport = _FakeTransport();
-      final fallback = _FakeFallbackBridge();
-      final bridge = createSafBridge(
-        isAndroid: true,
-        pigeon: transport,
-        fallback: fallback,
-      );
-      expect(bridge, isA<PigeonFirstSafBridge>());
+      final bridge = createSafBridge(isAndroid: true, pigeon: transport);
+      expect(bridge, isA<PigeonSafBridge>());
     });
   });
 }
-
-SafTreeEntry _fallbackEntry() => const SafTreeEntry(
-  uri: 'content://tree/1/document/fallback.mp3',
-  displayName: 'fallback.mp3',
-  relativePath: 'fallback.mp3',
-  isDirectory: false,
-  sizeBytes: 1,
-  mtimeMs: 1,
-);

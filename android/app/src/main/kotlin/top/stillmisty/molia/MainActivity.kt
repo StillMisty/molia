@@ -22,19 +22,12 @@ import java.io.File
 // 启动 Dart 侧媒体库；用户打开应用时同一个 engine 挂上屏幕，不重建第二份。
 // 与 manifest 的 `dev.wyrin.flutter_media_session.background_engine` 配套。
 class MainActivity : FlutterMediaSessionActivity() {
-    private var methodChannel: MethodChannel? = null
     private var lyricsChannel: top.stillmisty.molia.lyrics.LyricsChannelHandler? = null
     private var batteryChannel: top.stillmisty.molia.battery.BatteryChannelHandler? = null
     private var lanPermissionChannel:
         top.stillmisty.molia.sync.LocalNetworkPermissionChannelHandler? = null
     private var sleepTimerChannel: top.stillmisty.molia.sleep.SleepTimerChannelHandler? = null
-    private var safChannel: top.stillmisty.molia.saf.SafChannelHandler? = null
     private var safHost: top.stillmisty.molia.saf.SafHost? = null
-
-    /// 公共 Downloads 发布逻辑的唯一实现；旧通道与 Pigeon host 共用。
-    private val downloadsPublisherHost by lazy {
-        top.stillmisty.molia.downloads.DownloadsPublisherHost(applicationContext)
-    }
 
     /// 通知权限请求的挂起结果（Android 13+）：权限回调后一次性完成。
     private var notificationPermissionResult: MethodChannel.Result? = null
@@ -49,7 +42,6 @@ class MainActivity : FlutterMediaSessionActivity() {
         // 通知权限不在启动时请求：权限时机由 Dart 侧业务决定（首次真正播放 /
         // 首次开启歌词输出，见 services/notification_permission.dart），
         // 避免冷启动就弹窗、用户还没听到歌就先被问权限。
-        handleIntent(intent)
     }
 
     /// 让系统重新下发返回手势进度。
@@ -81,11 +73,6 @@ class MainActivity : FlutterMediaSessionActivity() {
                 override fun onViewDetachedFromWindow(v: View) = Unit
             })
         }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        handleIntent(intent)
     }
 
     override fun onResume() {
@@ -124,20 +111,6 @@ class MainActivity : FlutterMediaSessionActivity() {
         engine.platformViewsController.onTrimMemory(level)
     }
 
-    private fun handleIntent(intent: Intent?) {
-        when (intent?.action) {
-            "PLAY_PAUSE" -> {
-                methodChannel?.invokeMethod("togglePlayPause", null)
-            }
-            "PREVIOUS" -> {
-                methodChannel?.invokeMethod("skipToPrevious", null)
-            }
-            "NEXT" -> {
-                methodChannel?.invokeMethod("skipToNext", null)
-            }
-        }
-    }
-
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -146,29 +119,11 @@ class MainActivity : FlutterMediaSessionActivity() {
         top.stillmisty.molia.interop.SystemInterop.initialize(applicationContext)
 
         // Widget 的 Pigeon native interop host（issue #78，preview 试点）。
-        // 实现只持有 applicationContext；Dart 侧失败会回退下面的旧通道。
+        // 实现只持有 applicationContext；Dart 侧失败时静默 no-op。
         top.stillmisty.molia.pigeon.WidgetApiRegistrar().register(
             top.stillmisty.molia.pigeon.WidgetApiImpl(applicationContext),
             flutterEngine,
         )
-
-        // Widget 控制通道（Pigeon 失败时的 fallback，契约稳定前不删）
-        methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "top.stillmisty.molia/widget")
-        methodChannel?.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "updateWidget" -> {
-                    MusicWidgetUpdater.update(
-                        context = this,
-                        songName = call.argument<String>("songName"),
-                        artistName = call.argument<String>("artistName"),
-                        albumArtUrl = call.argument<String>("albumArtUrl"),
-                        isPlaying = call.argument<Boolean>("isPlaying") ?: false,
-                    )
-                    result.success(null)
-                }
-                else -> result.notImplemented()
-            }
-        }
 
         // 语言设置通道
         val languageChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "language_channel")
@@ -269,16 +224,11 @@ class MainActivity : FlutterMediaSessionActivity() {
 
         // SAF（本地曲库音乐文件夹）：树枚举 / stat / 只读字节读取。
         // picker 的 lifetime 授权由 file_picker 负责持久化，这里只消费 URI。
-        // 旧通道与 Pigeon host（issue #85）共用同一个 SafHost；host 由
-        // Activity 持有，cleanUpFlutterEngine 统一回收会话与线程池。
-        safChannel?.dispose()
+        // Pigeon host（issue #85）使用 Activity 持有的 SafHost；
+        // cleanUpFlutterEngine 统一回收会话与线程池。
         safHost?.dispose()
         val safHost = top.stillmisty.molia.saf.SafHost(applicationContext)
         this.safHost = safHost
-        safChannel = top.stillmisty.molia.saf.SafChannelHandler(
-            messenger = flutterEngine.dartExecutor.binaryMessenger,
-            host = safHost,
-        )
         top.stillmisty.molia.pigeon.SafApi.setUp(
             flutterEngine.dartExecutor.binaryMessenger,
             top.stillmisty.molia.pigeon.SafApiImpl(safHost),
@@ -307,107 +257,23 @@ class MainActivity : FlutterMediaSessionActivity() {
             }
         }
 
-        // 公共下载目录通道（MediaStore Downloads 集合）：把应用私有目录里的
-        // 下载副本发布到公共 Downloads，用户在文件管理器 / 其它播放器里可见。
-        // API 29+ 走 MediaStore insert + openOutputStream（应用自己创建的行，
-        // 无需任何存储权限）；更低版本返回 null 表示不支持（本应用 minSdk 35，
-        // 实际不会走到，保留分支只作语义声明）。
-        //
-        // Pigeon `DownloadsPublisherApi` 是主路径（issue #80）；本通道保留为
-        // fallback，两者共用 downloadsPublisherHost，逻辑不复制。
+        // 公共下载目录 Pigeon host（MediaStore Downloads 集合）：把应用私有
+        // 目录里的下载副本发布到公共 Downloads，用户在文件管理器 / 其它播放器
+        // 里可见。API 29+ 走 MediaStore insert + openOutputStream（应用自己创建
+        // 的行，无需任何存储权限）；更低版本返回 null 表示不支持（本应用
+        // minSdk 35，实际不会走到，保留分支只作语义声明）。
         top.stillmisty.molia.pigeon.DownloadsPublisherApi.setUp(
             flutterEngine.dartExecutor.binaryMessenger,
             top.stillmisty.molia.pigeon.DownloadsPublisherImpl(applicationContext),
         )
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            "top.stillmisty.molia/downloads"
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "publicRoot" -> {
-                    result.success(downloadsPublisherHost.publicRoot())
-                }
-                "publish" -> {
-                    val sourcePath = call.argument<String>("sourcePath")
-                    val displayName = call.argument<String>("displayName")
-                    val mimeType = call.argument<String>("mimeType")
-                    val relativeDir = call.argument<String>("relativeDir")
-                    if (sourcePath.isNullOrEmpty() || displayName.isNullOrEmpty()) {
-                        result.error("INVALID_ARGUMENT", "sourcePath / displayName is required", null)
-                    } else {
-                        result.success(
-                            downloadsPublisherHost.publish(
-                                sourcePath,
-                                displayName,
-                                mimeType,
-                                relativeDir,
-                            )
-                        )
-                    }
-                }
-                "remove" -> {
-                    val uriString = call.argument<String>("uri")
-                    if (uriString.isNullOrEmpty()) {
-                        result.success(false)
-                    } else {
-                        result.success(downloadsPublisherHost.remove(uriString))
-                    }
-                }
-                else -> result.notImplemented()
-            }
-        }
 
-        // 下载通知通道（Android 前台服务）：任务生命周期 start / update / stop。
-        // Pigeon `DownloadNotificationsApi` 是主路径（issue #82）；下面的旧
-        // MethodChannel handler 保留为 fallback，两条入口共用 DownloadNotifications。
-        // 原生只做通知与前台服务启停，失败一律 no-op（Dart 侧还会再吞一层异常并
-        // 只记日志）；未授予通知权限时降级为无通知，下载本身不受影响。
+        // 下载通知 Pigeon host（Android 前台服务）：任务生命周期 start / update /
+        // stop。原生只做通知与前台服务启停，失败一律 no-op（Dart 侧还会再吞一层
+        // 异常并只记日志）；未授予通知权限时降级为无通知，下载本身不受影响。
         top.stillmisty.molia.pigeon.DownloadNotificationsApi.setUp(
             flutterEngine.dartExecutor.binaryMessenger,
             top.stillmisty.molia.pigeon.DownloadNotificationsImpl(applicationContext),
         )
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            DownloadNotifications.CHANNEL
-        ).setMethodCallHandler { call, result ->
-            try {
-                when (call.method) {
-                    "start" -> DownloadNotifications.start(
-                        context = this,
-                        id = call.argument<String>("id").orEmpty(),
-                        title = call.argument<String>("title").orEmpty(),
-                        subtitle = call.argument<String>("subtitle").orEmpty(),
-                        index = call.argument<Int>("index"),
-                        total = call.argument<Int>("total"),
-                        progress = call.argument<Int>("progress"),
-                        max = call.argument<Int>("max"),
-                        channel = call.argument<String>("channel"),
-                    )
-                    "update" -> DownloadNotifications.update(
-                        context = this,
-                        id = call.argument<String>("id").orEmpty(),
-                        title = call.argument<String>("title"),
-                        subtitle = call.argument<String>("subtitle"),
-                        index = call.argument<Int>("index"),
-                        total = call.argument<Int>("total"),
-                        progress = call.argument<Int>("progress"),
-                        max = call.argument<Int>("max"),
-                    )
-                    "stop" -> DownloadNotifications.stop(
-                        this,
-                        call.argument<String>("id").orEmpty(),
-                    )
-                    else -> {
-                        result.notImplemented()
-                        return@setMethodCallHandler
-                    }
-                }
-                result.success(null)
-            } catch (e: Exception) {
-                android.util.Log.w("MoliaDownloadNotify", "下载通知调用失败: ${call.method}", e)
-                result.error("DOWNLOAD_NOTIFICATION_ERROR", e.message, null)
-            }
-        }
 
         // 应用内更新通道：安装下载好的 APK 与「安装未知应用」授权状态。
         // 下载目录（Dart 侧 getTemporaryDirectory()/updates）与
@@ -446,8 +312,6 @@ class MainActivity : FlutterMediaSessionActivity() {
         lyricsChannel = null
         sleepTimerChannel?.dispose()
         sleepTimerChannel = null
-        safChannel?.dispose()
-        safChannel = null
         safHost?.dispose()
         safHost = null
         super.cleanUpFlutterEngine(flutterEngine)

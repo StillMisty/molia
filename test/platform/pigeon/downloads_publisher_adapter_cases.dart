@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/downloads/downloads_publisher_io.dart';
-import 'package:molia/data/downloads/downloads_publisher_types.dart';
 import 'package:molia/platform/pigeon/downloads_publisher_adapter.dart';
 
 /// 假 Pigeon host：覆盖成功、null、异常与非 Android 分支。
@@ -50,43 +49,6 @@ class _FakeHostApi implements DownloadsPublisherHostApi {
     removeCalls++;
     lastRemoveUri = uri;
     if (throwOnRemove) throw StateError('pigeon remove failed');
-    return removeResult;
-  }
-}
-
-/// 旧通道 fallback 的假实现。
-class _FakeFallbackPublisher implements DownloadsPublisher {
-  String? publicRootResult;
-  String? publishResult;
-  bool removeResult = false;
-
-  int publicRootCalls = 0;
-  int publishCalls = 0;
-  int removeCalls = 0;
-
-  @override
-  bool get supported => true;
-
-  @override
-  Future<String?> publicRoot() async {
-    publicRootCalls++;
-    return publicRootResult;
-  }
-
-  @override
-  Future<String?> publish({
-    required String sourcePath,
-    required String displayName,
-    required String mimeType,
-    String relativeDir = '',
-  }) async {
-    publishCalls++;
-    return publishResult;
-  }
-
-  @override
-  Future<bool> remove(String uri) async {
-    removeCalls++;
     return removeResult;
   }
 }
@@ -237,19 +199,14 @@ void main() {
     });
   });
 
-  group('PigeonFirstDownloadsPublisher', () {
-    test('Pigeon 正常时使用其结果，不调用旧通道', () async {
+  group('PigeonDownloadsPublisher', () {
+    test('把 Pigeon transport 结果映射成端口结果', () async {
       final host = _FakeHostApi()
         ..publicRootResult = '/pigeon/Molia'
         ..publishResult = 'content://pigeon/1'
         ..removeResult = true;
-      final fallback = _FakeFallbackPublisher()
-        ..publicRootResult = '/legacy/Molia'
-        ..publishResult = 'content://legacy/1'
-        ..removeResult = false;
-      final publisher = PigeonFirstDownloadsPublisher(
-        pigeon: PigeonDownloadsPublisherAdapter(api: host, isAndroid: true),
-        fallback: fallback,
+      final publisher = PigeonDownloadsPublisher(
+        transport: PigeonDownloadsPublisherAdapter(api: host, isAndroid: true),
       );
 
       expect(publisher.supported, isTrue);
@@ -259,52 +216,44 @@ void main() {
           sourcePath: '/data/app/a.mp3',
           displayName: 'a.mp3',
           mimeType: 'audio/mpeg',
+          relativeDir: 'exports',
         ),
         'content://pigeon/1',
       );
       expect(await publisher.remove('content://pigeon/1'), isTrue);
-      expect(fallback.publicRootCalls, 0);
-      expect(fallback.publishCalls, 0);
-      expect(fallback.removeCalls, 0);
+      expect(host.publishCalls, 1);
+      expect(host.removeCalls, 1);
     });
 
-    test('Pigeon transport 异常时回退旧通道', () async {
+    test('transport 异常静默为 null / false，后续调用不再触碰原生', () async {
       final host = _FakeHostApi()
         ..throwOnPublicRoot = true
         ..throwOnPublish = true
         ..throwOnRemove = true;
-      final fallback = _FakeFallbackPublisher()
-        ..publicRootResult = '/legacy/Molia'
-        ..publishResult = 'content://legacy/1'
-        ..removeResult = true;
-      final publisher = PigeonFirstDownloadsPublisher(
-        pigeon: PigeonDownloadsPublisherAdapter(api: host, isAndroid: true),
-        fallback: fallback,
+      final publisher = PigeonDownloadsPublisher(
+        transport: PigeonDownloadsPublisherAdapter(api: host, isAndroid: true),
       );
 
-      expect(await publisher.publicRoot(), '/legacy/Molia');
+      expect(await publisher.publicRoot(), isNull);
       expect(
         await publisher.publish(
           sourcePath: '/data/app/a.mp3',
           displayName: 'a.mp3',
           mimeType: 'audio/mpeg',
-          relativeDir: 'exports',
         ),
-        'content://legacy/1',
+        isNull,
       );
-      expect(await publisher.remove('content://legacy/1'), isTrue);
-      expect(fallback.publicRootCalls, 1);
-      expect(fallback.publishCalls, 1);
-      expect(fallback.removeCalls, 1);
+      expect(await publisher.remove('content://pigeon/1'), isFalse);
+      expect(host.publishCalls, 0);
+      expect(host.removeCalls, 0);
     });
 
-    test('Pigeon 正常返回 null 视为真实失败，不重复发布', () async {
-      final host = _FakeHostApi()..publishResult = null;
-      final fallback = _FakeFallbackPublisher()
-        ..publishResult = 'content://legacy/1';
-      final publisher = PigeonFirstDownloadsPublisher(
-        pigeon: PigeonDownloadsPublisherAdapter(api: host, isAndroid: true),
-        fallback: fallback,
+    test('Pigeon 正常返回 null / false 原样透传，不重试', () async {
+      final host = _FakeHostApi()
+        ..publishResult = null
+        ..removeResult = false;
+      final publisher = PigeonDownloadsPublisher(
+        transport: PigeonDownloadsPublisherAdapter(api: host, isAndroid: true),
       );
 
       expect(
@@ -315,11 +264,16 @@ void main() {
         ),
         isNull,
       );
-      expect(fallback.publishCalls, 0);
+      expect(await publisher.remove('content://pigeon/1'), isFalse);
     });
 
-    test('非 Android 工厂返回 Noop 语义', () async {
-      final publisher = createDownloadsPublisher();
+    test('非 Android 无注入工厂返回 Noop 语义', () async {
+      final publisher = PigeonDownloadsPublisher(
+        transport: PigeonDownloadsPublisherAdapter(
+          api: _FakeHostApi(),
+          isAndroid: false,
+        ),
+      );
       expect(publisher.supported, isFalse);
       expect(await publisher.publicRoot(), isNull);
       expect(
@@ -330,6 +284,16 @@ void main() {
         ),
         isNull,
       );
+      expect(
+        await publisher.remove('content://media/external/downloads/0'),
+        isFalse,
+      );
+    });
+
+    test('默认工厂（非 Android）返回 Noop', () async {
+      final publisher = createDownloadsPublisher();
+      expect(publisher.supported, isFalse);
+      expect(await publisher.publicRoot(), isNull);
       expect(
         await publisher.remove('content://media/external/downloads/0'),
         isFalse,

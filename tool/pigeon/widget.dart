@@ -7,8 +7,7 @@
 //     --kotlin_package top.stillmisty.molia.pigeon
 //
 // 只做同步 HostApi：Pigeon native interop 不支持 @TaskQueue /
-// @EventChannelApi / @ProxyApi。旧 `top.stillmisty.molia/widget` channel
-// 保留为 fallback，契约测试通过前不删。
+// @EventChannelApi / @ProxyApi。
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(

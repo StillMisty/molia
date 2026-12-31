@@ -133,7 +133,7 @@ Future<LocalDataStack> buildLocalDataStack({
 
   // Android 的本地导入是 SAF 文档 URI：存储只把 content:// 路由到应用内
   // Kotlin bridge，下载 / 封面 / 歌词仍走 dart:io。桌面不创建 bridge。
-  // Android 上优先 Pigeon channel（issue #85），连接层失败回退旧通道。
+  // Android 上走 Pigeon channel（issue #85）。
   final safBridge = createSafBridge();
   final downloadStorage = createDownloadStorage(
     customRoot: () => downloadSettings.saveDir,

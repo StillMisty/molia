@@ -40,46 +40,6 @@ class _FakeHostApi implements DownloadNotificationsHostApi {
   }
 }
 
-/// 旧通道 fallback 的假实现。
-class _FakeFallbackNotifications implements DownloadNotifications {
-  final List<String> calls = [];
-
-  @override
-  bool get supported => true;
-
-  @override
-  Future<void> start({
-    required String id,
-    required String title,
-    String subtitle = '',
-    int? index,
-    int? total,
-    int? progress,
-    int? max,
-    DownloadNotificationChannel channel = DownloadNotificationChannel.downloads,
-  }) async {
-    calls.add('start:$id:${channel.wireName}');
-  }
-
-  @override
-  Future<void> update({
-    required String id,
-    String? title,
-    String? subtitle,
-    int? index,
-    int? total,
-    int? progress,
-    int? max,
-  }) async {
-    calls.add('update:$id');
-  }
-
-  @override
-  Future<void> stop(String id) async {
-    calls.add('stop:$id');
-  }
-}
-
 void main() {
   group('PigeonDownloadNotificationsAdapter', () {
     test('Android 成功路径：结构化参数原样传给生成 API', () async {
@@ -150,7 +110,7 @@ void main() {
       expect(host.lastUpdate?.max, isNull);
     });
 
-    test('空 id 不进原生：语义与旧通道 / 原生侧一致', () async {
+    test('空 id 不进原生：与原生侧忽略语义一致', () async {
       final host = _FakeHostApi();
       final adapter = PigeonDownloadNotificationsAdapter(
         api: host,
@@ -204,13 +164,14 @@ void main() {
     });
   });
 
-  group('PigeonFirstDownloadNotifications', () {
-    test('Pigeon 正常时使用其结果，不调用旧通道', () async {
+  group('PigeonDownloadNotifications', () {
+    test('映射渠道 wire 值并透传结构化参数', () async {
       final host = _FakeHostApi();
-      final fallback = _FakeFallbackNotifications();
-      final notifications = PigeonFirstDownloadNotifications(
-        pigeon: PigeonDownloadNotificationsAdapter(api: host, isAndroid: true),
-        fallback: fallback,
+      final notifications = PigeonDownloadNotifications(
+        transport: PigeonDownloadNotificationsAdapter(
+          api: host,
+          isAndroid: true,
+        ),
       );
 
       expect(notifications.supported, isTrue);
@@ -228,55 +189,63 @@ void main() {
       expect(host.startCalls, 1);
       expect(host.updateCalls, 1);
       expect(host.stopCalls, 1);
-      expect(fallback.calls, isEmpty);
     });
 
-    test('Pigeon transport 异常时回退旧通道（含渠道映射）', () async {
+    test('缺省渠道使用 downloads', () async {
+      final host = _FakeHostApi();
+      final notifications = PigeonDownloadNotifications(
+        transport: PigeonDownloadNotificationsAdapter(
+          api: host,
+          isAndroid: true,
+        ),
+      );
+
+      await notifications.start(id: 'batch', title: '歌名');
+      expect(host.lastStart?.channel, 'downloads');
+    });
+
+    test('transport 异常静默 no-op，不抛给下载链路', () async {
       final host = _FakeHostApi()
         ..throwOnStart = true
         ..throwOnUpdate = true
         ..throwOnStop = true;
-      final fallback = _FakeFallbackNotifications();
-      final notifications = PigeonFirstDownloadNotifications(
-        pigeon: PigeonDownloadNotificationsAdapter(api: host, isAndroid: true),
-        fallback: fallback,
+      final notifications = PigeonDownloadNotifications(
+        transport: PigeonDownloadNotificationsAdapter(
+          api: host,
+          isAndroid: true,
+        ),
       );
 
-      await notifications.start(
-        id: 'app-update',
-        title: 'Molia',
-        channel: DownloadNotificationChannel.update,
+      await expectLater(
+        notifications.start(id: 'batch', title: '歌名'),
+        completes,
       );
-      await notifications.update(id: 'app-update', progress: 1, max: 2);
-      await notifications.stop('app-update');
-
-      expect(fallback.calls, [
-        'start:app-update:update',
-        'update:app-update',
-        'stop:app-update',
-      ]);
-      // 首次异常后 transport 永久不可用，后续直接走旧通道。
+      await expectLater(
+        notifications.update(id: 'batch', progress: 1, max: 2),
+        completes,
+      );
+      await expectLater(notifications.stop('batch'), completes);
+      // 首次异常后 transport 永久不可用，后续调用不再触碰原生。
       expect(host.updateCalls, 0);
       expect(host.stopCalls, 0);
     });
 
-    test('Pigeon 正常完成的 no-op 不重试旧通道', () async {
-      // 原生权限不可用时 start 正常返回、不抛异常：视为真实结果。
+    test('原生权限降级（正常 no-op）不重试', () async {
       final host = _FakeHostApi();
-      final fallback = _FakeFallbackNotifications();
-      final notifications = PigeonFirstDownloadNotifications(
-        pigeon: PigeonDownloadNotificationsAdapter(api: host, isAndroid: true),
-        fallback: fallback,
+      final notifications = PigeonDownloadNotifications(
+        transport: PigeonDownloadNotificationsAdapter(
+          api: host,
+          isAndroid: true,
+        ),
       );
 
       await notifications.start(id: 'batch', title: '歌名');
       await notifications.start(id: 'batch', title: '歌名');
 
       expect(host.startCalls, 2);
-      expect(fallback.calls, isEmpty);
     });
 
-    test('非 Android 工厂返回 Noop 语义', () async {
+    test('默认工厂（非 Android）返回 Noop 语义', () async {
       final notifications = createDownloadNotifications();
       expect(notifications.supported, isFalse);
       await notifications.start(id: 'batch', title: '歌名');

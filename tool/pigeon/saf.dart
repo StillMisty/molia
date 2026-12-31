@@ -10,8 +10,6 @@
 // ContentResolver I/O 仍由 `SafHost` 的 executor 执行，不阻塞平台主线程。
 // 语义与 `SafBridge` 端口一致：stat / read 返回 null 表示不存在或不可读；
 // listTree 走 begin / next / close 分批拉取，Dart 不整树读入内存。
-// 旧 `top.stillmisty.molia/saf` 通道保留为 fallback，契约测试 / Android
-// 冒烟通过前不删 transport。
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(
@@ -52,7 +50,7 @@ abstract class SafApi {
   Uint8List? readRange(String uri, int start, int length);
 }
 
-/// `stat` 的结构化结果（字段与旧通道 map 对齐；`mime` 不参与 Dart 端口）。
+/// `stat` 的结构化结果（`mime` 不参与 Dart 端口）。
 class SafDocumentMessage {
   SafDocumentMessage({
     required this.uri,

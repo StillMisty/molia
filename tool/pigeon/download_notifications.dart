@@ -8,8 +8,7 @@
 //
 // 方法与可空语义和 `DownloadNotifications` 端口一致：start / update 用数据类
 // 传结构化字段，stop 只传 id。通知是低频单向调用，channel 足够，不用 native
-// interop（`useJni`）；旧 `top.stillmisty.molia/download_notifications` 通道
-// 保留为 fallback，契约测试 / Android 冒烟通过前不删 transport。
+// interop（`useJni`）。
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(
