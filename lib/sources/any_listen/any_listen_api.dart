@@ -22,7 +22,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../../data/http/app_dio.dart';
-import 'any_listen_config.dart';
+import '../../domain/models/any_listen.dart';
 import 'any_listen_errors.dart';
 
 /// 所有 HTTP 路径的唯一定义处。

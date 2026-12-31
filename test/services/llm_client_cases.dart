@@ -466,7 +466,7 @@ void main() {
     await expectLater(reasoningOnly.testConnection(config()), completes);
   });
 
-  group('响应形状容错（换服务商后「无法解析」误报的回归）', () {
+  group('响应解析', () {
     ResponseBody raw(String body, [int status = 200]) =>
         bytesResponse(utf8.encode(body), statusCode: status);
 
@@ -511,28 +511,6 @@ void main() {
       );
 
       expect(content, '分片');
-    });
-
-    test('旧式 choices[0].text：兼容读取', () async {
-      final llm = LlmClient(
-        dio: mockDio(
-          (_) async => raw(
-            jsonEncode({
-              'choices': [
-                {'text': '旧式正文'},
-              ],
-            }),
-          ),
-        ),
-      );
-
-      final content = await llm.complete(
-        config: config(),
-        systemPrompt: 's',
-        userPrompt: 'u',
-      );
-
-      expect(content, '旧式正文');
     });
 
     test('testConnection：响应不含对话结果 → unknown', () async {

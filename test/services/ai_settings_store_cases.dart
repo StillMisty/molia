@@ -120,43 +120,25 @@ void main() {
     await prefs.setString(kAiDjPreferences.name, jsonEncode({'batchSize': 7}));
     expect((await store.readPreferences()).batchSize, 24);
     await prefs.setString(kAiDjPreferences.name, jsonEncode({'batchSize': 50}));
-    expect((await store.readPreferences()).batchSize, 48);
+    expect((await store.readPreferences()).batchSize, 24);
+    await prefs.setString(kAiDjPreferences.name, jsonEncode({'batchSize': 96}));
+    expect((await store.readPreferences()).batchSize, 96);
     await prefs.setString(kAiDjPreferences.name, 'not-json{{{');
     expect((await store.readPreferences()).batchSize, 24);
   });
 
-  test('旧默认发送范围升级为新默认；自定义/确认过的保持原样', () {
-    Map<String, Object?> legacyJson({
-      List<AiUpstreamSection> acknowledged = const [],
-      int? version,
-    }) => {
-      'sectionsVersion': ?version,
-      'sections': [
-        for (final section in kAiLegacyDefaultUpstreamSections)
-          section.storageValue,
-      ],
-      'acknowledgedScopes': [
-        for (final section in acknowledged) section.storageValue,
-      ],
-    };
-
+  test('发送范围按当前 JSON 解析；缺失 / 非法回退当前默认', () {
+    final six = [
+      for (final section in AiUpstreamSection.values.take(6))
+        section.storageValue,
+    ];
     expect(
-      AiPreferences.tryFromJson(legacyJson()).sections,
-      kAiDefaultUpstreamSections,
-      reason: '从未改过发送范围：旧默认六项升级为含收藏/歌单的新默认',
-    );
-    expect(
-      AiPreferences.tryFromJson(
-        legacyJson(acknowledged: [AiUpstreamSection.favorites]),
-      ).sections,
-      kAiLegacyDefaultUpstreamSections,
-      reason: '明确确认过收藏后关闭：不重新打开',
-    );
-    expect(
-      AiPreferences.tryFromJson(legacyJson(version: kAiSectionsVersion))
-          .sections,
-      kAiLegacyDefaultUpstreamSections,
-      reason: '新版保存过的关闭状态不再迁移',
+      AiPreferences.tryFromJson({
+        'sections': six,
+        'acknowledgedScopes': [AiUpstreamSection.favorites.storageValue],
+      }).sections,
+      {for (final section in AiUpstreamSection.values.take(6)) section},
+      reason: '当前 JSON 里的发送范围原样读取，不再按旧默认升级',
     );
     expect(
       AiPreferences.tryFromJson({
@@ -167,6 +149,24 @@ void main() {
       }).sections,
       {AiUpstreamSection.summary, AiUpstreamSection.favorites},
       reason: '自定义发送范围保持原样',
+    );
+    expect(
+      AiPreferences.tryFromJson(const {}).sections,
+      kAiDefaultUpstreamSections,
+    );
+    expect(
+      AiPreferences.tryFromJson({'sections': 'bad'}).sections,
+      kAiDefaultUpstreamSections,
+    );
+  });
+
+  test('偏好序列化不包含旧迁移字段', () async {
+    await store.savePreferences(AiPreferences.defaults);
+    final raw = prefs.getString(kAiDjPreferences.name)!;
+    expect((jsonDecode(raw) as Map).containsKey('sectionsVersion'), isFalse);
+    expect(
+      (await store.readPreferences()).sections,
+      kAiDefaultUpstreamSections,
     );
   });
 

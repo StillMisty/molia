@@ -92,22 +92,13 @@ class TxLyric {
     return info;
   }
 
-  /// 解码单个字段：明文 LRC / QRC hex / 旧接口 base64 明文。
+  /// 解码单个字段：明文 LRC 或 QRC hex。
   static String? _decodeMaybe(Object? value) {
     if (value is! String || value.trim().isEmpty) return null;
     final text = value.trim();
     if (text.startsWith('[')) return text;
     final qrc = TxQrc.decode(text);
     if (qrc != null && qrc.contains('[')) return qrc;
-    try {
-      final decoded = utf8.decode(
-        base64.decode(text.replaceAll(RegExp(r'\s'), '')),
-        allowMalformed: true,
-      );
-      if (decoded.contains('[')) return decoded;
-    } catch (_) {
-      // 非 base64：忽略。
-    }
     return null;
   }
 

@@ -8,8 +8,8 @@ import 'wy_music_detail.dart';
 
 /// 网易音乐「按歌词搜歌」（`api/search/get/web?type=1006`，免签名）。
 ///
-/// 搜索响应是**旧版字段**（`artists` / `album` / `duration`）且不带音质，
-/// 因此与歌手歌曲同一流程：取 song id → [WyMusicDetail.getList]
+/// 搜索响应只返回搜索样式字段（`artists` / `album` / `duration`）且不带
+/// 音质，因此与歌手歌曲同一流程：取 song id → [WyMusicDetail.getList]
 /// （`weapi/v3/song/detail`）补成规范 raw；命中片段来自高亮 `lyrics`
 /// 数组（命中词带 `<b>`），取命中行起 3 行、去标签作为副标题。
 ///

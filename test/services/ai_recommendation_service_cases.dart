@@ -1303,18 +1303,6 @@ void main() {
       expect(aliases.single.reason, '好听');
     });
 
-    test('二次编码的 JSON 字符串也能解', () {
-      final content = jsonEncode(
-        jsonEncode({
-          'songs': [
-            {'title': 'A', 'artist': 'B'},
-          ],
-        }),
-      );
-      final parsed = AiRecommendationService.parseRecommendations(content);
-      expect(parsed.single.title, 'A');
-    });
-
     test('字符串值里的中文引号原样保留（reason / 歌名 + 尾逗号）', () {
       final parsed = AiRecommendationService.parseRecommendations(
         '{"songs":[{"title":"“晴天”","artist":"周杰伦",'

@@ -8,7 +8,7 @@
 /// 平台差异（见各实现注释）：
 /// - kw `stype=lyric` 为模糊匹配（无意义查询也会返回结果），带 `lrc` 片段；
 /// - kg 条目字段与单曲搜索不同（`MixSongID` / `FileHash` + `Res` 等）；
-/// - wy 用旧版搜索字段，曲目经 ids → `v3/song/detail` 补规范 raw，片段来自
+/// - wy 搜索接口只返回搜索样式字段，曲目经 ids → `v3/song/detail` 补规范 raw，片段来自
 ///   高亮 `lyrics`；
 /// - mg 命中排序偏翻唱（平台排序，原样展示）。
 library;

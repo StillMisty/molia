@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data/settings/settings_access.dart';
-import 'any_listen/any_listen_config.dart';
+import '../domain/models/any_listen.dart';
 import 'any_listen/any_listen_source.dart';
 import 'builtin/artist_source.dart';
 import 'builtin/builtin_transport.dart';

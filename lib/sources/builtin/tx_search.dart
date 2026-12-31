@@ -29,7 +29,7 @@ class TxSearch {
     );
   }
 
-  /// 平台变体面：签名 POST 体 / 业务码判定（外层与 req 内层 `code`）/ 解析。
+  /// 平台变体面：签名 POST 体 / 业务码判定（外层与模块内层 `code`）/ 解析。
   static BuiltinSearchCall _callFor(String keyword, int page, int limit) {
     final body = searchBody(
       keyword: keyword,
@@ -127,10 +127,10 @@ class TxSearch {
     );
   }
 
-  /// 响应中取模块数据（键即模块名；兼容旧 `req` 形态）。
+  /// 响应中取模块数据（键即模块名）。
   static Map? moduleOf(dynamic response, String module) {
     if (response is! Map) return null;
-    final value = response[module] ?? response['req'];
+    final value = response[module];
     return value is Map ? value : null;
   }
 

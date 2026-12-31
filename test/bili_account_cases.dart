@@ -118,41 +118,6 @@ void main() {
       expect(outcome.credentials?.cookieHeader, isNot(contains('Path=')));
     });
 
-    test('成功：旧格式 data.url 里的 Cookie 也能读', () async {
-      final qr = loginWith((options) async {
-        if (options.uri.path.endsWith('/qrcode/generate')) {
-          return textResponse(
-            jsonEncode({
-              'code': 0,
-              'data': {
-                'url': 'https://account.bilibili.com/scan',
-                'qrcode_key': 'k',
-              },
-            }),
-          );
-        }
-        return textResponse(
-          jsonEncode({
-            'code': 0,
-            'data': {
-              'code': 0,
-              'url':
-                  'https://passport.biligame.com/crossDomain?'
-                  'SESSDATA=old%2Cdata&bili_jct=jct-old&DedeUserID=7',
-            },
-          }),
-        );
-      });
-
-      final outcome = await qr.poll('k');
-      expect(outcome.status, BiliQrPollStatus.confirmed);
-      expect(
-        outcome.credentials?.cookieHeader,
-        contains('SESSDATA=old%2Cdata'),
-      );
-      expect(outcome.credentials?.userId, '7');
-    });
-
     test('成功：crossDomain ticket 跟跳并从 Set-Cookie 提取', () async {
       final qr = loginWith((options) async {
         switch (options.uri.path) {

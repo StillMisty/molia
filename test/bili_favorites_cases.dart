@@ -259,6 +259,27 @@ void main() {
       );
     });
 
+    test('缺少 attr 的条目按失效过滤', () async {
+      final page1 = pages[1]!;
+      final data = Map<String, dynamic>.from(page1['data'] as Map);
+      final medias = [
+        for (final item in data['medias'] as List)
+          Map<String, dynamic>.from(item as Map),
+        {'type': 2, 'bvid': 'BV1noattr', 'title': '缺少 attr', 'attr': null},
+      ];
+      data['medias'] = medias;
+      pages[1] = {...page1, 'data': data};
+      install();
+
+      final detail = await BiliFavorites.detail(transport, '123456', 1);
+
+      expect(
+        detail.tracks.map((track) => track.songId),
+        isNot(contains('BV1noattr')),
+      );
+      expect(detail.tracks, hasLength(25));
+    });
+
     test('无法识别的链接：直接失败，不发请求', () async {
       final adapter = install();
 

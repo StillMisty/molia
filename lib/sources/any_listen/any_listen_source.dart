@@ -16,10 +16,6 @@ import 'any_listen_api.dart';
 import 'any_listen_config.dart';
 import 'any_listen_errors.dart';
 
-/// [AnyListenTestResult] 定义在 domain；这里 export 保持既有
-/// `any_listen_source.dart` 下游 import 零改动。
-export '../../domain/models/any_listen.dart' show AnyListenTestResult;
-
 /// any-listen 歌词结果（对齐上游 Music.LyricInfo 的字段子集）。
 class AnyListenLyric {
   final String lyric;
@@ -256,12 +252,15 @@ class AnyListenSource {
     );
   }
 
-  /// 解析歌词响应，兼容 `{ info: {...} }` 与平铺两种形态。
+  /// 解析歌词响应：上游为 `{ info: MusicLyricInfo, isFromCache }`。
   AnyListenLyric? _parseLyric(dynamic data) {
     if (data is! Map) {
       throw AnyListenException.badResponse('歌词响应不是 JSON 对象');
     }
-    final info = data['info'] is Map ? data['info'] as Map : data;
+    final info = data['info'];
+    if (info is! Map) {
+      throw AnyListenException.badResponse('歌词响应缺少 info 字段');
+    }
     final lyric = _asText(info['lyric']);
     // 有响应但无歌词：返回 null，让上层回退到现有 QQ/网易/LRCLIB 歌词源。
     if (lyric == null) return null;

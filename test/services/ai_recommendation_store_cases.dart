@@ -96,7 +96,7 @@ void main() {
   AiRecommendationStore buildStore({
     SharedPreferences? preferences,
     DateTime Function()? clock,
-    Future<Directory> Function()? directoryProvider,
+    Future<Directory?> Function()? directoryProvider,
   }) => AiRecommendationStore(
     preferences: preferences,
     clock: clock ?? () => now,
@@ -160,11 +160,7 @@ void main() {
     expect(index.activeBatchId, 'c');
     expect(index.entries[1].origin, AiDjOrigin.autoFeed);
     expect(await batchFile('a').exists(), isTrue);
-    expect(
-      prefs.getString('${AiRecommendationStore.batchKeyPrefix}a'),
-      isNull,
-      reason: '批次只进文件，prefs 只保留索引',
-    );
+    expect(prefs.getKeys(), {AiRecommendationStore.indexKey});
     expect((await store.loadBatch('b'))!.items.single.sourceName, '网易音乐');
   });
 
@@ -189,15 +185,10 @@ void main() {
       expect(raw.contains('systemPrompt'), isFalse);
       expect(raw.contains('userPrompt'), isFalse);
     }
-    for (final id in ['a', 'b']) {
-      expect(
-        prefs.getString('${AiRecommendationStore.batchKeyPrefix}$id'),
-        isNull,
-      );
-    }
+    expect(prefs.getKeys(), {AiRecommendationStore.indexKey});
   });
 
-  test('保存批次只写索引到 prefs，不产生旧批次键', () async {
+  test('保存批次只写索引到 prefs', () async {
     await store.saveBatch(batch('a'), makeActive: true);
     await store.saveBatch(
       batch('b', generatedAt: now.add(const Duration(minutes: 1))),
@@ -366,89 +357,22 @@ void main() {
     expect(await store.loadBatch('missing'), isNull);
   });
 
-  test('启动迁移：旧 prefs 批次转文件后删键，loadBatch 也兜底', () async {
-    final indexed = batch('indexed');
-    await prefs.setString(
-      AiRecommendationStore.indexKey,
-      jsonEncode({
-        'activeBatchId': indexed.id,
-        'entries': [indexed.toHistoryEntry().toJson()],
-      }),
-    );
-    await prefs.setString(
-      '${AiRecommendationStore.batchKeyPrefix}indexed',
-      jsonEncode(indexed.toJson()),
-    );
+  test('目录不可用：批次不落盘、读取返回 null，不回退 prefs 键', () async {
+    for (final provider in <Future<Directory?> Function()>[
+      () async => throw const FileSystemException('nope'),
+      () async => null,
+    ]) {
+      final unavailable = buildStore(
+        preferences: prefs,
+        directoryProvider: () => provider(),
+      );
 
-    final migrated = buildStore(preferences: prefs);
-    final index = await migrated.loadIndex();
+      await unavailable.saveBatch(batch('a'), makeActive: true);
 
-    expect(index.entries.single.id, 'indexed');
-    expect(index.activeBatchId, 'indexed');
-    expect(await batchFile('indexed').exists(), isTrue);
-    expect(
-      prefs.getString('${AiRecommendationStore.batchKeyPrefix}indexed'),
-      isNull,
-      reason: '迁移成功才删旧键',
-    );
-    expect((await migrated.loadBatch('indexed'))!.id, 'indexed');
-
-    // 索引迁移之后才出现的孤儿旧键（例如旧版本晚写），loadBatch 仍要兜底。
-    final lazy = batch(
-      'lazy',
-      generatedAt: now.add(const Duration(minutes: 1)),
-    );
-    await prefs.setString(
-      '${AiRecommendationStore.batchKeyPrefix}lazy',
-      jsonEncode(lazy.toJson()),
-    );
-
-    expect((await migrated.loadBatch('lazy'))!.id, 'lazy');
-    expect(await batchFile('lazy').exists(), isTrue);
-    expect(
-      prefs.getString('${AiRecommendationStore.batchKeyPrefix}lazy'),
-      isNull,
-    );
-
-    // 幂等：再次读取不改变索引 / 文件。
-    expect((await migrated.loadIndex()).entries.single.id, 'indexed');
-    expect(await batchFile('lazy').exists(), isTrue);
-  });
-
-  test('迁移失败保留旧键，下次读取再试', () async {
-    final raw = jsonEncode(batch('a').toJson());
-    await prefs.setString('${AiRecommendationStore.batchKeyPrefix}a', raw);
-
-    final unavailable = buildStore(
-      preferences: prefs,
-      directoryProvider: () async => throw const FileSystemException('nope'),
-    );
-    await unavailable.loadIndex();
-    expect(
-      prefs.getString('${AiRecommendationStore.batchKeyPrefix}a'),
-      isNotNull,
-      reason: '目录不可用时不能删掉唯一的旧副本',
-    );
-
-    final retry = buildStore(preferences: prefs);
-    await retry.loadIndex();
-    expect(await batchFile('a').exists(), isTrue);
-    expect(prefs.getString('${AiRecommendationStore.batchKeyPrefix}a'), isNull);
-  });
-
-  test('目录不可用时退回旧 prefs 键，历史仍可读写', () async {
-    final fallback = buildStore(
-      preferences: prefs,
-      directoryProvider: () async => throw const FileSystemException('nope'),
-    );
-
-    await fallback.saveBatch(batch('a'), makeActive: true);
-
-    expect(
-      prefs.getString('${AiRecommendationStore.batchKeyPrefix}a'),
-      isNotNull,
-    );
-    expect((await fallback.loadBatch('a'))!.id, 'a');
-    expect((await fallback.loadIndex()).activeBatchId, 'a');
+      expect(prefs.getKeys(), isEmpty, reason: '目录不可用时索引也不落盘');
+      expect(await unavailable.loadBatch('a'), isNull);
+      expect((await unavailable.loadIndex()).entries, isEmpty);
+      expect(await tempDir.list().isEmpty, isTrue);
+    }
   });
 }

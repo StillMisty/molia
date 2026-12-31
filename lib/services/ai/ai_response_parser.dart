@@ -39,19 +39,6 @@ AiRecommendationParseResult parseAiRecommendations(
   final text = _stripBom(content).trim();
   if (text.isEmpty) return AiRecommendationParseResult.empty;
 
-  // 有些兼容实现会把整个 JSON 再包一层 JSON 字符串。
-  final nestedText = _decodeJsonString(text);
-  if (nestedText != null && nestedText.trim() != text) {
-    final nested = parseAiRecommendations(nestedText, limit: limit);
-    if (nested.recommendations.isNotEmpty) {
-      return AiRecommendationParseResult(
-        recommendations: nested.recommendations,
-        recovered: true,
-        truncated: nested.truncated,
-      );
-    }
-  }
-
   final candidate = _extractJson(text);
   if (candidate == null) return AiRecommendationParseResult.empty;
 
@@ -97,16 +84,6 @@ String _stripBom(String value) {
     text = text.substring(1);
   }
   return text;
-}
-
-String? _decodeJsonString(String text) {
-  if (!text.startsWith('"')) return null;
-  try {
-    final decoded = jsonDecode(text);
-    return decoded is String ? decoded : null;
-  } catch (_) {
-    return null;
-  }
 }
 
 class _Candidate {
@@ -179,14 +156,6 @@ List<AiRecommendation> _decodeSongs(String text, int limit) {
     decoded = jsonDecode(text);
   } catch (_) {
     return const [];
-  }
-  // 有些兼容实现会把 JSON 再包一层字符串。
-  if (decoded is String) {
-    try {
-      decoded = jsonDecode(decoded);
-    } catch (_) {
-      return const [];
-    }
   }
   return _songsFrom(decoded, limit);
 }

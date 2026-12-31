@@ -146,8 +146,8 @@ class MgSearch {
   /// 搜索结果条目（单曲 / 歌词搜索的 `result` 项；歌手歌曲的 `songItem`
   /// 同构）→ 音源曲目。
   ///
-  /// 字段在各端点基本一致，仅少数键名有差异（`name`/`songName`、
-  /// `mrcUrl`/`mrcurl`），一并兼容；空字段（如歌词搜索无 `img3`）自然回退。
+  /// 字段在各端点基本一致，仅少数键名有差异（`name`/`songName`），
+  /// 一并兼容；空字段（如歌词搜索无 `img3`）自然回退。
   static SourceTrack? parseResultItem(dynamic rawItem) {
     if (rawItem is! Map) return null;
     final songId = rawItem['songId']?.toString() ?? '';
@@ -175,7 +175,7 @@ class MgSearch {
       types: parseTypes(rawItem['audioFormats']),
       img: fixCoverUrl(rawItem['img3'] ?? rawItem['img2'] ?? rawItem['img1']),
       lrcUrl: rawItem['lrcUrl']?.toString(),
-      mrcUrl: (rawItem['mrcUrl'] ?? rawItem['mrcurl'])?.toString(),
+      mrcUrl: rawItem['mrcUrl']?.toString(),
       trcUrl: rawItem['trcUrl']?.toString(),
     );
   }

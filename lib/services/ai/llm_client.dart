@@ -5,8 +5,8 @@
 /// - 错误在边界统一为 [SourceFailure]（401/403 → unauthorized、
 ///   429 → rateLimited、超时 → timeout、连接失败 → network、
 ///   响应不可解析 → unknown），UI 只消费 kind/l10nKey/retryable；
-/// - 响应形状容错：BOM、`content` 为 parts 数组、旧式 `text` 字段等兼容实现
-///   都能读出正文（形状差异不该被误判成「服务不可用」）；
+/// - 响应解析遵循标准 Chat Completions：`choices[0].message.content`
+///   （字符串或 text content parts 数组）；允许响应 JSON 前带 BOM；
 /// - apiKey 只进请求头，绝不出现在异常 message/日志里。
 library;
 
@@ -149,8 +149,8 @@ class LlmClient {
   /// 连接测试：发一条极小请求验证地址/Key/模型可用。
   ///
   /// 判据刻意放宽为「2xx + 对话结果（`choices` 非空）」：正文是否为空不代表
-  /// 连接不可用（推理模型可能只回思维链、兼容实现可能返回特殊结构），连接
-  /// 测试只关心地址、凭证、模型名能否走通。
+  /// 连接不可用（推理模型可能只回思维链），连接测试只关心地址、凭证、
+  /// 模型名能否走通。
   Future<void> testConnection(
     LlmConfig config, {
     String systemPrompt = '你是连接测试助手。',
@@ -305,7 +305,7 @@ class LlmClient {
       if (decoded is Map<String, dynamic>) return decoded;
       throw const FormatException('响应不是 JSON 对象');
     } catch (e) {
-      // 记录一段响应片段（不含任何凭证），便于定位网关/兼容实现的形状差异。
+      // 记录一段响应片段（不含任何凭证），便于定位网关响应形状差异。
       _logger.warning(
         'AI 响应解析失败（HTTP ${response.httpStatus}）：${_snippet(body)}',
       );
@@ -318,19 +318,13 @@ class LlmClient {
     }
   }
 
-  /// 从对话响应提取正文：兼容 `choices[0].message.content` 的字符串 /
-  /// content parts 数组 / 单对象，以及旧式 `choices[0].text`。
+  /// 从标准对话响应提取正文：`choices[0].message.content` 为字符串或
+  /// text content parts 数组。
   static String? extractAssistantContent(Map<String, dynamic> decoded) {
-    final choice = _firstChoice(decoded);
-    if (choice == null) return null;
-    final message = choice['message'];
-    if (message is Map) {
-      final text = _contentText(message['content']);
-      if (text != null && text.isNotEmpty) return text;
-    }
-    final legacy = choice['text'];
-    if (legacy is String && legacy.isNotEmpty) return legacy;
-    return null;
+    final message = _firstChoice(decoded)?['message'];
+    if (message is! Map) return null;
+    final text = _contentText(message['content']);
+    return text != null && text.isNotEmpty ? text : null;
   }
 
   /// 响应是否含对话结果（连接测试判据）。
@@ -350,22 +344,15 @@ class LlmClient {
     return first is Map ? first : null;
   }
 
-  /// content 归一：字符串原样；parts 数组 / 单对象取其中的 `text` 拼接。
+  /// content 归一：字符串原样；text content parts 数组拼接 `text`。
   static String? _contentText(dynamic content) {
     if (content is String) return content;
-    if (content is Map) {
-      final text = content['text'];
-      return text is String ? text : null;
-    }
     if (content is List) {
       final parts = <String>[];
       for (final part in content) {
-        if (part is Map) {
-          final text = part['text'];
-          if (text is String && text.isNotEmpty) parts.add(text);
-        } else if (part is String && part.isNotEmpty) {
-          parts.add(part);
-        }
+        if (part is! Map) continue;
+        final text = part['text'];
+        if (text is String && text.isNotEmpty) parts.add(text);
       }
       return parts.isEmpty ? null : parts.join();
     }

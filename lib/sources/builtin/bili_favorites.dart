@@ -171,9 +171,8 @@ class BiliFavorites {
   static SourceTrack? _trackOf(dynamic item) {
     if (item is! Map) return null;
     if (parseSourceCount(item['type']) != _videoType) return null;
-    // attr 非 0 表示失效 / 私有；缺省（null）按平台旧版本处理为有效。
-    final attr = item['attr'];
-    if (attr != null && parseSourceCount(attr) != 0) return null;
+    // attr 为 0 才有效；非 0 / 缺失表示失效或私有。
+    if (parseSourceCount(item['attr']) != 0) return null;
     final bvid = item['bvid']?.toString().trim() ?? '';
     if (bvid.isEmpty) return null;
     // 标题交给 biliTrackFromItem 统一清洗（只解码一次 HTML 实体）。

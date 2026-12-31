@@ -111,7 +111,7 @@ class WyArtist {
       info = null;
     }
 
-    // 旧版歌曲字段（artists/album/duration）→ 规范 raw：取 id 走歌曲详情。
+    // 歌手歌曲接口只返回搜索样式字段，取 id 走歌曲详情补成规范 raw。
     final ids = <Object>[];
     final rawList = (songsPage is Map) ? songsPage['songs'] : null;
     if (rawList is List) {

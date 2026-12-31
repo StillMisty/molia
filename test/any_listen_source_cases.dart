@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:molia/domain/models/any_listen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:molia/sources/any_listen/any_listen_api.dart';
-import 'package:molia/sources/any_listen/any_listen_config.dart';
 import 'package:molia/sources/any_listen/any_listen_errors.dart';
 import 'package:molia/sources/any_listen/any_listen_source.dart';
 import 'package:molia/sources/source_track.dart';
@@ -277,6 +277,19 @@ void main() {
         'info': {'name': 'x'},
       };
       expect(await brokenSource.fetchLyric(rawTrack), isNull);
+
+      // 缺少 info 包裹：响应结构不符，不再按平铺歌词兜底。
+      lyricPayload = {'lyric': '[00:01.00]flat'};
+      await expectLater(
+        brokenSource.fetchLyric(rawTrack),
+        throwsA(
+          isA<AnyListenException>().having(
+            (e) => e.kind,
+            'kind',
+            AnyListenErrorKind.badResponse,
+          ),
+        ),
+      );
 
       brokenSource.dispose();
       await broken.stop();

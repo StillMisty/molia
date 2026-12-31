@@ -83,7 +83,9 @@ void main() {
       'https://img.example/kw-228908.jpg',
     );
     expect(
-      await dispatch.fetch(track('kg', {'songmid': 'hash', 'hash': 'HASH'})),
+      await dispatch.fetch(
+        track('kg', {'songmid': 'hash', 'hash': 'HASH', 'audioId': '123_abc'}),
+      ),
       'https://img.example/kg-500.jpg',
       reason: 'kg 的 {size} 占位需按 imgsize 替换',
     );
@@ -162,6 +164,11 @@ void main() {
     expect(await dispatch.fetch(track('tx', const {})), isNull);
     expect(await dispatch.fetch(track('kw', const {})), isNull);
     expect(await dispatch.fetch(track('mg', const {})), isNull);
+    expect(
+      await dispatch.fetch(track('kg', {'songmid': 'hash', 'hash': 'HASH'})),
+      isNull,
+      reason: 'kg 缺少 audioId 不再回退 songmid 发请求',
+    );
     expect(await dispatch.fetch(track('bili', const {})), isNull);
     expect(await dispatch.fetch(track('qs', const {})), isNull);
     expect(

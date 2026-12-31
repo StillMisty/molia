@@ -12,7 +12,6 @@ import 'package:molia/pages/ai_dj_page.dart';
 import 'package:molia/providers/ai_dj_provider.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
-import 'package:molia/services/ai/ai_recommendation_store.dart';
 import 'package:molia/services/ai/ai_settings_store.dart';
 import 'package:molia/services/haptics.dart';
 import 'package:molia/widgets/ai_dj_track_tile.dart';
@@ -216,12 +215,7 @@ void main() {
       libraryProvider: library,
       recommendationService: FakeAiDjGenerator(batchFactory: _batch),
       settingsStore: AiSettingsStore(settings: settings),
-      // 历史写文件走 path_provider：widget 测试没有插件，显式关掉文件后端
-      // （退回 prefs），避免挂在永不完成的平台通道上。
-      recommendationStore: AiRecommendationStore(
-        preferences: prefs,
-        directoryProvider: () async => null,
-      ),
+      recommendationStore: testAiRecommendationStore(preferences: prefs),
     );
     await ai.init();
     await ai.grantConsent();
@@ -347,10 +341,7 @@ void main() {
       libraryProvider: library,
       recommendationService: generator,
       settingsStore: AiSettingsStore(settings: settings),
-      recommendationStore: AiRecommendationStore(
-        preferences: prefs,
-        directoryProvider: () async => null,
-      ),
+      recommendationStore: testAiRecommendationStore(preferences: prefs),
     );
     await ai.init();
     await ai.grantConsent();

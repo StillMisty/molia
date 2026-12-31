@@ -6,15 +6,13 @@
 /// - UI 可依据 [AnyListenErrorKind] 给出不同提示，[retryable] 标记是否可重试。
 ///
 /// 错误分类 [AnyListenErrorKind] 定义在 domain（`AnyListenTestResult`
-/// 的公开字段类型），这里 export 保持既有 import 兼容。
+/// 的公开字段类型）。
 library;
 
 import 'dart:async';
 
 import '../../domain/models/any_listen.dart';
 import '../../domain/models/failure.dart';
-
-export '../../domain/models/any_listen.dart' show AnyListenErrorKind;
 
 /// any-listen 相关失败的统一异常。
 ///
