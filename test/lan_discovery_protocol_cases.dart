@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/sync_crypto.dart';
 import 'package:molia/data/sync/transport/lan_discovery.dart';
 import 'package:molia/domain/models/device_sync.dart';
+import 'package:molia/utils/peer_address.dart';
 
 import 'support/lan_runtime.dart';
 
@@ -763,8 +764,9 @@ void main() {
         case 'network':
           await discovery.onNetworkChanged();
       }
-      await running.timeout(const Duration(seconds: 1));
+      final outcome = await running.timeout(const Duration(seconds: 1));
       watch.stop();
+      expect(outcome, LanDiscoveryOutcome.cancelled, reason: '$mode 必须取消等待');
       expect(watch.elapsedMilliseconds, lessThan(1000), reason: '$mode 必须取消等待');
       if (mode != 'stop') await discovery.stop();
     }
@@ -791,11 +793,380 @@ void main() {
     await sent.future.timeout(const Duration(seconds: 2));
     final watch = Stopwatch()..start();
     final second = discovery.discover(force: false);
-    await first.timeout(const Duration(seconds: 1));
+    expect(
+      await first.timeout(const Duration(seconds: 1)),
+      LanDiscoveryOutcome.cancelled,
+    );
     watch.stop();
     expect(watch.elapsedMilliseconds, lessThan(1000));
     discovery.onAppHidden();
-    await second.timeout(const Duration(seconds: 1));
+    expect(
+      await second.timeout(const Duration(seconds: 1)),
+      LanDiscoveryOutcome.cancelled,
+    );
+  });
+
+  test('发现结果区分完成 / 跳过 / 取消：并发 discover 与退后台返回 cancelled', () async {
+    final network = _FakeUdpNetwork();
+    final sent = Completer<void>();
+    network.onSend = (socket, data, target, port) {
+      if (!sent.isCompleted) sent.complete();
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      probeTargets: () => const [(host: '192.168.1.82', port: 47825)],
+      candidateWindow: const Duration(seconds: 5),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final first = discovery.discover(force: false);
+    await sent.future.timeout(const Duration(seconds: 2));
+    final second = discovery.discover(force: false);
+    expect(
+      await first.timeout(const Duration(seconds: 1)),
+      LanDiscoveryOutcome.cancelled,
+      reason: '并发 discover 以后发起一轮为准，旧轮取消',
+    );
+    discovery.onAppHidden();
+    expect(
+      await second.timeout(const Duration(seconds: 1)),
+      LanDiscoveryOutcome.cancelled,
+      reason: '退后台取消在途等待',
+    );
+    expect(
+      await discovery.discover(force: false),
+      LanDiscoveryOutcome.skipped,
+      reason: '后台不再探测，是新调用被策略跳过而不是取消',
+    );
+  });
+
+  test('rediscover 等待被取消时返回 cancelled', () async {
+    final network = _FakeUdpNetwork();
+    final sent = Completer<void>();
+    network.onSend = (socket, data, target, port) {
+      if (!sent.isCompleted) sent.complete();
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      supplementaryWindow: const Duration(seconds: 5),
+      quietWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final round = discovery.rediscover();
+    await sent.future.timeout(const Duration(seconds: 2));
+    discovery.onAppHidden();
+    expect(
+      await round.timeout(const Duration(seconds: 1)),
+      LanDiscoveryOutcome.cancelled,
+    );
+  });
+
+  test('discover 等待在途 UDP 重绑完成后再发包', () async {
+    final network = _FakeUdpNetwork();
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      probeTargets: () => const [(host: '192.168.1.210', port: 47825)],
+      candidateWindow: const Duration(milliseconds: 120),
+      fullWindow: const Duration(milliseconds: 120),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final bindEntered = Completer<void>();
+    final releaseBind = Completer<void>();
+    var blocked = false;
+    network.onBind = (address, port) async {
+      if (blocked || address.type != InternetAddressType.IPv6) return;
+      blocked = true;
+      bindEntered.complete();
+      await releaseBind.future;
+    };
+    final rebind = discovery.onNetworkChanged();
+    await bindEntered.future.timeout(const Duration(seconds: 2));
+    final sentBefore = network.sockets.expand((socket) => socket.sent).length;
+
+    final pending = discovery.discover(force: false);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    final sentWhileBlocked = network.sockets
+        .expand((socket) => socket.sent)
+        .length;
+    expect(sentWhileBlocked, sentBefore, reason: '主 socket 重绑未完成前不能拿半绑定的端口发包');
+
+    releaseBind.complete();
+    await rebind;
+    expect(
+      await pending.timeout(const Duration(seconds: 1)),
+      LanDiscoveryOutcome.completed,
+    );
+    expect(
+      network.sockets
+          .expand((socket) => socket.sent)
+          .any((send) => send.address.address == '192.168.1.210'),
+      isTrue,
+    );
+  });
+
+  test('排队重绑只取消早于本次重绑的等待，不取消更新的 discover', () async {
+    final network = _FakeUdpNetwork();
+    var blockRefresh = false;
+    final refreshStarted = Completer<void>();
+    final releaseRefresh = Completer<void>();
+    Future<List<String>> localAddresses() async {
+      if (blockRefresh) {
+        blockRefresh = false;
+        refreshStarted.complete();
+        await releaseRefresh.future;
+      }
+      return const [];
+    }
+
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      localAddresses: localAddresses,
+      probeTargets: () => const [(host: '192.168.1.220', port: 47825)],
+      candidateWindow: const Duration(milliseconds: 150),
+      fullWindow: const Duration(milliseconds: 150),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    blockRefresh = true;
+    final networkFuture = discovery.onNetworkChanged();
+    await refreshStarted.future.timeout(const Duration(seconds: 2));
+
+    final sent = Completer<void>();
+    network.onSend = (socket, data, target, port) {
+      if (!sent.isCompleted) sent.complete();
+    };
+    final watch = Stopwatch()..start();
+    final newer = discovery.discover(force: false);
+    await sent.future.timeout(const Duration(seconds: 2));
+
+    // 放行换网刷新：onNetworkChanged 随后排队的重绑不能取消这个更新的等待。
+    releaseRefresh.complete();
+    await networkFuture.timeout(const Duration(seconds: 2));
+    final outcome = await newer.timeout(const Duration(seconds: 2));
+    watch.stop();
+    expect(outcome, LanDiscoveryOutcome.completed);
+    expect(
+      watch.elapsedMilliseconds,
+      greaterThanOrEqualTo(100),
+      reason: '更新的等待应等满自己的窗口，而不是被排队重绑提前结束',
+    );
+  });
+
+  test('单播响应：已知设备目标不回退来源 host，同 host 多目标一次只标一个', () async {
+    final network = _FakeUdpNetwork();
+    final responded = <String>{};
+    network.onSend = (socket, data, target, port) {
+      if (target.address != '192.168.1.230') return;
+      if (!responded.add('known')) return;
+      scheduleMicrotask(() {
+        // deviceId 不匹配已知目标，但来源 host 恰好相同：不能命中已知目标。
+        socket.emit(
+          Datagram(
+            _packetFor(
+              key: key,
+              deviceId: 'devOther',
+              nonce: 'fallback-known-1',
+            ),
+            InternetAddress('192.168.1.230'),
+            47825,
+          ),
+        );
+      });
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      knownPeers: () => const [
+        LanPeerEndpoint(
+          deviceId: 'devKnown',
+          host: '192.168.1.230',
+          httpPort: 43210,
+          probePort: 47825,
+          verifiedAt: 1000,
+        ),
+      ],
+      candidateWindow: const Duration(milliseconds: 120),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final watch = Stopwatch()..start();
+    final outcome = await discovery
+        .discover(force: false)
+        .timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(outcome, LanDiscoveryOutcome.completed);
+    expect(
+      watch.elapsedMilliseconds,
+      greaterThanOrEqualTo(80),
+      reason: '已知设备目标只能按 deviceId 匹配，不能按来源 host 提前完成',
+    );
+  });
+
+  test('单播响应：deviceId 命中时只返回 deviceId 匹配项，不连带来源 host 目标', () async {
+    final network = _FakeUdpNetwork();
+    var responded = false;
+    network.onSend = (socket, data, target, port) {
+      if (responded || target.address != '192.168.1.232') return;
+      responded = true;
+      scheduleMicrotask(() {
+        socket.emit(
+          Datagram(
+            _packetFor(
+              key: key,
+              deviceId: 'devKnown',
+              nonce: 'device-precedence-1',
+            ),
+            InternetAddress('192.168.1.232'),
+            47825,
+          ),
+        );
+      });
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      probeTargets: () => const [(host: '192.168.1.232', port: 47826)],
+      knownPeers: () => const [
+        LanPeerEndpoint(
+          deviceId: 'devKnown',
+          host: '192.168.1.232',
+          httpPort: 43210,
+          probePort: 47825,
+          verifiedAt: 1000,
+        ),
+      ],
+      candidateWindow: const Duration(milliseconds: 120),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final watch = Stopwatch()..start();
+    final outcome = await discovery
+        .discover(force: false)
+        .timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(outcome, LanDiscoveryOutcome.completed);
+    expect(
+      watch.elapsedMilliseconds,
+      greaterThanOrEqualTo(80),
+      reason: 'deviceId 命中只标记已知目标，同 host 的测试目标仍需等待',
+    );
+  });
+
+  test('单播响应：同 host 的两个手动 / 测试目标一次响应不能全部标满', () async {
+    final network = _FakeUdpNetwork();
+    var sentOnce = false;
+    network.onSend = (socket, data, target, port) {
+      if (sentOnce || target.address != '192.168.1.231') return;
+      sentOnce = true;
+      scheduleMicrotask(() {
+        socket.emit(
+          Datagram(
+            _packetFor(key: key, deviceId: 'devHostA', nonce: 'same-host-1'),
+            InternetAddress('192.168.1.231'),
+            47825,
+          ),
+        );
+      });
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      probeTargets: () => const [
+        (host: '192.168.1.231', port: 47825),
+        (host: '192.168.1.231', port: 47826),
+      ],
+      candidateWindow: const Duration(milliseconds: 120),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final watch = Stopwatch()..start();
+    final outcome = await discovery
+        .discover(force: false)
+        .timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(outcome, LanDiscoveryOutcome.completed);
+    expect(
+      watch.elapsedMilliseconds,
+      greaterThanOrEqualTo(80),
+      reason: '一次响应只命中一个同 host 目标，另一个仍需等待',
+    );
+  });
+
+  test('IPv6 地址文本规范化：endpoint 去重与来源 host 匹配都按字节等价', () async {
+    expect(normalizePeerHost(' 2409:8A55:0:0:0:0:0:1 '), '2409:8a55::1');
+    expect(normalizePeerHost('[2001:DB8:0:0::1]'), '2001:db8::1');
+    expect(normalizePeerHost('FE80:0:0:0:0:0:0:1%eth0'), 'fe80::1%eth0');
+    expect(normalizePeerHost('fe80::0001%eth0'), 'fe80::1%eth0');
+
+    final targets = selectUnicastTargets(
+      injected: const [
+        (host: '2409:8A55:0:0::1', port: 47825),
+        (host: '[2409:8a55::1]', port: 47825),
+      ],
+      manual: const [],
+      knownPeers: const [],
+      presence: const [],
+      fallbackProbePort: 47825,
+      selfDeviceId: 'self',
+    );
+    expect(targets, hasLength(1));
+    expect(targets.single.host, '2409:8a55::1');
+
+    final network = _FakeUdpNetwork();
+    var responded = false;
+    network.onSend = (socket, data, target, port) {
+      if (responded) return;
+      responded = true;
+      scheduleMicrotask(() {
+        socket.emit(
+          Datagram(
+            _packetFor(key: key, deviceId: 'devV6', nonce: 'v6-match-1'),
+            InternetAddress('2409:8a55::1'),
+            47825,
+          ),
+        );
+      });
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      probeTargets: () => const [(host: '2409:8A55:0:0::1', port: 47825)],
+      candidateWindow: const Duration(seconds: 5),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+    expect(
+      await discovery
+          .discover(force: false)
+          .timeout(const Duration(seconds: 1)),
+      LanDiscoveryOutcome.completed,
+    );
   });
 
   test('迟到响应安全：等待结束后到达的合法报文不抛错、不重开等待', () async {
@@ -884,13 +1255,14 @@ LanDiscovery _discoveryFor({
   List<LanPeerEndpoint> Function()? knownPeers,
   List<ManualPeer> Function()? manualPeers,
   bool Function()? isCellular,
+  Future<List<String>> Function()? localAddresses,
 }) => LanDiscovery(
   runtime: lanRuntime(
     deviceId: 'self',
     deviceName: '本机',
     passphrase: passphrase,
     discoveryKey: (value) async => key,
-    localAddresses: () async => const [],
+    localAddresses: localAddresses ?? () async => const [],
     httpPort: 40000,
     udpPort: 47825,
     isCellular: isCellular,
@@ -915,9 +1287,11 @@ class _FakeUdpNetwork {
     int port,
   )?
   onSend;
+  Future<void> Function(InternetAddress address, int port)? onBind;
   int _nextPort = 49000;
 
   Future<RawDatagramSocket> bind(InternetAddress address, int port) async {
+    await onBind?.call(address, port);
     final socket = _FakeDatagramSocket(
       address: address,
       port: port > 0 ? port : _nextPort++,

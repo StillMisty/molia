@@ -20,7 +20,9 @@ bool isRoutablePeerAddress(String value) {
   return !address.isLoopback && !address.isLinkLocal;
 }
 
-/// 地址归一：去首尾空白与 IPv6 方括号（`[2409:8a55::1]` → `2409:8a55::1`）。
+/// 地址归一：去首尾空白与 IPv6 方括号（`[2409:8a55::1]` → `2409:8a55::1`），
+/// 并把合法 IP 字面量规范成字节等价的标准文本（IPv6 小写、去前导零、压缩
+/// 最长零段；zone id 原样保留）。
 ///
 /// 输入侧允许方括号写法（用户从浏览器地址栏 / 对端界面复制过来），存储与
 /// 比较一律用归一形式，避免同一地址因文本写法差异被当成两个条目。
@@ -29,7 +31,45 @@ String normalizePeerHost(String value) {
   if (host.length >= 2 && host.startsWith('[') && host.endsWith(']')) {
     host = host.substring(1, host.length - 1).trim();
   }
-  return host;
+  if (host.isEmpty) return '';
+  final zoneIndex = host.indexOf('%');
+  final addressPart = zoneIndex < 0 ? host : host.substring(0, zoneIndex);
+  final zone = zoneIndex < 0 ? '' : host.substring(zoneIndex);
+  final address = InternetAddress.tryParse(addressPart);
+  if (address == null) return host;
+  if (address.type == InternetAddressType.IPv4) return address.address;
+  return '${_canonicalIpv6(address.rawAddress)}$zone';
+}
+
+String _canonicalIpv6(List<int> bytes) {
+  final groups = <int>[
+    for (var i = 0; i + 1 < bytes.length; i += 2)
+      (bytes[i] << 8) | bytes[i + 1],
+  ];
+  var bestStart = -1;
+  var bestLength = 0;
+  var i = 0;
+  while (i < groups.length) {
+    if (groups[i] != 0) {
+      i++;
+      continue;
+    }
+    final start = i;
+    while (i < groups.length && groups[i] == 0) {
+      i++;
+    }
+    final length = i - start;
+    if (length >= 2 && length > bestLength) {
+      bestStart = start;
+      bestLength = length;
+    }
+  }
+  String hex(Iterable<int> values) =>
+      values.map((value) => value.toRadixString(16)).join(':');
+  if (bestStart < 0) return hex(groups);
+  final head = hex(groups.sublist(0, bestStart));
+  final tail = hex(groups.sublist(bestStart + bestLength));
+  return '$head::$tail';
 }
 
 /// 地址是否可用（空串、残缺的 IPv4、带端口 / 协议的输入都不接受）。

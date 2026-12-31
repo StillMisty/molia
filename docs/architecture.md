@@ -713,15 +713,23 @@
   条目有 10 分钟 TTL（按注入时钟判定），过期条目从 presence 视图、HTTP 候选
   与单播目标中剔除，避免旧记录占用名额或拖慢尝试。单播目标合并测试注入
   `probeTargets`、手动地址、`lanEndpoints`（按 `verifiedAt` 新鲜度）与 presence，
-  优先最近听到 / 最近验证的目标，按 deviceId 与归一 host:port 去重，每轮
-  最多 8 个；旧的 known 端点不会挤掉近期 presence。正常轮只做这 ≤8 个单播，
+  优先最近听到 / 最近验证的目标，按 deviceId 与归一 IP 字面量 host:port 去重
+  （IPv6 文本按字节等价的规范形式比较，zone id 保留），每轮最多 8 个；旧的
+  known 端点不会挤掉近期 presence。正常轮只做这 ≤8 个单播，
   在全部预期目标都收到认证响应后立即返回，否则最多等 400ms；冷启动 / 回前台 /
   换网才广播（v4 `255.255.255.255` + `224.0.0.169`、v6
   `ff02::4d4f:4c49`），每收到一个认证响应就重置 250ms 静默窗口，最后一个
   响应后静默即返回（总时长仍受 1.2s 上限约束），零响应等满 1.2s；
   `rediscover` 同理，最多等 800ms。响应匹配只在验 MAC
-  通过之后进行（已知目标按 deviceId、手动 / 测试目标按来源 host），`stop` /
-  退后台 / 蜂窝 / 换网重绑会立即结束等待，并发 `discover` 以后发起的一轮为准。
+  通过之后进行：已知目标只按 deviceId 匹配，不回退来源 host；来源 host 回退
+  只对无 deviceId 的手动 / 测试目标生效，且一次响应最多标记一个同 host 目标。
+  `stop` / 退后台 / 蜂窝 / 换网重绑会立即结束等待，并发 `discover` 以后发起的
+  一轮为准；`discover` / `rediscover` 返回 completed / skipped / cancelled，
+  读取 discoveryPorts 与发包前等在途 UDP 重绑完成，重绑只取消早于本次重绑的
+  等待（更新的 discover 不被排队重绑取消）。`LanSyncTransport.pull` 在每次
+  await 后与候选循环内检查运行 / 生命周期代次：stop 递增代次并中止在途 pull 的
+  HTTP client，退后台取消发现等待并跳过后续候选，取消后不再写 `_peerSnapshotIds`
+  或回写端点。
   蜂窝 0 广播、后台 0 定时器。v4 广播 / 组播
   从主 wildcard socket 与每个可路由 IPv4 接口的独立 socket 发出（多网卡 /
   VPN 下不只依赖默认路由），单个接口绑定失败只跳过该接口、主 socket 仍按原
