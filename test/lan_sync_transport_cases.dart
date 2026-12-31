@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/sync_codec_port.dart';
 import 'package:molia/data/sync/sync_crypto.dart';
+import 'package:molia/data/sync/transport/lan_discovery.dart';
 import 'package:molia/data/sync/transport/lan_sync_transport.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/domain/ports/sync_transport.dart';
@@ -484,6 +485,50 @@ void main() {
     expect(second.envelopes, hasLength(1));
     expect(second.skippedUnchanged, 0);
     expect(transportB.snapshotGetCount, 2, reason: '本轮没有新鲜指纹，必须重新拉取');
+  });
+
+  test('presence TTL 过期后不再算候选（按注入时钟判定）', () async {
+    var now = DateTime.now().millisecondsSinceEpoch;
+    final transportA = LanSyncTransport(
+      runtime: lanRuntime(
+        codec: codec,
+        deviceId: 'devA',
+        deviceName: '设备A',
+        passphrase: passphrase,
+        localAddresses: () async => const [],
+        udpPort: 47991,
+      ),
+      codec: codecPort,
+      snapshotProvider: () async => envelope('devA'),
+    );
+    final transportB = LanSyncTransport(
+      runtime: lanRuntime(
+        codec: codec,
+        deviceId: 'devB',
+        deviceName: '设备B',
+        passphrase: passphrase,
+        localAddresses: () async => const [],
+        udpPort: 47992,
+      ),
+      codec: codecPort,
+      snapshotProvider: () async => envelope('devB'),
+      probeTargets: const [(host: '127.0.0.1', port: 47991)],
+      nowMs: () => now,
+      probeWindow: const Duration(milliseconds: 250),
+    );
+    addTearDown(() async {
+      await transportA.stop();
+      await transportB.stop();
+    });
+    await transportA.start();
+    await transportB.start();
+
+    final first = await transportB.pull();
+    expect(first.envelopes, hasLength(1));
+    expect(transportB.presenceCount, 1);
+
+    now += LanDiscovery.presenceTtl.inMilliseconds;
+    expect(transportB.presenceCount, 0, reason: '过期 presence 从候选拉取视图剔除');
   });
 
   test('零应答只提示一次：成功接触后重新武装', () async {

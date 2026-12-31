@@ -43,8 +43,9 @@ import 'lan_pairing_packet.dart';
 /// 口令派生密钥加密。HTTP 层不做额外鉴权（载荷是密文，无法解密者拿不到
 /// 内容）。能通过 MAC + 解密者即已授权。
 ///
-/// 耗电预算：正常有候选轮 ≤8 个单播探测 + HTTP、等 400ms、0 广播；蜂窝网
-/// 0 广播 / 组播；后台取消公告与重连计时器，不主动探测。
+/// 耗电预算：正常有候选轮 ≤8 个单播探测 + HTTP（全部认证应答后提前结束，
+/// 否则最多等 400ms）、0 广播；蜂窝网 0 广播 / 组播；后台取消公告与重连
+/// 计时器，不主动探测。
 class LanSyncTransport
     implements SyncTransport, SyncSightingSource, SyncLanLifecycle {
   LanSyncTransport({
@@ -67,8 +68,7 @@ class LanSyncTransport
       runtime: runtime,
       snapshotIdProvider: snapshotIdProvider,
       journalHeadProvider: journalHeadProvider,
-      // 探测目标 = 测试注入 + 运行时的手动 / 已知对端：只有传输知道这几种
-      // 来源如何合并，发现层只消费合并后的列表。
+      // 发现层自己合并手动地址 / 已知端点 / presence；传输只提供测试注入目标。
       probeTargetsProvider: _probeTargetList,
       udpBinder: udpBinder,
       candidateWindow: probeWindow < const Duration(milliseconds: 400)
@@ -802,28 +802,12 @@ class LanSyncTransport
     return peers;
   }
 
-  /// 单播探测目标：测试注入 + 手动地址簿 + 已知端点（发现层再并入 presence）。
+  /// 测试注入的单播探测目标（手动地址 / 已知端点 / presence 由发现层统一合并排序）。
   List<LanProbeTarget> _probeTargetList() {
-    final targets = <LanProbeTarget>[];
-    for (final target in _probeTargets) {
-      targets.add((host: normalizePeerHost(target.host), port: target.port));
-    }
-    for (final manual in runtime.manualPeers?.call() ?? const <ManualPeer>[]) {
-      if (manual.deviceId == deviceId) continue;
-      targets.add((
-        host: normalizePeerHost(manual.host),
-        port: manual.probePort > 0 ? manual.probePort : runtime.udpPort,
-      ));
-    }
-    for (final endpoint
-        in runtime.knownPeers?.call() ?? const <LanPeerEndpoint>[]) {
-      if (endpoint.deviceId == deviceId) continue;
-      targets.add((
-        host: normalizePeerHost(endpoint.host),
-        port: endpoint.probePort > 0 ? endpoint.probePort : runtime.udpPort,
-      ));
-    }
-    return targets;
+    return [
+      for (final target in _probeTargets)
+        (host: normalizePeerHost(target.host), port: target.port),
+    ];
   }
 
   bool get _isCellularNow => runtime.isCellular?.call() ?? false;

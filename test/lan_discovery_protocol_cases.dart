@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -5,6 +7,9 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/sync_crypto.dart';
 import 'package:molia/data/sync/transport/lan_discovery.dart';
+import 'package:molia/domain/models/device_sync.dart';
+
+import 'support/lan_runtime.dart';
 
 /// `MSD/1` 协议层测试：编解码、认证、截断、去重与限流。
 void main() {
@@ -240,4 +245,761 @@ void main() {
     expect(multicastJoinFailureLog(const {'tun0'}, const {}), isNull);
     expect(multicastJoinFailureLog(const {}, const {'tun0'}), isNotNull);
   });
+
+  test('单播目标选择：旧 knownPeers 不挤掉近期 presence，按新鲜度排序', () {
+    final known = [
+      for (var i = 0; i < 8; i++)
+        LanPeerEndpoint(
+          deviceId: 'old-$i',
+          host: '10.1.0.${i + 1}',
+          httpPort: 43210,
+          probePort: 47825,
+          verifiedAt: 100 + i,
+        ),
+    ];
+    final recentPresence = [
+      _presence(deviceId: 'recent-1', host: '10.2.0.1', lastHeardAt: 500),
+      _presence(deviceId: 'recent-2', host: '10.2.0.2', lastHeardAt: 900),
+    ];
+    final targets = selectUnicastTargets(
+      injected: const [],
+      manual: const [],
+      knownPeers: known,
+      presence: recentPresence,
+      fallbackProbePort: 47825,
+      selfDeviceId: 'self',
+    );
+    expect(targets, hasLength(LanDiscovery.maxUnicastTargets));
+    expect(targets[0].deviceId, 'recent-2');
+    expect(targets[1].deviceId, 'recent-1');
+    // 最旧的 known 端点（verifiedAt 最低）被挤出 8 个名额。
+    expect(targets.map((t) => t.deviceId), isNot(contains('old-0')));
+    expect(targets.map((t) => t.deviceId), contains('old-7'));
+  });
+
+  test('单播目标选择：近期 presence 新地址替换同 deviceId 的旧手动地址', () {
+    final targets = selectUnicastTargets(
+      injected: const [],
+      manual: const [
+        ManualPeer(host: '10.0.0.9', probePort: 47825, deviceId: 'x'),
+        ManualPeer(host: '10.0.0.8', probePort: 47825, deviceId: 'y'),
+      ],
+      knownPeers: const [],
+      presence: [
+        _presence(deviceId: 'x', host: '10.0.0.20', lastHeardAt: 1000),
+      ],
+      fallbackProbePort: 47825,
+      selfDeviceId: 'self',
+    );
+    expect(targets, hasLength(2));
+    expect(
+      targets.firstWhere((t) => t.deviceId == 'x').host,
+      '10.0.0.20',
+      reason: '同一 deviceId 保留更新的 presence 端点，不被旧手动地址占位',
+    );
+    expect(targets.map((t) => t.host), isNot(contains('10.0.0.9')));
+    expect(targets.first.host, '10.0.0.8', reason: '没有更新同设备端点的手动目标仍保持显式优先顺序');
+  });
+
+  test('单播目标选择：显式目标优先、去重 deviceId / host:port、上限 8', () {
+    final targets = selectUnicastTargets(
+      injected: const [
+        (host: '10.0.0.1', port: 47825),
+        (host: '[10.0.0.1]', port: 47825),
+      ],
+      manual: const [
+        ManualPeer(host: '10.0.0.1', probePort: 47825),
+        ManualPeer(host: '10.0.0.2', probePort: 47826, deviceId: 'manual-a'),
+        ManualPeer(host: '10.0.0.3', probePort: 47827, deviceId: 'manual-b'),
+      ],
+      knownPeers: [
+        const LanPeerEndpoint(
+          deviceId: 'known-a',
+          host: '10.3.0.1',
+          httpPort: 43210,
+          probePort: 47828,
+          verifiedAt: 800,
+        ),
+        const LanPeerEndpoint(
+          deviceId: 'known-a',
+          host: '10.3.0.2',
+          httpPort: 43210,
+          probePort: 47829,
+          verifiedAt: 400,
+        ),
+        for (var i = 0; i < 6; i++)
+          LanPeerEndpoint(
+            deviceId: 'known-$i',
+            host: '10.4.0.${i + 1}',
+            httpPort: 43210,
+            probePort: 47825,
+            verifiedAt: 600 + i,
+          ),
+      ],
+      presence: [
+        _presence(deviceId: 'known-a', host: '10.5.0.1', lastHeardAt: 1000),
+        _presence(deviceId: 'presence-b', host: '10.5.0.2', lastHeardAt: 950),
+      ],
+      fallbackProbePort: 47825,
+      selfDeviceId: 'self',
+    );
+    expect(targets, hasLength(LanDiscovery.maxUnicastTargets));
+    expect(targets.take(3).map((t) => '${t.host}:${t.port}'), [
+      '10.0.0.1:47825',
+      '10.0.0.2:47826',
+      '10.0.0.3:47827',
+    ], reason: '注入目标与手动地址优先保留，重复 host:port 去重');
+    expect(
+      targets.where((t) => t.deviceId == 'known-a'),
+      hasLength(1),
+      reason: '同一 deviceId 只保留一条',
+    );
+    expect(
+      targets.firstWhere((t) => t.deviceId == 'known-a').host,
+      '10.5.0.1',
+      reason: '同一 deviceId 下更新的 presence 胜过旧 known 端点',
+    );
+    expect(targets.map((t) => t.deviceId), contains('presence-b'));
+    expect(
+      targets.map((t) => t.deviceId),
+      isNot(contains('known-0')),
+      reason: '超过 8 个名额时淘汰较旧 known 端点',
+    );
+  });
+
+  test('presence TTL：过期条目从视图与候选判定中排除', () async {
+    var now = 1000000;
+    final network = _FakeUdpNetwork();
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      nowMs: () => now,
+      candidateWindow: const Duration(milliseconds: 5),
+      fullWindow: const Duration(milliseconds: 5),
+      quietWindow: const Duration(milliseconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    network.sockets.first.emit(
+      Datagram(
+        _packetFor(
+          key: key,
+          deviceId: 'devOld',
+          nonce: 'ttl-1',
+          type: Msd1.typeAnnounce,
+        ),
+        InternetAddress('192.168.1.20'),
+        47825,
+      ),
+    );
+    expect(discovery.presence.map((p) => p.deviceId), ['devOld']);
+
+    network.sockets.first.sent.clear();
+    await discovery.discover(force: false);
+    expect(discovery.broadcastCount, 0, reason: '新鲜 presence 算候选，单播即可');
+    expect(
+      network.sockets.first.sent.any(
+        (send) => send.address.address == '192.168.1.20',
+      ),
+      isTrue,
+    );
+
+    now += LanDiscovery.presenceTtl.inMilliseconds - 1;
+    expect(discovery.presence, hasLength(1));
+    now += 1;
+    expect(discovery.presence, isEmpty, reason: 'TTL 到期即从视图移除');
+
+    network.sockets.first.sent.clear();
+    await discovery.discover(force: false);
+    expect(discovery.broadcastCount, 1, reason: '过期 presence 不再阻止广播回退');
+    expect(
+      network.sockets.first.sent.any(
+        (send) => send.address.address == '192.168.1.20',
+      ),
+      isFalse,
+      reason: '过期目标不再占用单播名额',
+    );
+  });
+
+  test('单播轮全部预期目标应答后立即返回（deviceId 与 host 匹配）', () async {
+    final network = _FakeUdpNetwork();
+    final respondedHosts = <String>{};
+    network.onSend = (socket, data, target, port) {
+      final host = target.address;
+      if (host != '192.168.1.30' && host != '192.168.1.31') return;
+      if (!respondedHosts.add(host)) return;
+      scheduleMicrotask(() {
+        if (host == '192.168.1.30') {
+          // 已知 deviceId 目标：来源 host 与目标不同，仍按 deviceId 匹配。
+          socket.emit(
+            Datagram(
+              _packetFor(key: key, deviceId: 'devKnown', nonce: 'early-known'),
+              InternetAddress('192.168.9.9'),
+              47825,
+            ),
+          );
+        } else {
+          // 未知 / 测试 host 目标：按来源 host 匹配。
+          socket.emit(
+            Datagram(
+              _packetFor(key: key, deviceId: 'devHost', nonce: 'early-host'),
+              InternetAddress('192.168.1.31'),
+              47825,
+            ),
+          );
+        }
+      });
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      knownPeers: () => const [
+        LanPeerEndpoint(
+          deviceId: 'devKnown',
+          host: '192.168.1.30',
+          httpPort: 43210,
+          probePort: 47825,
+          verifiedAt: 1000,
+        ),
+      ],
+      probeTargets: () => const [(host: '192.168.1.31', port: 47825)],
+      candidateWindow: const Duration(seconds: 5),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final watch = Stopwatch()..start();
+    await discovery.discover(force: false).timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(watch.elapsedMilliseconds, lessThan(1000), reason: '不等满 5s 窗口');
+    expect(discovery.broadcastCount, 0);
+    expect(
+      network.sockets.first.sent.map((s) => s.address.address),
+      containsAll(['192.168.1.30', '192.168.1.31']),
+    );
+
+    // 两个目标都必须应答才凑齐：只应答一个时另一目标仍需等待。
+    final secondPacket = _packetFor(
+      key: key,
+      deviceId: 'devHostOnly',
+      nonce: 'early-range',
+    );
+    network.sockets.first.emit(
+      Datagram(secondPacket, InternetAddress('192.168.1.31'), 47825),
+    );
+    expect(discovery.presence.map((p) => p.deviceId), contains('devHostOnly'));
+  });
+
+  test('单播轮部分应答：未齐时等满 candidateWindow', () async {
+    final network = _FakeUdpNetwork();
+    var responded = false;
+    network.onSend = (socket, data, target, port) {
+      if (responded || target.address != '192.168.1.40') return;
+      responded = true;
+      scheduleMicrotask(() {
+        socket.emit(
+          Datagram(
+            _packetFor(key: key, deviceId: 'dev40', nonce: 'partial-1'),
+            InternetAddress('192.168.1.40'),
+            47825,
+          ),
+        );
+      });
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      probeTargets: () => const [
+        (host: '192.168.1.40', port: 47825),
+        (host: '192.168.1.41', port: 47825),
+      ],
+      candidateWindow: const Duration(milliseconds: 120),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final watch = Stopwatch()..start();
+    await discovery.discover(force: false).timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(
+      watch.elapsedMilliseconds,
+      greaterThanOrEqualTo(80),
+      reason: '有一个目标没应答，需等满窗口',
+    );
+    expect(discovery.presence.map((p) => p.deviceId), contains('dev40'));
+  });
+
+  test('假 MAC 响应不唤醒单播等待（先验 MAC 再匹配）', () async {
+    final network = _FakeUdpNetwork();
+    var sentBad = false;
+    network.onSend = (socket, data, target, port) {
+      if (sentBad || target.address != '192.168.1.51') return;
+      sentBad = true;
+      final bad = Uint8List.fromList(
+        _packetFor(key: key, deviceId: 'devBad', nonce: 'bad-mac'),
+      );
+      bad[Msd1.macOffset] ^= 0xff;
+      scheduleMicrotask(() {
+        socket.emit(Datagram(bad, InternetAddress('192.168.1.51'), 47825));
+      });
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      probeTargets: () => const [(host: '192.168.1.51', port: 47825)],
+      candidateWindow: const Duration(milliseconds: 100),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final watch = Stopwatch()..start();
+    await discovery.discover(force: false).timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(watch.elapsedMilliseconds, greaterThanOrEqualTo(70));
+    expect(discovery.presence, isEmpty);
+  });
+
+  test('广播轮首个认证响应后等静默窗口提前返回', () async {
+    final network = _FakeUdpNetwork();
+    var responded = false;
+    network.onSend = (socket, data, target, port) {
+      if (responded) return;
+      responded = true;
+      scheduleMicrotask(() {
+        socket.emit(
+          Datagram(
+            _packetFor(
+              key: key,
+              deviceId: 'devBroadcast',
+              nonce: 'bcast-1',
+              type: Msd1.typeAck,
+            ),
+            InternetAddress('192.168.1.60'),
+            47825,
+          ),
+        );
+      });
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      fullWindow: const Duration(seconds: 5),
+      quietWindow: const Duration(milliseconds: 80),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final watch = Stopwatch()..start();
+    await discovery.discover(force: true).timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(discovery.broadcastCount, 1);
+    expect(watch.elapsedMilliseconds, lessThan(1000), reason: '首响应后不等满 5s');
+    expect(discovery.presence.map((p) => p.deviceId), contains('devBroadcast'));
+  });
+
+  test('广播轮每收到响应重置静默窗口（最后一个响应后静默才返回）', () async {
+    final network = _FakeUdpNetwork();
+    var sentFirst = false;
+    var secondEmittedAt = -1;
+    final secondSent = Completer<void>();
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      fullWindow: const Duration(seconds: 5),
+      quietWindow: const Duration(milliseconds: 240),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final watch = Stopwatch()..start();
+    network.onSend = (socket, data, target, port) {
+      if (sentFirst) return;
+      sentFirst = true;
+      scheduleMicrotask(() {
+        socket.emit(
+          Datagram(
+            _packetFor(
+              key: key,
+              deviceId: 'devFirst',
+              nonce: 'renew-1',
+              type: Msd1.typeAck,
+            ),
+            InternetAddress('192.168.1.61'),
+            47825,
+          ),
+        );
+        Timer(const Duration(milliseconds: 120), () {
+          secondEmittedAt = watch.elapsedMilliseconds;
+          socket.emit(
+            Datagram(
+              _packetFor(
+                key: key,
+                deviceId: 'devSecond',
+                nonce: 'renew-2',
+                type: Msd1.typeAck,
+              ),
+              InternetAddress('192.168.1.62'),
+              47825,
+            ),
+          );
+          if (!secondSent.isCompleted) secondSent.complete();
+        });
+      });
+    };
+    await discovery.discover(force: true).timeout(const Duration(seconds: 2));
+    watch.stop();
+    await secondSent.future.timeout(const Duration(seconds: 1));
+    expect(secondEmittedAt, greaterThanOrEqualTo(0));
+    expect(
+      watch.elapsedMilliseconds - secondEmittedAt,
+      greaterThanOrEqualTo(180),
+      reason: '等待应在第二个响应后的 quietWindow（240ms）才结束',
+    );
+    expect(watch.elapsedMilliseconds, lessThan(1500));
+    expect(
+      discovery.presence.map((p) => p.deviceId),
+      containsAll(['devFirst', 'devSecond']),
+    );
+  });
+
+  test('广播轮零响应等满 fullWindow', () async {
+    final network = _FakeUdpNetwork();
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      fullWindow: const Duration(milliseconds: 100),
+      quietWindow: const Duration(milliseconds: 80),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final watch = Stopwatch()..start();
+    await discovery.discover(force: true).timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(discovery.broadcastCount, 1);
+    expect(watch.elapsedMilliseconds, greaterThanOrEqualTo(70));
+    expect(discovery.presence, isEmpty);
+  });
+
+  test('rediscover 首响应后提前返回且不超过 supplementaryWindow', () async {
+    final network = _FakeUdpNetwork();
+    var responded = false;
+    network.onSend = (socket, data, target, port) {
+      if (responded) return;
+      responded = true;
+      scheduleMicrotask(() {
+        socket.emit(
+          Datagram(
+            _packetFor(
+              key: key,
+              deviceId: 'devSupp',
+              nonce: 'supp-1',
+              type: Msd1.typeAck,
+            ),
+            InternetAddress('192.168.1.70'),
+            47825,
+          ),
+        );
+      });
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      supplementaryWindow: const Duration(seconds: 5),
+      quietWindow: const Duration(milliseconds: 60),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final watch = Stopwatch()..start();
+    await discovery.rediscover().timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(watch.elapsedMilliseconds, lessThan(1000));
+    expect(discovery.broadcastCount, 1);
+  });
+
+  test('stop / 退后台 / 蜂窝 / 换网立即结束等待，不挂起', () async {
+    for (final mode in ['stop', 'hidden', 'cellular', 'network']) {
+      var cellular = false;
+      final network = _FakeUdpNetwork();
+      final sent = Completer<void>();
+      network.onSend = (socket, data, target, port) {
+        if (!sent.isCompleted) sent.complete();
+      };
+      final discovery = _discoveryFor(
+        passphrase: passphrase,
+        key: key,
+        network: network,
+        probeTargets: () => const [(host: '192.168.1.80', port: 47825)],
+        candidateWindow: const Duration(seconds: 5),
+        fullWindow: const Duration(seconds: 5),
+        isCellular: () => cellular,
+      );
+      await discovery.start();
+      final running = discovery.discover(force: false);
+      await sent.future.timeout(const Duration(seconds: 2));
+      final watch = Stopwatch()..start();
+      switch (mode) {
+        case 'stop':
+          await discovery.stop();
+        case 'hidden':
+          discovery.onAppHidden();
+          await discovery.stop();
+        case 'cellular':
+          cellular = true;
+          await discovery.onNetworkChanged();
+        case 'network':
+          await discovery.onNetworkChanged();
+      }
+      await running.timeout(const Duration(seconds: 1));
+      watch.stop();
+      expect(watch.elapsedMilliseconds, lessThan(1000), reason: '$mode 必须取消等待');
+      if (mode != 'stop') await discovery.stop();
+    }
+  });
+
+  test('discover 并发调用：新轮取代旧轮，旧等待立即完成', () async {
+    final network = _FakeUdpNetwork();
+    final sent = Completer<void>();
+    network.onSend = (socket, data, target, port) {
+      if (!sent.isCompleted) sent.complete();
+    };
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      probeTargets: () => const [(host: '192.168.1.81', port: 47825)],
+      candidateWindow: const Duration(seconds: 5),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+
+    final first = discovery.discover(force: false);
+    await sent.future.timeout(const Duration(seconds: 2));
+    final watch = Stopwatch()..start();
+    final second = discovery.discover(force: false);
+    await first.timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(watch.elapsedMilliseconds, lessThan(1000));
+    discovery.onAppHidden();
+    await second.timeout(const Duration(seconds: 1));
+  });
+
+  test('迟到响应安全：等待结束后到达的合法报文不抛错、不重开等待', () async {
+    final network = _FakeUdpNetwork();
+    final discovery = _discoveryFor(
+      passphrase: passphrase,
+      key: key,
+      network: network,
+      probeTargets: () => const [(host: '192.168.1.90', port: 47825)],
+      candidateWindow: const Duration(milliseconds: 60),
+      fullWindow: const Duration(seconds: 5),
+    );
+    addTearDown(discovery.stop);
+    await discovery.start();
+    await discovery.discover(force: false).timeout(const Duration(seconds: 1));
+
+    final sightings = <String>[];
+    final sub = discovery.sightings.listen((s) => sightings.add(s.deviceId));
+    addTearDown(sub.cancel);
+    network.sockets.first.emit(
+      Datagram(
+        _packetFor(key: key, deviceId: 'devLate', nonce: 'late-1'),
+        InternetAddress('192.168.1.90'),
+        47825,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(sightings, ['devLate']);
+    expect(discovery.presence.map((p) => p.deviceId), contains('devLate'));
+  });
+}
+
+LanPresence _presence({
+  required String deviceId,
+  required String host,
+  int probePort = 47825,
+  required int lastHeardAt,
+}) => LanPresence(
+  deviceId: deviceId,
+  name: deviceId,
+  host: host,
+  httpPort: 43210,
+  probePort: probePort,
+  addresses: const [],
+  snapshotId: '',
+  journalHead: null,
+  bootId: 'boot-$deviceId',
+  lastHeardAt: lastHeardAt,
+  epoch: 1,
+);
+
+Uint8List _packetFor({
+  required Uint8List key,
+  required String deviceId,
+  required String nonce,
+  int type = Msd1.typeAck,
+  int httpPort = 43210,
+  int probePort = 47825,
+}) => Msd1.encode(
+  LanDiscoveryMessage(
+    type: type,
+    deviceId: deviceId,
+    name: deviceId,
+    httpPort: httpPort,
+    probePort: probePort,
+    addresses: const [],
+    snapshotId: 'snap',
+    journalHead: 1,
+    categories: const [],
+    nonce: nonce,
+    bootId: 'boot-$deviceId',
+  ),
+  key,
+);
+
+LanDiscovery _discoveryFor({
+  required String passphrase,
+  required Uint8List key,
+  required _FakeUdpNetwork network,
+  Duration candidateWindow = const Duration(milliseconds: 50),
+  Duration fullWindow = const Duration(milliseconds: 50),
+  Duration supplementaryWindow = const Duration(milliseconds: 50),
+  Duration quietWindow = const Duration(milliseconds: 30),
+  int Function()? nowMs,
+  List<LanProbeTarget> Function()? probeTargets,
+  List<LanPeerEndpoint> Function()? knownPeers,
+  List<ManualPeer> Function()? manualPeers,
+  bool Function()? isCellular,
+}) => LanDiscovery(
+  runtime: lanRuntime(
+    deviceId: 'self',
+    deviceName: '本机',
+    passphrase: passphrase,
+    discoveryKey: (value) async => key,
+    localAddresses: () async => const [],
+    httpPort: 40000,
+    udpPort: 47825,
+    isCellular: isCellular,
+    knownPeers: knownPeers,
+    manualPeers: manualPeers,
+  ),
+  probeTargetsProvider: probeTargets,
+  udpBinder: network.bind,
+  candidateWindow: candidateWindow,
+  fullWindow: fullWindow,
+  supplementaryWindow: supplementaryWindow,
+  quietWindow: quietWindow,
+  nowMs: nowMs,
+);
+
+class _FakeUdpNetwork {
+  final List<_FakeDatagramSocket> sockets = [];
+  void Function(
+    _FakeDatagramSocket socket,
+    List<int> data,
+    InternetAddress target,
+    int port,
+  )?
+  onSend;
+  int _nextPort = 49000;
+
+  Future<RawDatagramSocket> bind(InternetAddress address, int port) async {
+    final socket = _FakeDatagramSocket(
+      address: address,
+      port: port > 0 ? port : _nextPort++,
+    );
+    socket.onSend = (data, target, targetPort) =>
+        onSend?.call(socket, data, target, targetPort);
+    sockets.add(socket);
+    return socket;
+  }
+}
+
+class _FakeDatagramSocket implements RawDatagramSocket {
+  _FakeDatagramSocket({required this.address, required this.port});
+
+  @override
+  final InternetAddress address;
+  @override
+  final int port;
+
+  @override
+  bool broadcastEnabled = false;
+  @override
+  bool readEventsEnabled = true;
+  @override
+  bool writeEventsEnabled = true;
+  @override
+  bool multicastLoopback = true;
+  @override
+  int multicastHops = 0;
+
+  final List<({InternetAddress address, int port, Uint8List bytes})> sent = [];
+  final Queue<Datagram> _incoming = Queue<Datagram>();
+  final StreamController<RawSocketEvent> _events =
+      StreamController<RawSocketEvent>.broadcast(sync: true);
+  bool _closed = false;
+
+  void Function(List<int> data, InternetAddress target, int port)? onSend;
+
+  void emit(Datagram datagram) {
+    if (_closed) return;
+    _incoming.add(datagram);
+    if (!_events.isClosed) _events.add(RawSocketEvent.read);
+  }
+
+  @override
+  StreamSubscription<RawSocketEvent> listen(
+    void Function(RawSocketEvent event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _events.stream.listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+
+  @override
+  int send(List<int> buffer, InternetAddress target, int targetPort) {
+    if (_closed) throw const SocketException.closed();
+    final bytes = Uint8List.fromList(buffer);
+    sent.add((address: target, port: targetPort, bytes: bytes));
+    onSend?.call(bytes, target, targetPort);
+    return bytes.length;
+  }
+
+  @override
+  Datagram? receive() => _incoming.isEmpty ? null : _incoming.removeFirst();
+
+  @override
+  void joinMulticast(InternetAddress group, [NetworkInterface? interface]) {}
+
+  @override
+  void leaveMulticast(InternetAddress group, [NetworkInterface? interface]) {}
+
+  @override
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    unawaited(_events.close());
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

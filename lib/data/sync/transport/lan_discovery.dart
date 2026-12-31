@@ -387,6 +387,180 @@ class DiscoveryRateLimiter {
 /// 已知端点的单播探测目标。
 typedef LanProbeTarget = ({String host, int port});
 
+/// 单播探测目标（带可选设备 id，供响应匹配按 deviceId / 来源 host 对齐）。
+class LanUnicastTarget {
+  const LanUnicastTarget({
+    required this.host,
+    required this.port,
+    this.deviceId = '',
+  });
+
+  final String host;
+  final int port;
+  final String deviceId;
+}
+
+/// 选择本轮单播探测目标（≤[maxTargets] 个）。
+///
+/// 显式目标（测试注入 [injected] 与用户 [manual]）保持输入顺序并优先保留；
+/// [presence] / [knownPeers] 按最近听到（`lastHeardAt`）与最近验证
+/// （`verifiedAt`）混排倒序，避免旧的已知端点挤掉刚听到的 presence。同一
+/// 非空 deviceId 只保留更新鲜的端点（手动地址无时间戳按 0 计，近期 presence
+/// / known 命中会替换同设备的旧手动地址）；随后按归一 `host:port` 去重。
+List<LanUnicastTarget> selectUnicastTargets({
+  required Iterable<LanProbeTarget> injected,
+  required Iterable<ManualPeer> manual,
+  required Iterable<LanPeerEndpoint> knownPeers,
+  required Iterable<LanPresence> presence,
+  required int fallbackProbePort,
+  required String selfDeviceId,
+  int maxTargets = LanDiscovery.maxUnicastTargets,
+}) {
+  if (maxTargets <= 0) return const [];
+  final candidates = <_UnicastCandidate>[];
+  var order = 0;
+
+  void addExplicit({
+    required String host,
+    required int port,
+    required String deviceId,
+  }) {
+    final normalized = normalizePeerHost(host);
+    if (normalized.isEmpty || port <= 0) return;
+    candidates.add(
+      _UnicastCandidate(
+        target: LanUnicastTarget(
+          host: normalized,
+          port: port,
+          deviceId: deviceId,
+        ),
+        explicit: true,
+        seenAt: 0,
+        sourceRank: 2,
+        order: order++,
+      ),
+    );
+  }
+
+  void addTimed({
+    required String host,
+    required int port,
+    required String deviceId,
+    required int seenAt,
+    required int sourceRank,
+  }) {
+    if (deviceId == selfDeviceId) return;
+    final normalized = normalizePeerHost(host);
+    if (normalized.isEmpty || port <= 0) return;
+    candidates.add(
+      _UnicastCandidate(
+        target: LanUnicastTarget(
+          host: normalized,
+          port: port,
+          deviceId: deviceId,
+        ),
+        explicit: false,
+        seenAt: seenAt,
+        sourceRank: sourceRank,
+        order: order++,
+      ),
+    );
+  }
+
+  for (final target in injected) {
+    if (target.port <= 0) continue;
+    addExplicit(host: target.host, port: target.port, deviceId: '');
+  }
+  for (final peer in manual) {
+    if (peer.deviceId == selfDeviceId) continue;
+    addExplicit(
+      host: peer.host,
+      port: peer.probePort > 0 ? peer.probePort : fallbackProbePort,
+      deviceId: peer.deviceId,
+    );
+  }
+  for (final endpoint in knownPeers) {
+    addTimed(
+      host: endpoint.host,
+      port: endpoint.probePort > 0 ? endpoint.probePort : fallbackProbePort,
+      deviceId: endpoint.deviceId,
+      seenAt: endpoint.verifiedAt,
+      sourceRank: 0,
+    );
+  }
+  for (final peer in presence) {
+    addTimed(
+      host: peer.host,
+      port: peer.probePort > 0 ? peer.probePort : fallbackProbePort,
+      deviceId: peer.deviceId,
+      seenAt: peer.lastHeardAt,
+      sourceRank: 1,
+    );
+  }
+
+  bool isFresher(_UnicastCandidate candidate, _UnicastCandidate current) {
+    final freshness = candidate.seenAt.compareTo(current.seenAt);
+    if (freshness != 0) return freshness > 0;
+    final source = candidate.sourceRank.compareTo(current.sourceRank);
+    if (source != 0) return source > 0;
+    return candidate.order < current.order;
+  }
+
+  // 同 deviceId 先决议胜者：手动地址无时间戳（0），更新鲜的 presence / known
+  // 会替换旧手动地址；没有更新鲜端点时显式目标仍在后续排序里优先。
+  final winners = <String, _UnicastCandidate>{};
+  for (final candidate in candidates) {
+    final id = candidate.target.deviceId;
+    if (id.isEmpty) continue;
+    final current = winners[id];
+    if (current == null || isFresher(candidate, current)) {
+      winners[id] = candidate;
+    }
+  }
+  candidates.removeWhere((candidate) {
+    final id = candidate.target.deviceId;
+    return id.isNotEmpty && !identical(winners[id], candidate);
+  });
+
+  candidates.sort((a, b) {
+    if (a.explicit != b.explicit) return a.explicit ? -1 : 1;
+    if (a.explicit) return a.order.compareTo(b.order);
+    final freshness = b.seenAt.compareTo(a.seenAt);
+    if (freshness != 0) return freshness;
+    final source = b.sourceRank.compareTo(a.sourceRank);
+    if (source != 0) return source;
+    return a.order.compareTo(b.order);
+  });
+
+  final selected = <LanUnicastTarget>[];
+  final seenEndpoints = <String>{};
+  for (final candidate in candidates) {
+    final target = candidate.target;
+    final endpointKey = '${target.host}\u0000${target.port}';
+    if (seenEndpoints.contains(endpointKey)) continue;
+    selected.add(target);
+    seenEndpoints.add(endpointKey);
+    if (selected.length >= maxTargets) break;
+  }
+  return selected;
+}
+
+class _UnicastCandidate {
+  const _UnicastCandidate({
+    required this.target,
+    required this.explicit,
+    required this.seenAt,
+    required this.sourceRank,
+    required this.order,
+  });
+
+  final LanUnicastTarget target;
+  final bool explicit;
+  final int seenAt;
+  final int sourceRank;
+  final int order;
+}
+
 /// presence 的探测端口：报文里的 `probe` 已通过 MAC 认证，优先采用。
 ///
 /// 按接口 socket 的源端口是系统临时分配的，重启 / 换接口后不可达，不能写进
@@ -479,6 +653,7 @@ class LanDiscovery {
     this.candidateWindow = const Duration(milliseconds: 400),
     this.fullWindow = const Duration(milliseconds: 1200),
     this.supplementaryWindow = const Duration(milliseconds: 800),
+    this.quietWindow = defaultQuietWindow,
     int Function()? nowMs,
   }) : _udpBinder = udpBinder ?? _bindDatagram,
        _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -488,6 +663,12 @@ class LanDiscovery {
 
   /// 每次公告 / 单播探测最多带 8 个已知端点。
   static const int maxUnicastTargets = 8;
+
+  /// presence 条目存活时长：超过后从视图 / 候选 / 单播目标中排除。
+  static const Duration presenceTtl = Duration(minutes: 10);
+
+  /// 广播轮收到认证响应后的静默窗口；每个新响应都会重置。
+  static const Duration defaultQuietWindow = Duration(milliseconds: 250);
 
   /// 公告 burst 的发送时刻（启动 / 回前台 / 换网）。
   static const List<int> burstDelaysMs = [100, 500, 2000];
@@ -510,6 +691,7 @@ class LanDiscovery {
   final Duration candidateWindow;
   final Duration fullWindow;
   final Duration supplementaryWindow;
+  final Duration quietWindow;
 
   String get deviceId => runtime.deviceId;
   int get _udpPort => runtime.udpPort;
@@ -524,6 +706,10 @@ class LanDiscovery {
       StreamController<LanPairingDatagram>.broadcast();
   final Map<String, LanPresence> _presence = {};
   final DiscoveryNonceCache _nonces = DiscoveryNonceCache();
+
+  /// 当前在等的发现响应（同一时间只保留最新一轮）。
+  _DiscoveryWait? _activeWait;
+  int _discoverCallGeneration = 0;
   final DiscoveryRateLimiter _rateLimiter = DiscoveryRateLimiter();
 
   /// MSP 独立限流：伪造配对包不能挤掉正常同步公告。
@@ -582,7 +768,10 @@ class LanDiscovery {
   /// MSP 配对探测 / 应答事件（无 MAC、不进 presence / 名册 / 调度器）。
   Stream<LanPairingDatagram> get pairingDatagrams => _pairingDatagrams.stream;
 
-  List<LanPresence> get presence => List.unmodifiable(_presence.values);
+  List<LanPresence> get presence {
+    _pruneExpiredPresence(_nowMs());
+    return List.unmodifiable(_presence.values);
+  }
 
   ({int v4, int v6}) get discoveryPorts => (
     v4: _running ? (_udp4?.port ?? 0) : 0,
@@ -664,6 +853,7 @@ class LanDiscovery {
   Future<void> stop() async {
     _running = false;
     _hidden = false;
+    _invalidateDiscoveryCalls();
     _cancelBurst();
     // 先等在途重绑（它内部会等接口重建），再收接口、主 socket：停服后不能
     // 再挂上新监听。
@@ -737,6 +927,7 @@ class LanDiscovery {
   /// 后台：取消所有公告计时器；不主动探测。
   void onAppHidden() {
     _hidden = true;
+    _invalidateDiscoveryCalls();
     _cancelBurst();
   }
 
@@ -744,6 +935,7 @@ class LanDiscovery {
   /// socket 已死）；只有接口指纹变化时才清 presence / nonce，旧端点仍可先试。
   Future<void> onNetworkChanged() async {
     if (!_running) return;
+    _invalidateDiscoveryCalls();
     final changed = await _refreshNetwork(force: true);
     await _rebindUdp();
     if (changed) {
@@ -753,41 +945,66 @@ class LanDiscovery {
     if (!_hidden && _hasSockets && !_isCellularNow) _scheduleBurst();
   }
 
-  /// 跑一轮发现：有候选只单播并等 [candidateWindow]；无候选 / 强制广播并等
-  /// [fullWindow]。蜂窝与后台不发任何 UDP。
+  /// 跑一轮发现：有候选只单播；单播期待的目标全部认证应答即提前返回，
+  /// 否则最多等 [candidateWindow]。无候选 / 强制广播：每收到一个认证响应
+  /// 都重置 [quietWindow] 静默窗口，最后一个响应后静默即返回（受 [fullWindow]
+  /// 兜底），零响应等满 [fullWindow]。蜂窝与后台不发任何 UDP；新调用会取代
+  /// 在途轮次。
   Future<void> discover({required bool force}) async {
     if (!_running) return;
+    final generation = ++_discoverCallGeneration;
+    _cancelActiveWait();
     await _ensureKey();
-    if (_hidden || _isCellularNow) return;
+    if (!_isDiscoveryCallActive(generation)) return;
     final changed = await _refreshNetwork(force: false);
+    if (!_isDiscoveryCallActive(generation)) return;
     // 60s 节流窗口内换网（例如 DHCP 续租 / 静默切 Wi-Fi）时，发现层可能
     // 先看到新地址但 socket 还绑在旧接口上：立即重绑再发包。presence 保留，
     // 旧端点仍可先试。
     if (changed) await _rebindUdp();
+    if (!_isDiscoveryCallActive(generation)) return;
     if (_key == null) return;
     final ports = discoveryPorts;
     // 两族都绑不上：不会再有新应答，直接让传输层走候选 HTTP 直连。
     if (ports.v4 == 0 && ports.v6 == 0) return;
 
-    final hasCandidates = _hasCandidates;
-    final broadcast = force || !hasCandidates;
-    _sendAnnouncement(broadcast: broadcast, countBroadcast: broadcast);
-    if (broadcast) {
-      await Future<void>.delayed(fullWindow);
-    } else {
-      await Future<void>.delayed(candidateWindow);
-    }
+    final now = _nowMs();
+    _pruneExpiredPresence(now);
+    final targets = _unicastTargets(now: now);
+    final broadcast = force || !_hasCandidates || targets.isEmpty;
+    _sendAnnouncement(
+      broadcast: broadcast,
+      countBroadcast: broadcast,
+      targets: targets,
+    );
+    if (!_isDiscoveryCallActive(generation)) return;
+    await _waitForResponses(
+      broadcast: broadcast,
+      targets: targets,
+      maxWindow: broadcast ? fullWindow : candidateWindow,
+      quietWindow: quietWindow,
+    );
   }
 
   /// 全部 HTTP 失败后的补一次广播探测（不无限重试）。
   Future<void> rediscover() async {
     if (!_running || _hidden || _isCellularNow) return;
+    final generation = ++_discoverCallGeneration;
+    _cancelActiveWait();
     await _ensureKey();
+    if (!_isDiscoveryCallActive(generation)) return;
     if (_key == null) return;
     final ports = discoveryPorts;
     if (ports.v4 == 0 && ports.v6 == 0) return;
-    _sendAnnouncement(broadcast: true, countBroadcast: true);
-    await Future<void>.delayed(supplementaryWindow);
+    final targets = _unicastTargets();
+    _sendAnnouncement(broadcast: true, countBroadcast: true, targets: targets);
+    if (!_isDiscoveryCallActive(generation)) return;
+    await _waitForResponses(
+      broadcast: true,
+      targets: targets,
+      maxWindow: supplementaryWindow,
+      quietWindow: quietWindow,
+    );
   }
 
   /// 本地变更但本轮推送零对端：单次定向公告（只单播，不再广播）。
@@ -804,12 +1021,122 @@ class LanDiscovery {
   List<LanProbeTarget> get probeTargets =>
       _probeTargetsProvider?.call() ?? const [];
 
-  bool get _hasCandidates =>
-      _presence.isNotEmpty ||
-      knownPeers.any((peer) => peer.httpPort > 0) ||
-      probeTargets.isNotEmpty;
+  bool get _hasCandidates {
+    _pruneExpiredPresence(_nowMs());
+    final manual = runtime.manualPeers?.call() ?? const <ManualPeer>[];
+    return _presence.isNotEmpty ||
+        knownPeers.any((peer) => peer.httpPort > 0) ||
+        manual.any((peer) => peer.deviceId != deviceId) ||
+        probeTargets.isNotEmpty;
+  }
 
   bool get _hasSockets => _udp4 != null || _udp6 != null;
+
+  bool _isDiscoveryCallActive(int generation) =>
+      _running &&
+      generation == _discoverCallGeneration &&
+      !_hidden &&
+      !_isCellularNow;
+
+  void _pruneExpiredPresence(int now) {
+    if (_presence.isEmpty) return;
+    final ttlMs = presenceTtl.inMilliseconds;
+    _presence.removeWhere((_, presence) => now - presence.lastHeardAt >= ttlMs);
+  }
+
+  /// 取消正在等待的发现响应与在途 discover / rediscover 调用（stop、退后台、
+  /// 换网重绑时调用），任何等待方都会立即完成而不是挂起。
+  void _invalidateDiscoveryCalls() {
+    _discoverCallGeneration++;
+    _cancelActiveWait();
+  }
+
+  void _cancelActiveWait() {
+    final wait = _activeWait;
+    if (wait == null) return;
+    _finishWait(wait);
+  }
+
+  Future<void> _waitForResponses({
+    required bool broadcast,
+    required List<LanUnicastTarget> targets,
+    required Duration maxWindow,
+    required Duration quietWindow,
+  }) {
+    _cancelActiveWait();
+    if (maxWindow <= Duration.zero) return Future.value();
+    if (!broadcast && targets.isEmpty) return Future.value();
+    final effectiveQuiet = quietWindow > maxWindow ? maxWindow : quietWindow;
+    final wait = _DiscoveryWait(
+      broadcast: broadcast,
+      targets: targets,
+      quietWindow: effectiveQuiet,
+    );
+    _activeWait = wait;
+    wait.maxTimer = Timer(maxWindow, () => _finishWait(wait));
+    return wait.completer.future;
+  }
+
+  void _finishWait(_DiscoveryWait wait) {
+    if (wait.finished) return;
+    wait.finished = true;
+    wait.maxTimer?.cancel();
+    wait.quietTimer?.cancel();
+    wait.maxTimer = null;
+    wait.quietTimer = null;
+    if (identical(_activeWait, wait)) _activeWait = null;
+    if (!wait.completer.isCompleted) wait.completer.complete();
+  }
+
+  /// 认证通过的入站报文唤醒当前等待方（调用点必须在 MAC 验证之后）。
+  void _notifyDiscoveryResponse(
+    LanDiscoveryMessage message,
+    String sourceHost,
+  ) {
+    final wait = _activeWait;
+    if (wait == null || wait.finished) return;
+    if (!_running || _hidden || _isCellularNow) {
+      _cancelActiveWait();
+      return;
+    }
+    if (wait.broadcast) {
+      wait.quietTimer?.cancel();
+      final quiet = wait.quietWindow;
+      if (quiet <= Duration.zero) {
+        _finishWait(wait);
+        return;
+      }
+      wait.quietTimer = Timer(quiet, () => _finishWait(wait));
+      return;
+    }
+    final matched = _matchUnicastTarget(wait.targets, message, sourceHost);
+    if (matched.isEmpty) return;
+    wait.responded.addAll(matched);
+    if (wait.responded.length >= wait.targets.length) {
+      _finishWait(wait);
+    }
+  }
+
+  Set<int> _matchUnicastTarget(
+    List<LanUnicastTarget> targets,
+    LanDiscoveryMessage message,
+    String sourceHost,
+  ) {
+    final byDevice = <int>{};
+    for (var i = 0; i < targets.length; i++) {
+      final target = targets[i];
+      if (target.deviceId.isNotEmpty && target.deviceId == message.deviceId) {
+        byDevice.add(i);
+      }
+    }
+    if (byDevice.isNotEmpty) return byDevice;
+    final source = normalizePeerHost(sourceHost);
+    final byHost = <int>{};
+    for (var i = 0; i < targets.length; i++) {
+      if (normalizePeerHost(targets[i].host) == source) byHost.add(i);
+    }
+    return byHost;
+  }
 
   void _scheduleBurst() {
     _cancelBurst();
@@ -846,6 +1173,7 @@ class LanDiscovery {
     bool countBroadcast = false,
     bool trackBroadcastAvailability = true,
     Uint8List? packet,
+    List<LanUnicastTarget>? targets,
   }) {
     final bytes = packet ?? _buildPacket(Msd1.typeAnnounce, nonce: nonce);
     if (bytes == null) return;
@@ -853,7 +1181,7 @@ class LanDiscovery {
       _sendBroadcast(bytes, trackAvailability: trackBroadcastAvailability);
       if (countBroadcast) _broadcastCount++;
     }
-    for (final target in _unicastTargets()) {
+    for (final target in targets ?? _unicastTargets()) {
       _sendTo(bytes, target.host, target.port);
     }
   }
@@ -885,27 +1213,17 @@ class LanDiscovery {
     return Msd1.encode(message, key);
   }
 
-  List<LanProbeTarget> _unicastTargets() {
-    final targets = <LanProbeTarget>[];
-    void add(String host, int port) {
-      final normalized = normalizePeerHost(host);
-      if (normalized.isEmpty || port <= 0) return;
-      if (targets.any((t) => t.host == normalized && t.port == port)) return;
-      if (targets.length >= maxUnicastTargets) return;
-      targets.add((host: normalized, port: port));
-    }
-
-    for (final target in probeTargets) {
-      add(target.host, target.port);
-    }
-    for (final peer in knownPeers) {
-      if (peer.deviceId == deviceId) continue;
-      add(peer.host, peer.probePort > 0 ? peer.probePort : _udpPort);
-    }
-    for (final peer in _presence.values) {
-      add(peer.host, peer.probePort > 0 ? peer.probePort : _udpPort);
-    }
-    return targets;
+  List<LanUnicastTarget> _unicastTargets({int? now}) {
+    final at = now ?? _nowMs();
+    _pruneExpiredPresence(at);
+    return selectUnicastTargets(
+      injected: probeTargets,
+      manual: runtime.manualPeers?.call() ?? const <ManualPeer>[],
+      knownPeers: runtime.knownPeers?.call() ?? const <LanPeerEndpoint>[],
+      presence: _presence.values,
+      fallbackProbePort: _udpPort,
+      selfDeviceId: deviceId,
+    );
   }
 
   /// v4 广播 + v4 组播 + v6 组播；失败只记「广播不可用」，单播照常。
@@ -1037,6 +1355,7 @@ class LanDiscovery {
 
   Future<void> _rebindUdpNow() async {
     if (!_running) return;
+    _cancelActiveWait();
     final v4Port = _udp4?.port ?? 0;
     final v6Port = _udp6?.port ?? 0;
     await _closeMainSockets();
@@ -1330,8 +1649,10 @@ class LanDiscovery {
       lastHeardAt: now,
       epoch: _networkEpoch,
     );
+    _pruneExpiredPresence(now);
     _upsertPresence(presence);
     if (!_sightings.isClosed) _sightings.add(presence.toSighting());
+    _notifyDiscoveryResponse(message, source);
 
     if (message.isAnnounce) {
       final ack = _buildPacket(Msd1.typeAck, nonce: message.nonce);
@@ -1466,6 +1787,24 @@ class LanDiscovery {
     InternetAddress address,
     int port,
   ) => RawDatagramSocket.bind(address, port, reuseAddress: true);
+}
+
+/// 一轮发现等待：广播轮每个响应重置静默定时器，单播轮按已应答目标数判定。
+class _DiscoveryWait {
+  _DiscoveryWait({
+    required this.broadcast,
+    required this.targets,
+    required this.quietWindow,
+  });
+
+  final bool broadcast;
+  final List<LanUnicastTarget> targets;
+  final Duration quietWindow;
+  final Set<int> responded = {};
+  final Completer<void> completer = Completer<void>();
+  Timer? maxTimer;
+  Timer? quietTimer;
+  bool finished = false;
 }
 
 /// 一个按接口绑定的 IPv4 socket 及其事件订阅。
