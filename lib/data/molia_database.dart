@@ -8,9 +8,8 @@
 /// 兼容；结构变更直接更新基线并重新生成 v1 快照（见
 /// docs/adr/0005-drift-migration.md）。
 ///
-/// 文件复制 / 目录迁移收在 [appDataDirectory] 旁边的 helper 里（带 `dart:io`），
-/// 本文件仍只做库声明、路径选择与连接配置；测试可用内存库
-/// （见 test/support/memory_database.dart）。
+/// 应用数据目录解析见 [appDataDirectory]（带 `dart:io`），本文件仍只做库
+/// 声明、路径选择与连接配置；测试可用内存库（见 test/support/memory_database.dart）。
 library;
 
 import 'dart:io';

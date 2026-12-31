@@ -379,8 +379,7 @@
   每曲封面与全局默认封面的唯一存储（设备本地，不登记设置键；默认随
   `covers` 同步类别跨设备同步，可在同步内容页关闭）。
   文件写应用数据目录 `custom_covers/`（Windows LocalAppData，其余平台应用
-  支持目录；与封面缓存隔离，清缓存不丢失；Windows 旧 Roaming 目录首次启动
-  复制一次并改写 prefs 索引路径），每次
+  支持目录；与封面缓存隔离，清缓存不丢失），每次
   替换都换新文件名（避免 ImageCache / 取色 LRU 命中旧图）；索引（路径 + 哈希 +
   更新时间）在 SharedPreferences，启动只读索引并剔除丢失文件。选图经
   `lib/services/covers/cover_image_codec.dart` 解码、烘焙 EXIF 方向、最长边
@@ -1293,9 +1292,9 @@ presenter 是独立 module（见下）：
   / `lib/data/download_tasks_repository.dart` / `lib/services/download/download_task_persistence.dart`
   / `lib/services/download/download_task_restore.dart`（任务意图窄端口、drift
   仓库、内存 fake、串行写入与启动恢复；不保存直链 / 字节偏移）、
-  `lib/services/download/download_journal.dart`（提交日志：清单格式
-  `record + renames` 与旧平铺 `DownloadedTrack` 格式共存，写失败在 rename
-  前中止；详见下文「下载提交日志 / 崩溃恢复」）、
+  `lib/services/download/download_journal.dart`（提交日志：固定清单格式
+  `record + renames`，写失败在 rename 前中止；详见下文
+  「下载提交日志 / 崩溃恢复」）、
   `lib/services/download/download_file_layout.dart`（命名 / 放置：文件名模板 →
   基名 → sanitize → 磁盘与记录双重查重的 ` (2)` 去重 → 音频 / `.part` /
   同目录唯一暂存 `stagingPath` / `lyrics/` + `.t.lrc` 翻译边车 / `covers/`
@@ -1471,19 +1470,18 @@ presenter 是独立 module（见下）：
   应用数据目录 `download_journal/`（Windows LocalAppData，其余平台应用支持
   目录；`DownloadStorage.journalRoot()`，与下载根
   解耦：改保存位置 / 清公共目录不影响恢复；它也不是用户文件，不放进下载夹）。
-  每个键一个 `<md5(key)>.json`（`.tmp` 写 + rename 原子替换），两种格式共存：
-  **清单格式**记录最终 `DownloadedTrack` + 按序暂存→最终 rename 对（音频、
-  歌词、翻译边车、封面）；**旧平铺格式**（仅 `DownloadedTrack`）继续可读、
-  可恢复。音频任务完成全部暂存 / sidecar / 标签后才写清单，**写入成功即
-  提交点**：此前取消或失败清理暂存；此后不再响应取消，按清单 rename 并落库
-  清 marker。提交段失败时回滚已 rename 的最终文件、清暂存与 marker；任一步
-  回滚失败则保留 marker 与现物供下次恢复。启动 `init` 在加载记录后、`.part`
-  清扫前恢复：已有**音频**记录只删 marker；清单模式按顺序补完未完成 rename
-  （源不存在且目标存在视为已完成；目标已存在先删旧目标再换，兼容不覆盖已有
-  文件的平台），音频目标存在则落库（缺失的 sidecar 路径
-  经装配器清空）并删 marker，补库失败保留 marker 下次再试；音频目标不存在且
-  无法补完时清理 marker 与清单残留文件、不产生记录；旧格式无最终文件只删
-  marker，只有分项记录（歌词 / 封面）不算已落库，文件存在则补库 + 删 marker。
+  每个键一个 `<md5(key)>.json`（`.tmp` 写 + rename 原子替换），只存**清单
+  格式**：最终 `DownloadedTrack` + 按序暂存→最终 rename 对（音频、歌词、翻译
+  边车、封面）；旧平铺格式不再读取（按损坏 marker 清理）。音频任务完成全部
+  暂存 / sidecar / 标签后才写清单，**写入成功即提交点**：此前取消或失败清理
+  暂存；此后不再响应取消，按清单 rename 并落库清 marker。提交段失败时回滚已
+  rename 的最终文件、清暂存与 marker；任一步回滚失败则保留 marker 与现物供
+  下次恢复。启动 `init` 在加载记录后、`.part` 清扫前恢复：已有**音频**记录
+  只删 marker；按清单顺序补完未完成 rename（源不存在且目标存在视为已完成；
+  目标已存在先删旧目标再换，兼容不覆盖已有文件的平台），音频目标存在则落库
+  （缺失的 sidecar 路径经装配器清空）并删 marker，补库失败保留 marker 下次
+  再试；音频目标不存在且无法补完时清理 marker 与清单残留文件、不产生记录；
+  只有分项记录（歌词 / 封面）不算已落库，文件存在则补库 + 删 marker。
   journal 只包裹单个音频提交，**不是任务意图持久化**（任务意图另由
   `download_tasks` 保存并在重启后恢复为暂停；不做断点续传）；
 - **本地导入**：`DownloadService.importLocalFiles`（收藏页「本地歌曲」合集 →

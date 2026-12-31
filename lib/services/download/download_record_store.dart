@@ -96,11 +96,6 @@ class DownloadRecordStore {
     await _journal.remove(record.key);
   }
 
-  /// 在音频提交前写一条旧格式 pending marker。
-  ///
-  /// 返回 false 表示这次提交没有崩溃保护，调用方必须在 rename 前中止。
-  Future<bool> markPending(DownloadedTrack record) => _journal.write(record);
-
   /// 写入提交清单 marker（最终记录 + 暂存→最终 rename 对）。
   ///
   /// 返回 true 即进入提交点；false 表示清单未落盘，调用方必须中止并清理暂存。
@@ -109,7 +104,7 @@ class DownloadRecordStore {
     List<DownloadJournalRename> renames,
   ) => _journal.writeManifest(record, renames);
 
-  /// 读取全部有效 pending marker（启动恢复用；兼容旧格式与清单格式）。
+  /// 读取全部有效提交清单（启动恢复用）。
   Future<List<DownloadJournalEntry>> pending() => _journal.readAll();
 
   /// 删除读取时拿到的 marker（已有记录 / 文件不存在等只清理场景）。

@@ -74,3 +74,19 @@ MB/s 写盘（Windows 实测约 2MB/s）。同时 Windows 的应用支持目录�
 - 迁移只在 Windows、且新旧路径不同时执行；其余平台行为不变。
 - 升级时旧版本在跑，新版本会在抢新锁前通过旧 Roaming 锁守卫识别并退出；
   DB 复制不会与旧写者并发。降级运行时新旧版本各用各的库，不共享主锁。
+
+## 2026-12-31 修订：移除 Windows 旧目录迁移与旧歌词 prefs 清理
+
+- 决策 5 的当前目录选择不变：`appDataDirectory()` 在 Windows 用
+  `getApplicationCacheDirectory()`（LocalAppData），其余平台用
+  `getApplicationSupportDirectory()`；但不再捕获解析失败回退旧目录。
+- 决策 6 的一次性迁移策略已整体删除：主库、自定义封面、LX 脚本、下载
+  journal 与缓存目录都直接使用当前目录，不复制、不合并、不回退旧 Roaming
+  目录；旧目录保留在磁盘上但不读、不迁移。`legacyAppDataDirectory` /
+  `migrateLegacy*` helper、`custom_cover_store.dart` 的旧索引路径改写与
+  `local_data_stack.dart` 的启动缓存迁移均已移除。
+- 后果中「旧版 `lyrics_cache_*` prefs 键启动时一次性删除」已删除：
+  `LyricsCache.cleanupLegacyPreferences` 与 `post_frame_init.dart` 的启动步骤
+  不再存在；prefs 回退读取路径保留。
+- 单实例锁的旧 Roaming 锁升级守卫（决策 5 末条 / ADR-0020）不在本次范围。
+- 上文决策 6 与后果中关于旧目录复制 / 缓存迁移 / 旧歌词清理的表述仅记录历史。
