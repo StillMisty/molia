@@ -630,6 +630,47 @@ Sink Input #44
       expect(volumeEvents, isEmpty, reason: 'Dart 权威写入在手，不把原生旧音量当外部变化上报');
     });
 
+    test('通道挂起：start 有界返回，getState / 写入超时按失败处理', () async {
+      final channel = MethodChannel(
+        desktopAppVolumeChannelName,
+        const StandardMethodCodec(),
+      );
+      final pendingGetState = Completer<Object?>();
+      final pendingWrite = Completer<Object?>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'getState') return pendingGetState.future;
+            return pendingWrite.future;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final port = DesktopAudioOutputPort(
+        channel: MethodChannel(desktopAudioOutputChannelName),
+        appVolumeChannel: channel,
+        platform: TargetPlatform.windows,
+        appVolumeTimeout: const Duration(milliseconds: 30),
+      );
+
+      await port.start().timeout(const Duration(seconds: 1));
+      expect(port.appVolumeAttached, isFalse);
+      expect(
+        await port.setAppVolume(0.4).timeout(const Duration(seconds: 1)),
+        isFalse,
+      );
+      expect(
+        await port.setAppMuted(true).timeout(const Duration(seconds: 1)),
+        isFalse,
+      );
+      pendingGetState.complete({
+        'attached': true,
+        'volume': 0.6,
+        'muted': false,
+      });
+      pendingWrite.complete(true);
+    });
+
     test('通道写入失败或未确认时返回 false', () async {
       final channel = MethodChannel(
         desktopAppVolumeChannelName,

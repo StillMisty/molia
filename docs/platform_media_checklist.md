@@ -9,7 +9,7 @@
 要求以**可观察契约**表述（例如「锁屏后音频继续」），平台机制只是当前实现；换后端不应
 让契约失效。每行都标出状态与最后核对日期；没有真正跑过的真机项明确写「未复验」。
 
-最后核对：**2026-12-30**（静态配置与自动守卫；真机 / 设备观察项按各节标注）。
+最后核对：**2026-12-31**（静态配置与自动守卫；真机 / 设备观察项按各节标注）。
 
 ## 状态矩阵
 
@@ -18,7 +18,7 @@
 | Android | `top.stillmisty.molia`（manifest `package` / Gradle `namespace` / `applicationId`） | Media3 `MediaSessionService`（`flutter_media_session` 插件合并）：通知、锁屏、耳机键、播放顺序 / 收藏动作；Android Auto 媒体库（同一 `MediaLibraryService`） | `INTERNET`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`POST_NOTIFICATIONS`、`WAKE_LOCK`；下载服务另有 `FOREGROUND_SERVICE_DATA_SYNC`；Android Auto 另有 `com.google.android.gms.car.application` meta-data | 部分：`test/architecture/platform_config_test.dart` 钉住应用 manifest 与 Android Auto 声明；**合并后的 service 需人工核对** | 2026-11-29 静态；真机未复验 |
 | iOS | `top.stillmisty.molia`（`PRODUCT_BUNDLE_IDENTIFIER` → `CFBundleIdentifier`） | Now Playing / 远程控制（`MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`，`flutter_media_session`）；音频会话经 `audio_session` / `PlatformAudioPort` | `UIBackgroundModes = [audio]` | 是：后台模式与「无麦克风用途说明」 | 2026-11-18 静态；真机未复验 |
 | macOS | `top.stillmisty.molia`（`macos/Runner/Configs/AppInfo.xcconfig` → `CFBundleIdentifier`） | Now Playing / 远程控制（同一后端）；播放菜单；音频走 AVPlayer，不激活移动音频会话 | App Sandbox + `network.client` + `network.server`（两套 entitlement 都要）；无音频输入 entitlement | 是：两套 entitlement 与「无麦克风用途说明」 | 2026-11-18 静态；真机未复验 |
-| Windows | AUMID `top.stillmisty.molia`；显示名 `Molia` | SMTC（`flutter_media_session` 的 `ISystemMediaTransportControlsInterop`）；音频走 media_kit / libmpv；应用会话音量走 WASAPI `ISimpleAudioVolume` | runner 注册 AUMID + 注册表身份；安装器每个快捷方式带同一 AUMID；`JustAudioMediaKit.title = 'Molia'` | 是：AUMID 三处一致 + media_kit 标题；应用会话音量同步有纯 Dart / 假通道单测 | 2026-12-30 静态；真机未复验 |
+| Windows | AUMID `top.stillmisty.molia`；显示名 `Molia` | SMTC（`flutter_media_session` 的 `ISystemMediaTransportControlsInterop`）；音频走 media_kit / libmpv；应用会话音量走 WASAPI `ISimpleAudioVolume` | runner 注册 AUMID + 注册表身份；安装器每个快捷方式带同一 AUMID；`JustAudioMediaKit.title = 'Molia'` | 是：AUMID 三处一致 + media_kit 标题；应用会话音量同步有纯 Dart / 假通道单测 | 2026-12-31 静态；真机未复验 |
 | Linux | `top.stillmisty.molia`（`.desktop` 文件名、CMake `APPLICATION_ID`、Dart MPRIS `DesktopEntry`、`StartupWMClass` 四处） | MPRIS 2（`flutter_media_session` 原生实现）；音频走 media_kit / libmpv；应用会话音量走 `pactl` sink-input | 桌面入口 `Name` / `Exec` / `Icon` / `StartupWMClass`；MPRIS `Identity` / `DesktopEntry` | 是：跨文件身份 + 名称 / 可执行文件；桌面入口自身键与图标归打包测试；sink-input 解析 / 决策单测 | 2026-12-30 静态；真机未复验 |
 
 ## Android
@@ -276,9 +276,12 @@ network client、network server 为 `true`，并断言没有开启 `device.audio
 - 当前实现：`flutter_media_session` 的 SMTC 后端；音频走 media_kit / libmpv；AUMID 在
   runner 启动路径设置并写入 `HKCU\Software\Classes\AppUserModelId\<AUMID>`。
 - 输出设备丢失监听（`IMMNotificationClient`）见 ADR-0036；应用会话音量 / 静音由
-  runner 的 `AudioSessionVolume`（默认 render 端点上按进程 PID 匹配的
-  `ISimpleAudioVolume` + `IAudioSessionEvents`，通道 `top.stillmisty.molia/app_volume`）
-  同步，未挂接时回退播放器音量（ADR-0051）。
+  runner 的 `AudioSessionVolume`（常驻 COM MTA worker 线程上的默认 render 端点会话
+  枚举 / PID 匹配 / `ISimpleAudioVolume` 读写与 `IAudioSessionEvents`，窗口线程只处理
+  消息与 Flutter 通道；通道 `top.stillmisty.molia/app_volume`）同步，未挂接时回退
+  播放器音量（ADR-0051）。`Start` / `Stop` 用停止标志与活跃回调门闩保证注销后才析构；
+  `setVolume` / `setMuted` 返回 accepted 布尔值，`getState` 已挂接时返回真实
+  `ISimpleAudioVolume` 读数；Dart 侧通道调用有界超时（`appVolumeTimeout`）。
 
 ### 必需声明
 

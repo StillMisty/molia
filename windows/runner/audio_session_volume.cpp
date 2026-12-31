@@ -233,6 +233,9 @@ void AudioSessionVolume::GetState(bool* attached, double* volume,
   }
 }
 
+// 返回 true 表示目标已被接受并排队交给 worker（不是同步写会话的结果）：
+// 当前未挂接时也要记住目标等新会话重放。worker 真正写入失败时不会伪装成
+// 成功，而是把 ISimpleAudioVolume 的真实读数经 volumeChanged 回传 Dart 纠偏。
 bool AudioSessionVolume::SetVolume(double volume) {
   if (!std::isfinite(volume)) return false;
   if (!started_) return false;
@@ -252,6 +255,7 @@ bool AudioSessionVolume::SetVolume(double volume) {
   return true;
 }
 
+// 同 SetVolume：accepted 只表示目标已记录并排队，写入失败会回传真实值。
 bool AudioSessionVolume::SetMuted(bool muted) {
   if (!started_) return false;
   {
@@ -631,20 +635,27 @@ void AudioSessionVolume::ApplyOrAdoptTargetOnAttachOnWorker() {
   bool muted_authoritative = false;
   double target_volume = 1.0;
   bool target_muted = false;
+  double previous_actual_volume = 1.0;
+  bool previous_actual_muted = false;
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
     volume_authoritative = volume_target_authoritative_;
     muted_authoritative = muted_target_authoritative_;
     target_volume = target_volume_;
     target_muted = target_muted_;
+    previous_actual_volume = actual_volume_;
+    previous_actual_muted = actual_muted_;
   }
 
   bool target_changed = false;
   double adopted_volume = target_volume;
   bool adopted_muted = target_muted;
+  bool write_failed = false;
 
   if (volume_authoritative) {
-    simple_volume_->SetMasterVolume(static_cast<float>(target_volume), nullptr);
+    const HRESULT result = simple_volume_->SetMasterVolume(
+        static_cast<float>(target_volume), nullptr);
+    if (FAILED(result)) write_failed = true;
   } else {
     float session_volume = 1.0f;
     if (SUCCEEDED(simple_volume_->GetMasterVolume(&session_volume))) {
@@ -657,7 +668,9 @@ void AudioSessionVolume::ApplyOrAdoptTargetOnAttachOnWorker() {
   }
 
   if (muted_authoritative) {
-    simple_volume_->SetMute(target_muted ? TRUE : FALSE, nullptr);
+    const HRESULT result =
+        simple_volume_->SetMute(target_muted ? TRUE : FALSE, nullptr);
+    if (FAILED(result)) write_failed = true;
   } else {
     BOOL session_muted = FALSE;
     if (SUCCEEDED(simple_volume_->GetMute(&session_muted))) {
@@ -668,7 +681,27 @@ void AudioSessionVolume::ApplyOrAdoptTargetOnAttachOnWorker() {
 
   double actual_volume = adopted_volume;
   bool actual_muted = adopted_muted;
-  if (!ReadActualOnWorker(&actual_volume, &actual_muted)) {
+  const bool read_ok = ReadActualOnWorker(&actual_volume, &actual_muted);
+  if (write_failed) {
+    // 写入失败不能把目标当成实际值；用真实读数（读不到时用上一次已知
+    // 实际值）同时回填目标 / actual 快照并回传 Dart 纠偏。
+    const double reported_volume =
+        read_ok ? actual_volume : previous_actual_volume;
+    const bool reported_muted = read_ok ? actual_muted : previous_actual_muted;
+    {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      target_volume_ = reported_volume;
+      target_muted_ = reported_muted;
+      volume_target_authoritative_ = true;
+      muted_target_authoritative_ = true;
+      actual_volume_ = reported_volume;
+      actual_muted_ = reported_muted;
+    }
+    QueueVolumeEvent(reported_volume, reported_muted);
+    return;
+  }
+
+  if (!read_ok) {
     actual_volume = adopted_volume;
     actual_muted = adopted_muted;
   }
@@ -709,18 +742,42 @@ void AudioSessionVolume::ApplyVolumeOnWorker() {
     std::lock_guard<std::mutex> lock(state_mutex_);
     target = target_volume_;
   }
-  simple_volume_->SetMasterVolume(static_cast<float>(target), nullptr);
-  double actual_volume = target;
+  const HRESULT result =
+      simple_volume_->SetMasterVolume(static_cast<float>(target), nullptr);
+  double actual_volume = 1.0;
   bool actual_muted = false;
-  {
-    std::lock_guard<std::mutex> lock(state_mutex_);
-    actual_muted = actual_muted_;
+  const bool read_ok = ReadActualOnWorker(&actual_volume, &actual_muted);
+  if (SUCCEEDED(result)) {
+    if (read_ok) {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      actual_volume_ = actual_volume;
+      actual_muted_ = actual_muted;
+    }
+    return;
   }
-  if (ReadActualOnWorker(&actual_volume, &actual_muted)) {
+  // 写入失败不能把目标当成 actual 快照：能读真实值就按真实值回填目标 /
+  // actual 并回传 Dart 纠偏；读不到时回传上一次已知 real 值，避免 UI 误以为
+  // 写入已生效。
+  double reported_volume = actual_volume;
+  bool reported_muted = actual_muted;
+  if (read_ok) {
     std::lock_guard<std::mutex> lock(state_mutex_);
+    target_volume_ = actual_volume;
+    target_muted_ = actual_muted;
+    volume_target_authoritative_ = true;
+    muted_target_authoritative_ = true;
     actual_volume_ = actual_volume;
     actual_muted_ = actual_muted;
+  } else {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    reported_volume = actual_volume_;
+    reported_muted = actual_muted_;
+    target_volume_ = reported_volume;
+    target_muted_ = reported_muted;
+    volume_target_authoritative_ = true;
+    muted_target_authoritative_ = true;
   }
+  QueueVolumeEvent(reported_volume, reported_muted);
 }
 
 void AudioSessionVolume::ApplyMuteOnWorker() {
@@ -730,18 +787,39 @@ void AudioSessionVolume::ApplyMuteOnWorker() {
     std::lock_guard<std::mutex> lock(state_mutex_);
     target = target_muted_;
   }
-  simple_volume_->SetMute(target ? TRUE : FALSE, nullptr);
+  const HRESULT result =
+      simple_volume_->SetMute(target ? TRUE : FALSE, nullptr);
   double actual_volume = 1.0;
-  bool actual_muted = target;
-  {
-    std::lock_guard<std::mutex> lock(state_mutex_);
-    actual_volume = actual_volume_;
+  bool actual_muted = false;
+  const bool read_ok = ReadActualOnWorker(&actual_volume, &actual_muted);
+  if (SUCCEEDED(result)) {
+    if (read_ok) {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      actual_volume_ = actual_volume;
+      actual_muted_ = actual_muted;
+    }
+    return;
   }
-  if (ReadActualOnWorker(&actual_volume, &actual_muted)) {
+  double reported_volume = actual_volume;
+  bool reported_muted = actual_muted;
+  if (read_ok) {
     std::lock_guard<std::mutex> lock(state_mutex_);
+    target_volume_ = actual_volume;
+    target_muted_ = actual_muted;
+    volume_target_authoritative_ = true;
+    muted_target_authoritative_ = true;
     actual_volume_ = actual_volume;
     actual_muted_ = actual_muted;
+  } else {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    reported_volume = actual_volume_;
+    reported_muted = actual_muted_;
+    target_volume_ = reported_volume;
+    target_muted_ = reported_muted;
+    volume_target_authoritative_ = true;
+    muted_target_authoritative_ = true;
   }
+  QueueVolumeEvent(reported_volume, reported_muted);
 }
 
 void AudioSessionVolume::HandleExternalChangeOnWorker() {

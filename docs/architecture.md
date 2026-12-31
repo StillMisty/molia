@@ -262,8 +262,10 @@
   Linux sink-input 音量同步）；移动端包 `audio_session`，桌面由
   `desktop_audio_output_port_io.dart` 补 `outputLost`（Windows
   `IMMNotificationClient` / macOS CoreAudio / Linux `pactl subscribe`，ADR-0036）
-  与系统应用会话音量同步（Windows `IAudioSessionEvents` + `ISimpleAudioVolume`、
-  Linux 共享 `pactl subscribe` + `pactl list/set-sink-input-*`，ADR-0051），
+  与系统应用会话音量同步（Windows 常驻 COM MTA worker 线程上的
+  `IAudioSessionEvents` + `ISimpleAudioVolume`，窗口线程只处理消息 / 通道，
+  `Start`/`Stop` 用停止标志与活跃回调门闩；Linux 共享 `pactl subscribe` +
+  `pactl list/set-sink-input-*`，ADR-0051），
   会话配置 / 激活 / 释放仍只走 `supported` 的移动端路径。
   `AudioSessionLifecycle`（`audio_session_lifecycle.dart`）是
   配置 / 激活 / 释放的唯一所有者：起播先激活，暂停 20 秒宽限后释放，停止 /
@@ -2077,7 +2079,10 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   `包络 × duck`；淡变 / 睡眠淡出 / duck 只写播放器，不碰会话（ADR-0051）。
   系统混音器改动经 `PlatformAudioPort.appVolumeChanges` → 服务 →
   `PlaybackFacade.outputVolumeChanges` 单向回 provider（更新状态 / 独立通道 /
-  防抖持久化，不再写回会话）。未挂接（Windows 会话未建 / COM 失败、Linux 无
+  防抖持久化，不再写回会话）。Windows 原生 `setVolume`/`setMuted` 返回 accepted
+  布尔值并受 Dart 侧 `appVolumeTimeout` 约束，`getState` 已挂接时返回真实
+  `ISimpleAudioVolume` 读数；服务只有全部写入成功才提交挂接状态，否则回退
+  播放器音量并等待重试。未挂接（Windows 会话未建 / COM 失败、Linux 无
   sink-input / 无 `pactl` / mpv 不走 Pulse 兼容层）时回退播放器写
   `(muted ? 0 : base) × 包络 × duck`；挂接切换先写会话目标并等待生效再撤播放器
   基值，断开立即乘回，避免瞬间变响 / 爆音。移动端 / macOS 保持原播放器音量路径。

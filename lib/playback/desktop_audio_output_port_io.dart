@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'pactl_output_watcher.dart';
+import 'pactl_process.dart';
 import 'pactl_sink_input_watcher.dart';
 import 'pactl_sink_inputs.dart';
 import 'pactl_subscribe_source.dart';
@@ -38,6 +39,7 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
     MethodChannel? appVolumeChannel,
     TargetPlatform? platform,
     PactlOutputWatcher? pactlWatcher,
+    this.appVolumeTimeout = defaultPactlProcessTimeout,
   }) : _channel =
            channel ??
            const MethodChannel(
@@ -57,6 +59,9 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
   final MethodChannel _channel;
   final MethodChannel _appVolumeChannel;
   final TargetPlatform _platform;
+
+  /// 平台应用会话音量通道调用的超时：通道失联时不能挂住启动 / 写入。
+  final Duration appVolumeTimeout;
   PactlOutputWatcher? _pactlWatcher;
   PactlSinkInputWatcher? _sinkInputWatcher;
   PactlSubscribeSource? _subscribeSource;
@@ -136,11 +141,14 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
     final handshake = Completer<void>();
     _windowsHandshake = handshake.future;
     try {
-      final state = await _appVolumeChannel.invokeMethod<Object?>('getState');
+      final state = await _appVolumeChannel
+          .invokeMethod<Object?>('getState')
+          .timeout(appVolumeTimeout);
       if (_disposed) return;
       _applyNativeState(state);
-    } catch (_) {
-      // 原生尚未就绪 / 通道缺失：按未挂接处理，播放器音量路径可用。
+    } catch (e) {
+      // 原生尚未就绪 / 通道缺失 / 超时：按未挂接处理，播放器音量路径可用。
+      _logAppVolumeFailureOnce(e);
     } finally {
       if (!handshake.isCompleted) handshake.complete();
     }
@@ -348,10 +356,9 @@ class DesktopAudioOutputPort implements PlatformAudioPort {
   Future<bool> _writeAppVolume(String method, Map<String, Object?> args) async {
     if (_disposed) return false;
     try {
-      final result = await _appVolumeChannel.invokeMethod<Object?>(
-        method,
-        args,
-      );
+      final result = await _appVolumeChannel
+          .invokeMethod<Object?>(method, args)
+          .timeout(appVolumeTimeout);
       if (result != true) {
         _logAppVolumeFailureOnce(StateError('$method 未确认成功'));
         return false;
