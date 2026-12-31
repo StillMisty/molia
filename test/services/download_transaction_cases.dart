@@ -953,18 +953,6 @@ void main() {
       }
       expect(await journal.readAll(), isEmpty);
     });
-
-    test('旧平铺 record marker 继续可读与恢复', () async {
-      final record = recoveryRecord(songId: 'legacy', title: '旧记录');
-      storage.files[record.filePath!] = [1, 2, 3, 4];
-      expect(await journal.write(record), isTrue);
-
-      expect(await makeRecovery().recoverPending(), 1);
-
-      expect(store.records.recordFor('kw', 'legacy')?.title, '旧记录');
-      expect(await repository.findByOrigin('kw', 'legacy'), isNotNull);
-      expect(await journal.readAll(), isEmpty);
-    });
   });
 
   group('公共目录发布（落库后的 best-effort 副作用）', () {

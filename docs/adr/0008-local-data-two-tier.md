@@ -271,3 +271,22 @@ rename 对）作为提交点，提交段不可取消，按清单幂等 rename �
   `lib/services/download/download_service.dart`、`lib/services/download/download_manager.dart`、
   `lib/pages/downloads_manage_page.dart`、`lib/l10n/app_{en,zh}.arb`、
   `lib/app/bootstrap/local_data_stack.dart`、`docs/architecture.md`。
+
+## 2026-12-31 修订：删除旧目录 / 旧歌词 prefs / 旧 journal 兼容
+
+beta 阶段不兼容历史数据，以下兼容负担已删除：
+
+- **Windows 旧 Roaming 数据目录**：删除 `app_data_directory.dart` 中的
+  `legacyAppDataDirectory` / `hasSeparateLegacyDirectory` / 数据库与缓存迁移
+  helper；`appDataDirectory()` 只解析当前目录（Windows LocalAppData，其余平台
+  应用支持目录），不再回退旧目录。主库、自定义封面、LX 脚本、下载 journal 与
+  启动缓存迁移均不再复制 / 回退旧 Roaming 目录，直接走当前路径；旧目录保留
+  在磁盘上但不读、不迁移、不清理。
+- **旧歌词 prefs**：删除启动时 `cleanupLegacyPreferences` 步骤与
+  `LyricsCache.cleanupLegacyPreferences`；文件后端与 prefs 回退读取路径保留，
+  文件模式下旧 `lyrics_cache_*` prefs 键不读也不清。
+- **下载 journal**：只保留清单格式（`record` + `renames`）；旧平铺
+  `DownloadedTrack` marker 不再读取（按损坏 marker 清理），恢复流程只按清单
+  补完 rename 后落库。
+- 上文 2026-10-25 / 2026-12-19 修订中关于旧目录复制、旧歌词预清理、旧平铺
+  marker 兼容的表述仅记录历史。

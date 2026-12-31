@@ -14,7 +14,6 @@ import 'dart:async';
 import '../../data/downloads/download_notifications.dart';
 import '../../data/download_tasks_repository.dart';
 import '../../data/downloads/download_storage.dart';
-import '../../data/files/app_data_directory.dart';
 import '../../data/files/music_folder_tree_io.dart';
 import '../../data/saf/saf_bridge_factory.dart';
 import '../../data/saf/saf_music_folder_tree.dart';
@@ -84,23 +83,11 @@ Future<LocalDataStack> buildLocalDataStack({
 }) async {
   final sourceManager = catalog.sourceManager;
 
-  // Windows 升级：先把旧 Roaming 的音频 / 封面 / 歌词缓存移到 LocalAppData。
-  // 必须在 LyricsCache / CacheService 解析新路径之前完成；音频缓存可能是
-  // 几十 MB 的整首 FLAC，只换路径不迁移会导致重新下载（持续写盘回归）。
-  // 非 Windows 是立即返回；失败只记日志，不阻断启动。
-  final cacheMigrationWatch = Stopwatch()..start();
-  await migrateLegacyCacheDirectories();
-  markStartupStep('sub.cacheMigration', cacheMigrationWatch);
-
   // 歌词缓存的文件后端只在生产组合根显式启用：默认 `LyricsCache()` 保持
   // prefs-only，避免 widget 测试 / 降级平台在 fake async 下等待平台通道与文件
   // Future。`appSupport()` 只登记惰性 resolver，不在这里解析目录，首帧不受影响。
   // 取词服务与缓存页统计必须共享同一实例，否则一边写文件、一边读/清 prefs。
   final lyricsCache = LyricsCache.appSupport();
-  // 旧版把每首歌词写成一条 prefs 键；文件后端启用后这些键永远不会再读，
-  // 却会随任意偏好变更被整文件重写（Windows 实测约 43 万字节）。清理会
-  // 逐键写回整份 prefs，移到首帧后执行，不占启动关键路径（见
-  // post_frame_init.dart）。
 
   // 省流模式（仅移动数据生效）：必须在解析/播放/封面链路创建前就绪，
   // 供取链回调、封面网关与播放 provider 共享同一实例。

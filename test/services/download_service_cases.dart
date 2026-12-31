@@ -588,7 +588,15 @@ void main() {
       downloadedAt: 700,
     );
     storage.files[pending.filePath!] = [1, 2];
-    await journal.write(pending);
+    expect(
+      await journal.writeManifest(pending, [
+        DownloadJournalRename(
+          from: '${pending.filePath}.tok.part',
+          to: pending.filePath!,
+        ),
+      ]),
+      isTrue,
+    );
 
     final service = makeService();
     await service.init();
@@ -637,17 +645,24 @@ void main() {
     expect(await journal.readAll(), isEmpty);
   });
 
-  test('崩溃恢复：marker 无最终文件时只清理 marker', () async {
+  test('崩溃恢复：音频目标与暂存都不存在时只清理 marker', () async {
     final journal = DownloadJournal(storage);
-    await journal.write(
-      DownloadedTrack(
-        originSourceKey: 'kw',
-        originSongId: 'missing',
-        title: '未完成',
-        filePath: '/downloads/未完成.mp3',
-        sizeBytes: 2,
-        downloadedAt: 700,
-      ),
+    final pending = DownloadedTrack(
+      originSourceKey: 'kw',
+      originSongId: 'missing',
+      title: '未完成',
+      filePath: '/downloads/未完成.mp3',
+      sizeBytes: 2,
+      downloadedAt: 700,
+    );
+    expect(
+      await journal.writeManifest(pending, [
+        DownloadJournalRename(
+          from: '${pending.filePath}.tok.part',
+          to: pending.filePath!,
+        ),
+      ]),
+      isTrue,
     );
 
     final service = makeService();
@@ -677,7 +692,15 @@ void main() {
       downloadedAt: 700,
     );
     storage.files[pending.filePath!] = [1, 2];
-    expect(await journal.write(pending), isTrue);
+    expect(
+      await journal.writeManifest(pending, [
+        DownloadJournalRename(
+          from: '${pending.filePath}.tok.part',
+          to: pending.filePath!,
+        ),
+      ]),
+      isTrue,
+    );
 
     final service = makeService();
     await service.init();
@@ -725,7 +748,15 @@ void main() {
     );
     await repository.insert(record);
     storage.files[record.filePath!] = [1, 2];
-    await journal.write(record);
+    expect(
+      await journal.writeManifest(record, [
+        DownloadJournalRename(
+          from: '${record.filePath}.tok.part',
+          to: record.filePath!,
+        ),
+      ]),
+      isTrue,
+    );
 
     final service = makeService();
     await service.init();

@@ -174,7 +174,7 @@ class DownloadService extends DownloadManager
   /// 本地导入 / 扫描 / 缺失 / 重定位模块（共用串行写队列）。
   late final DownloadLocalLibrary _localLibrary;
 
-  /// 提交日志恢复模块：清单补完 rename / 落库与旧 marker 兼容。
+  /// 提交日志恢复模块：清单补完 rename / 落库。
   late final DownloadTransactionRecovery _recovery;
 
   final Logger _logger = Logger('molia.download_service');

@@ -137,3 +137,11 @@ schema 版本推进到 `6`：`from5To6` 新增 `download_tasks` 表（设备本�
 与 `test/drift/molia/generated/schema_v6.dart`。迁移不回填；该表不参与同步
 日志 / 全库最大戳扫描 / 完整备份。迁移测试覆盖 v5 → v6 保留既有数据并建表，
 以及全部 `stepByStep` 版本组合。
+
+## 2026-12-31 修订：移除 Windows 旧 Roaming 库复制
+
+决策 4 中「Windows 旧 Roaming 库在首次启动时复制一次」已删除：
+`_databaseDirectory()` 直接使用 `appDataDirectory()` 解析的当前目录
+（Windows LocalAppData，其余平台应用支持目录），不再探测或复制旧 Roaming
+目录，也不再回退旧路径。旧库文件保留在磁盘上但不打开、不迁移。旧 Roaming
+锁升级守卫不在本次范围（ADR-0020）。

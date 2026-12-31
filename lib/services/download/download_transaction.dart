@@ -399,7 +399,7 @@ class DownloadTransaction {
   }
 }
 
-/// 启动恢复：按提交清单补完未完成 rename 后落库；兼容旧平铺记录 marker。
+/// 启动恢复：按提交清单补完未完成 rename 后落库。
 class DownloadTransactionRecovery {
   DownloadTransactionRecovery({
     required this._storage,
@@ -428,17 +428,7 @@ class DownloadTransactionRecovery {
           await _recordStore.removePending(entry.markerPath);
           continue;
         }
-        if (entry.isManifest) {
-          if (await _recoverManifest(entry)) recovered++;
-          continue;
-        }
-        final path = record.filePath;
-        if (path == null || path.isEmpty || !await _storage.fileExists(path)) {
-          await _recordStore.removePending(entry.markerPath);
-          continue;
-        }
-        await _recordStore.save(record, clearJournal: true);
-        recovered++;
+        if (await _recoverManifest(entry)) recovered++;
       } catch (e) {
         // 保留 marker：下次启动再试；不能因为一条坏记录阻断整个初始化。
         _logger.warning('下载恢复失败（${record.key}）: $e');

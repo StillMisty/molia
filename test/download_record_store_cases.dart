@@ -69,7 +69,7 @@ void main() {
 
   test('save(clearJournal: true) 落库后删除 marker', () async {
     final record = makeRecord();
-    expect(await store.markPending(record), isTrue);
+    expect(await store.markPendingManifest(record, const []), isTrue);
     expect(await store.pending(), hasLength(1));
 
     await store.save(record, clearJournal: true);
@@ -81,7 +81,7 @@ void main() {
   test('deleteRecord 删库行、内存记录与残留 marker', () async {
     final record = makeRecord();
     await store.save(record);
-    expect(await store.markPending(record), isTrue);
+    expect(await store.markPendingManifest(record, const []), isTrue);
     expect(await journal.readAll(), hasLength(1));
 
     await store.deleteRecord(record);
@@ -108,10 +108,10 @@ void main() {
     expect(store.records.downloads, hasLength(1));
   });
 
-  test('markPending / pending / removePending 往返', () async {
+  test('markPendingManifest / pending / removePending 往返', () async {
     final record = makeRecord(songId: 'pending', title: '待恢复');
 
-    expect(await store.markPending(record), isTrue);
+    expect(await store.markPendingManifest(record, const []), isTrue);
     final entries = await store.pending();
     expect(entries, hasLength(1));
     expect(entries.single.record.key, 'kw:pending');
@@ -124,7 +124,7 @@ void main() {
 
   test('removePendingByKey 只按记录键清 marker', () async {
     final record = makeRecord(songId: 'failed');
-    expect(await store.markPending(record), isTrue);
+    expect(await store.markPendingManifest(record, const []), isTrue);
 
     await store.removePendingByKey(record.key);
 

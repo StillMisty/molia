@@ -13,9 +13,8 @@
 /// `6` 新增设备本地下载任务意图（`download_tasks`），
 /// 见 docs/adr/0008-local-data-two-tier.md。
 ///
-/// 文件复制 / 目录迁移收在 [appDataDirectory] 旁边的 helper 里（带 `dart:io`），
-/// 本文件仍只做库声明、路径选择与连接配置；测试可用内存库
-/// （见 test/support/memory_database.dart）。
+/// 应用数据目录解析见 [appDataDirectory]（带 `dart:io`），本文件仍只做库
+/// 声明、路径选择与连接配置；测试可用内存库（见 test/support/memory_database.dart）。
 library;
 
 import 'dart:io';
@@ -572,27 +571,13 @@ class MoliaDatabase extends _$MoliaDatabase {
   }
 
   /// 数据库目录：应用数据目录（Windows `%LOCALAPPDATA%\top.stillmisty\molia`、
-  /// Linux `~/.local/share/top.stillmisty.molia`）。Windows 首次启动会把旧
-  /// Roaming 目录里的库（含 WAL / SHM）复制过来；复制失败回退旧目录并记日志，
-  /// 下次启动重试。
+  /// Linux `~/.local/share/top.stillmisty.molia`）。
   ///
   /// 不用文档目录：那是用户可见区域（Windows 的 `Documents`），还可能被
   /// OneDrive 等同步工具接管——SQLite 文件被同步有损坏风险。
   static Future<Directory> _databaseDirectory() async {
     try {
-      final target = await appDataDirectory();
-      if (hasSeparateLegacyDirectory) {
-        final legacy = await legacyAppDataDirectory();
-        if (legacy != null) {
-          final migrated = await migrateLegacyDatabaseFile(
-            targetDirectory: target,
-            legacyDirectory: legacy,
-            fileName: moliaDatabaseFileName,
-          );
-          if (!migrated) return legacy;
-        }
-      }
-      return target;
+      return await appDataDirectory();
     } on MissingPlatformDirectoryException {
       return await getApplicationDocumentsDirectory();
     }
