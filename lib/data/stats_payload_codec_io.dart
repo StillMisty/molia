@@ -24,17 +24,11 @@ String decodeStatsPayload(Object? bytes) {
     _ => null,
   };
   if (data == null || data.isEmpty) return '';
-  // gzip 魔数（0x1f 0x8b）：v5 迁移前的载荷是明文 UTF-8，手动降级读一次，
-  // 不让历史行（或迁移中断留下的明文）整条失效。
-  if (data.length >= 2 && data[0] == 0x1f && data[1] == 0x8b) {
-    try {
-      return utf8.decode(gzip.decode(data), allowMalformed: true);
-    } on Object {
-      return '';
-    }
-  }
+  // 当前协议只写 gzip；非 gzip（明文 / 截断 / 任意脏字节）按损坏载荷处理，
+  // 返回空串，不做明文兜底。
+  if (data.length < 2 || data[0] != 0x1f || data[1] != 0x8b) return '';
   try {
-    return utf8.decode(data, allowMalformed: true);
+    return utf8.decode(gzip.decode(data), allowMalformed: true);
   } on Object {
     return '';
   }

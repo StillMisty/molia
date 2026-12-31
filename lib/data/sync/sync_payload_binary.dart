@@ -602,7 +602,7 @@ abstract final class SyncPayloadBinary {
     }
     // 前缀按 UTF-16 code unit 计数；不能落在代理对中间，否则 suffix 以孤立
     // 低代理开头，utf8 编码会变成 U+FFFD（emoji / 扩展汉字被破坏）。退回到
-    // 高代理之前，与旧读取端保持同一格式（前缀仍是 code unit 数）。
+    // 高代理之前，保证前缀仍是完整 code unit 数。
     if (i > 0 && _isHighSurrogate(a.codeUnitAt(i - 1))) {
       final nextA = i < a.length ? a.codeUnitAt(i) : 0;
       final nextB = i < b.length ? b.codeUnitAt(i) : 0;

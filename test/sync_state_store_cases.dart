@@ -4,6 +4,7 @@ import 'package:molia/data/credentials/credentials_database.dart';
 import 'package:molia/data/settings/settings_secret_store.dart';
 import 'package:molia/data/sync/sync_book.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
+import 'package:molia/data/sync/sync_stamp.dart';
 import 'package:molia/domain/models/device_sync.dart';
 import 'package:molia/domain/ports/sync_transport.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -312,13 +313,13 @@ void main() {
     final reloaded = await freshStore();
     expect(reloaded.peers.single.lastSuccessAt, 800);
 
-    // 缺 lastSuccessAt：按 0 处理，不参与失联判定。
-    final old = SyncPeerState.fromJson({
+    // 缺 lastSuccessAt（畸形 / 稀疏状态）：按 0 处理，不参与失联判定。
+    final missing = SyncPeerState.fromJson({
       'deviceId': 'devC',
       'lastSeenAt': 900,
       'lastPullAt': 700,
     })!;
-    expect(old.lastSuccessAt, 0);
+    expect(missing.lastSuccessAt, 0);
   });
 
   test('失联按最后一次成功接触计算，失败尝试不续命', () {

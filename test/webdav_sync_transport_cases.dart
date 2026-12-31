@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/sync_codec_port.dart';
 import 'package:molia/data/sync/sync_crypto.dart';
-import 'package:molia/data/sync/sync_state_store.dart';
 import 'package:molia/data/sync/transport/webdav_sync_transport.dart';
 import 'package:molia/domain/models/device_sync.dart';
+import 'package:molia/domain/models/sync_entry.dart';
 
 import 'support/fake_webdav_server.dart';
 import 'support/sync_network.dart';

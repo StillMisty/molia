@@ -368,7 +368,7 @@ void main() {
     for (final (index, songId) in [
       'valid',
       'corrupt',
-      'legacy',
+      'plaintext',
       'empty',
     ].indexed) {
       ids[songId] = await insertPlayEvent(
@@ -392,16 +392,22 @@ void main() {
     }
 
     await setRaw('corrupt', Uint8List.fromList([0x1f, 0x8b, 0x00, 0x00]));
-    await setRaw('legacy', Uint8List.fromList(utf8.encode('{"legacy":true}')));
+    await setRaw(
+      'plaintext',
+      Uint8List.fromList(utf8.encode('{"plaintext":true}')),
+    );
     await setRaw('empty', null);
 
     final bySong = {
       for (final event in await store.syncExportEvents()) event.songId: event,
     };
-    expect(bySong.keys, containsAll(['valid', 'corrupt', 'legacy', 'empty']));
+    expect(
+      bySong.keys,
+      containsAll(['valid', 'corrupt', 'plaintext', 'empty']),
+    );
     expect(jsonDecode(bySong['valid']!.raw), const {'id': 'valid'});
     expect(bySong['corrupt']!.raw, '');
-    expect(bySong['legacy']!.raw, '{"legacy":true}');
+    expect(bySong['plaintext']!.raw, '', reason: '非 gzip 字节不做明文兜底');
     expect(bySong['empty']!.raw, '');
   });
 

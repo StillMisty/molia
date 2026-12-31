@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 
 import '../../domain/models/device_sync.dart';
+import '../../domain/models/sync_entry.dart';
 import '../../domain/ports/sync_transport.dart';
 import '../../utils/snapshot_source.dart';
 import 'sync_activity.dart';

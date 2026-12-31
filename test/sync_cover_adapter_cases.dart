@@ -563,7 +563,7 @@ void main() {
   });
 
   test('既有 GIF 封面：按真实 MIME 同步，接收端保留 .gif', () async {
-    // 既有本地封面可能还是 GIF；旧数据不强制重编码，但同步必须认识它。
+    // 既有本地封面可能是 GIF：不强制重编码，但同步必须认识它。
     final gif = Uint8List.fromList([
       ...'GIF89a'.codeUnits,
       4,
@@ -647,7 +647,7 @@ void main() {
     expect(store.trackCoverPath(const TrackId('wy', '3')), endsWith('.webp'));
   });
 
-  test('内容哈希不符：拒绝写入，等下一轮修复', () async {
+  test('内容哈希不符 / 缺失：拒绝写入，等下一轮修复', () async {
     final bytes = animatedWebp();
     final outcome = await adapter.apply({
       SyncCategory.covers: [
@@ -660,11 +660,30 @@ void main() {
             'hash': 'not-the-real-hash',
           },
         ),
+        SyncRecord(
+          key: 'wy:nohash',
+          version: const SyncVersion(physical: 9000, deviceId: 'devB'),
+          data: {'image': base64Encode(bytes), 'mime': 'image/webp'},
+        ),
+        SyncRecord(
+          key: 'wy:badhashtype',
+          version: const SyncVersion(physical: 9000, deviceId: 'devB'),
+          data: {
+            'image': base64Encode(bytes),
+            'mime': 'image/webp',
+            'hash': 42,
+          },
+        ),
       ],
     });
     expect(outcome.applied, 0);
-    expect(outcome.skipped, 1);
+    expect(outcome.skipped, 3);
     expect(await store.readTrackCover(const TrackId('wy', 'tampered')), isNull);
+    expect(await store.readTrackCover(const TrackId('wy', 'nohash')), isNull);
+    expect(
+      await store.readTrackCover(const TrackId('wy', 'badhashtype')),
+      isNull,
+    );
   });
 
   test('store 未加载时 ready=false，collect 为空', () async {

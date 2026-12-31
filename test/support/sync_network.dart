@@ -17,6 +17,7 @@ import 'package:molia/data/sync/sync_crypto.dart';
 import 'package:molia/data/sync/sync_engine.dart';
 import 'package:molia/data/sync/sync_journal.dart';
 import 'package:molia/data/sync/sync_state_store.dart';
+import 'package:molia/domain/models/sync_entry.dart';
 import 'package:molia/data/sync/sync_codec_isolate.dart';
 import 'package:molia/data/sync/transport/webdav_sync_transport.dart';
 import 'package:molia/domain/models/device_sync.dart';

@@ -595,8 +595,9 @@
   快照 / 日志应答、交换计算、载荷消费、传输调用、名册迁移与报告投影分别收在
   `sync_round_snapshot_service.dart` / `sync_round_exchange.dart` /
   `sync_round_ingest.dart` / `sync_round_transport_executor.dart` /
-  `sync_round_peers.dart` / `sync_round_report.dart`；跨轮状态仍只归
-  `SyncRoundRunner`。应用成功才推进游标、forced delivery、缺口二次拉取、
+  `sync_round_peers.dart` / `sync_round_report.dart`；阶段产物只保留类型化
+  形状（`SyncRoundPulled.payloads`），不设旧构造 / re-export 兼容入口；跨轮
+  状态仍只归 `SyncRoundRunner`。应用成功才推进游标、forced delivery、缺口二次拉取、
   anti-entropy 与入站轮语义都不变。同步状态的依赖按用途收窄为
   `sync_book.dart` 的窄接口（登记 / 发布覆盖 / 轮次 / 引擎 / 运行时 / 调度 /
   备份），`SyncStateStore` 仍是唯一实现与持久化所有者：所有写入先改内存 +
@@ -840,7 +841,8 @@
   版本列，`originDeviceId` 兼作设备列）；设置同步用「登记哈希」做变化检测，
   不改造散落的 SharedPreferences 写入方。播放历史删除（含清空）传播墓碑，
   「删除 vs 播放」按真实时间判定；上次播放会话按 `savedAt` 内容时间变化取新戳
-  （本地停止不回传删除），应用后经
+  （记录必须带有效 `savedAt`，缺失 / 无效按损坏载荷跳过；本地停止不回传删除），
+  应用后经
   `PlaybackProvider.reloadRestoredSessionFromStore` 重载恢复态。**完整备份**
   （设置 › 数据与同步 › 备份与恢复的导出/导入）是独立模块（`sync_backup.dart` 的
   `SyncBackup.exportBackupJson` / `importBackupJson`）：复用同一 envelope、
@@ -1115,7 +1117,7 @@
   （`firstPlayedAt` / `firstDay`）、年度入口与海报输入；导出文件名与载荷
   `exportedAt` 也取已接受窗口的 `now`，失败 / 过期加载不推进窗口、不换时钟；
 - **曲目内容表**：`play_events` 只存事件字段 + `trackId`；元数据与载荷
-  （gzip BLOB）在 `play_tracks` 每曲一行，写入按「内容时间取新」（旧事件不顶
+  （gzip BLOB，解码只接受 gzip）在 `play_tracks` 每曲一行，写入按「内容时间取新」（旧事件不顶
   新内容），读取（`topTracks` / `dayEvents` / `listEventsForExport` / 同步导出）
   一律 join 补齐；载荷另有字节预算（`maxRetainedPayloadBytes`），超出按最近
   播放保留、其余清 `raw`（点播回退重新解析）；

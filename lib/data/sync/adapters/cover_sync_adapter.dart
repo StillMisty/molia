@@ -152,8 +152,8 @@ class CoverSyncAdapter
     // 这次删除输给更陈旧的远端墓碑）。
     for (final key in _covers.stamps.keys.toList()) {
       if (current.containsKey(key)) continue;
-      // 设备本地封面（导入曲目）：不产生远端墓碑，旧版本已经同步上去的
-      // 记录不主动删除（可能是另一台设备的数据）。
+      // 设备本地封面（导入曲目）：不产生远端墓碑，也不主动删除已有记录
+      // （避免删掉另一台设备的数据）。
       if (isDeviceLocalCoverKey(key)) continue;
       final version = _state.stampIssuer.next();
       newTombstones[key] = SyncStamp(version: version);
@@ -398,7 +398,7 @@ class CoverSyncAdapter
             current != null &&
             current.hash.isNotEmpty &&
             stamp.hash == current.hash &&
-            (remoteHash is! String || remoteHash == stamp.hash)) {
+            remoteHash == stamp.hash) {
           skipped++;
           continue;
         }
@@ -490,10 +490,10 @@ class CoverSyncAdapter
     if (info == null) return null;
     final hash = sha256.convert(bytes).toString();
     final declaredHash = record.data?['hash'];
-    // 内容哈希不符 = 传输 / 上游损坏；宁可跳过等下一轮，也不把错图写进
-    // 用户封面。旧记录没有 hash 时按字节重新计算。
-    if (declaredHash is String &&
-        declaredHash.isNotEmpty &&
+    // 当前协议记录必须带内容哈希；缺失 / 类型不符 / 与字节不符都按损坏
+    // 跳过，宁可等下一轮，也不把错图写进用户封面。
+    if (declaredHash is! String ||
+        declaredHash.isEmpty ||
         declaredHash != hash) {
       return null;
     }

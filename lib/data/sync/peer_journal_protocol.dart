@@ -161,9 +161,8 @@ class JournalSeqRange {
 
 /// 对端是否没有本机还没消费的条目（`cursor >= head`）。
 ///
-/// [headSeq] 为 null = 对端没有自报头部（旧版探测 / 尚未知）：局域网按
-/// 「指纹未变」处理；需要「头部已知」前提的调用方（WebDAV 的回执游标 -1）
-/// 先自行判空。
+/// [headSeq] 为 null = 对端没有自报头部（尚未知）：局域网按「指纹未变」
+/// 处理；需要「头部已知」前提的调用方（WebDAV 的回执游标 -1）先自行判空。
 bool isPeerUpToDate({required int cursor, required int? headSeq}) =>
     headSeq == null || cursor >= headSeq;
 

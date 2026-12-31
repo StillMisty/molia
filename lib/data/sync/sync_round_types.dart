@@ -65,47 +65,16 @@ class SyncRoundPayload {
 }
 
 /// pull 阶段的产物：待消费载荷与需要全量兜底的对端。
-///
-/// 新代码用 [SyncRoundPulled.payloads] 与 [payloads]；旧构造与 [entries]
-/// 保留为源兼容入口，把空传输标识还原为入站来源。
 class SyncRoundPulled {
-  const SyncRoundPulled({
-    required this._entries,
-    required this.fullFor,
-    required this.inboundSnapshot,
-    required this.pullContact,
-  }) : assert(_entries != null),
-       _payloads = null;
-
   const SyncRoundPulled.payloads({
-    required this._payloads,
+    required this.payloads,
     required this.fullFor,
     required this.inboundSnapshot,
     required this.pullContact,
-  }) : assert(_payloads != null),
-       _entries = null;
-
-  final List<(String, SyncEnvelope)>? _entries;
-  final List<SyncRoundPayload>? _payloads;
-
-  /// 旧形状（传输标识，空串 = 入站队列）。
-  List<(String, SyncEnvelope)> get entries =>
-      _entries ??
-      [
-        for (final payload in _payloads!)
-          (payload.transport ?? '', payload.envelope),
-      ];
+  });
 
   /// 待消费的载荷；入站队列来源与拉取来源用类型区分。
-  List<SyncRoundPayload> get payloads =>
-      _payloads ??
-      [
-        for (final (kind, envelope) in _entries!)
-          SyncRoundPayload(
-            envelope: envelope,
-            transport: kind.isEmpty ? null : kind,
-          ),
-      ];
+  final List<SyncRoundPayload> payloads;
 
   /// anti-entropy / 缺口要求取全量快照的对端。
   final Set<String> fullFor;
