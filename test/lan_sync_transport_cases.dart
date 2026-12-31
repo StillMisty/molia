@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/sync/sync_codec_port.dart';
 import 'package:molia/data/sync/sync_crypto.dart';
@@ -593,4 +597,370 @@ void main() {
     final silentAgain = await transportB.pull();
     expect(silentAgain.error?.code, SyncIssueCode.discoverySilent);
   });
+
+  test('拉取等待发现时 stop：取消等待，不继续 HTTP 也不写状态', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var requests = 0;
+    server.listen((request) async {
+      requests++;
+      try {
+        request.response.statusCode = HttpStatus.ok;
+        await request.response.close();
+      } catch (_) {}
+    });
+    addTearDown(() => server.close(force: true));
+
+    final network = _FakeUdpNetwork();
+    final announced = Completer<void>();
+    network.onSend = (socket, data, target, port) {
+      if (target.address == '127.0.0.1' && !announced.isCompleted) {
+        announced.complete();
+      }
+    };
+    final remembered = <LanPeerEndpoint>[];
+    final transport = LanSyncTransport(
+      runtime: lanRuntime(
+        codec: codec,
+        deviceId: 'devB',
+        deviceName: '设备B',
+        passphrase: passphrase,
+        manualPeers: () => [
+          ManualPeer(
+            host: '127.0.0.1',
+            httpPort: server.port,
+            probePort: 47825,
+            deviceId: 'devA',
+          ),
+        ],
+        rememberPeerEndpoint: (endpoint) async => remembered.add(endpoint),
+        localAddresses: () async => const [],
+        udpPort: 47931,
+      ),
+      codec: codecPort,
+      snapshotProvider: () async => envelope('devB'),
+      udpBinder: network.bind,
+      probeWindow: const Duration(seconds: 5),
+    );
+    addTearDown(transport.stop);
+    await transport.start();
+
+    final pullFuture = transport.pull();
+    await announced.future.timeout(const Duration(seconds: 1));
+    final watch = Stopwatch()..start();
+    await transport.stop();
+    final result = await pullFuture.timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(watch.elapsedMilliseconds, lessThan(500));
+    expect(requests, 0, reason: 'stop 取消等待后不能再继续 HTTP 拉取');
+    expect(result.envelopes, isEmpty);
+    expect(result.seenIds, isEmpty);
+    expect(remembered, isEmpty);
+  });
+
+  test('stop 中止在途 pull 的 HTTP 请求，不写状态', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final received = Completer<void>();
+    final release = Completer<void>();
+    var requests = 0;
+    server.listen((request) async {
+      requests++;
+      if (!received.isCompleted) received.complete();
+      await release.future;
+      try {
+        request.response.statusCode = HttpStatus.ok;
+        await request.response.close();
+      } catch (_) {}
+    });
+    addTearDown(() async {
+      if (!release.isCompleted) release.complete();
+      await server.close(force: true);
+    });
+
+    final network = _FakeUdpNetwork();
+    final remembered = <LanPeerEndpoint>[];
+    final transport = LanSyncTransport(
+      runtime: lanRuntime(
+        codec: codec,
+        deviceId: 'devB',
+        deviceName: '设备B',
+        passphrase: passphrase,
+        manualPeers: () => [
+          ManualPeer(
+            host: '127.0.0.1',
+            httpPort: server.port,
+            probePort: 47825,
+            deviceId: 'devA',
+          ),
+        ],
+        rememberPeerEndpoint: (endpoint) async => remembered.add(endpoint),
+        localAddresses: () async => const [],
+        udpPort: 47932,
+      ),
+      codec: codecPort,
+      snapshotProvider: () async => envelope('devB'),
+      udpBinder: network.bind,
+      probeWindow: const Duration(milliseconds: 20),
+    );
+    addTearDown(transport.stop);
+    await transport.start();
+
+    final pullFuture = transport.pull();
+    await received.future.timeout(const Duration(seconds: 1));
+    final watch = Stopwatch()..start();
+    await transport.stop();
+    final result = await pullFuture.timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(watch.elapsedMilliseconds, lessThan(500));
+    expect(requests, 1, reason: '第二个地址 / 后续候选不再尝试');
+    expect(result.envelopes, isEmpty);
+    expect(result.seenIds, isEmpty);
+    expect(result.failedPeers, 0);
+    expect(remembered, isEmpty);
+  });
+
+  test('退后台取消发现等待后跳过 HTTP 候选拉取', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var requests = 0;
+    server.listen((request) async {
+      requests++;
+      try {
+        request.response.statusCode = HttpStatus.ok;
+        await request.response.close();
+      } catch (_) {}
+    });
+    addTearDown(() => server.close(force: true));
+
+    final network = _FakeUdpNetwork();
+    final announced = Completer<void>();
+    network.onSend = (socket, data, target, port) {
+      if (target.address == '127.0.0.1' && !announced.isCompleted) {
+        announced.complete();
+      }
+    };
+    final remembered = <LanPeerEndpoint>[];
+    final transport = LanSyncTransport(
+      runtime: lanRuntime(
+        codec: codec,
+        deviceId: 'devB',
+        deviceName: '设备B',
+        passphrase: passphrase,
+        manualPeers: () => [
+          ManualPeer(
+            host: '127.0.0.1',
+            httpPort: server.port,
+            probePort: 47825,
+            deviceId: 'devA',
+          ),
+        ],
+        rememberPeerEndpoint: (endpoint) async => remembered.add(endpoint),
+        localAddresses: () async => const [],
+        udpPort: 47933,
+      ),
+      codec: codecPort,
+      snapshotProvider: () async => envelope('devB'),
+      udpBinder: network.bind,
+      probeWindow: const Duration(seconds: 5),
+    );
+    addTearDown(transport.stop);
+    await transport.start();
+
+    final pullFuture = transport.pull();
+    await announced.future.timeout(const Duration(seconds: 1));
+    final watch = Stopwatch()..start();
+    transport.onAppHidden();
+    final result = await pullFuture.timeout(const Duration(seconds: 1));
+    watch.stop();
+    expect(watch.elapsedMilliseconds, lessThan(500));
+    expect(requests, 0);
+    expect(result.envelopes, isEmpty);
+    expect(result.seenIds, isEmpty);
+    expect(remembered, isEmpty);
+  });
+
+  test('退后台在解密后停止本轮：跳过后续候选且不写状态', () async {
+    final server1 = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final server2 = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server1.close(force: true));
+    addTearDown(() => server2.close(force: true));
+    final payload = codec.encrypt(envelope('devA'), passphrase);
+    var requests2 = 0;
+    server1.listen((request) async {
+      try {
+        request.response.statusCode = HttpStatus.ok;
+        request.response.add(payload);
+        await request.response.close();
+      } catch (_) {}
+    });
+    server2.listen((request) async {
+      requests2++;
+      try {
+        request.response.statusCode = HttpStatus.ok;
+        await request.response.close();
+      } catch (_) {}
+    });
+
+    final network = _FakeUdpNetwork();
+    final remembered = <LanPeerEndpoint>[];
+    late final LanSyncTransport transport;
+    final hookedCodec = _HookedCodecPort(
+      codecPort,
+      onDecrypt: () => transport.onAppHidden(),
+    );
+    transport = LanSyncTransport(
+      runtime: lanRuntime(
+        codec: codec,
+        deviceId: 'devB',
+        deviceName: '设备B',
+        passphrase: passphrase,
+        manualPeers: () => [
+          ManualPeer(
+            host: '127.0.0.1',
+            httpPort: server1.port,
+            probePort: 47825,
+            deviceId: 'devA',
+          ),
+          ManualPeer(
+            host: '127.0.0.1',
+            httpPort: server2.port,
+            probePort: 47825,
+            deviceId: 'devB2',
+          ),
+        ],
+        rememberPeerEndpoint: (endpoint) async => remembered.add(endpoint),
+        localAddresses: () async => const [],
+        udpPort: 47934,
+      ),
+      codec: hookedCodec,
+      snapshotProvider: () async => envelope('devB'),
+      udpBinder: network.bind,
+      probeWindow: const Duration(milliseconds: 20),
+    );
+    addTearDown(transport.stop);
+    await transport.start();
+
+    final result = await transport.pull().timeout(const Duration(seconds: 2));
+    expect(requests2, 0, reason: '退后台后不再拉取后续候选');
+    expect(result.envelopes, isEmpty);
+    expect(result.seenIds, isEmpty);
+    expect(remembered, isEmpty);
+  });
+}
+
+class _FakeUdpNetwork {
+  final List<_FakeUdpSocket> sockets = [];
+
+  void Function(
+    _FakeUdpSocket socket,
+    List<int> data,
+    InternetAddress target,
+    int port,
+  )?
+  onSend;
+  int _nextPort = 49100;
+
+  Future<RawDatagramSocket> bind(InternetAddress address, int port) async {
+    final socket = _FakeUdpSocket(
+      address: address,
+      port: port > 0 ? port : _nextPort++,
+    );
+    socket.onSend = (data, target, targetPort) =>
+        onSend?.call(socket, data, target, targetPort);
+    sockets.add(socket);
+    return socket;
+  }
+}
+
+class _FakeUdpSocket implements RawDatagramSocket {
+  _FakeUdpSocket({required this.address, required this.port});
+
+  @override
+  final InternetAddress address;
+  @override
+  final int port;
+
+  @override
+  bool broadcastEnabled = false;
+  @override
+  bool readEventsEnabled = true;
+  @override
+  bool writeEventsEnabled = true;
+  @override
+  bool multicastLoopback = true;
+  @override
+  int multicastHops = 0;
+
+  final StreamController<RawSocketEvent> _events =
+      StreamController<RawSocketEvent>.broadcast(sync: true);
+  bool _closed = false;
+
+  void Function(List<int> data, InternetAddress target, int port)? onSend;
+
+  @override
+  StreamSubscription<RawSocketEvent> listen(
+    void Function(RawSocketEvent event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _events.stream.listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+
+  @override
+  int send(List<int> buffer, InternetAddress target, int targetPort) {
+    if (_closed) throw const SocketException.closed();
+    final bytes = Uint8List.fromList(buffer);
+    onSend?.call(bytes, target, targetPort);
+    return bytes.length;
+  }
+
+  @override
+  Datagram? receive() => null;
+
+  @override
+  void joinMulticast(InternetAddress group, [NetworkInterface? interface]) {}
+
+  @override
+  void leaveMulticast(InternetAddress group, [NetworkInterface? interface]) {}
+
+  @override
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    unawaited(_events.close());
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _HookedCodecPort implements SyncCodecPort {
+  _HookedCodecPort(this.inner, {this.onDecrypt});
+
+  final InlineSyncCodecPort inner;
+  final void Function()? onDecrypt;
+
+  @override
+  Future<Uint8List> encrypt(SyncEnvelope envelope, String passphrase) =>
+      inner.encrypt(envelope, passphrase);
+
+  @override
+  Future<SyncEnvelope> decrypt(Uint8List bytes, String passphrase) async {
+    final envelope = await inner.decrypt(bytes, passphrase);
+    onDecrypt?.call();
+    return envelope;
+  }
+
+  @override
+  Future<String> fingerprint(Map<SyncCategory, List<SyncRecord>> records) =>
+      inner.fingerprint(records);
+
+  @override
+  Future<Uint8List> discoveryKey(String passphrase) =>
+      inner.discoveryKey(passphrase);
+
+  @override
+  Future<void> dispose() => inner.dispose();
 }

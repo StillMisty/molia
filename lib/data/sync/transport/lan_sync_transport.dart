@@ -140,6 +140,12 @@ class LanSyncTransport
   int? _hiddenAt;
   int _snapshotGetCount = 0;
 
+  /// 生命周期代次：stop / 退后台递增，使在途 pull 不再写状态或发起新请求。
+  int _lifecycleGeneration = 0;
+
+  /// 在途 pull 的 HTTP client：stop / 退后台强制关闭，避免请求挂住。
+  final Set<HttpClient> _activePullClients = {};
+
   /// 本进程内发现过对端：用于区分「一直没对端」与「零应答」——
   /// 后者更可能是网络隔离（AP 隔离 / VPN / 防火墙）而不是没人在线。
   bool _everDiscoveredPeer = false;
@@ -367,6 +373,7 @@ class LanSyncTransport
   @override
   Future<void> stop() async {
     _running = false;
+    _invalidatePullLifecycle();
     // 关闭后不残留上次的失败原因：状态面只表达「已关闭」，重新启用时由
     // start 重新判定可用性。
     _unavailableReason = null;
@@ -410,13 +417,26 @@ class LanSyncTransport
     _pairing?.onAppResumed();
   }
 
-  /// 退后台：取消公告 / 重连计时器；不主动探测。
+  /// 退后台：取消公告 / 重连计时器；不主动探测，跳过在途 pull 的后续候选。
   @override
   void onAppHidden() {
     _hiddenAt = _nowMs();
+    _invalidatePullLifecycle();
     _discovery.onAppHidden();
     _pairing?.onAppHidden();
   }
+
+  void _invalidatePullLifecycle() {
+    _lifecycleGeneration++;
+    final clients = _activePullClients.toList(growable: false);
+    _activePullClients.clear();
+    for (final client in clients) {
+      client.close(force: true);
+    }
+  }
+
+  bool _isPullActive(int lifecycle) =>
+      _running && lifecycle == _lifecycleGeneration && _hiddenAt == null;
 
   /// 换网（connectivity 事件）：重扫接口，指纹变化时重绑 UDP 并公告。
   @override
@@ -456,6 +476,7 @@ class LanSyncTransport
       // 置为未运行：否则 isRunning 仍是 true，unavailableReason 的 getter
       // 会返回 null，UI / 引擎看不到失败；下一轮 start 可重新绑定。
       _running = false;
+      _invalidatePullLifecycle();
       _startError = '回前台后局域网 HTTP 端点重绑失败';
       _unavailableReason = SyncUnavailableReason.startFailed;
       await _sightingSub?.cancel();
@@ -483,28 +504,58 @@ class LanSyncTransport
         ),
       );
     }
+    final lifecycle = _lifecycleGeneration;
+    final stats = _PullStats();
+    if (!_isPullActive(lifecycle)) return _pullResult(stats, cancelled: true);
     final passphrase = await runtime.readPassphrase();
+    if (!_isPullActive(lifecycle)) return _pullResult(stats, cancelled: true);
     if (passphrase == null || passphrase.trim().isEmpty) {
       return const SyncPullResult(
         error: SyncIssue(code: SyncIssueCode.noPassphrase),
       );
     }
     final key = await _ensureDiscoveryKey();
+    if (!_isPullActive(lifecycle)) return _pullResult(stats, cancelled: true);
     _discovery.updateKey(key);
 
     final window = request.window ?? SyncRoundWindow(startedAt: _nowMs());
     final plan = request.plan;
-    await _discovery.discover(force: plan.forceDiscovery);
+    final outcome = await _discovery.discover(force: plan.forceDiscovery);
+    if (!_isPullActive(lifecycle) || outcome == LanDiscoveryOutcome.cancelled) {
+      return _pullResult(stats, cancelled: true);
+    }
     final attempted = <String>{};
-    final stats = _PullStats();
-    await _pullCandidates(request, window, passphrase, attempted, stats);
+    await _pullCandidates(
+      request,
+      window,
+      passphrase,
+      attempted,
+      stats,
+      lifecycle,
+    );
+    if (!_isPullActive(lifecycle)) return _pullResult(stats, cancelled: true);
 
     // 全部 HTTP 失败且非蜂窝：最多补一次广播探测，不无限重试。
     if (stats.httpFailedAny > 0 && !stats.contacted && !_isCellularNow) {
-      await _discovery.rediscover();
-      await _pullCandidates(request, window, passphrase, attempted, stats);
+      final retryOutcome = await _discovery.rediscover();
+      if (!_isPullActive(lifecycle) ||
+          retryOutcome == LanDiscoveryOutcome.cancelled) {
+        return _pullResult(stats, cancelled: true);
+      }
+      await _pullCandidates(
+        request,
+        window,
+        passphrase,
+        attempted,
+        stats,
+        lifecycle,
+      );
     }
+    if (!_isPullActive(lifecycle)) return _pullResult(stats, cancelled: true);
+    return _pullResult(stats);
+  }
 
+  SyncPullResult _pullResult(_PullStats stats, {bool cancelled = false}) {
     return SyncPullResult(
       envelopes: stats.envelopes,
       peersSeen: stats.expectedSeen + stats.tentativeContacted,
@@ -520,7 +571,7 @@ class LanSyncTransport
       },
       // 至少一个对端可达（拉到或未变跳过）才算接触成功。
       contacted: stats.contacted,
-      error: stats.expectedSeen > 0
+      error: cancelled || stats.expectedSeen > 0
           ? stats.firstError
           : (_discoveryIssue() ?? stats.firstError),
     );
@@ -532,9 +583,11 @@ class LanSyncTransport
     String passphrase,
     Set<String> attempted,
     _PullStats stats,
+    int lifecycle,
   ) async {
     final plan = request.plan;
     for (final peer in _candidates(window.startedAt)) {
+      if (!_isPullActive(lifecycle)) return;
       if (!attempted.add(peer.key)) continue;
       if (peer.expected) stats.expectedSeen++;
       final intent = plan.intentFor(peer.deviceId);
@@ -560,8 +613,9 @@ class LanSyncTransport
       }
 
       final fetched = decision.action == SyncPullAction.full
-          ? await _fetchSnapshot(peer)
-          : await _fetchJournal(peer, decision.cursor);
+          ? await _fetchSnapshot(peer, lifecycle)
+          : await _fetchJournal(peer, decision.cursor, lifecycle);
+      if (!_isPullActive(lifecycle)) return;
       if (fetched == null) {
         stats.httpFailedAny++;
         // 失败归属到具体设备（含试探性对端：UI 仍要能看出是哪台没连上），
@@ -580,6 +634,7 @@ class LanSyncTransport
       stats.bytesIn += fetched.bytes.length;
       try {
         final envelope = await _codec.decrypt(fetched.bytes, passphrase);
+        if (!_isPullActive(lifecycle)) return;
         stats.envelopes.add(envelope);
         stats.contacted = true;
         _everDiscoveredPeer = true;
@@ -609,6 +664,7 @@ class LanSyncTransport
           _verifyPeer(peer, fetched.host);
         }
       } on SyncCryptoException {
+        if (!_isPullActive(lifecycle)) return;
         // 对端口令不同 / 数据损坏：跳过该对端，不影响其他设备。
         _rememberFailure(stats, peer, SyncIssueCode.peerDecryptFailed);
         if (peer.expected) {
@@ -742,7 +798,7 @@ class LanSyncTransport
             existing.deviceId.isNotEmpty &&
             peer.deviceId == existing.deviceId;
         final sameEndpoint =
-            _normalizeHost(existing.host) == _normalizeHost(peer.host) &&
+            normalizePeerHost(existing.host) == normalizePeerHost(peer.host) &&
             existing.port == peer.port;
         if (sameDevice || sameEndpoint) {
           peers[i] = existing.merge(peer);
@@ -774,7 +830,7 @@ class LanSyncTransport
         SyncPeerCandidate(
           deviceId: presence.deviceId,
           name: presence.name,
-          host: presence.host,
+          host: normalizePeerHost(presence.host),
           port: presence.httpPort,
           probePort: presence.probePort,
           addresses: presence.addresses,
@@ -858,9 +914,9 @@ class LanSyncTransport
   /// 用户配置的探测端口改成一个下次不一定存在的动态端口。
   void _resolveManualPeer(LanPeerSighting sighting) {
     final manualPeers = runtime.manualPeers?.call() ?? const <ManualPeer>[];
-    final peerHost = _normalizeHost(sighting.host);
+    final peerHost = normalizePeerHost(sighting.host);
     for (final entry in manualPeers) {
-      if (_normalizeHost(entry.host) != peerHost) continue;
+      if (normalizePeerHost(entry.host) != peerHost) continue;
       if (entry.deviceId == sighting.deviceId &&
           entry.httpPort == sighting.httpPort) {
         return;
@@ -876,46 +932,57 @@ class LanSyncTransport
     }
   }
 
-  static String _normalizeHost(String host) =>
-      InternetAddress.tryParse(host.trim())?.address ?? host.trim();
-
   Future<({Uint8List bytes, String host})?> _fetchSnapshot(
     SyncPeerCandidate peer,
-  ) => _getPayload(peer, snapshotPath);
+    int lifecycle,
+  ) => _getPayload(peer, snapshotPath, lifecycle: lifecycle);
 
   /// 拉取增量窗口（带本机游标；对端在游标落后于窗口起点时回全量快照）。
   Future<({Uint8List bytes, String host})?> _fetchJournal(
     SyncPeerCandidate peer,
     int since,
-  ) => _getPayload(peer, journalPath, query: {'since': '$since'});
+    int lifecycle,
+  ) => _getPayload(
+    peer,
+    journalPath,
+    query: {'since': '$since'},
+    lifecycle: lifecycle,
+  );
 
   /// GET 对端端点：按候选地址 → 观测源地址依次尝试（最多 3 个地址）。
   Future<({Uint8List bytes, String host})?> _getPayload(
     SyncPeerCandidate peer,
     String path, {
     Map<String, String>? query,
+    required int lifecycle,
   }) async {
     _snapshotGetCount++;
     final deadline = DateTime.now().add(peerRequestBudget);
     for (final host in peer.hosts) {
+      if (!_isPullActive(lifecycle)) break;
       final timeout = _remainingBudget(deadline);
       if (timeout == null) break;
       final client = HttpClient()..connectionTimeout = timeout;
+      _activePullClients.add(client);
       try {
         final request = await client
             .getUrl(_peerUri(host, peer.port, path, query))
             .timeout(timeout);
+        if (!_isPullActive(lifecycle)) return null;
         final response = await request.close().timeout(timeout);
+        if (!_isPullActive(lifecycle)) return null;
         if (response.statusCode != HttpStatus.ok) {
           await response.drain<void>();
           continue;
         }
         final bytes = await _readBody(response);
+        if (!_isPullActive(lifecycle)) return null;
         if (bytes == null) continue;
         return (bytes: bytes, host: host);
       } catch (_) {
         // 该地址不可达 / 超时：换下一个候选地址。
       } finally {
+        _activePullClients.remove(client);
         client.close(force: true);
       }
     }
