@@ -1,4 +1,4 @@
-/// SAF 的 Pigeon **channel 模式**适配器（issue #85）。
+/// SAF 的 Pigeon **channel 模式**适配器。
 ///
 /// 只做平台守卫、错误分类与生成消息的透传；生成绑定见同目录
 /// `saf.g.dart`。手写适配器刻意不与生成物同名（source_gen 会删除同名

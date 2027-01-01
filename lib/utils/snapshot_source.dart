@@ -1,6 +1,6 @@
 /// 启动期状态对象 ↔ Riverpod 快照的桥接契约（与框架无关的一半）。
 ///
-/// 组合根（`lib/app/bootstrap/`）按启动顺序构造的业务对象不再继承
+/// 组合根（`lib/app/bootstrap/`）按启动顺序构造的业务对象不继承
 /// `ChangeNotifier`：自己持有可变字段，通过 [state] 暴露**不可变快照**，
 /// 通过 [changes] 发出变更信号。
 ///
@@ -24,7 +24,7 @@ abstract interface class SnapshotSource<S> {
 /// 最小变更信号：只负责通知，不持有任何状态。
 ///
 /// 用它可以保留 `Listenable` / `ValueListenable` 的既有接口（播放服务、
-/// 原生窗口回调），同时不再把状态锁进 `ChangeNotifier`。
+/// 原生窗口回调），而不把状态锁进 `ChangeNotifier`。
 class SnapshotSignal implements Listenable {
   final List<VoidCallback> _listeners = <VoidCallback>[];
 

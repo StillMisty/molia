@@ -1,4 +1,4 @@
-/// DownloadNotifications 的 Pigeon **channel 模式**适配器（issue #82）。
+/// DownloadNotifications 的 Pigeon **channel 模式**适配器。
 ///
 /// 只做平台守卫与失败静默；生成绑定见同目录
 /// `download_notifications.g.dart`。手写适配器刻意不与生成物同名

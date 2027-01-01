@@ -2,9 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-/// 分类通知节流器 - 支持按类别独立节流
-///
-/// 例如：播放进度更新 vs 曲目切换
+/// 分类通知节流器：按类别独立节流（例如播放进度更新 vs 曲目切换）。
 class CategorizedNotifyThrottler {
   final VoidCallback notifyCallback;
   final Map<String, Duration> categoryIntervals;
