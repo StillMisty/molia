@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 提示口径守卫（docs/architecture.md §6「按钮选型」）。
 ///
@@ -67,10 +67,7 @@ List<({String body, int line})> _callArguments(String source, String name) {
 }
 
 void main() {
-  final files = [
-    for (final entity in Directory('lib').listSync(recursive: true))
-      if (entity is File && entity.path.endsWith('.dart')) entity.path,
-  ];
+  final files = libDartFiles();
 
   test('扫描到 lib/** 的 Dart 文件', () {
     expect(files, isNotEmpty);
@@ -81,7 +78,7 @@ void main() {
     final offenders = <String>[];
     var scanned = 0;
     for (final path in files) {
-      final source = File(path).readAsStringSync();
+      final source = readLibSource(path);
       for (final call in _callArguments(source, 'M3EIconButton')) {
         scanned++;
         if (RegExp(r'\btooltip\s*:').hasMatch(call.body)) {
@@ -105,7 +102,7 @@ void main() {
     final offenders = <String>[];
     var scanned = 0;
     for (final path in files) {
-      final source = File(path).readAsStringSync();
+      final source = readLibSource(path);
       for (final call in _callArguments(source, 'M3EIconButton')) {
         scanned++;
         if (RegExp(r'\bsemanticLabel\s*:').hasMatch(call.body)) continue;
@@ -138,10 +135,10 @@ void main() {
     var allowed = 0;
     for (final path in files) {
       if (_rawTooltipAllowlist.contains(path)) {
-        allowed += pattern.allMatches(File(path).readAsStringSync()).length;
+        allowed += pattern.allMatches(readLibSource(path)).length;
         continue;
       }
-      final source = File(path).readAsStringSync();
+      final source = readLibSource(path);
       for (final match in pattern.allMatches(source)) {
         final line =
             '\n'.allMatches(source.substring(0, match.start)).length + 1;

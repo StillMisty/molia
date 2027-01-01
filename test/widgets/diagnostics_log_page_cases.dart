@@ -148,8 +148,8 @@ DiagnosticLogEntry _entry(int second, String level, String message) =>
     );
 
 Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 10; i++) {
-    await tester.pump(const Duration(milliseconds: 50));
+  for (var i = 0; i < 3; i++) {
+    await tester.pump(const Duration(milliseconds: 200));
   }
 }
 

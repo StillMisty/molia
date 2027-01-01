@@ -11,6 +11,7 @@ import 'package:molia/widgets/m3e_page_route.dart';
 import 'package:molia/widgets/modal_page_navigator.dart';
 
 import '../support/back_ownership_test_support.dart';
+import '../support/painted_frames.dart';
 
 /// 酷安式横滑预测返回的像素级回归（ADR-0050）：
 /// - 跟手时顶页透明，露出的父页真实可见，并按 0.5×(1−p) 主题 scrim 压暗；
@@ -39,6 +40,7 @@ void main() {
   );
 
   testWidgets('根栈：横滑时父页按 0.5×(1-p) 压暗且视差左移（像素）', (tester) async {
+    usePaintedFrames();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     _useView(tester, const Size(400, 800));
@@ -96,6 +98,7 @@ void main() {
   });
 
   testWidgets('弹层内子页：露出上一页并按同一遮罩 / 视差公式（像素）', (tester) async {
+    usePaintedFrames();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     _useView(tester, const Size(400, 800));

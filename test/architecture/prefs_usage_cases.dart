@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 设备本地设置持久化棘轮（stage 1）：
 ///
@@ -53,7 +53,7 @@ void main() {
     final offenders = <String>[];
     final stillUsing = <String>{};
     for (final path in files.where((path) => !path.startsWith(_moduleDir))) {
-      if (!_usesSharedPreferences(File(path).readAsStringSync())) continue;
+      if (!_usesSharedPreferences(readLibSource(path))) continue;
       stillUsing.add(path);
       if (!_legacyPrefsWhitelist.contains(path)) offenders.add(path);
     }
@@ -194,27 +194,4 @@ String _stripDartComments(String source) {
   return out.toString();
 }
 
-List<String> _libFiles() {
-  final dir = Directory('lib');
-  if (!dir.existsSync()) return const [];
-  return dir
-      .listSync(recursive: true)
-      .whereType<File>()
-      .map((file) => _normalize(file.path))
-      .where((path) => path.endsWith('.dart'))
-      .toList()
-    ..sort();
-}
-
-String _normalize(String path) {
-  final parts = path.replaceAll('\\', '/').split('/');
-  final out = <String>[];
-  for (final part in parts) {
-    if (part == '..') {
-      if (out.isNotEmpty) out.removeLast();
-    } else if (part != '.' && part.isNotEmpty) {
-      out.add(part);
-    }
-  }
-  return out.join('/');
-}
+List<String> _libFiles() => libDartFiles();

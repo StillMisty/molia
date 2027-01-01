@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 托盘 / 显示器 / 窗口 chrome / 全局热键 / 系统字体 / 文件定位原生依赖的隔离
 /// （与 `window_chrome` 的约束同源，见 docs/pitfalls.md #30）：`nativeapi` /
@@ -25,18 +25,13 @@ void main() {
   ];
 
   test('桌面原生包只出现在桌面 IO 实现', () {
-    final files = Directory('lib')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .map((file) => file.path)
-        .where((path) => path.endsWith('.dart'))
-        .toList();
+    final files = libDartFiles();
     expect(files, contains('lib/main.dart'), reason: '确认扫描到了 lib/**');
 
     final violations = <String>[];
     for (final path in files) {
       if (allowedPaths.contains(path)) continue;
-      final source = File(path).readAsStringSync();
+      final source = readLibSource(path);
       for (final prefix in packagePrefixes) {
         if (source.contains(prefix)) violations.add('$path 引用了 $prefix');
       }
@@ -49,29 +44,29 @@ void main() {
 
     // 反向断言：防止入口改名 / 扫描失灵后本测试静默通过。
     expect(
-      File('lib/services/window/app_tray_io.dart').readAsStringSync(),
+      readLibSource('lib/services/window/app_tray_io.dart'),
       contains('package:nativeapi/'),
     );
     expect(
-      File('lib/services/window/app_tray_io.dart').readAsStringSync(),
+      readLibSource('lib/services/window/app_tray_io.dart'),
       contains('package:nativeapi_flutter/'),
     );
     expect(
-      File('lib/services/window/display_areas_io.dart').readAsStringSync(),
+      readLibSource('lib/services/window/display_areas_io.dart'),
       contains('package:nativeapi/'),
     );
     expect(
-      File('lib/services/global_hotkeys_io.dart').readAsStringSync(),
+      readLibSource('lib/services/global_hotkeys_io.dart'),
       contains('package:nativeapi/'),
     );
   });
 
   test('入口直接导出 io 实现（无 stub 分支）', () {
-    final entry = File('lib/services/window/app_tray.dart').readAsStringSync();
+    final entry = readLibSource('lib/services/window/app_tray.dart');
     expect(entry, contains("export 'app_tray_io.dart';"));
     expect(entry, isNot(contains('app_tray_stub.dart')));
     expect(
-      File('lib/services/window/app_tray_stub.dart').existsSync(),
+      libFileExists('lib/services/window/app_tray_stub.dart'),
       isFalse,
       reason: '入口直接导出 io 实现，不应再有 stub 文件',
     );

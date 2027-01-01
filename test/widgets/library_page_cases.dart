@@ -25,6 +25,7 @@ import '../support/fake_library_repository.dart';
 import '../support/fake_sources_backend.dart';
 import '../support/fakes.dart';
 import '../support/provider_test_scope.dart';
+import '../support/painted_frames.dart';
 
 class _FakeDiscoverSource extends DiscoverSource {
   @override
@@ -357,6 +358,7 @@ void main() {
     });
 
     testWidgets('窄屏：渠道名在触发框与下拉弹层里都完整显示', (tester) async {
+      usePaintedFrames();
       final searchSources = _searchSources();
       addTearDown(searchSources.dispose);
       await pump(tester, 360, sourcesOverride: searchSources);

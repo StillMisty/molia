@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 统一弹层与预测返回的架构守卫（ADR-0047）。
 ///
@@ -38,7 +38,7 @@ const Set<String> _popScopeAllowlist = {
 void main() {
   final sources = <String, String>{
     for (final path in _libFiles())
-      path: _stripCommentsAndStrings(File(path).readAsStringSync()),
+      path: _stripCommentsAndStrings(readLibSource(path)),
   };
 
   test('弹层内页面不得使用整页 M3EAppBar / Scaffold', () {
@@ -209,17 +209,7 @@ void main() {
   });
 }
 
-List<String> _libFiles() {
-  final dir = Directory('lib');
-  if (!dir.existsSync()) return const [];
-  return dir
-      .listSync(recursive: true)
-      .whereType<File>()
-      .map((file) => file.path.replaceAll('\\', '/'))
-      .where((path) => path.endsWith('.dart'))
-      .toList()
-    ..sort();
-}
+List<String> _libFiles() => libDartFiles();
 
 /// 去掉注释与字符串字面量，避免注释里的 API 名 / 示例触发守卫。
 String _stripCommentsAndStrings(String source) {

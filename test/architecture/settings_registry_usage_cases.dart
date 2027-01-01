@@ -14,9 +14,9 @@
 /// - `lib/data/settings/**`（设置层自身的测试 / 契约代码）。
 library;
 
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 扫描锚点：整表登记键的常量名。
 const String _keyTable = 'kAllSettingsKeys';
@@ -62,17 +62,11 @@ void main() {
   });
 }
 
-List<String> _libFiles() =>
-    Directory('lib')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .map((file) => file.path)
-        .where((path) => path.endsWith('.dart'))
-        .toList();
+List<String> _libFiles() => libDartFiles();
 
 /// 每行去掉行注释（保留行号，便于定位）：注释里提及锚点不算违规。
 List<String> _codeLines(String path) =>
-    File(path).readAsStringSync().split('\n').map((line) {
+    readLibSource(path).split('\n').map((line) {
       final index = line.indexOf('//');
       return index < 0 ? line : line.substring(0, index);
     }).toList();

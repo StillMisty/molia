@@ -37,6 +37,7 @@ import '../support/fake_sources_backend.dart';
 import '../support/fakes.dart';
 import '../support/provider_test_scope.dart';
 import '../support/settings_test_support.dart';
+import '../support/painted_frames.dart';
 
 /// 只实现搜索所需表面的假音源。
 class _FakeMusicSource implements MusicSource {
@@ -166,6 +167,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('遮罩歌手行打开歌手页，不再落到「查看全部结果」', (tester) async {
+    usePaintedFrames();
     SharedPreferences.setMockInitialValues({});
     final playback = buildTestPlaybackProvider(facade: FakePlaybackFacade());
     addTearDown(playback.dispose);

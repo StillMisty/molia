@@ -74,8 +74,17 @@ void main() {
   );
 
   Future<void> pumpFrames(WidgetTester tester, {int frames = 60}) async {
-    for (var i = 0; i < frames; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
+    const steps = 16;
+    if (frames <= steps) {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      return;
+    }
+    final total = const Duration(milliseconds: 16) * frames;
+    final step = total ~/ steps;
+    for (var i = 0; i < steps; i++) {
+      await tester.pump(step);
     }
   }
 

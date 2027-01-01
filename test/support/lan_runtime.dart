@@ -44,7 +44,9 @@ LanRuntime lanRuntime({
     discoveryKey: discoveryKey ?? (value) async => keyCodec.discoveryKey(value),
     permissionGate: permissionGate,
     isCellular: isCellular,
-    localAddresses: localAddresses,
+    // 单测不扫真实网卡：WSL / 容器里的按接口 UDP socket 关闭偶尔卡住，
+    // 且用例需要的是确定性端点而非宿主机地址；需要地址的用例显式传入。
+    localAddresses: localAddresses ?? () async => const [],
     knownPeers: knownPeers,
     manualPeers: manualPeers,
     rememberPeerEndpoint: rememberPeerEndpoint,

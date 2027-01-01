@@ -129,6 +129,7 @@ void main() {
   });
 
   testWidgets('Hero 可见时 AppBar 不重复标题，滚过头部后显示并保留返回 / 导入 / 语义', (tester) async {
+    final handle = tester.ensureSemantics();
     await pumpPage(tester, 500, height: 800, trackCount: 30, importable: true);
     const titleKey = Key('discoverAppBarTitle');
     final appBarTitle = find.byKey(titleKey);
@@ -140,13 +141,11 @@ void main() {
     );
     expect(find.text('测试歌单'), findsOneWidget);
 
-    final handle = tester.ensureSemantics();
     expect(
       tester.getSemantics(appBarTitle).label,
       contains('测试歌单'),
       reason: '无视觉标题时 AppBar 仍保留可读语义',
     );
-    handle.dispose();
 
     expect(
       tester
@@ -173,5 +172,6 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+    handle.dispose();
   });
 }

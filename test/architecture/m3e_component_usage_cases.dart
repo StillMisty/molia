@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 裸 Material 组件守卫（docs/architecture.md §6「组件」）。
 ///
@@ -205,10 +205,7 @@ List<int> _occurrences(String source, String identifier) {
 }
 
 void main() {
-  final files = [
-    for (final entity in Directory('lib').listSync(recursive: true))
-      if (entity is File && entity.path.endsWith('.dart')) entity.path,
-  ];
+  final files = libDartFiles();
 
   test('扫描到 lib/** 的 Dart 文件', () {
     expect(files, isNotEmpty);
@@ -218,7 +215,7 @@ void main() {
   test('裸 Material 组件只允许登记在案的文件 / 标识符', () {
     final stripped = <String, String>{
       for (final path in files)
-        path: _stripCommentsAndStrings(File(path).readAsStringSync()),
+        path: _stripCommentsAndStrings(readLibSource(path)),
     };
 
     final offenders = <String>[];
@@ -250,7 +247,7 @@ void main() {
         stale.add('$path（文件不存在）');
         continue;
       }
-      final source = _stripCommentsAndStrings(File(path).readAsStringSync());
+      final source = _stripCommentsAndStrings(readLibSource(path));
       for (final identifier in entry.value) {
         if (_occurrences(source, identifier).isEmpty) {
           stale.add('$path → $identifier（已不再出现）');

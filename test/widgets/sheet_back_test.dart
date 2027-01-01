@@ -92,9 +92,7 @@ Future<void> _gestureCancel(WidgetTester tester) =>
     _sendBackGesture(tester, 'cancelBackGesture');
 
 Future<void> _pumpFrames(WidgetTester tester, {int frames = 60}) async {
-  for (var i = 0; i < frames; i++) {
-    await tester.pump(const Duration(milliseconds: 16));
-  }
+  await pumpFrames(tester, frames: frames);
 }
 
 Finder _playerDestination() => find

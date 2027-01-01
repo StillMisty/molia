@@ -1,6 +1,7 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
+
 import 'package:molia/data/settings/device_settings_keys.dart';
 import 'package:molia/data/settings/settings_key.dart';
 import 'package:molia/data/settings/settings_keys.dart';
@@ -84,16 +85,11 @@ void main() {
     final files = _libFiles();
     expect(files, contains('lib/main.dart'), reason: '确认扫描到了 lib/**');
 
-    final violations = <String>[];
-    for (final key in kAllSettingsKeys) {
-      final literal = "'${key.name}'";
-      for (final path in files) {
-        if (path == 'lib/data/settings/settings_keys.dart') continue;
-        if (File(path).readAsStringSync().contains(literal)) {
-          violations.add('$path 出现 $literal');
-        }
-      }
-    }
+    final violations = _findLiteralViolations(
+      files,
+      skip: 'lib/data/settings/settings_keys.dart',
+      names: kAllSettingsKeys.map((key) => key.name).toSet(),
+    );
     expect(
       violations,
       isEmpty,
@@ -107,16 +103,11 @@ void main() {
     final files = _libFiles();
     expect(files, contains('lib/main.dart'), reason: '确认扫描到了 lib/**');
 
-    final violations = <String>[];
-    for (final key in kDeviceSettingsKeys) {
-      final literal = "'${key.name}'";
-      for (final path in files) {
-        if (path == 'lib/data/settings/device_settings_keys.dart') continue;
-        if (File(path).readAsStringSync().contains(literal)) {
-          violations.add('$path 出现 $literal');
-        }
-      }
-    }
+    final violations = _findLiteralViolations(
+      files,
+      skip: 'lib/data/settings/device_settings_keys.dart',
+      names: kDeviceSettingsKeys.map((key) => key.name).toSet(),
+    );
     expect(
       violations,
       isEmpty,
@@ -201,10 +192,25 @@ void main() {
   });
 }
 
-List<String> _libFiles() =>
-    Directory('lib')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .map((file) => file.path)
-        .where((path) => path.endsWith('.dart'))
-        .toList();
+List<String> _libFiles() => libDartFiles();
+
+/// 每个文件只扫一遍单引号字符串字面量，再按登记键名集合匹配。
+List<String> _findLiteralViolations(
+  List<String> files, {
+  required String skip,
+  required Set<String> names,
+}) {
+  final violations = <String>[];
+  final literal = RegExp(r"'([^'\\]*)'");
+  for (final path in files) {
+    if (path == skip) continue;
+    final seen = <String>{};
+    for (final match in literal.allMatches(readLibSource(path))) {
+      final name = match.group(1)!;
+      if (names.contains(name) && seen.add(name)) {
+        violations.add("$path 出现 '$name'");
+      }
+    }
+  }
+  return violations;
+}

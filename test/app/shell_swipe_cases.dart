@@ -546,8 +546,8 @@ void main() {
       expect(tester.getSize(find.byType(Player)).height, closeTo(0, 1));
 
       await tester.tap(navIcon(Icons.favorite_border_rounded));
-      for (var i = 0; i < 60; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 320));
         expect(find.byType(PlayerMorphFlight), findsNothing);
       }
       expect(find.byType(FavoritesPage), findsOneWidget);

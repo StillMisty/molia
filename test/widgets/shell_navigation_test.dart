@@ -77,8 +77,11 @@ void main() {
         : find.byType(M3ENavigationRail);
     await tester.tap(find.descendant(of: nav, matching: find.byIcon(icon)));
     // tab 淡入淡出是弹簧过渡：多推几帧让出场页真正 Offstage。
-    for (var i = 0; i < frames; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
+    final steps = frames > 16 ? 12 : frames;
+    final total = const Duration(milliseconds: 16) * frames;
+    final step = total ~/ steps;
+    for (var i = 0; i < steps; i++) {
+      await tester.pump(step);
       if (drainOverflow) drainHostTopBarOverflow(tester);
     }
   }

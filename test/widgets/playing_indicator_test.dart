@@ -97,8 +97,9 @@ void main() {
         host(AnimatedPlayingIndicator(isPlaying: playing));
 
     Future<void> pumpFrames(Duration total) async {
-      const step = Duration(milliseconds: 16);
-      for (var elapsed = Duration.zero; elapsed < total; elapsed += step) {
+      const steps = 8;
+      final step = total ~/ steps;
+      for (var i = 0; i < steps; i++) {
         await tester.pump(step);
       }
     }

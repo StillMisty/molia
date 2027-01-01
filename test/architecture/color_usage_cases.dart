@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 配色契约守卫（docs/architecture.md §6「M3E 设计语言」）：
 /// 颜色只能来自 ColorScheme 角色、AppSemanticColors 语义色或主题基建，
@@ -91,17 +91,7 @@ void main() {
   });
 }
 
-List<String> _libFiles() {
-  final dir = Directory('lib');
-  if (!dir.existsSync()) return const [];
-  return dir
-      .listSync(recursive: true)
-      .whereType<File>()
-      .map((file) => file.path.replaceAll('\\', '/'))
-      .where((path) => path.endsWith('.dart'))
-      .toList()
-    ..sort();
-}
+List<String> _libFiles() => libDartFiles();
 
 /// `Colors.xxx` 字面量；`Colors.transparent` 是「无色」语义，全局放行。
 /// `\b` 防止把 `AppSemanticColors.of` 误判为字面量。
@@ -115,10 +105,7 @@ final RegExp _themeDataPattern = RegExp(r'(?<![A-Za-z_])ThemeData\(');
 
 /// 去掉行注释后再匹配：避免注释里提到旧属性名造成误报。
 String _strippedSource(String path) {
-  final file = File(path);
-  if (!file.existsSync()) return '';
-  return file
-      .readAsStringSync()
+  return readLibSource(path)
       .split('\n')
       .map((line) {
         final index = line.indexOf('//');

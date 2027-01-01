@@ -36,6 +36,20 @@ Track _track(String id, {String? artwork}) => Track(
   payload: {'id': id, 'songmid': 'mid_$id'},
 );
 
+/// 等异步落盘完成（并行跑全量时微任务/事件队列可能被拖慢，两次零延时不够）。
+Future<void> _waitForSavedPosition(Duration expected) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  while (DateTime.now().isBefore(deadline)) {
+    if ((await PlaybackSessionStore().load())?.position == expected) return;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  expect(
+    (await PlaybackSessionStore().load())?.position,
+    expected,
+    reason: '会话进度未在超时内落盘',
+  );
+}
+
 /// 记录会话提交的存储：区分「命令面暂停（提交一次）」与
 /// 「直接 facade.pause（不落盘）」。
 class _RecordingSessionStore extends PlaybackSessionStore {
@@ -755,12 +769,7 @@ void main() {
       ),
       position: const Duration(seconds: 7),
     );
-    await Future<void>.delayed(Duration.zero);
-    await Future<void>.delayed(Duration.zero);
-    expect(
-      (await PlaybackSessionStore().load())?.position,
-      const Duration(seconds: 7),
-    );
+    await _waitForSavedPosition(const Duration(seconds: 7));
 
     // 先提交 7s；随后进度推进到 30s：没有周期写，存储仍是 7s。
     await provider.suspendPlaybackSession();

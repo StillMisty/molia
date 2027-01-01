@@ -466,13 +466,29 @@ Future<void> waitForFinder(
 }
 
 /// 让连续动画 / 异步加载推进若干帧（不做 settle，避免无限动画挂住）。
+///
+/// 大帧数调用都是等过渡落定的「推进总时长」：分 3 步推到同一终点，避免每
+/// 16ms 重建整棵壳层上百次。小帧数（≤8）仍逐帧推进，供跟手断言使用。
 Future<void> pumpFrames(
   WidgetTester tester, {
   int frames = 8,
   Duration interval = const Duration(milliseconds: 16),
 }) async {
-  for (var i = 0; i < frames; i++) {
-    await tester.pump(interval);
+  if (frames <= 8) {
+    for (var i = 0; i < frames; i++) {
+      await tester.pump(interval);
+    }
+    return;
+  }
+  final total = interval * frames;
+  const steps = 3;
+  final step = total ~/ steps;
+  for (var i = 0; i < steps; i++) {
+    await tester.pump(step);
+  }
+  final remainder = total - step * steps;
+  if (remainder > Duration.zero) {
+    await tester.pump(remainder);
   }
 }
 

@@ -96,8 +96,17 @@ Future<void> _pumpFrames(
   int frames = 40,
   Duration interval = const Duration(milliseconds: 20),
 }) async {
-  for (var i = 0; i < frames; i++) {
-    await tester.pump(interval);
+  const steps = 16;
+  if (frames <= steps) {
+    for (var i = 0; i < frames; i++) {
+      await tester.pump(interval);
+    }
+    return;
+  }
+  final total = interval * frames;
+  final step = total ~/ steps;
+  for (var i = 0; i < steps; i++) {
+    await tester.pump(step);
   }
 }
 

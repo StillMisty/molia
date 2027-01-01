@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 排版口径守卫（docs/architecture.md §6「M3E 设计语言」）。
 ///
@@ -97,17 +97,7 @@ void main() {
   });
 }
 
-List<String> _libFiles() {
-  final dir = Directory('lib');
-  if (!dir.existsSync()) return const [];
-  return dir
-      .listSync(recursive: true)
-      .whereType<File>()
-      .map((file) => file.path.replaceAll('\\', '/'))
-      .where((path) => path.endsWith('.dart'))
-      .toList()
-    ..sort();
-}
+List<String> _libFiles() => libDartFiles();
 
 /// 小写 `textTheme`；大小写敏感，`TextTheme` 类型名不会命中。
 final RegExp _textThemePattern = RegExp(r'\btextTheme\b');
@@ -117,10 +107,7 @@ final RegExp _fontWeightPattern = RegExp(r'\bFontWeight\.w(?:600|800|900)\b');
 
 /// 去掉行注释后再匹配：注释里提到旧属性名不算违规。
 String _strippedSource(String path) {
-  final file = File(path);
-  if (!file.existsSync()) return '';
-  return file
-      .readAsStringSync()
+  return readLibSource(path)
       .split('\n')
       .map((line) {
         final index = line.indexOf('//');
@@ -129,8 +116,7 @@ String _strippedSource(String path) {
       .join('\n');
 }
 
-String _rawSource(String path) =>
-    File(path).existsSync() ? File(path).readAsStringSync() : '';
+String _rawSource(String path) => readLibSource(path);
 
 int _lineOf(String source, int offset) =>
     '\n'.allMatches(source.substring(0, offset)).length + 1;

@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 形状口径守卫（docs/architecture.md §6「M3E 设计语言」）。
 ///
@@ -62,26 +62,12 @@ void main() {
   });
 }
 
-List<String> _libFiles() {
-  final dir = Directory('lib');
-  if (!dir.existsSync()) return const [];
-  return dir
-      .listSync(recursive: true)
-      .whereType<File>()
-      .map((file) => file.path.replaceAll('\\', '/'))
-      .where((path) => path.endsWith('.dart'))
-      .toList()
-    ..sort();
-}
+List<String> _libFiles() => libDartFiles();
 
 /// 去掉注释再匹配：文档注释里会举「原来是 `Radius.circular(12)`」这类例子。
 String _strippedSource(String path) {
-  final file = File(path);
-  if (!file.existsSync()) return '';
-  final withoutBlocks = file.readAsStringSync().replaceAll(
-    RegExp(r'/\*[\s\S]*?\*/'),
-    '',
-  );
+  final withoutBlocks = readLibSource(path)
+      .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '');
   return withoutBlocks
       .split('\n')
       .map((line) {

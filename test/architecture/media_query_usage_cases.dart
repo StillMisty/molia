@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// MediaQuery 订阅守卫：只订阅用到的分面。
 ///
@@ -18,18 +18,12 @@ const Set<String> _wholeQueryAllowlist = {
 
 void main() {
   test('lib/ 内只用 MediaQuery 分面访问器，禁止整树订阅', () {
-    final files = Directory('lib')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((file) => file.path.endsWith('.dart'))
-        .toList();
-
+    final files = libDartFiles();
     final pattern = RegExp(r'MediaQuery\.of\s*\(');
     final offending = <String>[];
     final stillMatching = <String>{};
-    for (final file in files) {
-      final path = file.path.replaceAll(r'\', '/');
-      if (!pattern.hasMatch(file.readAsStringSync())) continue;
+    for (final path in files) {
+      if (!pattern.hasMatch(readLibSource(path))) continue;
       stillMatching.add(path);
       if (!_wholeQueryAllowlist.contains(path)) offending.add(path);
     }

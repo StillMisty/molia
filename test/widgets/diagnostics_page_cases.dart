@@ -751,8 +751,8 @@ Future<void> _pumpPage(
 }
 
 Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 12; i++) {
-    await tester.pump(const Duration(milliseconds: 50));
+  for (var i = 0; i < 3; i++) {
+    await tester.pump(const Duration(milliseconds: 200));
   }
 }
 

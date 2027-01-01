@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 设计系统入口守卫（docs/architecture.md §6「M3E 设计语言」）：
 /// 弹层 / 提示 / 卡片 / 弹窗的出口必须收敛到共享宿主或基础组件，避免
@@ -104,7 +104,7 @@ void main() {
   final files = _libFiles();
   final sources = <String, String>{
     for (final path in files)
-      path: _stripCommentsAndStrings(File(path).readAsStringSync()),
+      path: _stripCommentsAndStrings(readLibSource(path)),
   };
 
   test('扫描到 lib/** 的 Dart 文件', () {
@@ -279,17 +279,7 @@ List<int> _matchingLines(RegExp pattern, String source) => [
     '\n'.allMatches(source.substring(0, match.start)).length + 1,
 ];
 
-List<String> _libFiles() {
-  final dir = Directory('lib');
-  if (!dir.existsSync()) return const [];
-  return dir
-      .listSync(recursive: true)
-      .whereType<File>()
-      .map((file) => file.path.replaceAll('\\', '/'))
-      .where((path) => path.endsWith('.dart'))
-      .toList()
-    ..sort();
-}
+List<String> _libFiles() => libDartFiles();
 
 /// 去掉注释与字符串（保留换行），避免文档 / 提示文案里的示例触发误报。
 ///

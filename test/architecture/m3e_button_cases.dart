@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// M3E 按钮用法扫描：**`label` 不带 `icon` 会渲染成空按钮**。
 ///
@@ -18,9 +18,8 @@ void main() {
     final variants = RegExp(
       r'M3EButton\.(filled|tonal|elevated|outlined)\s*\(',
     );
-    for (final entity in Directory('lib').listSync(recursive: true)) {
-      if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      final src = entity.readAsStringSync();
+    for (final path in libDartFiles()) {
+      final src = readLibSource(path);
       for (final match in variants.allMatches(src)) {
         var index = match.end - 1;
         var depth = 0;
@@ -40,7 +39,7 @@ void main() {
         if (hasLabel && !hasIcon) {
           final line =
               '\n'.allMatches(src.substring(0, match.start)).length + 1;
-          offenders.add('${entity.path}:$line');
+          offenders.add('$path:$line');
         }
       }
     }

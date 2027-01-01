@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 图标契约守卫（docs/architecture.md §6「M3E 设计语言」）：
 /// 图标统一圆角风格 `Icons.*_rounded`，防止回退到基础实心 / `_outlined` /
@@ -67,17 +67,7 @@ void main() {
   });
 }
 
-List<String> _libFiles() {
-  final dir = Directory('lib');
-  if (!dir.existsSync()) return const [];
-  return dir
-      .listSync(recursive: true)
-      .whereType<File>()
-      .map((file) => file.path.replaceAll('\\', '/'))
-      .where((path) => path.endsWith('.dart'))
-      .toList()
-    ..sort();
-}
+List<String> _libFiles() => libDartFiles();
 
 /// `Icons.<name>` 引用；`Icons.adaptive.*` 会被捕获为 `adaptive` 并判违规。
 /// `M3EIcons.*` 因词边界不匹配，不会误报。
@@ -85,10 +75,7 @@ final RegExp _iconsPattern = RegExp(r'\bIcons\.([A-Za-z0-9_]+)');
 
 /// 去掉行注释后再匹配：避免注释里提到非圆角图标名造成误报。
 String _strippedSource(String path) {
-  final file = File(path);
-  if (!file.existsSync()) return '';
-  return file
-      .readAsStringSync()
+  return readLibSource(path)
       .split('\n')
       .map((line) {
         final index = line.indexOf('//');

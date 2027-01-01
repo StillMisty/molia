@@ -1,6 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+
+import 'source_scan.dart';
 
 /// 状态层守卫（ADR-0041）：`lib/**` 不再有 `ChangeNotifier` 状态类。
 ///
@@ -33,7 +33,7 @@ void main() {
     final offenders = <String>[];
     final stillMigrating = <String>{};
     for (final path in files) {
-      final source = File(path).readAsStringSync();
+      final source = readLibSource(path);
       if (!_declaresChangeNotifier(source)) continue;
       stillMigrating.add(path);
       if (!_remainingChangeNotifiers.contains(path)) {
@@ -73,14 +73,4 @@ bool _declaresChangeNotifier(String source) {
   ).hasMatch(withoutComments);
 }
 
-List<String> _libFiles() {
-  final dir = Directory('lib');
-  if (!dir.existsSync()) return const [];
-  return dir
-      .listSync(recursive: true)
-      .whereType<File>()
-      .map((file) => file.path.replaceAll('\\', '/'))
-      .where((path) => path.endsWith('.dart'))
-      .toList()
-    ..sort();
-}
+List<String> _libFiles() => libDartFiles();
