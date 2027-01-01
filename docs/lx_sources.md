@@ -18,7 +18,7 @@
 - **搜索**：全局只有一个当前渠道（发现页顶部渠道选择同时决定热榜 / 歌单与搜索，
   Ctrl+F 搜索条内也能切换）——
   - 内置平台（与 LX 一致，Dart 移植）：酷我 `kw`、酷狗 `kg`、QQ 音乐 `tx`、网易云 `wy`、咪咕 `mg`；
-    汽水音乐 `qs` 是本仓自建的匿名端点（搜索 / 歌手 / 专辑 / 评论 / 逐字歌词 / 推荐歌单）；
+    汽水音乐 `qs` 是本仓自建的匿名端点（车机开放平台搜索 / 歌手 / 专辑 / 评论 / 逐字歌词 / 推荐歌单）；
   - 脚本扩展搜索：声明了 `search` / `musicSearch` 的第三方音源；
   - 当前渠道不支持搜索时，发现页隐藏搜索 tab，Ctrl+F 显示「当前渠道不支持搜索」空态；
   - 搜索经 `CatalogService`（single-flight + LRU，5min TTL），分页由 `hasMore/total` 驱动；
@@ -82,7 +82,7 @@ lib/sources/
     kg_lyric.dart kg_pic.dart    # 酷狗 KRC 取词 / get_res_privilege 取图
     kw_lyric.dart kw_pic.dart    # 酷我 LRCX 取词（H5 兜底）/ pic.web 取图
     mg_lyric.dart                # 咪咕 MRC（TEA）取词 / 资源封面
-    qs_*.dart                    # 汽水音乐：PC 搜索 / 分享页 SSR / 评论 / KRC 逐字
+    qs_*.dart                    # 汽水音乐：车机匿名搜索 / 分享页 SSR / 评论 / KRC 逐字
     tx_lyric.dart tx_qrc.dart    # QQ PlayLyricInfo + QRC（定制 3DES）解码
     wy_lyric.dart wy_music_detail.dart  # 网易云 eapi + yrc / 歌曲详情
     channel/                     # 每个渠道一个声明文件；SongChannels 只做聚合
@@ -165,7 +165,7 @@ lib/playback/
   更新 `test/fixtures/artists/*`（kw 的 wbd 响应存密文，测试里跑解密）。
 - `node tool/gen_lyric_search_fixtures.mjs`：重新抓取五平台歌词搜索响应，更新
   `test/fixtures/lyric_search/*`（列表截断到 3 条；wy 另抓歌曲详情用于补规范 raw）。
-- `node tool/gen_qs_fixtures.mjs`：重新抓取汽水真实响应（搜索 / 专辑 / 歌手 /
+- `node tool/gen_qs_fixtures.mjs`：重新抓取汽水真实响应（车机搜索 / 专辑 / 歌手 /
   评论），更新 `test/fixtures/qs.json`、`albums/qs.json`、`artists/qs_*.json`、
   `comments/qs.json`（列表截断；匿名接口概率性返回 `200` + 空 body，脚本内重试）。
 - 构建环境：Linux 桌面依赖（libmpv / X11 / 中文字体）与 Android SDK 安装见
@@ -195,5 +195,6 @@ lib/playback/
   （按平台排序原样展示）；
 - 汽水音乐（qs）的匿名接口只给会员曲目的 30 秒试听流，完整取链由 LX 脚本提供
   （渠道声明里没有 `resolve`）；没有匿名的按歌词搜歌、榜单目录与热搜词；
-  搜索接口会概率性返回 `200` + 空 body，适配器按重试预算重试；
+  单曲 / 歌手搜索走车机开放平台匿名接口（旧 PC 搜索接口匿名返回空 body），
+  空响应仍按重试预算重试；
 - 平台后台播放 / 通知 / 耳机键的真机验证项见 `docs/platform_media_checklist.md`。

@@ -143,6 +143,58 @@ void main() {
     expect(assist.value.chips.hot, ['QQ 热词']);
   });
 
+  test('选中建议立即退出辅助态，等待结果期间不闪现该词建议', () async {
+    provider.updateSearchQuery('晴');
+    expect(assist.value.showSuggestions, isTrue);
+
+    assist.selectSuggestion(const SearchSuggestion(text: '晴天'));
+    expect(assist.value.showSuggestions, isFalse);
+    expect(assist.value.isVisible, isFalse);
+    await _waitUntil(() => !provider.isSearchBusy);
+    expect(assist.value.showSuggestions, isFalse);
+
+    provider.updateSearchQuery('晴');
+    expect(assist.value.showSuggestions, isTrue, reason: '改词后恢复建议');
+  });
+
+  test('切换渠道后提交（热搜 / 建议）与直接搜索都只搜当前渠道', () async {
+    selection.select('tx');
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    expect(assist.value.chips.hot, ['QQ 热词']);
+
+    assist.selectSuggestion(const SearchSuggestion(text: 'QQ 热词'));
+    await _waitUntil(() => !provider.isSearchBusy);
+    expect(tx.lastQuery?.keyword, 'QQ 热词');
+    expect(provider.songResults.items.single.id.sourceKey, 'tx');
+    expect(kw.searchCalls, 0);
+
+    provider.submitSearch('输入词');
+    await _waitUntil(() => !provider.isSearchBusy);
+    expect(tx.lastQuery?.keyword, '输入词');
+    expect(provider.songResults.items.single.id.sourceKey, 'tx');
+    expect(kw.searchCalls, 0);
+  });
+
+  test('热搜词清空（关闭显示热搜）后建议与纠错立即清空', () async {
+    final hot = <String>['晴天之歌'];
+    final custom = SearchAssistController(
+      search: provider,
+      hotKeywords: () => hot,
+    )..setFocused(true);
+    addTearDown(custom.dispose);
+
+    provider.updateSearchQuery('晴');
+    expect(custom.value.showSuggestions, isTrue);
+    hot.clear();
+    custom.refreshHotKeywords();
+    expect(custom.value.showSuggestions, isFalse);
+
+    provider.submitSearch('晴天之夜');
+    await _waitUntil(() => !provider.isSearchBusy);
+    expect(provider.songResults.items, isEmpty);
+    expect(custom.value.correction, isNull);
+  });
+
   test('纠错只在成功的单曲零结果时出现', () async {
     provider.submitSearch('晴天之夜');
     expect(assist.value.correction, isNull, reason: '加载中不提示');

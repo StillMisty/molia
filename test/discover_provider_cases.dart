@@ -2,15 +2,21 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/data/settings/settings_access.dart';
+import 'package:molia/data/settings/settings_key.dart';
+import 'package:molia/data/settings/settings_keys.dart';
+import 'package:molia/data/settings/settings_module.dart';
 import 'package:molia/domain/models/failure.dart';
 import 'package:molia/providers/channel_selection.dart';
 import 'package:molia/providers/discover_provider.dart';
 import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
+import 'package:molia/services/discover_settings.dart';
 import 'package:molia/sources/builtin/discover_source.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_discover_api.dart';
 import 'support/fake_library_repository.dart';
+import 'support/settings_test_support.dart';
 
 import 'package:molia/providers/app_providers.dart';
 
@@ -34,6 +40,7 @@ void main() {
   DiscoverProvider buildDiscover({
     required Map<String, DiscoverSource> sources,
     SettingsAccess? settings,
+    DiscoverSettings? discoverSettings,
     String? initialKey,
   }) {
     final keys = [
@@ -53,6 +60,9 @@ void main() {
     scope.put<PlaybackProvider>(playback);
     scope.put<LibraryProvider>(library);
     scope.put<ChannelSelection>(selection);
+    if (discoverSettings != null) {
+      scope.put<DiscoverSettings>(discoverSettings);
+    }
     lastScope = scope;
     lastSelection = selection;
     return scope.container.read(discoverProvider.notifier);
@@ -239,6 +249,193 @@ void main() {
     expect(discover2.hotSearches, isEmpty);
   });
 
+  test('热搜开关关闭：不请求也不返回热搜，开启后正常加载', () async {
+    SharedPreferences.setMockInitialValues({});
+    final registry = testSettingsRegistry();
+    await registry.write(kShowHotSearches, false);
+    final discoverSettings = DiscoverSettings(settings: registry);
+    await discoverSettings.init();
+    final hotSource = FakeDiscoverSource();
+    final gated = buildDiscover(
+      sources: {'wy': hotSource},
+      discoverSettings: discoverSettings,
+    );
+    expect(gated.state.hotSearchEnabled, isFalse);
+    await gated.loadHotSearches();
+    expect(hotSource.hotSearchCalls, 0);
+    expect(gated.hotSearches, isEmpty);
+    expect(gated.state.hotSearches, isEmpty);
+
+    await discoverSettings.setShowHotSearches(true);
+    expect(gated.state.hotSearchEnabled, isTrue);
+    await gated.loadHotSearches();
+    expect(hotSource.hotSearchCalls, 1);
+    expect(gated.hotSearches, ['晴天', '夜曲']);
+  });
+
+  test('热搜偏好读完前不请求；关闭启动读完仍跳过且不保留挂起请求', () async {
+    SharedPreferences.setMockInitialValues({});
+    final registry = testSettingsRegistry();
+    await registry.write(kShowHotSearches, false);
+    final discoverSettings = DiscoverSettings(settings: registry);
+    final hotSource = FakeDiscoverSource();
+    final gated = buildDiscover(
+      sources: {'wy': hotSource},
+      discoverSettings: discoverSettings,
+    );
+    expect(gated.state.hotSearchEnabled, isFalse);
+    await gated.loadHotSearches();
+    expect(hotSource.hotSearchCalls, 0);
+
+    await discoverSettings.init();
+    await Future<void>.delayed(Duration.zero);
+    expect(gated.state.hotSearchEnabled, isFalse);
+    expect(hotSource.hotSearchCalls, 0);
+    expect(gated.hotSearches, isEmpty);
+  });
+
+  test('热搜偏好默认开：读完前挂起的加载在就绪后补发', () async {
+    SharedPreferences.setMockInitialValues({});
+    final registry = testSettingsRegistry();
+    final discoverSettings = DiscoverSettings(settings: registry);
+    final hotSource = FakeDiscoverSource();
+    final gated = buildDiscover(
+      sources: {'wy': hotSource},
+      discoverSettings: discoverSettings,
+    );
+    await gated.loadHotSearches();
+    expect(hotSource.hotSearchCalls, 0);
+
+    await discoverSettings.init();
+    for (var i = 0; i < 100 && gated.hotSearches.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    expect(hotSource.hotSearchCalls, 1);
+    expect(gated.hotSearches, ['晴天', '夜曲']);
+  });
+
+  test('热搜开关登记进设置模块：远端同步应用后重载', () async {
+    SharedPreferences.setMockInitialValues({});
+    final registry = testSettingsRegistry();
+    late final DiscoverSettings discoverSettings;
+    final scope = registry.mount(
+      SettingsModule(
+        keys: [kShowHotSearches],
+        reload: () => discoverSettings.reload(),
+      ),
+    );
+    discoverSettings = DiscoverSettings(settings: scope);
+    await discoverSettings.init();
+    expect(discoverSettings.showHotSearches, isTrue);
+
+    await registry.applyRemote(kShowHotSearches, false);
+    await registry.reloadApplied();
+    expect(discoverSettings.showHotSearches, isFalse);
+  });
+
+  test('偏好重载代际：旧读取晚到不覆盖新读取', () async {
+    final first = Completer<bool>();
+    final second = Completer<bool>();
+    final access = _ScriptedSettingsAccess([
+      () async => true,
+      () => first.future,
+      () => second.future,
+    ]);
+    final discoverSettings = DiscoverSettings(settings: access);
+    addTearDown(discoverSettings.dispose);
+    await discoverSettings.init();
+    expect(discoverSettings.showHotSearches, isTrue);
+
+    final oldReload = discoverSettings.reload();
+    final newReload = discoverSettings.reload();
+    second.complete(false);
+    await newReload;
+    expect(discoverSettings.showHotSearches, isFalse);
+
+    first.complete(true);
+    await oldReload;
+    expect(discoverSettings.showHotSearches, isFalse, reason: '旧读取不得覆盖新结果');
+  });
+
+  test('偏好重载失败保留已关闭值；首次失败按默认开启并标记就绪', () async {
+    final access = _ScriptedSettingsAccess([
+      () async => throw StateError('first read failed'),
+    ]);
+    final discoverSettings = DiscoverSettings(settings: access);
+    addTearDown(discoverSettings.dispose);
+    await discoverSettings.init();
+    expect(discoverSettings.loaded, isTrue);
+    expect(discoverSettings.showHotSearches, isTrue);
+
+    await discoverSettings.setShowHotSearches(false);
+    access.reads.add(() async => throw StateError('reload failed'));
+    await discoverSettings.reload();
+    expect(discoverSettings.loaded, isTrue);
+    expect(discoverSettings.showHotSearches, isFalse);
+  });
+
+  test('热搜调度后立即关闭不发请求，也不残留 in-flight；重开可重新加载', () async {
+    SharedPreferences.setMockInitialValues({});
+    final registry = testSettingsRegistry();
+    final discoverSettings = DiscoverSettings(settings: registry);
+    addTearDown(discoverSettings.dispose);
+    await discoverSettings.init();
+    final hotSource = FakeDiscoverSource();
+    final gated = buildDiscover(
+      sources: {'wy': hotSource},
+      discoverSettings: discoverSettings,
+    );
+
+    final pending = gated.loadHotSearches();
+    expect(gated.state.hotSearchLoading, isTrue);
+    await discoverSettings.setShowHotSearches(false);
+    expect(gated.state.hotSearchLoading, isFalse);
+    await pending;
+    await Future<void>.delayed(Duration.zero);
+    expect(hotSource.hotSearchCalls, 0);
+    expect(gated.state.hotSearchLoading, isFalse);
+
+    await discoverSettings.setShowHotSearches(true);
+    await gated.loadHotSearches();
+    expect(hotSource.hotSearchCalls, 1);
+    expect(gated.hotSearches, ['晴天', '夜曲']);
+  });
+
+  test('热搜加载在途时关闭再重开：复用旧请求、不重复发且完成写回', () async {
+    SharedPreferences.setMockInitialValues({});
+    final registry = testSettingsRegistry();
+    final discoverSettings = DiscoverSettings(settings: registry);
+    addTearDown(discoverSettings.dispose);
+    await discoverSettings.init();
+    final hotSource = FakeDiscoverSource()
+      ..hotWords = const ['在途热词']
+      ..hotSearchGate = Completer<void>();
+    final gated = buildDiscover(
+      sources: {'wy': hotSource},
+      discoverSettings: discoverSettings,
+    );
+
+    final pending = gated.loadHotSearches();
+    await Future<void>.delayed(Duration.zero);
+    expect(hotSource.hotSearchCalls, 1);
+    expect(gated.state.hotSearchLoading, isTrue);
+
+    await discoverSettings.setShowHotSearches(false);
+    expect(gated.state.hotSearchLoading, isFalse);
+    expect(gated.hotSearches, isEmpty);
+
+    await discoverSettings.setShowHotSearches(true);
+    expect(gated.state.hotSearchLoading, isTrue, reason: '旧请求仍在途');
+    final reuse = gated.loadHotSearches();
+    expect(hotSource.hotSearchCalls, 1, reason: '复用同渠道在途请求，不重复发');
+
+    hotSource.hotSearchGate!.complete();
+    await pending;
+    await reuse;
+    expect(gated.state.hotSearchLoading, isFalse);
+    expect(gated.hotSearches, ['在途热词']);
+  });
+
   test('热搜加载的 in-flight 按渠道隔离：旧渠道完成不清新渠道加载态', () async {
     final wy = FakeDiscoverSource()
       ..hotWords = const ['wy 热词']
@@ -351,4 +548,29 @@ void main() {
     expect(snapshot.channelKey, 'tx');
     expect(snapshot.hasDiscoverSource, isTrue);
   });
+}
+
+class _ScriptedSettingsAccess implements SettingsAccess {
+  _ScriptedSettingsAccess(this.reads);
+
+  final List<Future<bool> Function()> reads;
+  final List<bool> writes = [];
+
+  @override
+  Future<T> read<T extends Object?>(SettingsKey<T> key) async {
+    expect(key, kShowHotSearches);
+    return (await reads.removeAt(0)()) as T;
+  }
+
+  @override
+  Future<void> write<T extends Object?>(SettingsKey<T> key, T value) async {
+    expect(key, kShowHotSearches);
+    writes.add(value as bool);
+  }
+
+  @override
+  Future<bool> contains(SettingsKey<Object?> key) async => false;
+
+  @override
+  Future<void> clear(SettingsKey<Object?> key) async {}
 }

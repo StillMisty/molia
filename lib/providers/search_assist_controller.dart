@@ -80,6 +80,9 @@ class SearchAssistController implements Listenable {
 
   bool _focused = false;
   int _highlightedIndex = -1;
+
+  /// 显式选中的候选词：同一查询停在结果态，不再弹出该词的输入建议。
+  String? _dismissedQuery;
   String _lastSignature = '';
   SearchAssistViewModel _value = SearchAssistViewModel.empty;
   bool _disposed = false;
@@ -128,8 +131,9 @@ class SearchAssistController implements Listenable {
     return true;
   }
 
-  /// 选中一条建议：立即按当前渠道搜索。
+  /// 选中一条建议：立即按当前渠道搜索，并明确退出辅助态。
   void selectSuggestion(SearchSuggestion suggestion) {
+    _dismissedQuery = suggestion.text.trim();
     _search.submitSearch(suggestion.text);
   }
 
@@ -137,6 +141,7 @@ class SearchAssistController implements Listenable {
   void acceptCorrection() {
     final correction = _value.correction;
     if (correction == null) return;
+    _dismissedQuery = correction.trim();
     _search.submitSearch(correction);
   }
 
@@ -148,6 +153,10 @@ class SearchAssistController implements Listenable {
     final trimmed = query.trim();
     final channelKey = session.activeSourceKey;
     final hot = _hotKeywords();
+    if (_dismissedQuery != null && _dismissedQuery != trimmed) {
+      _dismissedQuery = null;
+    }
+    final dismissed = _dismissedQuery != null && _dismissedQuery == trimmed;
 
     final chips = trimmed.isEmpty
         ? buildSearchAssistChips(hotKeywords: hot)
@@ -158,8 +167,12 @@ class SearchAssistController implements Listenable {
 
     final showChips = _focused && trimmed.isEmpty && !chips.isEmpty;
     // 当前类型还没有成功首屏时显示建议；结果一到达就让位给结果面。
+    // 显式提交的候选词已退出辅助态，等待结果期间不再闪现它的建议。
     final showSuggestions =
-        _focused && trimmed.isNotEmpty && session.currentResults.page == 0;
+        _focused &&
+        trimmed.isNotEmpty &&
+        !dismissed &&
+        session.currentResults.page == 0;
 
     final correction = _correctionFor(session, trimmed, hot);
 

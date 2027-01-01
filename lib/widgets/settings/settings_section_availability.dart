@@ -7,6 +7,7 @@ import '../../providers/sync_provider.dart';
 import '../../providers/update_provider.dart';
 import '../../services/audio_focus_settings.dart';
 import '../../services/data_saver_service.dart';
+import '../../services/discover_settings.dart';
 import '../../services/library/library_add_settings.dart';
 import '../../services/lyrics_display/lyrics_output.dart';
 import '../../services/play_statistics_service.dart';
@@ -33,6 +34,7 @@ class SettingsSectionAvailability {
     this.dataSaver,
     this.sourceSwap,
     this.audioFocus,
+    this.discoverSettings,
     this.sources,
     this.lyricsDisplay,
     this.scrobble,
@@ -55,6 +57,9 @@ class SettingsSectionAvailability {
 
   /// 音频焦点偏好（Android / iOS 挂载；桌面无实现）。
   final AudioFocusSettings? audioFocus;
+
+  /// 发现 / 搜索偏好（缺省时隐藏「显示热搜」行）。
+  final DiscoverSettings? discoverSettings;
 
   /// 音源管理门面（缺省时隐藏默认音质行）。
   final SourcesProvider? sources;
@@ -112,6 +117,8 @@ class SettingsSectionAvailability {
 
   /// 音频焦点行：有实现且不是桌面（桌面只有进程内混音，没有焦点事件）。
   bool get audioFocusRowVisible => audioFocus != null && !isDesktop;
+
+  bool get hasDiscoverSettings => discoverSettings != null;
 
   /// 音乐文件夹行：iOS 没有可浏览的共享目录，入口不出现。
   bool get musicFoldersRowVisible => _platform != TargetPlatform.iOS;

@@ -81,7 +81,12 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
     ref.listenManual(discoverProvider, (previous, next) {
       if (!mounted) return;
       _assist.refreshHotKeywords();
-      if (previous?.channelKey != next.channelKey) {
+      final channelChanged = previous?.channelKey != next.channelKey;
+      final hotSearchTurnedOn =
+          next.hotSearchEnabled &&
+          !(previous?.hotSearchEnabled ?? false) &&
+          _searchFocusNode.hasFocus;
+      if (channelChanged || hotSearchTurnedOn) {
         _scheduleLoadHotSearches();
       }
     });

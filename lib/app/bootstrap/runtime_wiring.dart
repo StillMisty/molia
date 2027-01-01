@@ -27,6 +27,7 @@ import '../../services/covers/custom_cover_store.dart';
 import '../../services/data_saver_service.dart';
 import '../../services/diagnostics/diagnostics_export.dart';
 import '../../services/diagnostics/diagnostics_service.dart';
+import '../../services/discover_settings.dart';
 import '../../services/download/download_maintenance.dart';
 import '../../services/download/download_manager.dart';
 import '../../services/download/download_records.dart';
@@ -97,6 +98,7 @@ void wireCoreRuntime(AppRuntime runtime, CoreStacks core) {
   runtime.put(core.scrobble.service);
   runtime.put<ChannelSelection>(core.channelSelection);
   runtime.put<SearchProvider>(core.searchProvider);
+  runtime.put<DiscoverSettings>(core.discoverSettings);
 
   runtime.put(createSaveAs(customRoot: () => local.downloadSettings.saveDir));
 }

@@ -1,13 +1,23 @@
+import '../../domain/models/failure.dart';
 import '../source_search_result.dart';
 import '../source_track.dart';
-import 'builtin_search_runner.dart';
-import 'crypto_utils.dart';
-import 'wy_music_detail.dart';
+import 'builtin_search.dart';
 import 'builtin_transport.dart';
+import 'wy_music_detail.dart';
 
-/// 网易音乐搜索（移植自 lx-music-mobile `wy/musicSearch.js`，eapi 协议）。
+/// 网易音乐搜索（`api/search/get/web?type=1`，免签名）。
+///
+/// 搜索响应只返回搜索样式字段（`artists` / `album` / `duration`）且不带
+/// 音质，因此与歌手歌曲 / 歌词搜索同一流程：取 song id → [WyMusicDetail.getList]
+/// （`weapi/v3/song/detail`）补成规范 raw；`result.songCount` 用于分页。
+///
+/// 旧 eapi `/api/search/song/list/page` 对匿名请求实测返回 `code=400`
+/// （「搜索结果空，请稍后重试」），已弃用。
 class WySearch {
-  static const _limit = 30;
+  WySearch._();
+
+  static const int _limit = 30;
+  static const int _searchTypeSong = 1;
 
   static Future<List<SourceTrack>> search(
     BuiltinTransport http,
@@ -24,121 +34,88 @@ class WySearch {
     return result.tracks;
   }
 
-  /// 分页搜索：响应 `data.totalCount`（仅首页返回）用于计算 hasMore。
+  /// 分页搜索：响应 `result.songCount` 用于计算 hasMore。
   static Future<SourceSearchResult> searchWithMeta(
     BuiltinTransport http,
     String keyword, {
     int page = 1,
     int limit = _limit,
+  }) async {
+    try {
+      final body = await lxHttpGet(
+        http,
+        'https://music.163.com/api/search/get/web'
+        '?s=${Uri.encodeComponent(keyword)}'
+        '&type=$_searchTypeSong&offset=${(page - 1) * limit}&limit=$limit',
+        headers: const {'Referer': 'https://music.163.com/'},
+        retries: BuiltinTransport.defaultRetries,
+        retryIf: _isInvalidResponse,
+      );
+      final ids = idsOf(body);
+      final tracks = ids.isEmpty
+          ? const <SourceTrack>[]
+          : await WyMusicDetail.getList(http, ids);
+      return buildPage(body: body, tracks: tracks, page: page, limit: limit);
+    } catch (error) {
+      return SourceSearchResult.failed(SourceFailure.from(error));
+    }
+  }
+
+  /// 业务拒绝 / 结构不符判定（同时用于响应级重试）。
+  static bool _isInvalidResponse(dynamic body) {
+    if (body is! Map || body['code'] != 200) return true;
+    final result = body['result'];
+    if (result is! Map) return true;
+    final songs = result['songs'];
+    return songs != null && songs is! List;
+  }
+
+  /// 搜索响应里的曲目 id（用于二次补全规范 raw）；结构不符抛失败。
+  static List<Object> idsOf(dynamic body) {
+    final songs = _songsOf(body);
+    final ids = <Object>[];
+    for (final raw in songs) {
+      if (raw is! Map) continue;
+      final id = raw['id'];
+      if (id != null) ids.add(id);
+    }
+    return ids;
+  }
+
+  /// 搜索响应 + 已补全的曲目 → 结果页（供单测复用；`search` 只负责发请求）。
+  static SourceSearchResult buildPage({
+    required dynamic body,
+    required List<SourceTrack> tracks,
+    required int page,
+    required int limit,
   }) {
-    return runBuiltinSearch(
-      _callFor(keyword, page, limit),
-      http,
+    return SourceSearchResult.fromPage(
+      tracks: tracks,
       page: page,
       limit: limit,
+      total: totalOf(body),
     );
   }
 
-  /// 平台变体面：eapi 表单 POST / 业务码判定（`code != 200`）/ 解析。
-  static BuiltinSearchCall _callFor(String keyword, int page, int limit) {
-    final params = eapiParams('/api/search/song/list/page', {
-      'keyword': keyword,
-      'needCorrect': '1',
-      'channel': 'typing',
-      'offset': limit * (page - 1),
-      'scene': 'normal',
-      'total': page == 1,
-      'limit': limit,
-    });
-
-    bool invalid(dynamic response) =>
-        response is! Map || response['code'] != 200;
-
-    return BuiltinSearchCall(
-      platform: 'wy',
-      method: BuiltinSearchMethod.post,
-      url: 'http://interface.music.163.com/eapi/batch',
-      form: true,
-      body: {'params': params},
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.90 Safari/537.36',
-        'origin': 'https://music.163.com',
-      },
-      isInvalid: invalid,
-      parseItems: (response) {
-        final data = (response as Map)['data'];
-        final resources = (data is Map && data['resources'] is List)
-            ? data['resources'] as List
-            : const [];
-        return parseItems(resources);
-      },
-      totalOf: (response) => totalOf((response as Map)['data']),
-    );
+  /// 从响应 `result.songCount` 提取结果总数（供搜索与单元测试复用）。
+  static int? totalOf(dynamic body) {
+    final result = _resultOf(body);
+    return parseSourceCount(result?['songCount']);
   }
 
-  /// 从响应 `data` 提取结果总数（供搜索与单元测试复用）。
-  static int? totalOf(dynamic data) {
-    if (data is! Map) return null;
-    return parseSourceCount(data['totalCount']);
+  static Map? _resultOf(dynamic body) {
+    if (body is! Map) return null;
+    final result = body['result'];
+    return result is Map ? result : body;
   }
 
-  /// 解析网易云搜索响应（供搜索与单元测试复用）。
-  static List<SourceTrack> parseItems(List resources) {
-    final tracks = <SourceTrack>[];
-    for (final item in resources) {
-      final track = _parseItem(item);
-      if (track != null) tracks.add(track);
+  /// 搜索结果列表（结构不符抛失败；`songs` 缺失按平台返回空处理）。
+  static List<dynamic> _songsOf(dynamic body) {
+    if (_isInvalidResponse(body)) {
+      throw builtinPlatformFailure('wy', '搜索响应非法');
     }
-    return tracks;
-  }
-
-  static SourceTrack? _parseItem(dynamic rawItem) {
-    if (rawItem is! Map) return null;
-    final baseInfo = rawItem['baseInfo'];
-    final item = (baseInfo is Map) ? baseInfo['simpleSongData'] : null;
-    if (item is! Map) return null;
-
-    final privilege = item['privilege'];
-    final typeMap = WyMusicDetail.buildTypes(
-      privilege: privilege is Map ? privilege : const {},
-      song: item,
-      flacSize: (item['sq'] is Map) ? (item['sq'] as Map)['size'] : null,
-    );
-    final reversedTypes = WyMusicDetail.typeList(typeMap);
-
-    final artists = item['ar'];
-    final singerNames = <String>[];
-    if (artists is List) {
-      for (final artist in artists) {
-        final name = (artist is Map ? artist['name'] : null)?.toString();
-        if (name != null && name.isNotEmpty) singerNames.add(name);
-      }
-    }
-    final singer = singerNames.join('、');
-
-    final album = item['al'];
-    final albumName = album is Map ? album['name']?.toString() ?? '' : '';
-    final albumId = album is Map ? album['id']?.toString() ?? '' : '';
-    final cover = album is Map ? album['picUrl']?.toString() : null;
-
-    final dt = item['dt'];
-    final durationMs = dt is num ? dt.toInt() : int.tryParse('$dt') ?? 0;
-    final durationSeconds = durationMs ~/ 1000;
-
-    return WyMusicDetail.buildTrack(
-      songId: item['id']?.toString() ?? '',
-      name: item['name']?.toString() ?? '',
-      singer: singer,
-      artists: WyMusicDetail.artistRefsOf(item['ar']),
-      albumName: albumName,
-      albumId: albumId,
-      img: cover,
-      intervalText: durationSeconds > 0
-          ? formatPlayTime(durationSeconds)
-          : null,
-      duration: durationSeconds > 0 ? Duration(seconds: durationSeconds) : null,
-      types: reversedTypes,
-      typeMap: typeMap,
-    );
+    final result = (body as Map)['result'] as Map;
+    final songs = result['songs'];
+    return songs is List ? songs : const [];
   }
 }

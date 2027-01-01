@@ -454,6 +454,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsHapticsSubtitle => '点按时轻震动';
 
   @override
+  String get settingsHotSearchesTitle => '显示热搜';
+
+  @override
+  String get settingsHotSearchesSubtitle => '关闭后不显示热搜，也不生成搜索建议和纠错';
+
+  @override
   String get settingsAutoSaveHint => '改动即时生效';
 
   @override

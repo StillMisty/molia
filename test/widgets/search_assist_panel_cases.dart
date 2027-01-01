@@ -90,8 +90,10 @@ void main() {
   Future<void> pumpPanel(
     WidgetTester tester,
     SearchAssistController assist,
-    SearchAssistVariant variant,
-  ) async {
+    SearchAssistVariant variant, {
+    bool reduceMotion = false,
+    bool settle = true,
+  }) async {
     await tester.pumpWidget(
       M3EMaterialApp(
         locale: const Locale('zh'),
@@ -102,12 +104,19 @@ void main() {
         supportedLocales: const [Locale('zh')],
         data: M3EThemeData.fromMaterial(ThemeData.light()),
         theme: ThemeData.light(),
-        home: Scaffold(
-          body: SearchAssistPanel(controller: assist, variant: variant),
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(disableAnimations: reduceMotion),
+            child: Scaffold(
+              body: SearchAssistPanel(controller: assist, variant: variant),
+            ),
+          ),
         ),
       ),
     );
     await tester.pump();
+    if (settle) await tester.pumpAndSettle();
   }
 
   /// 宿主键盘契约（与两个真实宿主同形）：建议可见时 ↑↓ / Enter 归辅助面板。
@@ -183,8 +192,156 @@ void main() {
       addTearDown(() => tearDownAssist(setup));
       await pumpPanel(tester, setup.assist, variant);
       expect(find.text('热搜'), findsNothing);
+      expect(find.byType(AppPanel), findsNothing);
+      expect(tester.getSize(find.byType(SearchAssistPanel)).height, 0);
     });
   }
+
+  testWidgets('热搜原地展开：高度展开、淡入位移，正常层保持可点', (tester) async {
+    final setup = await setUpAssist();
+    addTearDown(() => tearDownAssist(setup));
+    setup.assist.setFocused(false);
+    await pumpPanel(
+      tester,
+      setup.assist,
+      SearchAssistVariant.page,
+      settle: false,
+    );
+    expect(find.byType(AppPanel), findsNothing);
+
+    setup.assist.setFocused(true);
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byType(SearchAssistPanel),
+        matching: find.byType(SizeTransition),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(SearchAssistPanel),
+        matching: find.byType(FadeTransition),
+      ),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(milliseconds: 60));
+    final midHeight = tester.getSize(find.byType(SearchAssistPanel)).height;
+    expect(midHeight, greaterThan(0));
+    await tester.pumpAndSettle();
+    final finalHeight = tester.getSize(find.byType(SearchAssistPanel)).height;
+    expect(finalHeight, greaterThan(midHeight));
+    final ignore = tester.widget<IgnorePointer>(
+      find
+          .ancestor(
+            of: find.byType(AppPanel),
+            matching: find.byType(IgnorePointer),
+          )
+          .first,
+    );
+    expect(ignore.ignoring, isFalse, reason: '正常展示层必须仍可点击');
+    expect(find.byType(TextFieldTapRegion), findsWidgets);
+  });
+
+  testWidgets('热搜退场：保留内容淡出收起，离场层不可点且移出语义树', (tester) async {
+    final setup = await setUpAssist();
+    addTearDown(() => tearDownAssist(setup));
+    await pumpPanel(tester, setup.assist, SearchAssistVariant.page);
+    expect(find.text('热搜1'), findsOneWidget);
+
+    setup.assist.setFocused(false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('热搜1'), findsOneWidget, reason: '退场保留最后渲染内容');
+    final ignore = tester.widget<IgnorePointer>(
+      find
+          .ancestor(
+            of: find.byType(AppPanel),
+            matching: find.byType(IgnorePointer),
+          )
+          .first,
+    );
+    expect(ignore.ignoring, isTrue);
+    final semantics = tester.widget<ExcludeSemantics>(
+      find
+          .ancestor(
+            of: find.byType(AppPanel),
+            matching: find.byType(ExcludeSemantics),
+          )
+          .first,
+    );
+    expect(semantics.excluding, isTrue);
+    await tester.tap(find.text('热搜1'), warnIfMissed: false);
+    await tester.pump();
+    expect(setup.source.searchCalls, 0);
+    expect(setup.provider.searchQuery, isEmpty);
+
+    await tester.pumpAndSettle();
+    expect(find.text('热搜'), findsNothing);
+    expect(find.byType(AppPanel), findsNothing);
+    expect(tester.getSize(find.byType(SearchAssistPanel)).height, 0);
+  });
+
+  testWidgets('输入换成建议保持即时，不拖热搜退场', (tester) async {
+    final setup = await setUpAssist();
+    addTearDown(() => tearDownAssist(setup));
+    await pumpPanel(tester, setup.assist, SearchAssistVariant.page);
+    expect(find.text('热搜'), findsOneWidget);
+
+    setup.provider.updateSearchQuery('热');
+    await tester.pump();
+    expect(find.text('热搜'), findsNothing);
+    expect(find.byType(M3EListItem), findsNWidgets(3));
+    await tester.pumpAndSettle();
+    expect(find.text('热搜'), findsNothing);
+    expect(find.byType(M3EListItem), findsNWidgets(3));
+  });
+
+  testWidgets('减弱动效：热搜出现与退场硬切', (tester) async {
+    final setup = await setUpAssist();
+    addTearDown(() => tearDownAssist(setup));
+    setup.assist.setFocused(false);
+    await pumpPanel(
+      tester,
+      setup.assist,
+      SearchAssistVariant.page,
+      reduceMotion: true,
+      settle: false,
+    );
+    expect(find.byType(AppPanel), findsNothing);
+
+    setup.assist.setFocused(true);
+    await tester.pump();
+    expect(find.text('热搜1'), findsOneWidget);
+    expect(find.byType(AppPanel), findsOneWidget);
+    expect(
+      tester.getSize(find.byType(SearchAssistPanel)).height,
+      greaterThan(0),
+    );
+
+    setup.assist.setFocused(false);
+    await tester.pump();
+    expect(find.text('热搜1'), findsNothing);
+    expect(find.byType(AppPanel), findsNothing);
+    expect(tester.getSize(find.byType(SearchAssistPanel)).height, 0);
+  });
+
+  testWidgets('热搜词清空（关闭显示热搜）：退场结束后完全移除', (tester) async {
+    final hot = <String>['热搜1', '热搜2'];
+    final setup = await setUpAssist(hotKeywords: hot);
+    addTearDown(() => tearDownAssist(setup));
+    await pumpPanel(tester, setup.assist, SearchAssistVariant.page);
+    expect(find.text('热搜1'), findsOneWidget);
+
+    hot.clear();
+    setup.assist.refreshHotKeywords();
+    await tester.pump();
+    setup.assist.refreshHotKeywords();
+    await tester.pumpAndSettle();
+    expect(find.text('热搜'), findsNothing);
+    expect(find.byType(AppPanel), findsNothing);
+    expect(tester.getSize(find.byType(SearchAssistPanel)).height, 0);
+  });
 
   testWidgets('失焦时整块隐藏', (tester) async {
     final setup = await setUpAssist();
@@ -192,7 +349,7 @@ void main() {
     await pumpPanel(tester, setup.assist, SearchAssistVariant.page);
     expect(find.text('热搜'), findsOneWidget);
     setup.assist.setFocused(false);
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('热搜'), findsNothing);
   });
 

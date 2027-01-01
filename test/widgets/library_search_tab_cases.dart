@@ -1,19 +1,35 @@
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:molia/data/catalog/catalog_service.dart';
+import 'package:molia/data/settings/settings_keys.dart';
+import 'package:molia/domain/models/catalog.dart';
+import 'package:molia/domain/models/source.dart' show SourceCapabilities;
+import 'package:molia/domain/models/track.dart';
 import 'package:molia/l10n/app_localizations.dart';
+import 'package:molia/providers/app_providers.dart';
 import 'package:molia/providers/channel_selection.dart';
+import 'package:molia/providers/library_provider.dart';
 import 'package:molia/providers/playback_provider.dart';
 import 'package:molia/providers/search_provider.dart';
+import 'package:molia/services/discover_settings.dart';
 import 'package:molia/widgets/ai_dj_carousel.dart';
+import 'package:molia/widgets/app_card.dart';
 import 'package:molia/widgets/cross_fade_swap.dart';
 import 'package:molia/widgets/library_search_tab.dart';
+import 'package:molia/widgets/search_assist_panel.dart';
 import 'package:molia/widgets/search_results_view.dart';
 import 'package:molia/widgets/search_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/cover_test_support.dart';
+import '../support/fake_discover_api.dart';
+import '../support/fake_library_repository.dart';
+import '../support/fake_music_source.dart';
 import '../support/provider_test_scope.dart';
+import '../support/settings_test_support.dart';
 
 import '../support/fakes.dart';
 
@@ -176,6 +192,382 @@ void main() {
       same(resultsBefore),
       reason: '取消回弹归零后子树仍沿用同一实例',
     );
+  });
+
+  group('搜索辅助交互', () {
+    late FakeMusicSource music;
+    late FakeDiscoverSource discoverSource;
+    late ChannelSelection hostSelection;
+    late SearchProvider hostSearch;
+    late PlaybackProvider hostPlayback;
+    late FakeLibraryRepository hostRepo;
+    late LibraryProvider hostLibrary;
+    late DiscoverSettings settings;
+    late ProviderTestScope scope;
+
+    Future<void> pumpHost(
+      WidgetTester tester, {
+      bool ready = true,
+      Map<String, Object> prefs = const {},
+      bool reduceMotion = false,
+    }) async {
+      SharedPreferences.setMockInitialValues(prefs);
+      final registry = testSettingsRegistry();
+      settings = DiscoverSettings(settings: registry);
+      if (ready) await settings.init();
+      music =
+          FakeMusicSource(
+              'kw',
+              capabilities: const SourceCapabilities(
+                search: true,
+                pagination: true,
+              ),
+            )
+            ..onSearch = (query) async => SearchResult(
+              items: [
+                Track(
+                  id: TrackId('kw', query.keyword),
+                  title: 'result:${query.keyword}',
+                  artists: const [],
+                  album: 'Album',
+                  duration: const Duration(seconds: 30),
+                  origin: TrackOrigin.lx,
+                  qualities: const [],
+                  payload: {'songmid': query.keyword},
+                ),
+              ],
+            );
+      discoverSource = FakeDiscoverSource(sourceKey: 'kw')
+        ..hotWords = const ['热搜一', '热搜二'];
+      final registrySources = FakeSourceRegistry({'kw': music});
+      hostSelection = ChannelSelection(
+        validKeys: () => const ['kw'],
+        defaultKey: () => 'kw',
+        initialKey: 'kw',
+      );
+      hostPlayback = buildTestPlaybackProvider(facade: FakePlaybackFacade());
+      hostRepo = FakeLibraryRepository();
+      hostLibrary = LibraryProvider(
+        repository: hostRepo,
+        playbackProvider: hostPlayback,
+      );
+      hostSearch = SearchProvider(
+        hostPlayback,
+        selection: hostSelection,
+        catalogService: CatalogService(registry: registrySources),
+        sourceRegistry: registrySources,
+      );
+      scope = ProviderTestScope(
+        registry: registry,
+        overrides: [
+          discoverSourcesProvider.overrideWithValue({'kw': discoverSource}),
+        ],
+      );
+      scope.put<PlaybackProvider>(hostPlayback);
+      scope.put<LibraryProvider>(hostLibrary);
+      scope.put<ChannelSelection>(hostSelection);
+      scope.put<SearchProvider>(hostSearch);
+      scope.put<DiscoverSettings>(settings);
+      putCoverStore(scope);
+      addTearDown(() async {
+        settings.dispose();
+        hostSearch.dispose();
+        hostLibrary.dispose();
+        hostPlayback.dispose();
+        hostSelection.dispose();
+        await hostRepo.dispose();
+      });
+      tester.view.physicalSize = const Size(900, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        scope.wrap(
+          M3EMaterialApp(
+            data: M3EThemeData.fromMaterial(ThemeData.light()),
+            theme: ThemeData.light(),
+            locale: const Locale('zh'),
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            supportedLocales: const [Locale('zh')],
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(disableAnimations: reduceMotion),
+                child: const Scaffold(body: LibrarySearchTab()),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('真实点击热搜芯片按当前渠道提交，并立即退出辅助态', (tester) async {
+      await pumpHost(tester);
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      expect(find.text('热搜一'), findsOneWidget);
+
+      await tester.tap(find.text('热搜一'));
+      await tester.pump();
+      expect(find.text('热搜'), findsNothing);
+      expect(find.byType(M3EListItem), findsNothing);
+      await tester.pumpAndSettle();
+
+      expect(music.lastQuery?.keyword, '热搜一');
+      expect(find.text('result:热搜一'), findsOneWidget);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        '热搜一',
+      );
+      expect(find.byType(SearchAssistPanel), findsOneWidget);
+      expect(find.text('热搜'), findsNothing);
+    });
+
+    testWidgets('真实点击输入建议按当前渠道提交，不闪现该词建议', (tester) async {
+      await pumpHost(tester);
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), '热搜');
+      await tester.pump();
+      expect(find.byType(M3EListItem), findsNWidgets(2));
+
+      await tester.tap(find.byKey(const ValueKey('searchSuggestion:热搜二')));
+      await tester.pump();
+      expect(find.byType(M3EListItem), findsNothing);
+      await tester.pumpAndSettle();
+
+      expect(music.lastQuery?.keyword, '热搜二');
+      expect(find.text('result:热搜二'), findsOneWidget);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        '热搜二',
+      );
+    });
+
+    testWidgets('点击面板外区域仍失焦并收起热搜', (tester) async {
+      await pumpHost(tester);
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      expect(find.text('热搜一'), findsOneWidget);
+      final focusNode = tester
+          .widget<EditableText>(find.byType(EditableText))
+          .focusNode;
+      expect(focusNode.hasFocus, isTrue);
+
+      await tester.tapAt(const Offset(450, 1100));
+      await tester.pump();
+      expect(focusNode.hasFocus, isFalse);
+      await tester.pumpAndSettle();
+      expect(find.text('热搜一'), findsNothing);
+      expect(find.byType(AppPanel), findsNothing);
+      expect(music.searchCalls, 0);
+    });
+
+    testWidgets('键盘 ↑↓ / Enter 仍选中建议并提交', (tester) async {
+      await pumpHost(tester);
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), '热搜');
+      await tester.pump();
+      expect(find.byType(M3EListItem), findsNWidgets(2));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(music.lastQuery?.keyword, '热搜一');
+      expect(find.text('result:热搜一'), findsOneWidget);
+      expect(find.byType(M3EListItem), findsNothing);
+    });
+
+    testWidgets('偏好未读完不发热搜请求；关闭停用热搜但搜索仍可用，重新开启空词聚焦加载', (tester) async {
+      await pumpHost(
+        tester,
+        ready: false,
+        prefs: {kShowHotSearches.name: false},
+      );
+      await tester.tap(find.byType(EditableText));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(discoverSource.hotSearchCalls, 0);
+      expect(find.text('热搜一'), findsNothing);
+
+      await settings.init();
+      await tester.pumpAndSettle();
+      expect(discoverSource.hotSearchCalls, 0);
+      expect(find.text('热搜一'), findsNothing);
+
+      await tester.enterText(find.byType(EditableText), '晴天');
+      await tester.pump();
+      expect(find.byType(M3EListItem), findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(music.lastQuery?.keyword, '晴天');
+      expect(find.text('result:晴天'), findsOneWidget);
+
+      await tester.enterText(find.byType(EditableText), '');
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      await settings.setShowHotSearches(true);
+      await tester.pumpAndSettle();
+      expect(discoverSource.hotSearchCalls, 1);
+      expect(find.text('热搜一'), findsOneWidget);
+    });
+
+    testWidgets('搜索页打开时关闭立即收起并清空派生建议，重开后再加载出现', (tester) async {
+      await pumpHost(tester);
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      expect(discoverSource.hotSearchCalls, 1);
+      expect(find.text('热搜一'), findsOneWidget);
+
+      await settings.setShowHotSearches(false);
+      await tester.pumpAndSettle();
+      expect(find.text('热搜一'), findsNothing);
+      expect(find.text('热搜'), findsNothing);
+      expect(discoverSource.hotSearchCalls, 1);
+
+      await settings.setShowHotSearches(true);
+      await tester.pumpAndSettle();
+      expect(discoverSource.hotSearchCalls, 2);
+      expect(find.text('热搜一'), findsOneWidget);
+    });
+
+    testWidgets('减弱动效下热搜退场硬切且不占位', (tester) async {
+      await pumpHost(tester, reduceMotion: true);
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      expect(find.text('热搜一'), findsOneWidget);
+
+      await tester.tapAt(const Offset(450, 1100));
+      await tester.pump();
+      expect(find.text('热搜一'), findsNothing);
+      expect(find.byType(AppPanel), findsNothing);
+      expect(tester.getSize(find.byType(SearchAssistPanel)).height, 0);
+    });
+
+    testWidgets('显示热搜开 / 关两种状态下，七个渠道直接键入提交仍搜当前渠道', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      const keys = ['wy', 'tx', 'kg', 'kw', 'mg', 'qs', 'bili'];
+      final registry = testSettingsRegistry();
+      final allSettings = DiscoverSettings(settings: registry);
+      await allSettings.init();
+      final allSources = <String, FakeMusicSource>{
+        for (final key in keys)
+          key:
+              FakeMusicSource(
+                  key,
+                  capabilities: const SourceCapabilities(
+                    search: true,
+                    pagination: true,
+                  ),
+                )
+                ..onSearch = (query) async => SearchResult(
+                  items: [
+                    Track(
+                      id: TrackId(key, query.keyword),
+                      title: 'result:$key:${query.keyword}',
+                      artists: const [],
+                      album: 'Album',
+                      duration: const Duration(seconds: 30),
+                      origin: TrackOrigin.builtin,
+                      qualities: const [],
+                      payload: {'id': query.keyword},
+                    ),
+                  ],
+                ),
+      };
+      final sourceRegistry = FakeSourceRegistry(allSources);
+      final allSelection = ChannelSelection(
+        validKeys: () => keys,
+        defaultKey: () => 'kw',
+        initialKey: 'kw',
+      );
+      final allPlayback = buildTestPlaybackProvider(
+        facade: FakePlaybackFacade(),
+      );
+      final allRepo = FakeLibraryRepository();
+      final allLibrary = LibraryProvider(
+        repository: allRepo,
+        playbackProvider: allPlayback,
+      );
+      final allSearch = SearchProvider(
+        allPlayback,
+        selection: allSelection,
+        catalogService: CatalogService(registry: sourceRegistry),
+        sourceRegistry: sourceRegistry,
+      );
+      final allDiscover = <String, FakeDiscoverSource>{
+        for (final key in keys)
+          key: FakeDiscoverSource(sourceKey: key)..hotWords = ['热-$key'],
+      };
+      final allScope = ProviderTestScope(
+        registry: registry,
+        overrides: [discoverSourcesProvider.overrideWithValue(allDiscover)],
+      );
+      allScope.put<PlaybackProvider>(allPlayback);
+      allScope.put<LibraryProvider>(allLibrary);
+      allScope.put<ChannelSelection>(allSelection);
+      allScope.put<SearchProvider>(allSearch);
+      allScope.put<DiscoverSettings>(allSettings);
+      putCoverStore(allScope);
+      addTearDown(() async {
+        allSettings.dispose();
+        allSearch.dispose();
+        allLibrary.dispose();
+        allPlayback.dispose();
+        allSelection.dispose();
+        await allRepo.dispose();
+      });
+      tester.view.physicalSize = const Size(900, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        allScope.wrap(
+          M3EMaterialApp(
+            data: M3EThemeData.fromMaterial(ThemeData.light()),
+            theme: ThemeData.light(),
+            locale: const Locale('zh'),
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            supportedLocales: const [Locale('zh')],
+            home: const Scaffold(body: LibrarySearchTab()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final enabled in const [true, false]) {
+        await allSettings.setShowHotSearches(enabled);
+        await tester.pumpAndSettle();
+        for (final key in keys) {
+          allSelection.select(key);
+          await tester.pumpAndSettle();
+          final keyword = 'typed-$key-${enabled ? 'on' : 'off'}';
+          await tester.enterText(find.byType(EditableText), keyword);
+          await tester.pump();
+          await tester.testTextInput.receiveAction(TextInputAction.search);
+          await tester.pumpAndSettle();
+          expect(
+            allSources[key]!.lastQuery?.keyword,
+            keyword,
+            reason: '$key enabled=$enabled',
+          );
+          expect(
+            find.text('result:$key:$keyword'),
+            findsOneWidget,
+            reason: '$key enabled=$enabled',
+          );
+        }
+      }
+    });
   });
 
   testWidgets('预览浏览层：heightFactor 跟随进度、轮播实例稳定、归零卸载', (tester) async {

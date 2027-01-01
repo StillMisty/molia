@@ -879,11 +879,23 @@
   `SearchProjection` / `SearchPreviewSession` 提供一次取齐的结果 / 预览 / 空态与
   键盘高亮；`SourceCapabilities.searchKinds` 是能力位 → 搜索类型的唯一映射。
 - **搜索辅助**：`lib/domain/search/search_assist.dart` 是纯建议 / 纠错排序，
-  `SearchAssistController` 拥有焦点、建议高亮与可见性，`SearchAssistPanel`
-  是 Ctrl+F 与资料库搜索 tab 共用的唯一呈现模块。不保存搜索历史：空词聚焦只
-  显示发现页缓存的热搜芯片，输入时从同一份热搜词生成建议。热搜词只读发现页
-  缓存，聚焦与输入不发网络请求；建议 ≤6 条，零结果纠错只在单曲搜索成功且无
-  结果时给出一个候选，不自动改写输入。
+  `SearchAssistController` 拥有焦点、建议高亮、显式选择后的退出态与可见性，
+  `SearchAssistPanel` 是 Ctrl+F 与资料库搜索 tab 共用的唯一呈现模块。面板
+  外层包输入框同组 `TextFieldTapRegion`，指针点击热搜 / 建议不会先触发输入框
+  `onTapOutside` 失焦，点击页面其它区域仍照常失焦收起；选中热搜 / 建议 / 纠错
+  走 `SearchProvider.submitSearch` 唯一显式提交路径并立即退出辅助态，不依赖
+  失焦副作用、也不在等待结果期间短暂闪现所选词的建议。热搜块原地出现 / 退场
+  用显式 `AnimationController` 做高度展开收起 + 淡入 / 轻微位移（`effectDurationOf`
+  减弱动效零时长硬切）；退场保留最后内容、`IgnorePointer` + `ExcludeSemantics`
+  且离场触发 `TextFieldTapRegion`，动画结束再移除并通知遮罩宿主回落结果面，
+  换成建议 / 结果保持即时；无内容时不在遮罩下方保留零高度面板。
+  不保存搜索历史：空词聚焦只显示发现页缓存的热搜芯片，输入时从同一份热搜词
+  生成建议。`kShowHotSearches`（设置 › 通用，默认开，跟人走，纳入设置注册表 /
+  同步 / 备份，启动期经 `SettingsModule` 挂载重载）关闭后完整停用热搜：不请求
+  接口、不显示热搜块、不用热词生成建议与零结果纠错，普通搜索不受影响；偏好
+  读完前不发热搜请求，读完按开关决定是否补发挂起加载，搜索页打开时切换即时
+  收起 / 重载。热搜词只读发现页缓存，聚焦与输入不发网络请求；建议 ≤6 条，
+  零结果纠错只在单曲搜索成功且无结果时给出一个候选，不自动改写输入。
 - **发现页布局**：`lib/widgets/discover_layout.dart` 集中 gutter / 内容宽度 /
   网格断点。搜索、热榜、歌单三个 tab 共用
   `ResponsivePageType.browse` 的页边距（compact 12 / 手机 16 / 平板桌面 24），

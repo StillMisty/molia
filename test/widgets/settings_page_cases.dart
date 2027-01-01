@@ -22,6 +22,7 @@ import 'package:molia/providers/sources_provider.dart';
 import 'package:molia/providers/theme_provider.dart';
 import 'package:molia/providers/update_provider.dart';
 import 'package:molia/services/data_saver_service.dart';
+import 'package:molia/services/discover_settings.dart';
 import 'package:molia/services/library/library_add_settings.dart';
 import 'package:molia/services/play_statistics_service.dart';
 import 'package:molia/services/scrobble/scrobble_service.dart';
@@ -47,6 +48,7 @@ void main() {
   late TraySettings tray;
   late PlayStatisticsService statistics;
   late LibraryAddSettings libraryAdd;
+  late DiscoverSettings discoverSettings;
   late DataSaverService dataSaver;
   late SourcesProvider sourcesProvider;
   late FakeSourcesBackend sourcesBackend;
@@ -70,6 +72,8 @@ void main() {
     await tray.preferencesReady;
     libraryAdd = LibraryAddSettings(settings: registry);
     await libraryAdd.init();
+    discoverSettings = DiscoverSettings(settings: registry);
+    await discoverSettings.init();
     dataSaver = DataSaverService(
       settings: DeviceSettings(preferences: prefs),
       cellularProbe: () async => false,
@@ -88,6 +92,7 @@ void main() {
     );
     scope.put<PlaybackProvider>(playback);
     scope.put<LibraryAddSettings>(libraryAdd);
+    scope.put<DiscoverSettings>(discoverSettings);
     scope.put<PlayStatisticsService>(statistics);
     scope.put<DataSaverService>(dataSaver);
     sourcesBackend = FakeSourcesBackend();
@@ -232,6 +237,10 @@ void main() {
     expect(find.byKey(const Key('settingsBottomNavItem')), findsOneWidget);
     expect(find.byKey(const Key('settingsLanguageItem')), findsOneWidget);
     expect(find.byKey(const Key('settingsHapticsSwitch')), findsOneWidget);
+    expect(
+      find.byKey(const Key('settingsShowHotSearchesSwitch')),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('settingsAppTitleItem')), findsOneWidget);
 
     // 桌面：窗口记忆回到桌面卡。
@@ -244,6 +253,27 @@ void main() {
 
     // 关于：问题排查 + 检查更新入口，不再有高级设置。
     expect(find.byKey(const Key('settingsDiagnosticsItem')), findsOneWidget);
+  });
+
+  testWidgets('通用 › 显示热搜开关默认开启，切换写入登记键', (tester) async {
+    await pumpSettings(tester);
+    expect(discoverSettings.showHotSearches, isTrue);
+    expect(
+      tester
+          .widget<M3ESwitch>(
+            find.byKey(const Key('settingsShowHotSearchesSwitch')),
+          )
+          .value,
+      isTrue,
+    );
+
+    await tapKey(tester, 'settingsShowHotSearchesSwitch');
+    expect(discoverSettings.showHotSearches, isFalse);
+    expect(await scope.registry.read(kShowHotSearches), isFalse);
+
+    await tapKey(tester, 'settingsShowHotSearchesSwitch');
+    expect(discoverSettings.showHotSearches, isTrue);
+    expect(await scope.registry.read(kShowHotSearches), isTrue);
   });
 
   testWidgets('外观 › 字体与默认封面子页保留两项自定义能力', (tester) async {

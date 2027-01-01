@@ -105,6 +105,16 @@ const kDiscoverChannelKey = SettingsKey<String>(
   category: SyncCategory.settings,
 );
 
+/// 搜索辅助是否显示并使用热搜（跟人走，默认开）。
+///
+/// 关闭后不请求热搜接口、不显示热搜块，也不用热搜词生成输入建议与零结果
+/// 纠错；普通搜索不受影响。
+const kShowHotSearches = SettingsKey<bool>(
+  'show_hot_searches',
+  true,
+  category: SyncCategory.settings,
+);
+
 /// 软件内快捷键总开关（窗口聚焦时生效；默认开）。
 const kShortcutsEnabled = SettingsKey<bool>(
   'shortcuts_enabled',
@@ -322,6 +332,7 @@ const List<SettingsKey<Object?>> kAllSettingsKeys = [
   kShellRestoreLastDestination,
   kShellHideBottomBarOnScroll,
   kDiscoverChannelKey,
+  kShowHotSearches,
   kShortcutsEnabled,
   kGlobalShortcutsEnabled,
   kShortcutBindings,

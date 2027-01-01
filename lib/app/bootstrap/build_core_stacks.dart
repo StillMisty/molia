@@ -136,6 +136,8 @@ Future<CoreStacks> buildCoreStacks({
     catalog: catalog,
     playback: playback,
   );
+  // 热搜偏好在首帧前读定，避免关闭状态下搜索侧启动即发请求。
+  await channelSearch.discoverSettings.init();
   // 系统媒体会话的「收藏」动作：通知点击 ↔ 曲库（与托盘 / 任务栏按钮同一
   // 写入路径）。必须在 provider 建好之后接线（handler 先于它创建）。
   wireNotificationFavoriteAction(
@@ -159,6 +161,7 @@ Future<CoreStacks> buildCoreStacks({
     libraryProvider: libraryProvider,
     channelSelection: channelSearch.channelSelection,
     searchProvider: channelSearch.searchProvider,
+    discoverSettings: channelSearch.discoverSettings,
     sourceEngineRecovery: sourceEngineRecovery,
     hotkeysFuture: hotkeysFuture,
   );

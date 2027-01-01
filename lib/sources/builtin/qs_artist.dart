@@ -1,7 +1,8 @@
-/// 汽水音乐歌手：搜索走 PC 接口，详情走分享页 SSR。
+/// 汽水音乐歌手：搜索走车机匿名通道，详情走分享页 SSR。
 ///
 /// 平台差异（必须如实告知 UI，能力位保持为真但分页不可信）：
-/// - 歌手搜索 `GET /luna/search/artist` 支持游标分页；
+/// - 歌手搜索 `POST /api/luna/v1/platform/search/`（`search_type=artist`）
+///   支持游标分页（旧 PC 接口 `/luna/search/artist` 匿名返回 `empty_search`）；
 /// - 歌手详情没有匿名 API，`share/artist` 只给「热门作品」样本（实测 4 首）
 ///   与最新 4 张专辑。这里用「按歌手名搜索后按歌手 id 过滤」把列表补到一页，
 ///   仍然拿不到完整曲库，因此 `hasMore` 恒为 false；
@@ -27,15 +28,11 @@ class QsArtist {
     int page = 1,
     int limit = 30,
   }) async {
-    final response = await QsApi.getJson(
+    final response = await QsApi.carSearch(
       http,
-      '/luna/search/artist',
-      query: {
-        'q': keyword,
-        'cursor': '${(page < 1 ? 0 : page - 1) * QsSearch.pageSize}',
-        'search_id': '',
-        'search_method': 'input',
-      },
+      type: 'artist',
+      keyword: keyword,
+      cursor: '${(page < 1 ? 0 : page - 1) * QsSearch.pageSize}',
       tries: QsApi.searchTries,
     );
     return parseSearch(response);
@@ -44,6 +41,10 @@ class QsArtist {
   /// 歌手搜索响应 → 结果页（供单测复用）。
   static ArtistSearchPage parseSearch(dynamic response) {
     if (response is! Map) throw artistPlatformFailure('qs', '歌手搜索响应非法');
+    final extra = response['extra'];
+    if (extra is Map && extra['empty_search'] == 1) {
+      return ArtistSearchPage.empty;
+    }
     final groups = response['result_groups'];
     if (groups is! List) throw artistPlatformFailure('qs', '歌手搜索响应非法');
     Map<String, dynamic>? group;
@@ -61,7 +62,11 @@ class QsArtist {
       for (final entry in data) {
         if (entry is! Map) continue;
         final entity = entry['entity'];
-        final artist = entity is Map ? entity['artist'] : null;
+        var artist = entity is Map ? entity['artist'] : null;
+        // 车机搜索把歌手字段收在 base_info 下；PC 响应是平铺字段。
+        if (artist is Map && artist['base_info'] is Map) {
+          artist = artist['base_info'];
+        }
         if (artist is! Map) continue;
         final id = artist['id']?.toString() ?? '';
         final name =

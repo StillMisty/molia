@@ -18,14 +18,6 @@ function zzcSign(text) {
   return `zzc${p1}${b64}${p2}`.toLowerCase();
 }
 
-function eapiParams(url, object) {
-  const text = JSON.stringify(object);
-  const digest = crypto.createHash('md5').update(`nobody${url}use${text}md5forencrypt`).digest('hex');
-  const data = `${url}-36cd479b6b5-${text}-36cd479b6b5-${digest}`;
-  const c = crypto.createCipheriv('aes-128-ecb', Buffer.from('e82ckenh8dichen8'), null);
-  return Buffer.concat([c.update(Buffer.from(data)), c.final()]).toString('hex').toUpperCase();
-}
-
 const kwUrl =
   'http://search.kuwo.cn/r.s?client=kt&all=' + encodeURIComponent('周杰伦') +
   '&pn=0&rn=2&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1' +
@@ -63,21 +55,74 @@ const txResp = await fetch('https://u.y.qq.com/cgi-bin/musics.fcg?sign=' + zzcSi
 });
 write('tx.json', await txResp.text());
 
-const wyParams = eapiParams('/api/search/song/list/page', {
-  keyword: '周杰伦', needCorrect: '1', channel: 'typing', offset: 0,
-  scene: 'normal', total: true, limit: 2,
+// wy：搜索 `api/search/get/web?type=1`（免签名）；ids → weapi 歌曲详情补规范 raw。
+const WY_UA =
+  'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.100 Safari/537.36';
+const WY_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDgtQn2JZ34ZC28NWYpAUd98iZ37BUrX/aKzmFbt7clFSs6sXqHauqKWqdtLkF2KexO40H1YTX8z2lSgBBOAxLsvaklV8k4cBFK9snQXE9/DDaFt6Rr7iVZMldczhC0JNgTz+SHXT6CBHuX3e9SdB1Ua44oncaTWz7OBGLbCiK45wIDAQAB
+-----END PUBLIC KEY-----`;
+const WY_PRESET_KEY = '0CoJUm6Qyw8W8jud';
+const WY_IV = '0102030405060708';
+const wyJwk = crypto.createPublicKey(WY_PUBLIC_KEY).export({ format: 'jwk' });
+const wyN = BigInt('0x' + Buffer.from(wyJwk.n, 'base64url').toString('hex'));
+const wyE = BigInt('0x' + Buffer.from(wyJwk.e, 'base64url').toString('hex'));
+
+function wyRsaNoPaddingHex(message) {
+  const m = BigInt('0x' + message.toString('hex'));
+  let result = 1n, base = m % wyN, exponent = wyE;
+  while (exponent > 0n) {
+    if (exponent & 1n) result = (result * base) % wyN;
+    base = (base * base) % wyN;
+    exponent >>= 1n;
+  }
+  return result.toString(16).padStart(256, '0');
+}
+
+function wyAes(text, key) {
+  const cipher = crypto.createCipheriv('aes-128-cbc', Buffer.from(key), Buffer.from(WY_IV));
+  return Buffer.concat([cipher.update(Buffer.from(text)), cipher.final()]).toString('base64');
+}
+
+function wyWeapiForm(object) {
+  const text = JSON.stringify(object);
+  const secretKey = Array.from({ length: 16 }, () => Math.floor(Math.random() * 10)).join('');
+  const params = wyAes(wyAes(text, WY_PRESET_KEY), secretKey);
+  const padded = Buffer.alloc(128);
+  Buffer.from(secretKey.split('').reverse().join('')).copy(padded, 128 - 16);
+  return { params, encSecKey: wyRsaNoPaddingHex(padded) };
+}
+
+async function wyWeapiPost(url, object) {
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'User-Agent': WY_UA,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      origin: 'https://music.163.com',
+      Referer: 'https://music.163.com/',
+    },
+    body: new URLSearchParams(wyWeapiForm(object)).toString(),
+  });
+  return resp.json();
+}
+
+const wySearchUrl =
+  'https://music.163.com/api/search/get/web?s=' + encodeURIComponent('周杰伦') +
+  '&type=1&offset=0&limit=2';
+const wySearch = await (await fetch(wySearchUrl, {
+  headers: { 'User-Agent': WY_UA, Referer: 'https://music.163.com/' },
+})).json();
+if (Array.isArray(wySearch?.result?.songs)) wySearch.result.songs = wySearch.result.songs.slice(0, 2);
+write('wy.json', JSON.stringify(wySearch));
+
+const wyIds = (wySearch?.result?.songs ?? []).map((song) => song.id);
+const wyDetail = await wyWeapiPost('https://music.163.com/weapi/v3/song/detail', {
+  c: `[${wyIds.map((id) => `{"id":${id}}`).join(',')}]`,
+  ids: `[${wyIds.join(',')}]`,
 });
-const wyResp = await fetch('http://interface.music.163.com/eapi/batch', {
-  method: 'POST',
-  headers: {
-    'User-Agent':
-      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.90 Safari/537.36',
-    origin: 'https://music.163.com',
-    'Content-Type': 'application/x-www-form-urlencoded',
-  },
-  body: 'params=' + encodeURIComponent(wyParams),
-});
-write('wy.json', await wyResp.text());
+if (Array.isArray(wyDetail?.songs)) wyDetail.songs = wyDetail.songs.slice(0, 2);
+if (Array.isArray(wyDetail?.privileges)) wyDetail.privileges = wyDetail.privileges.slice(0, 2);
+write('wy_detail.json', JSON.stringify(wyDetail));
 
 const time = Date.now().toString();
 const deviceId = '963B7AA0D21511ED807EE5846EC87D20';

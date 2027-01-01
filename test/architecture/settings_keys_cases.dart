@@ -53,6 +53,12 @@ void main() {
     }
   });
 
+  test('显示热搜登记为跟人走设置，默认开启', () {
+    expect(kAllSettingsKeys, contains(kShowHotSearches));
+    expect(kShowHotSearches.category, SyncCategory.settings);
+    expect(kShowHotSearches.defaultValue, isTrue);
+  });
+
   test('海报样式三键已登记且跟人走（同步类别 settings）', () {
     const posterKeys = <SettingsKey<Object?>>[
       kPosterColorSourceKey,

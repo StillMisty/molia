@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart' show RequestOptions;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/sources/builtin/builtin_lyric_dispatch.dart';
 import 'package:molia/sources/builtin/builtin_transport.dart';
@@ -25,20 +26,27 @@ Map<String, dynamic> _searchBody({
   required List<Map<String, dynamic>> tracks,
   bool hasMore = true,
 }) => {
-  'result_groups': [
-    {
-      'id': 'tracks',
-      'next_cursor': '20',
-      'has_more': hasMore,
-      'data': [
-        for (final track in tracks)
-          {
-            'entity': {'track': track},
-          },
-      ],
-    },
-  ],
+  'err_no': 0,
+  'data': {
+    'result_groups': [
+      {
+        'id': 'tracks',
+        'next_cursor': '20',
+        'has_more': hasMore,
+        'data': [
+          for (final track in tracks)
+            {
+              'entity': {'track': track},
+            },
+        ],
+      },
+    ],
+  },
 };
+
+/// 车机搜索请求体（JSON）。
+Map<String, dynamic> _carBody(RequestOptions request) =>
+    jsonDecode(requestBodyText(request)) as Map<String, dynamic>;
 
 Map<String, dynamic> _track({
   required String id,
@@ -131,8 +139,14 @@ void main() {
         dio: mockDio((request) {
           calls++;
           if (calls <= 2) return textResponse('');
-          expect(request.uri.queryParameters['cursor'], '20');
-          expect(request.uri.queryParameters['q'], '陈粒');
+          expect(request.uri.host, 'open.douyin.com');
+          expect(request.uri.path, '/api/luna/v1/platform/search/');
+          expect(request.uri.queryParameters['app_name'], 'luna_music_car');
+          final body = _carBody(request);
+          expect(body['cursor'], '20');
+          expect(body['q'], '陈粒');
+          expect(body['search_type'], 'track');
+          expect(body['search_id'], isNotEmpty);
           return textResponse(
             jsonEncode(
               _searchBody(
@@ -160,7 +174,16 @@ void main() {
 
     test('平台正常返回空结果：不是失败', () async {
       transport = testTransport(
-        dio: mockDio((_) => textResponse('{"extra":{"empty_search":1}}')),
+        dio: mockDio(
+          (_) => textResponse(
+            jsonEncode({
+              'err_no': 0,
+              'data': {
+                'extra': {'empty_search': 1},
+              },
+            }),
+          ),
+        ),
       );
       final result = await QsSearch.searchWithMeta(transport, '没有这首歌');
       expect(result.failure, isNull);
@@ -203,6 +226,15 @@ void main() {
   });
 
   group('qs 歌手', () {
+    test('平台空结果标记 extra.empty_search 归一为空页，不是失败', () {
+      final page = QsArtist.parseSearch({
+        'status_info': {'log_id': 'x'},
+        'extra': {'empty_search': 1},
+      });
+      expect(page.items, isEmpty);
+      expect(page.hasMore, isFalse);
+    });
+
     test('分享页样本 + 同名搜索按歌手 id 补齐（不混入他人曲目）', () async {
       final artistPage = _fixture('artists/qs_page.json');
       transport = testTransport(
@@ -211,7 +243,8 @@ void main() {
             expect(request.uri.path, '/share/artist');
             return textResponse(_shareHtml({'artist_page': artistPage}));
           }
-          expect(request.uri.path, '/luna/search/track');
+          expect(request.uri.host, 'open.douyin.com');
+          expect(request.uri.path, '/api/luna/v1/platform/search/');
           return textResponse(
             jsonEncode(
               _searchBody(

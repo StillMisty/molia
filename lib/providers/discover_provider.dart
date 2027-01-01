@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -12,6 +14,7 @@ import '../sources/builtin/builtin_transport.dart';
 import '../sources/builtin/discover_source.dart';
 import '../sources/raw_track.dart';
 import '../sources/source_track.dart';
+import '../services/discover_settings.dart';
 import 'channel_selection.dart';
 import 'library_outcome.dart';
 import 'library_provider.dart';
@@ -50,6 +53,7 @@ class DiscoverState {
     required this.supportsPlaylists,
     required this.supportsPlaylistSearch,
     required this.supportsHotSearch,
+    required this.hotSearchEnabled,
     required this.leaderboards,
     required this.hotSearches,
     required this.hotSearchLoading,
@@ -63,6 +67,9 @@ class DiscoverState {
   final bool supportsPlaylists;
   final bool supportsPlaylistSearch;
   final bool supportsHotSearch;
+
+  /// 热搜偏好是否已就绪且开启；关闭或未读完偏好时不请求 / 不出热搜。
+  final bool hotSearchEnabled;
   final List<DiscoverLeaderboard> leaderboards;
   final List<String> hotSearches;
   final bool hotSearchLoading;
@@ -76,6 +83,7 @@ class DiscoverState {
     supportsPlaylists: false,
     supportsPlaylistSearch: false,
     supportsHotSearch: false,
+    hotSearchEnabled: false,
     leaderboards: [],
     hotSearches: [],
     hotSearchLoading: false,
@@ -89,20 +97,28 @@ class DiscoverProvider extends _$DiscoverProvider {
   LibraryProvider? _library;
   late BuiltinTransport _builtinTransport;
   ChannelSelection? _selection;
+  DiscoverSettings? _discoverSettings;
   late Map<String, DiscoverSource> _sources;
 
   @override
   DiscoverState build() {
     _disposed = false;
-    _playback = ref.read(appRuntimeProvider).maybe<PlaybackProvider>();
-    _library = ref.read(appRuntimeProvider).maybe<LibraryProvider>();
+    final runtime = ref.read(appRuntimeProvider);
+    _playback = runtime.maybe<PlaybackProvider>();
+    _library = runtime.maybe<LibraryProvider>();
     _builtinTransport = ref.read(discoverBuiltinTransportProvider);
-    _selection = ref.read(appRuntimeProvider).maybe<ChannelSelection>();
+    _selection = runtime.maybe<ChannelSelection>();
+    _discoverSettings = runtime.maybe<DiscoverSettings>();
     _sources = ref.read(discoverSourcesProvider);
     final library = _library;
     final selection = _selection;
+    final settings = _discoverSettings;
     if (library == null || selection == null) {
+      ref.onDispose(() => _disposed = true);
       return DiscoverState.empty;
+    }
+    if (settings != null) {
+      settings.changes.addListener(_onDiscoverSettingsChanged);
     }
     _lastFavoritesRevision = library.favoritesRevision;
     _lastPlaylistsRevision = library.playlistsRevision;
@@ -112,6 +128,7 @@ class DiscoverProvider extends _$DiscoverProvider {
       _disposed = true;
       selection.changes.removeListener(_onChannelSelectionChanged);
       library.changes.removeListener(_onLibraryChanged);
+      settings?.changes.removeListener(_onDiscoverSettingsChanged);
     });
     return _snapshot();
   }
@@ -124,6 +141,7 @@ class DiscoverProvider extends _$DiscoverProvider {
     supportsPlaylists: supportsPlaylists,
     supportsPlaylistSearch: supportsPlaylistSearch,
     supportsHotSearch: supportsHotSearch,
+    hotSearchEnabled: _hotSearchesEnabled,
     leaderboards: List.unmodifiable(leaderboards),
     // 热搜词来自内部按渠道缓存的可变列表：复制一次，快照不能反向污染缓存。
     hotSearches: List.unmodifiable(hotSearches),
@@ -168,6 +186,27 @@ class DiscoverProvider extends _$DiscoverProvider {
     _emit();
   }
 
+  /// 偏好已读完且开启时才启用热搜；测试未接线视为默认开启。
+  bool get _hotSearchesEnabled {
+    final settings = _discoverSettings;
+    if (settings == null) return true;
+    return settings.loaded && settings.showHotSearches;
+  }
+
+  /// 偏好就绪 / 开关变化：关闭时立即清空热搜缓存与派生建议；就绪后补发
+  /// 之前被推迟的加载。远端同步应用后的重载也走同一条通知。
+  void _onDiscoverSettingsChanged() {
+    if (_disposed || _selection == null || _library == null) return;
+    if (!_hotSearchesEnabled) {
+      _hotSearchesBySource.clear();
+      _hotSearchRequested = false;
+    }
+    _emit();
+    if (_hotSearchesEnabled && _hotSearchRequested) {
+      unawaited(loadHotSearches());
+    }
+  }
+
   /// 可用平台（保持内置注册顺序，注入的假数据源同样适用）。
   List<String> get sourceKeys => [
     for (final key in BuiltinDiscover.sourceKeys)
@@ -205,9 +244,15 @@ class DiscoverProvider extends _$DiscoverProvider {
   /// 按渠道的 in-flight 热搜加载：切渠道不吞新渠道请求，旧请求完成只写
   /// 自己的缓存键，不误清新渠道的加载态。
   final Map<String, Future<void>> _hotSearchLoads = {};
-  bool get _hotSearchLoading => _hotSearchLoads.containsKey(channelKey);
+  bool get _hotSearchLoading =>
+      _hotSearchesEnabled && _hotSearchLoads.containsKey(channelKey);
 
-  List<String> get hotSearches => _hotSearchesBySource[channelKey] ?? const [];
+  /// 偏好就绪前收到的加载意图：读完若已开启再补发，避免关闭状态启动即联网。
+  bool _hotSearchRequested = false;
+
+  List<String> get hotSearches => _hotSearchesEnabled
+      ? (_hotSearchesBySource[channelKey] ?? const [])
+      : const [];
 
   /// 已解析的榜单封面（按 board.id 缓存；null = 已失败 / 无封面）。
   final Map<String, String?> _leaderboardCovers = {};
@@ -284,12 +329,19 @@ class DiscoverProvider extends _$DiscoverProvider {
   /// 加载当前平台热搜词（幂等；失败静默，不影响搜索）。
   ///
   /// in-flight 按渠道 key 维护：当前渠道加载中再次调用复用同一 Future；
-  /// 切到另一渠道后新渠道可独立发起，不会被旧渠道的在途请求吞掉。
+  /// 切到另一渠道后新渠道可独立发起，不会被旧渠道的在途请求吞掉。偏好未读完
+  /// 或关闭时不发请求；未读完期间的请求意图在偏好读完后按开关补发。
   Future<void> loadHotSearches({bool force = false}) {
     final source = _source;
     if (source == null || !source.supportsHotSearch) {
       return Future.value();
     }
+    if (!_hotSearchesEnabled) {
+      final settings = _discoverSettings;
+      if (settings != null && !settings.loaded) _hotSearchRequested = true;
+      return Future.value();
+    }
+    _hotSearchRequested = true;
     final key = channelKey;
     if (!force && _hotSearchesBySource.containsKey(key)) {
       return Future.value();
@@ -305,10 +357,19 @@ class DiscoverProvider extends _$DiscoverProvider {
   Future<void> _loadHotSearchesFor(String key, DiscoverSource source) async {
     // 先让调用方登记 in-flight，再真正发请求（同步抛错也不会漏掉清理）。
     await null;
+    if (_disposed) {
+      _hotSearchLoads.remove(key);
+      return;
+    }
+    if (!_hotSearchesEnabled) {
+      _hotSearchLoads.remove(key);
+      if (key == channelKey) _emit();
+      return;
+    }
     try {
       final words = await source.hotSearches(_builtinTransport);
       if (_disposed) return;
-      _hotSearchesBySource[key] = words;
+      if (_hotSearchesEnabled) _hotSearchesBySource[key] = words;
     } catch (e) {
       debugPrint('[Discover] 加载热搜词失败($key): $e');
     } finally {

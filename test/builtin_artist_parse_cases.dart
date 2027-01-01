@@ -241,7 +241,7 @@ void main() {
       expect(first.id, '6776144869279664130');
       expect(first.name, '陈粒');
       expect(first.avatarUrl, contains('douyinpic.com'));
-      expect(first.songCount, 156);
+      expect(first.songCount, 158);
       expect(page.hasMore, isTrue);
     });
 

@@ -959,6 +959,18 @@ abstract class AppLocalizations {
   /// **'Light vibration on tap'**
   String get settingsHapticsSubtitle;
 
+  /// No description provided for @settingsHotSearchesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show trending searches'**
+  String get settingsHotSearchesTitle;
+
+  /// No description provided for @settingsHotSearchesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Off hides trending searches, suggestions and fixes'**
+  String get settingsHotSearchesSubtitle;
+
   /// No description provided for @settingsAutoSaveHint.
   ///
   /// In en, this message translates to:

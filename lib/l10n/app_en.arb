@@ -189,6 +189,8 @@
   "playModeSingleRepeat": "Single repeat",
   "settingsHapticsTitle": "Vibration feedback",
   "settingsHapticsSubtitle": "Light vibration on tap",
+  "settingsHotSearchesTitle": "Show trending searches",
+  "settingsHotSearchesSubtitle": "Off hides trending searches, suggestions and fixes",
   "settingsAutoSaveHint": "Changes take effect immediately",
   "settingsMoreActions": "More actions",
   "exportDataTitle": "Export data",

@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../../pages/bottom_nav_settings_page.dart';
 import '../../providers/nav_provider.dart';
 import '../../services/app_branding_service.dart';
+import '../../services/discover_settings.dart';
 import '../../services/haptics.dart';
 import '../../services/language_service.dart';
 import '../app_dialogs.dart';
@@ -103,6 +104,8 @@ class _GeneralSettingsSectionState extends State<GeneralSettingsSection> {
             onChanged: HapticsService.setEnabled,
           ),
         ),
+        if (widget.availability.discoverSettings != null)
+          _ShowHotSearchesRow(settings: widget.availability.discoverSettings!),
         ValueListenableBuilder<String>(
           valueListenable: AppBrandingService.titleNotifier,
           builder: (context, appTitle, _) => SettingsNavTile(
@@ -146,6 +149,29 @@ class _GeneralSettingsSectionState extends State<GeneralSettingsSection> {
     );
     await result;
     controller.dispose();
+  }
+}
+
+/// 「显示热搜」开关行：值订阅与写入都在同一个 [DiscoverSettings] 实例上。
+class _ShowHotSearchesRow extends StatelessWidget {
+  const _ShowHotSearchesRow({required this.settings});
+
+  final DiscoverSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return ListenableBuilder(
+      listenable: settings.changes,
+      builder: (context, _) => SettingsSwitchTile(
+        switchKey: const Key('settingsShowHotSearchesSwitch'),
+        icon: Icons.trending_up_rounded,
+        title: l10n.settingsHotSearchesTitle,
+        subtitle: l10n.settingsHotSearchesSubtitle,
+        value: settings.showHotSearches,
+        onChanged: (value) => unawaited(settings.setShowHotSearches(value)),
+      ),
+    );
   }
 }
 

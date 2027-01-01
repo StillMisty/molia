@@ -355,6 +355,9 @@ class _GlobalSearchViewState extends ConsumerState<_GlobalSearchView> {
   /// 关闭动作只执行一次：平台回车与祖先 Focus 可能同时到达。
   bool _closing = false;
 
+  /// 搜索辅助面板是否有内容（含热搜退场动画）；无内容时回到结果面。
+  bool _assistPanelPresent = false;
+
   @override
   void initState() {
     super.initState();
@@ -367,10 +370,16 @@ class _GlobalSearchViewState extends ConsumerState<_GlobalSearchView> {
       search: _search,
       hotKeywords: () => ref.read(discoverProvider).hotSearches,
     );
+    _assistPanelPresent = _assist.value.isVisible;
     ref.listenManual(discoverProvider, (previous, next) {
       if (!mounted || _closing) return;
       _assist.refreshHotKeywords();
-      if (previous?.channelKey != next.channelKey) {
+      final channelChanged = previous?.channelKey != next.channelKey;
+      final hotSearchTurnedOn =
+          next.hotSearchEnabled &&
+          !(previous?.hotSearchEnabled ?? false) &&
+          _focusNode.hasFocus;
+      if (channelChanged || hotSearchTurnedOn) {
         _scheduleLoadHotSearches();
       }
     });
@@ -454,10 +463,27 @@ class _GlobalSearchViewState extends ConsumerState<_GlobalSearchView> {
 
   /// 辅助块通知：焦点 / 建议高亮变化只影响搜索条下方这一块。
   void _onAssistChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final value = _assist.value;
+    if (value.isVisible) {
+      _assistPanelPresent = true;
+    } else if (value.query.trim().isNotEmpty) {
+      // 提交 / 输入后立即切结果；退场层由面板在收起结束时回调移除。
+      _assistPanelPresent = false;
+    }
+    setState(() {});
   }
 
-  void _onFieldFocus() => _assist.setFocused(_focusNode.hasFocus);
+  void _onAssistPresenceChanged(bool present) {
+    if (!mounted || _closing || _assistPanelPresent == present) return;
+    setState(() => _assistPanelPresent = present);
+  }
+
+  void _onFieldFocus() {
+    final focused = _focusNode.hasFocus;
+    if (focused) _scheduleLoadHotSearches();
+    _assist.setFocused(focused);
+  }
 
   /// 当前高亮预览行：key 来自搜索快照，条目按同一份预览排序查找。
   SearchPreviewItem? _highlightedItemOf(SearchState state) {
@@ -664,12 +690,17 @@ class _GlobalSearchViewState extends ConsumerState<_GlobalSearchView> {
                       const SizedBox(height: _barPanelGap),
                       ConstrainedBox(
                         constraints: BoxConstraints(maxHeight: maxPanelHeight),
-                        child: _assist.value.isVisible
+                        child:
+                            _assist.value.isVisible ||
+                                (_assist.value.query.trim().isEmpty &&
+                                    _assistPanelPresent)
                             ? SingleChildScrollView(
                                 primary: false,
                                 child: SearchAssistPanel(
                                   controller: _assist,
                                   variant: SearchAssistVariant.docked,
+                                  onContentPresenceChanged:
+                                      _onAssistPresenceChanged,
                                 ),
                               )
                             : _GlobalSearchResults(

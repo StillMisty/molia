@@ -14,6 +14,7 @@ import '../../providers/channel_selection.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../services/diagnostics/diagnostics_export.dart';
+import '../../services/discover_settings.dart';
 import '../../services/notification_service.dart';
 import 'ai_stack.dart';
 import 'catalog_stack.dart';
@@ -61,6 +62,7 @@ typedef CoreStacks = ({
   LibraryProvider libraryProvider,
   ChannelSelection channelSelection,
   SearchProvider searchProvider,
+  DiscoverSettings discoverSettings,
   SourceEngineNetworkRecovery sourceEngineRecovery,
 
   /// 全局热键注册（平台通道）已经启动；runApp 前 await 一次即可。

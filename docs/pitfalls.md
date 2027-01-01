@@ -1111,16 +1111,22 @@
     future；提交失败复位到 idle 允许重试。回归见
     `test/app/shell_test.dart`。
 
-105. **汽水音乐（qs）的匿名接口会「200 + 空 body」和「只给试听流」**：
-    `/luna/search/track`、`/luna/search/artist` 等 PC 接口实测约半数请求返回
-    `200` + `Content-Length: 0`，这不是「没有结果」；`BuiltinTransport` 对空 body
-    抛 `BuiltinHttpException` 且不重试，所以 `QsApi` 自己按重试预算重试（搜索 5 次，
-    其余 3 次），正常的空结果（`extra.empty_search`）仍按「平台返回空」处理。
+105. **汽水音乐（qs）搜索走车机开放平台匿名接口，旧 PC 搜索匿名返回空**：
+    旧 `/luna/search/track`、`/luna/pc/search/track` 匿名请求实测返回 `200` +
+    `Content-Length: 0`（`/luna/search/artist` 返回 `extra.empty_search`），不是
+    「没有结果」；单曲 / 歌手搜索改走车机开放平台
+    `POST open.douyin.com/api/luna/v1/platform/search/`（`search_type=track|artist`），
+    匿名可用、无需签名 / 登录，需带公开车机客户端参数（`aid=765213`、
+    `app_name=luna_music_car`、`version_name=1.1.35` 等）与 `_timestamp` / `_nonce`，
+    `search_id` 为随机 UUID，返回信封 `err_no=0` 的 `data.result_groups`；
+    游标 `next_cursor` 以 20 递增，搜索的 `count` 仍被忽略。
+    `BuiltinTransport` 对空 body 抛 `BuiltinHttpException` 且不重试，所以 `QsApi` 自己
+    按重试预算重试（搜索 5 次，其余 3 次），正常的空结果（`extra.empty_search`）仍按
+    「平台返回空」处理。
     另外匿名播放只有试听：`/luna/h5/seo_track` 的 `track_player.video_model` 对会员
     曲目只给 30 秒变体（`video_duration` ≈ 30s），免费曲目才是整首；渠道因此**不声明
     原生 `resolve`**，完整取链交给用户安装的 LX 音源脚本，与网易渠道同一模式。
-    评论接口的 `group_type` 必须是数字 `1`（传 `track` 会 `ERR_INVALID_PARAM`），
-    搜索的 `count` 被忽略（平台固定每页 20 条，只能按 `cursor` 偏移翻页）。
+    评论接口的 `group_type` 必须是数字 `1`（传 `track` 会 `ERR_INVALID_PARAM`）。
 
 106. **内容边缘渐隐必须画在可点浮层之下**：`ScrollEdgeFade` 是 surface 渐变覆盖层，
     叠在页面级 Stack 上会盖住整块内容——播放页底部那条会把右下 `M3EFabMenu` 的

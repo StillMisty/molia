@@ -12,6 +12,7 @@ import '../../../data/settings/settings_module.dart';
 import '../../../providers/channel_selection.dart';
 import '../../../providers/library_provider.dart';
 import '../../../providers/search_provider.dart';
+import '../../../services/discover_settings.dart';
 import '../../../services/global_hotkeys.dart';
 import '../../../services/shortcut_actions.dart';
 import '../../../sources/builtin/discover_source.dart';
@@ -25,6 +26,7 @@ import '../startup_trace.dart';
 typedef ChannelSearchRuntime = ({
   ChannelSelection channelSelection,
   SearchProvider searchProvider,
+  DiscoverSettings discoverSettings,
 });
 
 /// 创建当前渠道与搜索 provider。
@@ -59,13 +61,25 @@ ChannelSearchRuntime buildChannelSearchRuntime({
     },
     defaultKey: () => BuiltinDiscover.sourceKeys.first,
   );
+  late final DiscoverSettings discoverSettings;
+  final discoverSettingsScope = catalog.settings.mount(
+    SettingsModule(
+      keys: [kShowHotSearches],
+      reload: () => discoverSettings.reload(),
+    ),
+  );
+  discoverSettings = DiscoverSettings(settings: discoverSettingsScope);
   final searchProvider = SearchProvider(
     playback.playbackProvider,
     selection: channelSelection,
     catalogService: catalog.catalogService,
     sourceRegistry: catalog.sourceRegistry,
   );
-  return (channelSelection: channelSelection, searchProvider: searchProvider);
+  return (
+    channelSelection: channelSelection,
+    searchProvider: searchProvider,
+    discoverSettings: discoverSettings,
+  );
 }
 
 /// 通知 / 系统媒体会话的「收藏」动作 ↔ 曲库。

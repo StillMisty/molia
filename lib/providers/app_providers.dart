@@ -48,6 +48,7 @@ import 'package:molia/services/data_saver_service.dart';
 import 'package:molia/services/diagnostics/diagnostics_export.dart';
 import 'package:molia/services/diagnostics/diagnostics_service.dart';
 import 'package:molia/services/diagnostics/log_tail_reader.dart';
+import 'package:molia/services/discover_settings.dart';
 import 'package:molia/services/download/download_maintenance.dart';
 import 'package:molia/services/download/download_manager.dart';
 import 'package:molia/services/download/download_records.dart';
@@ -233,6 +234,17 @@ final maybeLibraryAddSettingsProvider =
     );
 final libraryAddSettingsControllerProvider =
     maybeSnapshotController<LibraryAddSettings>();
+final maybeDiscoverSettingsProvider =
+    NotifierProvider<
+      NullableSnapshotNotifier<DiscoverSettings, DiscoverSettingsState>,
+      DiscoverSettingsState?
+    >(
+      () => NullableSnapshotNotifier(
+        (ref) => ref.read(appRuntimeProvider).maybe<DiscoverSettings>(),
+      ),
+    );
+final discoverSettingsControllerProvider =
+    maybeSnapshotController<DiscoverSettings>();
 
 final shortcutSettingsProvider =
     NotifierProvider<

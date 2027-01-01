@@ -87,6 +87,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
       dataSaver: ref.watch(maybeDataSaverServiceProvider),
       sourceSwap: ref.watch(maybeSourceSwapSettingsProvider),
       audioFocus: ref.watch(audioFocusSettingsControllerProvider),
+      discoverSettings: ref.read(discoverSettingsControllerProvider),
       lyricsDisplay: ref.watch(maybeLyricsDisplayProvider),
       nav: ref.read(navProvider.notifier),
       tray: ref.read(traySettingsProvider.notifier),

@@ -473,6 +473,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsHapticsSubtitle => 'Light vibration on tap';
 
   @override
+  String get settingsHotSearchesTitle => 'Show trending searches';
+
+  @override
+  String get settingsHotSearchesSubtitle =>
+      'Off hides trending searches, suggestions and fixes';
+
+  @override
   String get settingsAutoSaveHint => 'Changes take effect immediately';
 
   @override
