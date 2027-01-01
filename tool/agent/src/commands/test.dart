@@ -1,7 +1,7 @@
 /// `test`：官方 `flutter test` 集成测试入口（Linux 桌面 / Android 模拟器）。
 ///
-/// 与 `dart run tool/agent/cli.dart test` 同口径：Linux 默认 headless（xvfb-run），Android
-/// 默认取运行中的模拟器；判定只看 flutter test 退出码，失败时回显日志尾部。
+/// Linux 默认 headless（xvfb-run），Android 默认取运行中的模拟器；判定只看
+/// flutter test 退出码，失败时回显日志尾部。
 ///
 /// 默认后台跑：命令本身重新拉起一个脱离终端的子进程，打印日志与状态文件后立刻
 /// 返回，避免 agent / 人守着十几分钟的构建与安装。需要退出码时加 `--wait`。

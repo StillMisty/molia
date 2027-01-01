@@ -52,7 +52,7 @@ FRAME_TIMELINE_TARGET="integration_test/perf_timeline_test.dart"
 FRAME_STATS_TIMELINE_TARGET="integration_test/perf_statistics_timeline_test.dart"
 FRAME_TIMELINE_DATA="$PROJECT_DIR/build/integration_response_data.json"
 FRAME_TEST_DRIVER="test_driver/integration_test.dart"
-# 由 `frames` 子命令设置：1 = 本轮采 timeline（Android 不再抓 logcat）。
+# 由 `frames` 子命令设置：1 = 本轮采 timeline（Android 不抓 logcat）。
 FRAME_TIMELINE=0
 # Windows 侧路径：优先环境变量；未设置时由 win_init 从 Windows 用户目录与
 # %TEMP% 推导，不假设任何用户名或 SDK 安装位置。
@@ -169,7 +169,6 @@ require_flutter() {
   command -v flutter >/dev/null 2>&1 || die "找不到 flutter"
 }
 
-# ---- Windows 目标路径推导 --------------------------------------------------
 # 只在 windows 子命令里调用：非 WSL 环境没有 cmd.exe / wslpath，提前退出比
 # 脚本顶部直接展开更可控；已显式设置的变量不会被覆盖（幂等）。
 win_init() {
@@ -321,7 +320,7 @@ run_frames_windows_real() {
   cp "$WIN_TEMP_WSL"/frames-release.log "$out_dir/" 2>/dev/null || true
 }
 
-# ---- 数据链路 / CPU（mock 音源 + 隔离 HOME）--------------------------------
+# 数据链路 / CPU（mock 音源 + 隔离 HOME）
 
 # 隔离的数据目录：调用 seed.sh 与 release 进程时都改 HOME，避免污染本机
 # 正在使用的应用数据（共享偏好 / DB / 音源脚本）。

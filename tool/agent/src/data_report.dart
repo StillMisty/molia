@@ -1,4 +1,4 @@
-/// `perf data` 的汇总与 perf HOME 预处理（原 perf.sh 里的两段内联 Python）。
+/// `perf data` 的汇总与 perf HOME 预处理。
 ///
 /// 数据链路体检的判定看应用自己打的 `molia.perf` 事件；这里只做两件事：
 /// 1. 把隔离 HOME 里的窗口 bounds 固定成 1440×900（headless Xvfb 会复用上次

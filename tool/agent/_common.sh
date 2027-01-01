@@ -42,8 +42,8 @@ RUN_DEVICE_FILE="$RUN_DIR/flutter-run.device" # app.sh 记录本次 flutter run 
 log() { printf '[agent] %s\n' "$*" >&2; }
 die() { printf '[agent] ERROR: %s\n' "$*" >&2; exit 1; }
 
-# ---- CLI 约定（所有脚本一致：-h 看用法，参数错报用法 + 退出 2）-------------
-# 头部注释是唯一事实来源：改用法只改注释，脚本里不再维护第二份 usage 文本。
+# CLI 约定（所有脚本一致：-h 看用法，参数错报用法 + 退出 2）
+# 头部注释是唯一事实来源：改用法只改注释，脚本里不维护第二份 usage 文本。
 # -h / --help 打印整段头部说明（用法 + 选项/命令 + 说明）到 stdout，退出 0；
 # 参数错误打印「用法类」小节 + 原因到 stderr，退出 2。
 usage_from_header() {
@@ -75,7 +75,7 @@ handle_help() {
   done
 }
 
-# 脚本里的 `usage` 一律走这里：保持既有调用点不动，行为统一成退出 2。
+# 脚本里的 `usage` 一律走这里：打印用法错误并以退出码 2 结束。
 usage() {
   usage_brief >&2
   printf '[agent] 用法错误：%s（%s -h 看全部用法）\n' "${1:-参数不合法}" "${0##*/}" >&2
@@ -134,7 +134,7 @@ run_agent_cli() {
   return "$status"
 }
 
-# ---- Linux release 构建卫生（perf.sh / startup.sh 共用）--------------------
+# Linux release 构建卫生（perf.sh / startup.sh 共用）
 # release install 会原样复制 build/flutter_assets，debug/profile 留下的
 # kernel_blob.bin 会一直带进 bundle；--analyze-size 还会把非 release 引擎
 # 留在 linux/flutter/ephemeral（正常 release 约 17MB，污染时约 42MB）。

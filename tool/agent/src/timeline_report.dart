@@ -49,7 +49,7 @@ class _Interval {
   final int dur;
 }
 
-/// 解析 timeline.json；返回事件条数供日志使用。
+/// 解析 timeline.json，返回事件列表与来源键。
 ({List<Map<String, Object?>> events, String source}) loadTimeline(File file) {
   final data = jsonDecode(file.readAsStringSync());
   var source = 'timeline';

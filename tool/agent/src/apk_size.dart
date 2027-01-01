@@ -1,6 +1,6 @@
-/// APK 体积 / native 库明细与发布约束校验（跨端，替代 `size apk`）。
+/// APK 体积 / native 库明细与发布约束校验（跨端）。
 ///
-/// 约束来源与 sh / py 版本一致：
+/// 约束：
 /// - Android 包不得出现 libmpv.so / libmediakitandroidhelper.so（media_kit 的
 ///   umbrella libs 会让 Android 体积 +~3MB）；
 /// - 不得出现 libcnativeapi.so（桌面 nativeapi 专用，见 android/app/build.gradle）；
@@ -75,7 +75,7 @@ class ApkReport {
   }
 }
 
-/// 1024 进制、两位小数（与 py / 体积基线表一致）。
+/// 1024 进制、两位小数（与体积基线表一致）。
 String humanBytes(int bytes) {
   const suffixes = ['B', 'KB', 'MB', 'GB'];
   var value = bytes.toDouble();

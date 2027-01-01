@@ -1,4 +1,4 @@
-/// 文档引用与工具链一致性检查（`cli.dart docs check` 的 Dart 版，跨端）。
+/// 文档引用与工具链一致性检查（`cli.dart docs check`，跨端）。
 ///
 /// 两组检查，默认都跑：
 ///
@@ -130,7 +130,7 @@ String _relative(String root, File file) {
 bool _isAdr(String root, File file) =>
     _relative(root, file).startsWith('docs/adr/');
 
-/// 折叠 `.` / `..`（等价于 Python 的 Path.resolve() 的路径部分）。
+/// 折叠 `.` / `..` 并去掉空段。
 String _normalize(String path) {
   final absolute = path.startsWith(Platform.pathSeparator);
   final parts = <String>[];
@@ -194,7 +194,7 @@ List<String> _checkPaths(String root, List<File> files) {
         continue;
       }
       final path = _join(root, token);
-      // 与 Python 的 Path.exists() 对齐：目录也算存在（文档里常引用目录名）。
+      // 目录也算存在（文档里常引用目录名）。
       final ok =
           FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
       if (!ok) errors.add('${_relative(root, file)}: 路径不存在: $token');

@@ -75,8 +75,6 @@ esac
 
 mkdir -p "$SEED_BACKUP_DIR"
 
-# ---------- 平台文件定位 ----------
-
 linux_documents_db() {
   local dir
   dir="$(xdg-user-dir DOCUMENTS 2>/dev/null || true)"
@@ -84,7 +82,7 @@ linux_documents_db() {
   return 1
 }
 
-# Linux 数据文件路径（DB 三段回退：xdg 文档 → 旧 .db → support 目录）。
+# Linux 数据文件路径（优先 xdg 文档目录，回退到 support 目录）。
 linux_db_path() {
   local support="$HOME/.local/share/$APP_ID"
   if linux_documents_db >/dev/null; then linux_documents_db; return; fi
@@ -107,7 +105,7 @@ force_stop_app() {
   "$ADB" -s "$DEVICE_ID" shell am force-stop "$APP_ID" >/dev/null 2>&1 || true
 }
 
-# ---------- 通用读写（Android 经 adb，Linux 直接改本机文件） ----------
+# 通用读写（Android 经 adb，Linux 直接改本机文件）
 
 # 设备 adb 是否为 root（模拟器默认是；真机 / 非 root 走 run-as）。
 # 为什么需要：release 包不是 debuggable，run-as 会被系统拒绝，
@@ -183,8 +181,6 @@ backup_file() {
     echo ""
   fi
 }
-
-# ---------- 注入内容 ----------
 
 # 固定样例曲目（JSON：sourceKey/songId/title/artist/album/durationMs/coverUrl），
 # 其中第一首超长标题用于列表行宽验证；cover_base 非空时生成唯一 file:// 封面，
@@ -298,8 +294,6 @@ PY
   printf 'file://%s' "$remote_dir"
 }
 
-# ---------- DB 注入 ----------
-
 # 删除数据库的 WAL / SHM 旁挂文件。
 #
 # 脚本推 / 拉的是单文件副本：残留 WAL 里可能还留着旧页面，应用下次打开时
@@ -386,8 +380,8 @@ seed_db() {
   fi
   mkdir -p "$SEED_BACKUP_DIR/latest"
   # 工作副本 = 当前文件（可能已被上一次注入改过）。库由应用首启建出：
-  # 缺库时不再自建表——脚本维护的 DDL 会随 schema 演进失配（v5 起
-  # playlist 版本列取代了 updatedAt/updatedBy），且只会造出缺表缺列的
+  # 缺库时不自建表——脚本维护的 DDL 会随 schema 演进失配（如 playlist
+  # 的版本列与 updatedAt/updatedBy 不同），且只会造出缺表缺列的
   # 半成品库（drift 以 user_version 判定版本，不会走 onCreate 补表）。
   tmp="$SEED_BACKUP_DIR/work.sqlite"
   if ! seed_pull_db "$remote" "$tmp"; then
@@ -489,10 +483,8 @@ PY
   log "已写入数据库 → $remote"
 }
 
-# ---------- 恢复会话 ----------
-
 # 恢复会话写主库两张单行表（PlaybackSessionRepository 的持久化形状），
-# 不再写旧 prefs 键：PlaybackSessionStore 对旧键只删不读，写进去也不会恢复。
+# 不写旧 prefs 键：PlaybackSessionStore 对旧键只删不读，写进去也不会恢复。
 seed_session() {
   local remote tmp backup
   if [[ "$platform" == android ]]; then
@@ -656,8 +648,6 @@ print("session presence hint:", present)
 PY
   seed_push "$prefs_local" "$prefs_remote"
 }
-
-# ---------- mock 音源 ----------
 
 mock_script() {
   local base_url="$1" fault="$2" delay_ms="$3"
@@ -945,8 +935,6 @@ PY
   log "已设置应用语言为 $code → $prefs_remote"
 }
 
-# ---------- status / restore ----------
-
 seed_status() {
   local db prefs scripts
   if [[ "$platform" == android ]]; then
@@ -998,8 +986,6 @@ seed_restore() {
   done
   (( found )) || die "备份目录里没有可恢复的文件"
 }
-
-# ---------- 入口 ----------
 
 case "$cmd" in
   status)

@@ -16,7 +16,7 @@
 #   网络下重新下载会卡住 Android build hooks；
 # - OpenCode 的 worktree_create 默认 detached HEAD，直接提交会丢分支。
 #
-# Gradle wrapper 已入库，脚本不再复制。脚本幂等；已存在的文件不覆盖。
+# Gradle wrapper 已入库，脚本不复制它。脚本幂等；已存在的文件不覆盖。
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_common.sh"
 handle_help "$@"
 

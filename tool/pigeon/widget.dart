@@ -23,7 +23,7 @@ import 'package:pigeon/pigeon.dart';
     ),
   ),
 )
-/// 小组件要展示的播放快照；字段名与旧 channel payload 保持一致。
+/// 小组件要展示的播放快照。
 class WidgetPayload {
   WidgetPayload({
     required this.songName,

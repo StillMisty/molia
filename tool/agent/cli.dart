@@ -268,7 +268,7 @@ Future<void> _runDeps(ToolContext context) async {
     '${'analyze-suggestions'.padRight(24)}${analyze.ok ? 'ok' : 'fail'}',
   );
 
-  // 文档 / 工具链一致性：直接调 Dart 实现，不再依赖 Python。
+  // 文档 / 工具链一致性：直接调 Dart 实现。
   try {
     final docsCheck = runDocsCheck(
       context.repoRoot,

@@ -89,8 +89,8 @@ $wshell.AppActivate($p.Id) | Out-Null
 Start-Sleep -Seconds 1
 [MoliaWin32]::SetForegroundWindow($handle) | Out-Null
 
-# 启动首页由体检脚本预先写成 favorites；不再依赖 Ctrl+3（前台焦点在
-# Windows 上不总是可靠，切换失败会把歌词页当成收藏页测）。
+# 启动首页由体检脚本预先写成 favorites（前台焦点在 Windows 上不总是可靠，
+# Ctrl+3 切换失败会把歌词页当成收藏页测）。
 Start-Sleep -Seconds 2
 
 $rect = New-Object MoliaWin32+RECT

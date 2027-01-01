@@ -106,7 +106,7 @@ if (!emptyUrlResp || !emptyUrlResp.data.ok || emptyUrlResp.data.data !== '') {
   throw new Error('empty musicUrl should pass through as rejection: ' + JSON.stringify(emptyUrlResp));
 }
 
-// —— HTTP 桥细节：raw-only / 非 JSON / 空 body / 回调第三参数与 resp.body 同一对象 ——
+// HTTP 桥细节：raw-only / 非 JSON / 空 body / 回调第三参数与 resp.body 同一对象
 
 /// 发起一次 httpProbe invoke，投递给定的 httpResult（hostBody 省略时不带 body 字段），
 /// 返回脚本回报的观察对象。
@@ -147,7 +147,7 @@ if (empty.third !== '' || empty.sameObject !== true) throw new Error('empty thir
 const explicit = await httpProbe('host-body', '{"ignored":true}', { from: 'host' });
 if (!explicit.body || explicit.body.from !== 'host') throw new Error('host-provided body not honored: ' + JSON.stringify(explicit));
 
-// —— follow_max：显式数值（含 0）原样透传，缺省 / 非数值为 null ——
+// follow_max：显式数值（含 0）原样透传，缺省 / 非数值为 null
 
 /// 发起一次 httpFollowProbe，返回宿主收到的 http 消息里的 followMax。
 async function followProbe(info) {

@@ -55,7 +55,6 @@ mkdir -p "$out_dir"
 # 每轮的原始日志：Linux 是进程 stdout，Android 是从 logcat 抓的 `molia.startup` 行。
 # 具体实现由 setup_linux / setup_android 里覆盖的 sampling_run / run_first_frame 提供。
 
-# ---- Linux -----------------------------------------------------------------
 setup_linux() {
   [[ -n "$timeout_s" ]] || timeout_s=60
   exe="build/linux/x64/release/bundle/$APP_BINARY"
@@ -101,7 +100,6 @@ setup_linux() {
   run_first_frame() { grep -o 'molia.startup: 首帧：[0-9]*ms' "$1" | tail -1; }
 }
 
-# ---- Android ---------------------------------------------------------------
 setup_android() {
   [[ -n "$timeout_s" ]] || timeout_s=120
   ensure_adb

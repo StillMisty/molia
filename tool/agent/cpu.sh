@@ -56,7 +56,6 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 out="$RUN_DIR/cpu-${platform}-$stamp.txt"
 mkdir -p "$RUN_DIR"
 
-# ---- Linux -----------------------------------------------------------------
 sample_linux() {
   if [[ -z "$pid" ]]; then
     pid="$(pgrep -f "$PROJECT_DIR/build/linux/x64/release/bundle/$APP_BINARY" |
@@ -160,7 +159,6 @@ with open(out_path, 'w', encoding='utf-8') as fh:
 PY
 }
 
-# ---- Android ---------------------------------------------------------------
 sample_android() {
   if [[ -z "$serial" ]]; then
     serial="$(running_emulator)"

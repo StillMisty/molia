@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Widget 域 Pigeon native interop 生成（issue #78 / ADR-0038 §9）。
+# Widget 域 Pigeon native interop 生成（ADR-0038 §9）。
 #
 # 生成链固定 JDK 21（JNIgen 官方支持 17–21；构建仍用 AGENTS.md 的 JDK 27）：
 # 1. Kotlin 源先由 Gradle 编译成 class（JNIgen 的 asm 后端只读字节码）；

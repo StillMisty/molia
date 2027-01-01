@@ -56,7 +56,7 @@ if ! "$ANDROID_CLI" sdk list 2>/dev/null | grep -q "$SYS_IMAGE_PATH"; then
 fi
 
 # 3. libxkbfile：模拟器 launcher 的 Qt xcb 依赖。只检查并给系统包安装命令，
-#    不再把发行版包解压后塞进 emulator/lib64（那种做法会随 emulator 升级丢失，
+#    不把发行版包解压后塞进 emulator/lib64（那种做法会随 emulator 升级丢失，
 #    也让问题从系统依赖变成脚本补丁）。
 if ! ldconfig -p 2>/dev/null | grep -q 'libxkbfile\.so'; then
   die "系统缺少 libxkbfile：先执行 $(pkg_hint)，然后重跑本脚本"

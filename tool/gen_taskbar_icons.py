@@ -23,7 +23,6 @@ import subprocess
 import sys
 import tempfile
 
-# 任务栏按钮图标只输出一档 64×64：nativeapi 负责按 SM_CXICON 缩放。
 SIZE = 64
 
 # 字形颜色：亮字形给深色任务栏，暗字形给浅色任务栏。
