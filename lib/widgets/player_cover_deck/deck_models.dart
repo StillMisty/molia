@@ -72,7 +72,7 @@ enum DeckSlot { left, center, right }
 /// 一帧封面堆叠的渲染输入。
 ///
 /// 控制器把会话、动画控制器与空闲视觉折算成这一份不可变快照；渲染层只读
-/// 它，不再回头摸控制器或 provider。逐帧构造，字段全部是值 / 身份引用。
+/// 它，不回头摸控制器或 provider。逐帧构造，字段全部是值 / 身份引用。
 class DeckArtworkFrame {
   const DeckArtworkFrame({
     required this.displayTrack,
@@ -105,7 +105,7 @@ class DeckArtworkFrame {
   final Track? displayTrack;
   final PlaybackSnapshot snapshot;
 
-  /// 拍下这一帧时的切歌会话快照（渲染层不再回头摸会话）。
+  /// 拍下这一帧时的切歌会话快照（渲染层不回头摸会话）。
   final CoverSwapSnapshot session;
 
   /// 当前布局的封面边长（侧槽尺寸 / 位移由它派生）。

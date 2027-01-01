@@ -280,7 +280,7 @@ class _PlayStatisticsPageState extends ConsumerState<PlayStatisticsPage> {
 
   /// 年度报告入口：数据来自本页已有的全量日历 rollup，不额外查询。
   ///
-  /// 入口本身由统计视图投影（同一份日历 + 同一窗口 now）；页面不再拆分字段。
+  /// 入口本身由统计视图投影（同一份日历 + 同一窗口 now）；页面不拆分字段。
   List<Widget> _annualEntry(
     ListeningStatisticsView view, {
     double afterGap = 0,

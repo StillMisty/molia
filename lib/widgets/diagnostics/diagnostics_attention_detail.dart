@@ -18,7 +18,7 @@ import 'diagnostics_labels.dart';
 ///
 /// 证据包含检查分组 / 时间 / 耗时 / 稳定短值 / 失败类别、渠道三步结果，
 /// 以及合并问题组的次数 / 首次与最近时间 / 建议。底部只保留一个按类型
-/// 给出的可逆主操作（打开对应设置、重启音源引擎或查看日志），不再放
+/// 给出的可逆主操作（打开对应设置、重启音源引擎或查看日志），不放
 /// 「重新检查（全部）」或「复制详情」这类重复动作。
 Future<void> showDiagnosticsAttentionDetail(
   BuildContext context, {

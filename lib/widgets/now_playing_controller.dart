@@ -155,8 +155,8 @@ class NowPlayingController
   }
 
   void _requestExpansion(bool value) {
-    // 与旧 collapse 的「重复请求不叠加」同一口径：同一方向的意图还在排队时
-    // 再发一次没有新信息，页面按第一次的请求执行。
+    // 重复请求不叠加：同一方向的意图还在排队时再发一次没有新信息，
+    // 页面按第一次的请求执行。
     if (_requestedExpansion == value) return;
     _requestedExpansion = value;
     _changes.notify();

@@ -1,8 +1,8 @@
 /// 桌面骨架播放页的左右两栏版式（左侧播放器 + 右侧队列 / 歌词 / 信息）。
 ///
-/// 从 `nowplaying.dart` 抽出的纯版式：页面 State 只传当前 tab、三个滚动
-/// 控制器与歌词可见性包装；本组件不认识展开 / 返回 / 外部请求。抽出是为了
-/// 让页面状态机留在原文件，不再往 800 行棘轮上堆版式代码。
+/// 纯版式组件：页面 State 只传当前 tab、三个滚动控制器与歌词可见性包装；
+/// 本组件不认识展开 / 返回 / 外部请求。独立成文件让页面状态机留在
+/// `nowplaying.dart`，不往 800 行棘轮上堆版式代码。
 library;
 
 import 'package:material_3_expressive/material_3_expressive.dart';
@@ -92,7 +92,7 @@ class NowPlayingDesktopLayout extends StatelessWidget {
                   children: [
                     Padding(
                       // 次 tab（图标 + 文案一行）：行高由 M3ETabTheme.height（48）
-                      // 决定，纵向不再叠加自拟内边距；左右与下方队列 / 歌词 /
+                      // 决定，纵向不叠加自拟内边距；左右与下方队列 / 歌词 /
                       // 信息同一阅读轴线（常规 24 / 短横屏 16）。
                       padding: EdgeInsets.symmetric(
                         horizontal: horizontalPadding,

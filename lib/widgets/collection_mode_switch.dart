@@ -8,7 +8,7 @@ import '../services/haptics.dart';
 /// 曲库合集内的展示模式切换（专辑 / 歌手）。
 ///
 /// 只在「曲库」视图出现：收藏 / 历史 / 本地歌曲 / 自建列表是纯列表，
-/// 不再有模式行。控件按内容宽度左对齐，不横跨整行。
+/// 没有模式行。控件按内容宽度左对齐，不横跨整行。
 class CollectionModeSwitch extends StatelessWidget {
   const CollectionModeSwitch({
     super.key,

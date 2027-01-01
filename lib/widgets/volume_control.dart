@@ -158,7 +158,7 @@ class _VolumeControlState extends ConsumerState<VolumeControl>
             builder: (context, child) {
               final double progress = _panelMotion.value;
               return IgnorePointer(
-                // 关闭动画期间只保留视觉，不再接收点击（Esc / 外部点击
+                // 关闭动画期间只保留视觉，不接收点击（Esc / 外部点击
                 // 的关闭入口都已走 [_hidePanel]，不会重复触发）。
                 ignoring: !_panelVisible,
                 child: Opacity(
@@ -187,7 +187,7 @@ class _VolumeControlState extends ConsumerState<VolumeControl>
       },
       child: TapRegion(
         groupId: _tapGroup,
-        // M3EIconButton 默认已是手型光标，不再叠一层 MouseRegion。
+        // M3EIconButton 默认已是手型光标，不叠一层 MouseRegion。
         child: M3EIconButton(
           key: widget.buttonKey,
           variant: M3EIconButtonVariant.standard,
@@ -209,7 +209,7 @@ class _VolumeControlState extends ConsumerState<VolumeControl>
 ///
 /// Esc 由自己的 [HardwareKeyboard] 处理器接住，与 [EscapeClaims] 登记同源
 /// （挂载 = 可见 = 占用，都不依赖焦点位置）。不用 [Focus.onKeyEvent]：焦点被
-/// Tab 移出弹层子树后按键不再冒泡到这里，而登记仍让壳层让位，Esc 会被完全
+/// Tab 移出弹层子树后按键不冒泡到这里，而登记仍让壳层让位，Esc 会被完全
 /// 吞掉。焦点由滑杆的 autofocus 领取 —— 面板一出现，左右方向键 / Home / End
 /// 就能调音量，不用先 Tab 一次。
 class _VolumePanel extends ConsumerStatefulWidget {

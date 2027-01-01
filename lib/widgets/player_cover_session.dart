@@ -114,8 +114,7 @@ abstract interface class CoverSwapHost {
 
 /// 切歌会话对渲染层暴露的不可变快照。
 ///
-/// 字段沿用旧 [CoverSwapSession] 的公开 getter；拖动跟手的逐帧进度仍由宿主
-/// 控制器持有（不进快照）。
+/// 快照只承载离散状态；拖动跟手的逐帧进度仍由宿主控制器持有（不进快照）。
 @immutable
 class CoverSwapSnapshot {
   const CoverSwapSnapshot({
@@ -194,10 +193,8 @@ class CoverSwapSession implements SnapshotSource<CoverSwapSnapshot> {
 
   CoverSwapPhase _phase = CoverSwapPhase.idle;
 
-  /// 动画方向：1 = 向前（向左滑出），-1 = 向后。
   int _direction = 1;
 
-  /// 滑出的旧当前封面（拖动/切歌动画期间参与渲染）。
   Track? _from;
 
   /// 会话目标：拖动/提交时为预览曲目；即时切歌时为进场曲目。
@@ -209,11 +206,10 @@ class CoverSwapSession implements SnapshotSource<CoverSwapSnapshot> {
   /// 预览目标落到源侧后，源槽位应提前展示的身份（再下一首 / 再上一首）。
   ///
   /// 前进取目标之后的 `upNext`，后退取 `previousOfPrevious`；拖动开始时固定，
-  /// 提交对账后由宿主据此判断源侧能否连续接管（不再补 180ms 淡入）。
+  /// 提交对账后由宿主据此判断源侧能否连续接管（不补 180ms 淡入）。
   /// 无可靠身份（队列到头 / 两首歌回绕到当前 / 随机轮末）时为 null。
   Track? _previewSourceNeighbor;
 
-  /// 方向反转时让位的旧邻位（从另一侧淡出）。
   Track? _oldNeighbor;
 
   /// 左槽「上一首」身份：快照解析好的 [PlaybackSnapshot.previous]
@@ -226,7 +222,6 @@ class CoverSwapSession implements SnapshotSource<CoverSwapSnapshot> {
   /// 上一首非空展示曲目（滑出身份的来源；快照 current 为 null 时不更新）。
   Track? _seenTrack;
 
-  /// 已进入动画身份的展示曲目 id（切歌检测基准）。
   String? _animatedTrackId;
 
   /// 手指是否仍在屏上（区分「跟手预览」与「松手后等待切歌」）。
@@ -567,7 +562,6 @@ class CoverSwapSession implements SnapshotSource<CoverSwapSnapshot> {
     _phase = CoverSwapPhase.idle;
     _to = null;
     _previous = snapshot.previous;
-    // 对账后新快照即下一次切歌的「变化前」基准。
     _cacheDirectionHints(snapshot);
     _changes.notify();
     // 槽位身份已由切歌窗口演到位：接管对齐，空闲期不补淡换。
@@ -585,7 +579,6 @@ class CoverSwapSession implements SnapshotSource<CoverSwapSnapshot> {
     _previous = snapshot.previous;
     // 校正分支不渲染源侧新身份，预览身份到此作废。
     _previewSourceNeighbor = null;
-    // 对账后新快照即下一次切歌的「变化前」基准。
     _cacheDirectionHints(snapshot);
     _changes.notify();
     // 槽位身份按新快照稳态接管，空闲期不把校正前的身份当成淡出起点。

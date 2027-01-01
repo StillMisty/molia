@@ -206,7 +206,7 @@ class _LibraryState extends ConsumerState<Library> {
 
   /// 壳层重复点击「资料库」目的地：
   /// - 当前渠道可搜索 → 切到搜索 tab 并聚焦搜索框（用户带着键盘来）；
-  /// - 没有搜索 tab → 当前渲染 tab 的列表回到顶部（原有语义）。
+  /// - 没有搜索 tab → 当前渲染 tab 的列表回到顶部。
   void _handleReselect() {
     if (_currentSupportsSearch) {
       _focusSearch();
@@ -276,7 +276,7 @@ class _LibraryState extends ConsumerState<Library> {
 
     // 渠道失效（被停用 / 脚本删除）时校正；音源尚未初始化 / 脚本仍在激活时，
     // 保存的脚本渠道暂时不在 enabledChannels 里：此时不能回退，否则会覆盖
-    // 用户偏好。规则由 ChannelSelection 统一实现，这里只保留旧触发时机。
+    // 用户偏好。规则由 ChannelSelection 统一实现，这里只判断何时触发校正。
     final needsFallback =
         current == null &&
         enabledChannels.isNotEmpty &&
@@ -570,8 +570,8 @@ class _LibraryState extends ConsumerState<Library> {
 
   /// 单个 tab：可用宽足够时图标 + 文案，窄可用宽只留图标（文案走无障碍名）。
   ///
-  /// 是否显示文案按顶部工具行可用宽判定（见 [discoverTabsShowLabels]），
-  /// 不再按桌面 / 触摸平台一刀切：平板 / 横屏 / 桌面都能拿到可读文案，
+  /// 是否显示文案按顶部工具行可用宽判定（见 [discoverTabsShowLabels]）：
+  /// 平板 / 横屏 / 桌面都能拿到可读文案，不按桌面 / 触摸平台一刀切；
   /// 极窄窗口（222dp 等）自动退为仅图标紧凑形态。
   M3ETab _buildTab({
     required IconData icon,

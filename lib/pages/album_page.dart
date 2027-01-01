@@ -39,7 +39,7 @@ Future<void> showAlbumPage(
   String albumId, {
   String? fallbackName,
 }) {
-  // 调用方仍按 BuildContext 打开本页（入口批量迁移中），从当前作用域取容器读取。
+  // 调用方仍按 BuildContext 打开本页，从当前作用域取容器读取。
   final repository = ProviderScope.containerOf(
     context,
     listen: false,

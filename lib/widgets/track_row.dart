@@ -39,7 +39,7 @@ class TrackRowArtist {
 
 /// 一行曲目的展示数据（不可变）。
 ///
-/// 调用方只填自己有的字段，不再逐个参数拼行；表格 / 双行版式由
+/// 调用方只填自己有的字段，不逐个参数拼行；表格 / 双行版式由
 /// [TrackRowSurface.tableSpec] 决定（见 [TrackRow]）。
 class TrackRowModel {
   const TrackRowModel({
@@ -129,7 +129,7 @@ class TrackRowModel {
 /// 一个列表表面的行呈现口径（同一列表的所有行共用）。
 ///
 /// 版式只由 [tableSpec] 决定：非空 = 宽屏表格（单行 + 独立列），null =
-/// 双行（标题 + 副标题）。调用方不再自己判断「表格还是双行」以及哪些字段
+/// 双行（标题 + 副标题）。调用方不自己判断「表格还是双行」以及哪些字段
 /// 该让位（表格档自动忽略副标题 / 歌手链接 / 行尾覆盖文案）。
 class TrackRowSurface {
   const TrackRowSurface({
@@ -580,9 +580,9 @@ class TrackRow extends ConsumerWidget {
   ///
   /// 多选时封面留在前导槽里，选中态只在封面上盖一层与行底色同源的蒙版 +
   /// 勾选，而不是用勾选图标替换封面：缩略图始终可辨。播放态音柱在歌名
-  /// 左侧（见 [_buildTitleLine]），封面角落不再叠角标。
+  /// 左侧（见 [_buildTitleLine]），封面角落不叠角标。
   ///
-  /// 自定义封面 / 默认封面订阅收在 [TrackArtwork] 内：行内不再自己听
+  /// 自定义封面 / 默认封面订阅收在 [TrackArtwork] 内：行内不自己听
   /// revision，选择 / 恢复封面后不换行也会立即换图。
   Widget _buildLeading(BuildContext context, M3EColorScheme scheme) {
     final double selectionMix = model.selectionMix;

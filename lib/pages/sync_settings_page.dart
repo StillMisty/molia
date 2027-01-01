@@ -93,7 +93,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
     final state = ref.watch(syncProvider);
     final provider = ref.read(syncControllerProvider);
     // 快照通知会重建本页：扫描节拍由会话按可用性 / 局域网运行状态的差异
-    // 决定，页面不再自己持有定时器与基线字段。
+    // 决定，页面不自己持有定时器与基线字段。
     _nearbyScan.sync();
     final commands = provider.commands;
     return SettingsSubPage(
@@ -192,7 +192,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
     SyncUiState state,
     AppLocalizations l10n,
   ) {
-    // 一次构建只读一份投影：名册行、footer 与重检条件不再各自循环名册。
+    // 一次构建只读一份投影：名册行、footer 与重检条件不各自循环名册。
     final view = state.peerView;
     return SettingsSectionCard(
       title: l10n.syncPeersSection,
@@ -480,8 +480,8 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
 
   /// 传输副文案：只说状态词（运行中 / 已关闭 / 未配置 / 启动失败 / 缺少权限）。
   ///
-  /// 用户主动关闭的传输先于状态判定：开关状态由 `enabled` 表达，关闭后不再
-  /// 显示「未配置 / 启动失败」这类残留原因。状态色只作增强：不可用 / 启动失败
+  /// 用户主动关闭的传输先于状态判定：开关状态由 `enabled` 表达，关闭后
+  /// 不显示「未配置 / 启动失败」这类残留原因。状态色只作增强：不可用 / 启动失败
   /// 走 warning，运行中且有成功记录走 success。最后成功时间与原始失败细节
   /// 不进首屏（日志子页的失败行里有）。
   static ({String text, Color? color}) _transportState(

@@ -174,7 +174,7 @@ Widget buildFavoritesTitleRow(BuildContext context, FavoritesHeaderData data) {
 }
 
 /// 搜索行：只有一个输入胶囊（返回键 + 输入 / 清除）；排序 / 调整顺序 /
-/// 清空历史已在标题行的 ⋮ 里，搜索态不再挂第二套动作。
+/// 清空历史已在标题行的 ⋮ 里，搜索态不挂第二套动作。
 Widget buildFavoritesSearchHeader(
   BuildContext context,
   FavoritesHeaderData data,
@@ -286,7 +286,7 @@ Widget buildFavoritesReorderHeader(
 /// 自绘而非 M3ESelectionAppBar：后者在页面内会叠加状态栏安全区，且
 /// 「全选」独占一行导致顶栏过高（收藏页顶部已有应用栏，不需要再留安全区）。
 /// 配色跟随选中行（`listTheme.item.selectedColor` = secondaryContainer），
-/// 不再用 contextualBackground（primaryContainer）：顶部与列表选中态同一
+/// 不用 contextualBackground（primaryContainer）：顶部与列表选中态同一
 /// 色系；形状按 M3E 上下文栏平铺，不加自绘圆角 / 分隔线。
 Widget buildFavoritesSelectionBar(
   BuildContext context,
@@ -555,7 +555,7 @@ class _FavoritesHeaderCrossFadeState extends State<FavoritesHeaderCrossFade>
           final double t = widget.selecting && retreat > 0
               ? (1 - retreat)
               : raw;
-          // 落定后只保留当前态：隐藏层不再构建（finder / 键盘焦点 / 语义都
+          // 落定后只保留当前态：隐藏层不构建（finder / 键盘焦点 / 语义都
           // 不会命中已经离开的页头）。
           if (t <= 0) {
             return IgnorePointer(

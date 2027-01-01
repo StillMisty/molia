@@ -251,7 +251,7 @@ class AppNetworkImage extends ConsumerWidget {
     if (custom != null) return custom;
     final fallback = fallbackUrl;
     if (!isFallback && fallback != null && fallback.isNotEmpty) {
-      // 外层已经做过圆角裁剪，这里不再重复 ClipRRect。
+      // 外层已经做过圆角裁剪，这里不重复 ClipRRect。
       return _buildFor(context, fallback, isFallback: true, cache: cache);
     }
     return _fallback(context);

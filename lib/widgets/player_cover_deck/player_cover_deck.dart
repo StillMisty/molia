@@ -278,7 +278,7 @@ class _PlayerCoverDeckState extends ConsumerState<PlayerCoverDeck>
     setState(() {});
   }
 
-  /// 控制器离散视觉变化（中心换图 / 槽位淡换撤销）：与原 setState 同点重建。
+  /// 控制器离散视觉变化（中心换图 / 槽位淡换撤销）时重建。
   void _onDeckVisualsChanged() {
     if (!mounted) return;
     setState(() {});
@@ -330,8 +330,8 @@ class _PlayerCoverDeckState extends ConsumerState<PlayerCoverDeck>
           onHorizontalDragCancel: _controller.handleHorizontalDragCancel,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              // 与旧 Center 宿主同口径：宽度有界撑满、无界取堆叠宽；高度有界
-              // 撑满、无界收成堆叠高（播放器列按内容高排布，不改版式预算）。
+              // 宿主尺寸口径：宽度有界撑满、无界取堆叠宽；高度有界撑满、
+              // 无界收成堆叠高（播放器列按内容高排布，不改版式预算）。
               final double hostWidth = constraints.hasBoundedWidth
                   ? constraints.maxWidth
                   : widget.stackDimension;

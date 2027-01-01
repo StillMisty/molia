@@ -141,8 +141,6 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
     super.dispose();
   }
 
-  // Begin PageDeckRouteHost.
-
   @override
   PageRoute<dynamic> get route => widget.route;
 
@@ -208,8 +206,6 @@ class PageDeckRouteTransitionState extends State<PageDeckRouteTransition>
       ),
     );
   }
-
-  // End PageDeckRouteHost.
 
   bool _canTakeGesture() {
     final route = widget.route;

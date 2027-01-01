@@ -298,7 +298,7 @@ class NowPlayingTrackText extends ConsumerWidget {
 /// 当前曲目的收藏按钮：播放页 / 桌面底栏 / 播放页迷你条的唯一实现。
 ///
 /// 反馈只靠图标态（已收藏 primary / 未收藏 onSurfaceVariant），不弹提示；
-/// 写路径唯一 `LibraryProvider.toggleFavoriteTrack`，宿主不再各自拿仓库。
+/// 写路径唯一 `LibraryProvider.toggleFavoriteTrack`，宿主不各自拿仓库。
 /// 没有资料库或当前曲目时整块隐藏。
 ///
 /// 尺寸仍由宿主给出：同一契约在底栏是 44 视觉格，播放页迷你条要缩到
@@ -376,7 +376,7 @@ class NowPlayingFavoriteButton extends ConsumerWidget {
 /// 宿主通过槽位保留自己的版式：顶栏在封面槽里叠应用标志（播放页激活时
 /// 交叉淡出），桌面底栏在尾部放收藏按钮；间距与点击语义在这里唯一。
 ///
-/// 点击区走 [M3ETappable] 收口手势与桌面手型光标，不再裸用 GestureDetector；
+/// 点击区走 [M3ETappable] 收口手势与桌面手型光标，不裸用 GestureDetector；
 /// `focusable: false` 让点击不请求焦点（搜索页输入中点击顶栏不会打断输入），
 /// `pressedScale: 1` 让顶栏文字不做按压缩放。builder 原样返回排版，不需要
 /// hover / press 状态层。

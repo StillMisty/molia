@@ -85,7 +85,7 @@ class StatisticsTopArtistsSection extends ConsumerWidget {
       children: [
         AppSectionHeader(title: l10n.statsTopArtists),
         // 与 Top 曲目同一视觉层级：都用页面裸行（CardListSurface 分段形状），
-        // 不再一边裸行一边套 filled 卡。
+        // 不一边裸行一边套 filled 卡。
         for (var i = 0; i < artists.length; i++) ...[
           if (i > 0) SizedBox(height: TrackRow.gapOf(context)),
           CardListSurface(

@@ -63,7 +63,7 @@ class _LyricsPosterPreviewPageState
   /// 只在预览区叠一层轻量进度，避免整页闪成加载态。
   bool _isRegenerating = false;
 
-  /// 海报位图：预览直接画 `ui.Image`，不再为了显示而编码 PNG。
+  /// 海报位图：预览直接画 `ui.Image`，不为显示编码 PNG。
   ui.Image? _posterImage;
 
   /// 生成中再改样式只记一个待重生成标记，当前这轮结束后用最新参数补一次，
@@ -286,7 +286,7 @@ class _LyricsPosterPreviewPageState
       final previousImage = _posterImage;
       setState(() {
         _posterImage = rendered;
-        rendered = null; // 所有权已交给 State，catch 不再释放。
+        rendered = null; // 所有权已交给 State，catch 不释放。
         _isLoading = false;
         _isRegenerating = false;
       });

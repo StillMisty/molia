@@ -57,7 +57,7 @@ class SideRevealSlot extends StatelessWidget {
             final double eased = M3EMotion.emphasizedDecelerate.transform(
               progress,
             );
-            // 侧槽只做原位淡入/淡出：位置与倾角保持稳态，不再从中心
+            // 侧槽只做原位淡入/淡出：位置与倾角保持稳态，不从中心
             // 平移/缩放。否则飞行动画里侧图会先沿水平方向滑出，随后才
             // 显出倾角（用户反馈的「先水平平移再倾斜」）。
             return Transform.translate(
@@ -156,7 +156,7 @@ class DeckSideCoverSemantics extends StatelessWidget {
 ///
 /// 视觉侧卡被中心封面压住后露出的条太窄；本层用整块宿主宽度的透明区承接
 /// 上一首 / 下一首。按压走原始指针事件驱动既有侧槽 press scale；点击只走
-/// 一次 [onTap]（已含触感）；语义 / 手型光标只在本层挂一份，视觉卡片不再
+/// 一次 [onTap]（已含触感）；语义 / 手型光标只在本层挂一份，视觉卡片不
 /// 重复。横滑由外层手势宿主的横向拖动识别器接管（tap 在竞技场落败）。
 class DeckSideHitZone extends StatelessWidget {
   const DeckSideHitZone({

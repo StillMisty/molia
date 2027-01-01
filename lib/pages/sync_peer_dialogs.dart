@@ -57,7 +57,7 @@ String syncPeerSubtitle(AppLocalizations l10n, SyncPeerRow row) {
       cloud
           ? l10n.syncPeerCloudNotSyncedSince(lastSuccessText)
           : l10n.syncPeerDisconnectedSince(lastSuccessText),
-    // 本轮没尝试：时间本身就是状态（不再叠一个没信息量的「空闲」）。
+    // 本轮没尝试：时间本身就是状态（不叠一个没信息量的「空闲」）。
     SyncPeerConnectionStatus.idle => l10n.syncPeerLastSuccess(lastSuccessText),
   };
   final parts = <String>[

@@ -49,7 +49,7 @@ Future<CollectionPickerOutcome?> showFavoritesCollectionPicker({
   if (!context.mounted || !isActive()) return null;
   final folderCollapse = viewModel.folderCollapse;
   // 首次进入：分组默认收起，只展开当前列表所在分组。用户手动改过折叠
-  // 状态后由 controller 记住，不再套默认值。
+  // 状态后由 controller 记住，不套默认值。
   if (hasNamedPlaylistFolders(playlists)) {
     final folders = <String>{
       for (final playlist in playlists)

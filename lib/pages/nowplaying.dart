@@ -203,7 +203,7 @@ class _NowPlayingState extends State<NowPlaying>
     // 壳层返回层级读的是「当前 tab」：挂载时就同步一次，避免先点开队列
     // 再按 Esc 时壳层还停留在默认歌词页。
     widget.controller?.activeTab.value = requested ?? nowPlayingLyricsTabIndex;
-    // 挂载前已消费过的请求不再重放（初始页已经取过 requestedTab）。
+    // 挂载前已消费过的请求不重放（初始页已经取过 requestedTab）。
     _handledTabRequest = widget.controller?.state.tabRequestVersion ?? 0;
     _pageController = PageController(
       initialPage: requested ?? _currentPageIndex,
@@ -443,7 +443,7 @@ class _NowPlayingState extends State<NowPlaying>
   /// [wide] 与 [_buildTabPages] 同源：圆点标签页也读当前版式的页面缓存。
   /// [onActiveTap] 点击已激活圆点时触发（播放页 = 展开/收起切换）。
   /// [onPageTap] / [selectedPage] 供小窗聚焦态在内容页未挂载时接管点击与
-  /// 选中态；默认保持原行为。
+  /// 选中态；缺省沿用 [LyricsQueueDots] 的默认行为。
   Widget _buildDotsRow({
     VoidCallback? onActiveTap,
     ValueChanged<int>? onPageTap,
@@ -592,8 +592,8 @@ class _NowPlayingState extends State<NowPlaying>
           Expanded(
             flex: 1,
             child: shortViewport
-                // 短横屏：圆点独立成顶部 28dp 条，PageView 在其下方，不再
-                // 浮层压住内容；内容顶部留白由紧凑度量统一收紧。
+                // 短横屏：圆点独立成顶部 28dp 条，PageView 在其下方，不
+                // 压住内容；内容顶部留白由紧凑度量统一收紧。
                 ? Column(
                     children: [
                       RepaintBoundary(

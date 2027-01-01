@@ -222,7 +222,7 @@ class _LyricsSelectionPageState extends ConsumerState<LyricsSelectionPage> {
       return;
     }
 
-    // 复制保持原有分行格式（不合并为单行）。
+    // 复制保持分行格式（不合并为单行）。
     final String text = selectedLyrics.join('\n');
 
     await Clipboard.setData(ClipboardData(text: text));
@@ -320,7 +320,7 @@ class _LyricsSelectionPageState extends ConsumerState<LyricsSelectionPage> {
                             child: Row(
                               children: [
                                 TrackArtwork(
-                                  // 已经解析好的展示封面：不再按 trackId 二次
+                                  // 已经解析好的展示封面：不按 trackId 二次
                                   // 解析，页头画的就是海报会用的那一张。
                                   originalUrl: coverUrl,
                                   width: 72,
@@ -450,7 +450,7 @@ class _LyricsSelectionPageState extends ConsumerState<LyricsSelectionPage> {
       ),
       decoration: BoxDecoration(
         // 嵌入时让背景来自宿主（宽屏是 M3E 弹层容器，窄屏是外层 Scaffold
-        // 的 surface）；独立挂载仍用 surface，保持旧观感。
+        // 的 surface）；独立挂载仍用 surface，保持默认观感。
         color: widget.embedded ? Colors.transparent : theme.colorScheme.surface,
         border: Border(
           top: BorderSide(

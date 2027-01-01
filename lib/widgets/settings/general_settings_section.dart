@@ -18,10 +18,10 @@ import 'settings_tiles.dart';
 /// 设置首屏「通用」卡：启动时打开 / 底部导航 / 应用语言 / 震动反馈 /
 /// 应用名称。
 ///
-/// 「启动时打开」把原「记住上次页面」开关与条件启动页行合并成单一选择：
-/// 选项为「上次停留的页面」+ 所有可见一级页面；仍投影到原有的
-/// restoreLastDestination 与 homeDestination 两个键。隐藏页不出现在选项里，
-/// 存储首页指向隐藏页时显示实际生效的兜底页，并在选择时规范化写入。
+/// 「启动时打开」是单一选择：选项为「上次停留的页面」+ 所有可见一级页面；
+/// 持久化仍使用 restoreLastDestination 与 homeDestination 两个键。隐藏页
+/// 不出现在选项里；存储首页指向隐藏页时显示实际生效的兜底页，并在选择时
+/// 规范化写入。
 class GeneralSettingsSection extends StatefulWidget {
   const GeneralSettingsSection({super.key, required this.availability});
 

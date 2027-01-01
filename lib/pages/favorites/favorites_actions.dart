@@ -1,7 +1,7 @@
 /// 收藏页动作编排：播放 / 排序落位 / 批量写入 / 下载 / 导出 / 本地歌曲。
 ///
 /// 页面只负责在当前点击时组装端口与回调；这里不持有 State，也不在 build
-/// 里读 provider。所有对话框、底栏提示与平台动作都保留原来的语义。
+/// 里读 provider。所有对话框、底栏提示与平台动作都在这里统一编排。
 library;
 
 import 'dart:async';
@@ -340,7 +340,7 @@ Future<void> editFavoritesPlaylistDetails({
       final outcome = await provider.updatePlaylistDetails(
         playlist.id,
         name: name,
-        // 描述编辑入口已移除；保留已有值，避免改名 / 改组时把旧描述抹掉。
+        // 描述没有编辑入口：保存时回传已有值，避免改名 / 改组把旧描述抹掉。
         description: playlist.description,
         folder: folder,
       );

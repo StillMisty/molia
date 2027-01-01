@@ -98,7 +98,7 @@ class SearchResultsView extends StatefulWidget {
 
   /// 歌手导航：页面版式的歌手结果行 / 行内歌手链接，遮罩版式的歌手预览行。
   ///
-  /// 遮罩版式传空时回退到「查看全部结果」，保留旧宿主的行为。
+  /// 遮罩版式传空时回退到「查看全部结果」。
   final OpenSearchArtist? onOpenArtist;
 
   /// 遮罩版式的「查看全部结果」。

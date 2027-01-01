@@ -15,8 +15,8 @@ import 'system_media_lyrics_advanced_page.dart';
 /// 歌词与输出页：应用内歌词、共享展示、通知栏·锁屏与车机/蓝牙。
 ///
 /// 首屏只给两个总开关；输出目标 / 格式 / 翻译 / 暂停行为 / 更新间隔等
-/// 细节收进「高级」。这样首屏的「系统媒体歌词」入口可以并回本页，歌词
-/// 只剩桌面歌词与「歌词与输出」两条路径。
+/// 细节收进「高级」。「系统媒体歌词」入口也归本页，歌词只剩桌面歌词与
+/// 「歌词与输出」两条路径。
 class LyricsContentSettingsPage extends ConsumerStatefulWidget {
   const LyricsContentSettingsPage({super.key, this.embedded = false});
 

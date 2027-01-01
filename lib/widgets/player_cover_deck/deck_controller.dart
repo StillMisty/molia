@@ -26,7 +26,7 @@ import 'deck_visual_state.dart';
 ///
 /// 持有唯一一根进度控制器、七根动画控制器、连切接管快照与全部手势跟踪；
 /// 通过 [artworkFrame] 把一帧视觉交给渲染层，通过 [onVisualsChanged] 通知
-/// 入口组件走 `setState`（离散的身份 / 换图变化，与原实现一致）。
+/// 入口组件走 `setState`（离散的身份 / 换图变化）。
 class DeckController implements CoverSwapHost {
   DeckController({
     required TickerProvider vsync,
@@ -394,7 +394,7 @@ class DeckController implements CoverSwapHost {
         previousCenter != null &&
         !targetIsOldOutgoing;
     // restart 接管：方向反转 / 接近落位 / 目标是上一段滑出卡。新弹簧从
-    // p=0 起跑，但两端起点视觉来自接管瞬间，不再「落位后重播」。
+    // p=0 起跑，但两端起点视觉来自接管瞬间，不会落位后重播。
     final bool canRestart =
         midFlight &&
         _session.state.phase == CoverSwapPhase.settling &&
@@ -422,7 +422,7 @@ class DeckController implements CoverSwapHost {
       );
       _resetCoverProgress();
     } else {
-      // 非弹簧途中（或会话不可接管）：保持原有安全兜底。
+      // 非弹簧途中（或会话不可接管）：保持安全兜底。
       _handoffs.clear();
       _resetCoverProgress();
     }
@@ -468,8 +468,8 @@ class DeckController implements CoverSwapHost {
   void settleCommit() {
     _outgoingCoverOnTop = false;
     // 预览期间源侧新身份已经渲染（再下一首 / 再上一首）。对账后若实际源侧
-    // 就是同一身份，直接从预览透明度接管，不再重放 180ms 淡入；身份不一致
-    // 或不可预测（随机轮末等）时保留原有淡入兜底。
+    // 就是同一身份，直接从预览透明度接管，不重放 180ms 淡入；身份不一致
+    // 或不可预测（随机轮末等）时保留淡入兜底。
     final snapshot = snapshotOf();
     final previewNeighbor = _session.state.previewSourceNeighbor;
     final actualSource = snapshot == null

@@ -47,7 +47,7 @@ typedef PagedTrackPageLoader<T, R> = Future<PagedTrackPage<T, R>> Function(
 /// 已接受页的载体：在通用 [PagedResult] 上带回同页实体。
 ///
 /// 实体只经 [PagedListController] 的 accepted-page 回调读取：控制器判定
-/// 请求仍为当前代际后才回调一次，包装层不再自己维护第二套代际计数器。
+/// 请求仍为当前代际后才回调一次，包装层不自己维护第二套代际计数器。
 class _TrackPageResult<T, R> extends PagedResult<R> {
   const _TrackPageResult({
     required this.entity,
@@ -194,7 +194,7 @@ class PagedTrackCollectionBody<R> extends StatefulWidget {
   /// `false`（AppBar 留空），滚动过头部后写 `true`。空态 / 失败态或加载态
   /// 没有封面头时写 `true`；发现详情的骨架自带封面头，保持 `false`。
   ///
-  /// 宿主页面只创建并监听这一份 notifier，不再各自监听滚动或写阈值。
+  /// 宿主页面只创建并监听这一份 notifier，不各自监听滚动或写阈值。
   final ValueNotifier<bool>? appBarTitleVisible;
 
   @override

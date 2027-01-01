@@ -114,9 +114,8 @@ abstract interface class LyricsViewHost {
 
 /// 歌词页视图会话对宿主暴露的不可变快照。
 ///
-/// 字段沿用旧 [LyricsViewSession] 的公开 getter；依赖宿主测量结果的字段
-/// （可滚性、是否有词）在读取时按当前宿主事实求值，通知仍只在会话自己的
-/// 离散迁移时发出。
+/// 依赖宿主测量结果的字段（可滚性、是否有词）在读取时按当前宿主事实求值，
+/// 通知仍只在会话自己的离散迁移时发出。
 @immutable
 class LyricsViewState {
   const LyricsViewState({

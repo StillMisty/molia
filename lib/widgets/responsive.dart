@@ -616,7 +616,7 @@ class ResponsiveNavigation {
         ),
       ),
       theme: baseTheme.copyWith(width: maxWidth, maxWidth: maxWidth),
-      // 遮罩点击 / 返回 / Esc 的关闭开关（对应旧 barrierDismissible）。
+      // 遮罩点击 / 返回 / Esc 的关闭开关。
       isDismissible: barrierDismissible,
     );
   }

@@ -142,7 +142,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
   /// 歌词：歌词与输出（始终可用）/ 桌面歌词（按悬浮窗能力显隐）。
   ///
   /// 通知栏·锁屏与车机歌词并进「歌词与输出」子页，由该页按媒体会话能力
-  /// 分段展示，不再占首屏一行。
+  /// 分段展示，不占首屏一行。
   Widget _lyricsSection(
     BuildContext context,
     AppLocalizations l10n, {

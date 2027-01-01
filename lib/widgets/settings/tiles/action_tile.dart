@@ -101,7 +101,7 @@ class SettingsValueTile extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         // 值只是当前值提示（如文件名模板）：给标题保留最低可读宽度，其余宽度
-        // 归值；仍放不下就省略，360dp 下长模板不再把行尾挤出卡片。
+        // 归值；仍放不下就省略，360dp 下长模板不把行尾挤出卡片。
         final maxValueWidth = math.max(72.0, constraints.maxWidth - 244);
         return SettingsTileRow(
           icon: icon,

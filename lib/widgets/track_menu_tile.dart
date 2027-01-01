@@ -163,7 +163,7 @@ class TrackMenuTile extends ConsumerWidget {
       position: position,
       onTap: onTap,
       onSecondaryTap: rowActionsAtPointer(context, actions),
-      // 触摸端行尾 ⋮ 常显；桌面端入口是行表面右键，不再渲染 ⋮。
+      // 触摸端行尾 ⋮ 常显；桌面端入口是行表面右键，不渲染 ⋮。
       trailing: isDesktopPlatform()
           ? null
           : RowActionMenuButton(

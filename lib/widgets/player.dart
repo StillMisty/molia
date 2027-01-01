@@ -260,7 +260,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
       builder: (context, constraints) {
         final bool compact = widget.compact;
         final double horizontalPadding = _horizontalPadding(context);
-        // 紧凑档封面与标题同吃 16dp gutter，不能用旧固定预留把封面压小。
+        // 紧凑档封面与标题同吃 16dp gutter，不能用固定预留把封面压小。
         final double availableWidth = compact
             ? max(0.0, constraints.maxWidth - horizontalPadding * 2)
             : constraints.maxWidth;
@@ -308,10 +308,10 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
 
   /// 收起 / 展开：同一控制器驱动容器高度与完整层透明度。
   ///
-  /// 收起高度是 **0**：移动端顶栏条是唯一的迷你播放器，播放页收起后不再
-  /// 保留页内迷你条——那会与顶栏重复一层「封面 + 歌名 + 传输键」，还把歌词
-  /// 区往下压 72dp。完整层始终按最终高度布局、顶部对齐裁剪，高度连续过渡时
-  /// 封面尺寸不会重排。
+  /// 收起高度是 **0**：移动端顶栏条是唯一的迷你播放器，播放页收起后
+  /// 不保留页内迷你条——那会与顶栏重复一层「封面 + 歌名 + 传输键」，还把
+  /// 歌词区往下压 72dp。完整层始终按最终高度布局、顶部对齐裁剪，高度连续
+  /// 过渡时封面尺寸不会重排。
   ///
   /// 封面飞行不在页内做：顶栏 ⇄ 展开位置由壳层的 `PlayerMorphFlight` 统一
   /// 承接（见 `app_shell.dart`）。收起态也把 [Player.morph] 交给封面 deck，
@@ -374,8 +374,8 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
                             child: Opacity(
                               opacity: fullOpacity,
                               // 展开 / 收起逐帧只改这里的透明度与高度；播放器
-                              // 内容本身不脏，独立图层让每帧只做合成，不再
-                              // 重放整棵播放器（封面 / 阴影 / 进度）的绘制。
+                              // 内容本身不脏，独立图层让每帧只做合成，不重放
+                              // 整棵播放器（封面 / 阴影 / 进度）的绘制。
                               child: RepaintBoundary(child: fullLayer),
                             ),
                           ),
@@ -511,7 +511,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
         final double horizontalPadding = _horizontalPadding(context);
         // 标题块高度预算：桌面版式是两行（歌名 + 作者），移动 / 平板大屏单行。
         // 预算随 textScaler 放大：固定值会把 200% 字号的标题块按实际高度占位、
-        // 封面却仍按旧预算吃满，矮窗口里把进度排（含条下方时间行）顶出可视区。
+        // 封面却仍按固定预算吃满，矮窗口里把进度排（含条下方时间行）顶出可视区。
         final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
         final double textSectionFixedHeight =
             (shortViewport
@@ -520,7 +520,7 @@ class _PlayerState extends ConsumerState<Player> with TickerProviderStateMixin {
             textScale;
         final bool desktopLayout = widget.desktopLayout;
         // 桌面版式围绕「封面 → 居中歌名/歌手 → 传输排 → 进度排」给出
-        // 一致的纵向呼吸：各段间距明确分开，不再让元信息与传输键挤成一块。
+        // 一致的纵向呼吸：各段间距明确分开，不让元信息与传输键挤成一块。
         final double coverToInfoGap = desktopLayout ? 12.0 : 2.0;
         final double infoToTransportGap = desktopLayout ? 12.0 : 0.0;
         final double transportToSeekGap = desktopLayout ? 12.0 : 2.0;

@@ -19,7 +19,7 @@ class TrackRowColumnSpec {
     this.isCompact = false,
   });
 
-  /// 标题列宽度上限：超宽内容区里标题不再无限拉长，右侧固定列仍贴行右缘
+  /// 标题列宽度上限：超宽内容区里标题不无限拉长，右侧固定列仍贴行右缘
   /// （表头列缘因此不用跟着重算）。
   final double titleMaxWidth;
 
@@ -143,7 +143,7 @@ class TrackRowColumnSpec {
 /// 按内容宽解析某套列规范的档位：完整 → 精简 → null（双行）。
 ///
 /// 完整档阈值仍走 [spec] 自己的 [TrackRowColumnSpec.minContentWidth]，
-/// 精简档走 [spec.compactSpec] 的同一字段；调用方只消费返回值，不再自行
+/// 精简档走 [spec.compactSpec] 的同一字段；调用方只消费返回值，不自行
 /// 比较第二套阈值。
 TrackRowColumnSpec? resolveTrackRowColumns(
   double contentWidth,

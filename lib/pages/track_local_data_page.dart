@@ -3,7 +3,7 @@
 /// 为什么是一个页面（而不是「下载」弹层 + 「缓存」子页两个面）：
 /// 两档数据读的是同一批后端（音频目录 / 歌词 prefs / 封面 cache manager /
 /// 内存取链 / drift 下载记录），拆成两个入口必然出现两套口径（缓存面说命中、
-/// 下载面说没有）。合并后一个页面同时回答「本机有什么」（状态）与「占了多少、
+/// 下载面说没有）。一个页面同时回答「本机有什么」（状态）与「占了多少、
 /// 能清什么」（占用与动作）。
 ///
 /// 分档口径（唯一出处 `TrackLocalDataService` / [LocalPartState]）：
@@ -143,7 +143,7 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
   void didUpdateWidget(covariant TrackLocalDataPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.track == widget.track) return;
-    // 同一页面实例换曲目（测试 / 复用）：旧音质选择不再适用。
+    // 同一页面实例换曲目（测试 / 复用）：旧音质选择不适用。
     _quality = null;
     _controller?.setTrack(widget.track);
     _syncTask();
@@ -191,7 +191,7 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
   ///
   /// 只入队，不占用整页 `_busy`：任务进度经 [DownloadTask] 单独更新，页面
   /// 在排队 / 下载期间仍可操作。省流生效时先确认；已有活动任务只提示一句，
-  /// 不在这里等它（与入口原来的非阻塞语义一致）。
+  /// 不在这里等它（保持入口的非阻塞语义）。
   Future<void> _downloadAudio() async {
     final DownloadRequests? requests = ref.read(
       downloadRequestsControllerProvider,
@@ -227,7 +227,7 @@ class _TrackLocalDataPageState extends ConsumerState<TrackLocalDataPage> {
   }
 
   /// 请求终态 → 页面回执：已下载 / 进行中 / 不支持 / 失败 / 取消各按
-  /// 类型化结果渲染，不再在这里判断资格或等待任务句柄。
+  /// 类型化结果渲染，不在这里判断资格或等待任务句柄。
   Future<void> _runDownloadOutcome(
     Future<DownloadOutcome> Function() action, {
     required String done,

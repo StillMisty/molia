@@ -106,7 +106,7 @@ class FavoritesBodyData {
 /// 列表 / 表格正文。表格列只在内容宽足够时出现（[columnSpec] 非空）。
 ///
 /// [previewProgress] 与 [onRowsReady] 互斥：
-/// - 传入 [previewProgress] 时列表不再随进度重建，本函数不会调用
+/// - 传入 [previewProgress] 时列表不随进度重建，本函数不会调用
 ///   [onRowsReady]；装配方必须在进度回调里按当前帧门控（仅 progress <= 0
 ///   时触发），否则行就绪后的页面定位会被静默吞掉或提前消费。
 /// - 未传入时保留静态 [previewRetreat] 语义，retreat <= 0 时调用
@@ -146,7 +146,8 @@ Widget buildFavoritesCollectionBody(
   final resolvedSurface = _resolveFavoritesRowSurface(context, view);
   final columnSpec = resolvedSurface.columnSpec;
   final rowSurface = resolvedSurface.surface;
-  // 静态进度入口保留原行为；动态进度由装配方在构建回调里按当前帧门控。
+  // 静态进度入口按 previewRetreat 语义；动态进度由装配方在构建回调里按
+  // 当前帧门控。
   if (previewProgress == null && previewRetreat <= 0) {
     onRowsReady?.call(rows, rowSurface);
   }

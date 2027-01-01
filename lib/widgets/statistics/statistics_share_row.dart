@@ -9,7 +9,7 @@ import 'statistics_share_bar.dart';
 
 /// 单行 / 两行自适应的分布行。
 ///
-/// 内容宽足够且字号未放大时保持原来的「固定标签槽 + 进度条 + 行尾数值」；
+/// 内容宽足够且字号未放大时保持「固定标签槽 + 进度条 + 行尾数值」；
 /// 极窄内容宽或字号放大时改为两行：标签与数值在第一行（可换行不截断），
 /// 占比条独占第二行。
 class StatisticsShareRow extends StatelessWidget {

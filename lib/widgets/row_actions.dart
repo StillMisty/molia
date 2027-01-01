@@ -30,7 +30,7 @@ class RowAction {
 /// 选中后由 [rowMenuSelection] 按下标回读回调。
 ///
 /// 菜单只需要图标与文案；配色（移除类）由菜单组件按 `isDestructive` 决定，
-/// 这里不再各页拼一套条目。
+/// 这里统一构造条目，各页不用自己拼一套。
 List<M3EMenuEntry> rowMenuEntries(List<RowAction> actions) => [
   for (var index = 0; index < actions.length; index++)
     M3EMenuEntry(

@@ -1,10 +1,10 @@
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// M3E 覆盖式滚动条，替代 `material_ui` 的 `Scrollbar`。
+/// M3E 覆盖式滚动条，作为 `material_ui` 的 `Scrollbar` 的统一替代。
 ///
 /// 轨迹不占布局宽度，拇指常显（关闭淡出）；拖拇指 / 点轨道按滚动范围
-/// 定位，行为对齐原先的 `Scrollbar(thumbVisibility: true, interactive: true)`。
+/// 定位，行为对齐 `Scrollbar(thumbVisibility: true, interactive: true)`。
 /// 组件来自 material_3_expressive 1.2.4 起的 [M3EScrollbar]。
 class AppScrollbar extends StatelessWidget {
   const AppScrollbar({

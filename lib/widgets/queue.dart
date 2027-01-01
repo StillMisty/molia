@@ -143,7 +143,7 @@ class QueueDisplay extends ConsumerWidget {
         controller: controller,
         slivers: [
           // 队列页不设顶部溢出菜单：队列级动作只剩逐行编辑，行自己的 ⋮
-          // 已经覆盖；「存为列表」随 ADR-0030 移除。
+          // 已经覆盖。
           // 「正在播放」小节（无当前曲目时整段不存在）。
           if (current != null)
             SliverPadding(

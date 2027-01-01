@@ -331,7 +331,7 @@ class CoverFlightLayer extends StatelessWidget {
     // 图片子树做成 AnimatedBuilder 的稳定 child：飞行期间只换外框（尺寸 /
     // 圆角 / 描边 / 阴影），不逐帧重建 MorphCover 的图片状态与 provider。
     // 圆角裁剪改由 CoverCard 的 appearance.clip 逐帧负责（这里传零圆角，
-    // 内容自身不再裁一次，避免双重裁剪的边缘发黑）。
+    // 内容自身不裁一次，避免双重裁剪的边缘发黑）。
     final Widget image = MorphCover(
       url: url,
       fallbackUrl: fallbackUrl,
@@ -425,7 +425,7 @@ class _MorphCoverState extends ConsumerState<MorphCover> {
   /// 当前解析用的有界解码边长；DPR / 窗口尺寸变化时重算。
   int? _decodeEdge;
 
-  /// 主图缺失、正在展示 [MorphCover.fallbackUrl]：回退图失败后不再递归。
+  /// 主图缺失、正在展示 [MorphCover.fallbackUrl]：回退图失败后不递归。
   bool _usingFallback = false;
 
   @override

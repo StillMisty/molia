@@ -41,7 +41,7 @@ extension _NowPlayingGestures on _NowPlayingState {
     if (expand) {
       _setMini(false);
       // _setMini 在「已经不是收起态」时会提前返回，但展开意图本身仍要立刻
-      // 写回壳层：从其它一级页进入时页面原先可能停在展开态，壳层读到的
+      // 写回壳层：从其它一级页进入时页面可能停在展开态，壳层读到的
       // expanded 却是隐藏期间同步下来的 false，晚一帧会让顶栏闪一下播放条。
       _writeExpansion(_miniCapable);
     } else {
@@ -223,7 +223,7 @@ extension _NowPlayingGestures on _NowPlayingState {
   /// 播放器区域跟手拖拽行程基准：约 0.6 个最大高度走完整段（一次拇指
   /// 上滑即可展开）；也是释放速度 → 进度域的换算基准。
   ///
-  /// 收起高度为 0，行程就是完整高度的比例，不再扣页内迷你条。
+  /// 收起高度为 0，行程就是完整高度的比例，不扣页内迷你条。
   double get _expandDragExtent => max(200.0, _playerMaxHeight * 0.6);
 
   /// 播放器区域跟手拖拽：收起态上拉展开、播放器下拉收起（过半/甩动吸附）。

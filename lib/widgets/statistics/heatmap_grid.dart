@@ -65,10 +65,10 @@ class _MorphCellClipCache {
 
 /// 单个格子的绘制配方：缓存的 morph 路径按进度缩放后填充（选中态多一圈描边）。
 ///
-/// 网格底色 / 选中格 / 悬停格共用这一份实现，形状与改动前一致。
+/// 网格底色 / 选中格 / 悬停格共用这一份实现。
 final Paint _cellPaint = Paint();
 
-/// 悬停最多放大 25%（原实现放大外层 SizedBox，现在在 painter 里缩放路径）。
+/// 悬停最多放大 25%，在 painter 里缩放路径。
 const double _hoverScale = 0.25;
 
 void _paintHeatCell(
@@ -267,7 +267,7 @@ class _HeatGridState extends State<_HeatGrid>
       index < widget.colors.length &&
       widget.colors[index] != null;
 
-  /// 局部坐标 → 格子索引。命中区 = 格子 + 格距（与改动前逐格容器一致）。
+  /// 局部坐标 → 格子索引。命中区 = 格子 + 格距。
   int? _indexAt(Offset local) {
     final pitch = widget.pitch;
     if (pitch <= 0 || local.dx < 0 || local.dy < 0) return null;
@@ -452,7 +452,7 @@ class _HeatGridState extends State<_HeatGrid>
             width: widget.columns * pitch,
             height: widget.rows * pitch,
             child: Stack(
-              // 放大格会画出自己的命中盒；与改动前逐格绘制一样不裁剪。
+              // 放大格会画出自己的命中盒，绘制时不裁剪。
               clipBehavior: Clip.none,
               children: [
                 Positioned.fill(

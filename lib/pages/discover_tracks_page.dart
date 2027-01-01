@@ -226,7 +226,7 @@ class _DiscoverTracksPageState extends ConsumerState<DiscoverTracksPage> {
     final layout = AdaptiveLayoutScope.of(context);
     final compactShort = layout.isCompact && layout.isShortViewport;
     // 详情正文按 detail 版式收口（桌面档 1080）：全宽窗口下歌单 / 榜单的
-    // 表头与行不再横跨 1600+，正文与封面头部落在同一条阅读宽度里。
+    // 表头与行不横跨 1600+，正文与封面头部落在同一条阅读宽度里。
     return ResponsivePageContainer(
       pageType: ResponsivePageType.detail,
       child: PagedTrackCollectionBody<DiscoverTrack>(

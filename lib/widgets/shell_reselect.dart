@@ -4,7 +4,7 @@
 /// 每个目的地一个实例，随页面注入；页面订阅后按自己的语义响应（资料库 /
 /// 收藏 = 回到列表顶部），壳层不消费任何值。
 ///
-/// 播放页不再走这条通道：重复点击由壳层直接切换展开 / 收起（见
+/// 播放页不走这条通道：重复点击由壳层直接切换展开 / 收起（见
 /// `app_shell.dart` 的 `_requestPlayerExpansion`），这样共享封面飞行不必再从
 /// 页面绕一圈回来。
 library;
@@ -20,7 +20,7 @@ import '../utils/snapshot_source.dart';
 ///
 /// 触感归属：重复点击的轻震由壳层反馈边界统一给出（见 `app_shell.dart`
 /// `_emitNavigationHaptic` / `_onDestinationSelected`），页面侧对这些请求的响应
-/// **不再自带触感** —— 一次点击只震一次；页面自己的其它入口（列表项点按等）
+/// **不自带触感** —— 一次点击只震一次；页面自己的其它入口（列表项点按等）
 /// 仍各自负责。
 class ShellReselectSignal {
   final SnapshotSignal _changes = SnapshotSignal();
@@ -39,7 +39,7 @@ class ShellReselectSignal {
 ///
 /// 触感归属：已在本页时由壳层长按处理器经反馈边界给一次轻震；从别的目的地
 /// 过来时由目的地激活路径（`_selectDestination` → `_emitNavigationHaptic`）
-/// 给，页面侧不再自带触感。
+/// 给，页面侧不自带触感。
 class ShellLongPressSignal {
   final SnapshotSignal _changes = SnapshotSignal();
 

@@ -103,7 +103,7 @@ class CoverHandoff {
   final int direction;
   final Track previousCenterTrack;
 
-  /// 旧中心卡（新会话滑出卡）在接管瞬间的实际视觉；链式接管时不再按公式
+  /// 旧中心卡（新会话滑出卡）在接管瞬间的实际视觉；链式接管时不按公式
   /// 重算（上一段可能已被 restart 中心 override）。
   final CoverHandoffVisual? outgoingFrom;
 

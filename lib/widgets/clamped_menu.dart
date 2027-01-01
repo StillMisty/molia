@@ -3,7 +3,7 @@
 /// `showM3EMenu` 的默认宽度是 `anchor.width + 176`；222dp 小窗里 176 加锚点
 /// 后会超过屏幕可用宽，placer 的宽度夹取上界小于下界而抛 `ArgumentError`。
 /// 这里统一按主题的左右屏边距先夹一次 `preferredWidth`，让锚点按钮 / 菜单
-/// 只决定「想多宽」，不再自己各写一套。
+/// 只决定「想多宽」，不自己各写一套。
 library;
 
 import 'dart:async';
@@ -100,7 +100,7 @@ class _ClampedMenuEntriesState extends State<ClampedMenuEntries> {
   }
 }
 
-/// 通用的 ⋮ / 溢出菜单按钮：外观与旧 [M3EMenu.entries] 锚点一致，只把菜单
+/// 通用的 ⋮ / 溢出菜单按钮：外观对齐 [M3EMenu.entries] 锚点，只把菜单
 /// 宽度夹进屏幕可用范围。
 class ClampedMenuButton extends StatelessWidget {
   const ClampedMenuButton({

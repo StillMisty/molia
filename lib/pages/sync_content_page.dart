@@ -66,7 +66,7 @@ class SyncContentPage extends ConsumerWidget {
       title: l10n.syncContentSection,
       children: [
         SettingsSectionCard(
-          // 页面标题已经说明这是「同步内容」，卡片不再重复一层标题。
+          // 页面标题已经说明这是「同步内容」，卡片不重复一层标题。
           footer: SettingsSectionHint(text: l10n.syncCategorySubtitle),
           children: [
             for (final entry in _categoryOrder.entries)

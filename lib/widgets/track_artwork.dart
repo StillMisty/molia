@@ -3,8 +3,8 @@
 /// 解析策略在 `services/covers/cover_resolution.dart`，这里只做两件事：
 /// - 从 Provider 取 [CoverResolver]，**只订阅一次**变更信号，
 ///   自定义 / 默认封面替换后自动重建；
-/// - 把展示封面拆成「真实主图 + 默认回退」交给 [AppNetworkImage]，保持原有
-///   网络 / 本地文件、占位与失败回退语义不变。
+/// - 把展示封面拆成「真实主图 + 默认回退」交给 [AppNetworkImage]，保持
+///   网络 / 本地文件、占位与失败回退语义。
 ///
 /// 列表行、顶栏、播放器、AI DJ、歌曲信息页都通过 [TrackArtwork] 渲染，
 /// 不各自订阅封面变更。

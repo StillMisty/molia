@@ -2,7 +2,7 @@
 ///
 /// 为什么单独成文件：左栏宽度同时受「封面 / 控制排最小可用宽」与「右栏
 /// 队列 / 歌词信息保底宽」两头夹取，写死在页面里时 900 宽窗口会把右栏压到
-/// 324（历史实现）。这里只做矩形运算，页面只消费结果。
+/// 324。这里只做矩形运算，页面只消费结果。
 library;
 
 import 'dart:math' as math;
@@ -148,7 +148,7 @@ const double nowPlayingCompactDotsFooterHeight = 32;
 /// 小窗聚焦态 / 短横屏内容区顶部留白：圆点不浮在内容上，收紧为 8。
 const double nowPlayingCompactContentTopPadding = 8;
 
-/// 短横屏宽版式右栏顶部独立圆点条高度（不再作为浮层压住内容）。
+/// 短横屏宽版式右栏顶部独立圆点条高度（独立成条，不压住内容）。
 const double nowPlayingShortWideDotsStripHeight = 28;
 
 /// 单栏播放页内容区的保底高度（至少容下一行可操作列表项与呼吸位）。

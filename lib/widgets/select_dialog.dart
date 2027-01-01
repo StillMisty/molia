@@ -1,7 +1,7 @@
 /// 共享单选弹层与选择字段。
 ///
 /// 统一选项行表面（设置分段卡片行）、选中底色与行尾对勾；设置域的
-/// `showSettingsSelectDialog` 是这里的薄封装，保留原 key 前缀与导出路径。
+/// `showSettingsSelectDialog` 是这里的薄封装，沿用既有 key 前缀与导出路径。
 library;
 
 import 'package:material_3_expressive/material_3_expressive.dart';
@@ -47,7 +47,7 @@ Future<void> showAppSelectDialog<T>(
                     child: SettingsTileRow(
                       key: ValueKey('$optionKeyPrefix-$index'),
                       // 选项自带图标才显示行首图标；未配图标的选项只用选中
-                      // 行底色 + 行尾对勾，不再叠 radio + check 两套标识。
+                      // 行底色 + 行尾对勾，不叠 radio + check 两套标识。
                       icon: icons?[option.$1],
                       title: option.$2,
                       subtitle: '',

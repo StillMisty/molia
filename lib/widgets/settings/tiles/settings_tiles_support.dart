@@ -256,7 +256,7 @@ class SettingsRows extends StatelessWidget {
 /// 设置行统一高度（M3E 列表 token）：有副标题取
 /// `M3EListItemTheme.twoLineHeight`（72dp）、无取 `minHeight`（56dp）。
 ///
-/// 副标题封顶 2 行（见 [SettingsTileLabel]），行高不再随文案长度在
+/// 副标题封顶 2 行（见 [SettingsTileLabel]），行高不随文案长度在
 /// 56–158dp 之间漂移；内容在行内垂直居中（Row 默认 crossAxisAlignment）。
 ///
 /// 这里只管下限：挂了进度条的行（[SettingsInfoTile.progress]）会多一行、
@@ -358,7 +358,7 @@ class SettingsTileRow extends StatelessWidget {
   /// 选中态：底色取主题 selectedColor、形状取 16dp（单选弹层 / 录制态）。
   final bool selected;
 
-  /// 状态语义色调；缺省 `neutral` 与旧行为一致。
+  /// 状态语义色调；缺省 `neutral`。
   final SettingsInfoTone tone;
   final Color? subtitleColor;
   final String? semanticLabel;
@@ -565,7 +565,7 @@ Widget settingsDestructiveAction(
 
 /// 设置行统一标题/副标题排布（排版走 M3E typeScale，不写死字号字重）。
 ///
-/// 标题 1 行省略 + 副标题 2 行封顶省略：长副标题不再把行撑到 3 行/158dp，
+/// 标题 1 行省略 + 副标题 2 行封顶省略：长副标题不把行撑到 3 行/158dp，
 /// 行高由 [SettingsRowContent] 统一（有/无副标题 72/56dp）。
 class SettingsTileLabel extends StatelessWidget {
   const SettingsTileLabel({

@@ -67,8 +67,8 @@ class _AnyListenPageState extends ConsumerState<AnyListenPage> {
   @override
   void dispose() {
     _saveTimer?.cancel();
-    // 防抖窗口内退出页面：补写一次，避免最后一段输入丢失。dispose 里不再
-    // 查 l10n（祖先查找在卸载阶段不安全），只做纯领域校验。
+    // 防抖窗口内退出页面：补写一次，避免最后一段输入丢失。dispose 里
+    // 不查 l10n（祖先查找在卸载阶段不安全），只做纯领域校验。
     if (_pendingSave) {
       final raw = _serverUrlController.text.trim();
       final valid = raw.isEmpty
@@ -308,7 +308,7 @@ class _AnyListenPageState extends ConsumerState<AnyListenPage> {
     );
   }
 
-  /// 说明行：共享状态行（图标槽 / 段落字号 / 编号不再是手写骨架）。
+  /// 说明行：共享状态行（图标槽 / 段落字号 / 编号统一提供）。
   Widget _introRow(BuildContext context, AppLocalizations l10n) {
     return SettingsStatusRow(
       icon: Icons.info_outline_rounded,

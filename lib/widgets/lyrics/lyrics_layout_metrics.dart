@@ -54,7 +54,7 @@ class LyricsLayoutMetrics {
   /// 主字号对应的字阶行高（逻辑像素；与 [fontSize] 的比值即 `TextStyle.height`）。
   ///
   /// 取自 M3E 字阶（宽版式 24/32 = headlineSmall，窄版式 22/28 = titleLarge；
-  /// 短横屏 / 紧凑档按同一比例缩放），不再使用 1.1 的过紧固定行高。
+  /// 短横屏 / 紧凑档按同一比例缩放），不使用 1.1 的过紧固定行高。
   final double lineHeight;
 
   /// `TextStyle.height` 倍数（字阶行高 / 字号）。

@@ -1,7 +1,7 @@
 /// AI 推歌页顶部状态区：总开关 + 当前状态 + 队列摘要 + 合并后的唯一提示。
 ///
 /// 失败 / 自动补歌暂停 / 自动补歌失败只渲染一条状态提示（按优先级取一条），
-/// 不再在页面上叠三段相似的红字行。
+/// 不在页面上叠三段相似的红字行。
 library;
 
 import 'package:material_3_expressive/material_3_expressive.dart';

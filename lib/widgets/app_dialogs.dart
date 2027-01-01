@@ -2,7 +2,7 @@
 ///
 /// 所有弹窗共用同一套宽度、root navigator 语义、提交防重入、错误展示位置
 /// 与操作区顺序：取消在左（text），确认在右（filled）；危险动作使用
-/// [settingsDestructiveAction]（error 文本），不再占用 filled 主按钮。
+/// [settingsDestructiveAction]（error 文本），不占用 filled 主按钮。
 library;
 
 import 'dart:async';

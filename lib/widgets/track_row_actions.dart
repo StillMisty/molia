@@ -29,8 +29,8 @@ AppLocalizations _l10n(BuildContext context) =>
 /// [includeAddToQueue] 只在队列行传 false：队列里「把已在队列的歌再加入
 /// 队列」没有意义，而且队列行的动作已经由队列编辑命令承担。
 ///
-/// [ref] 由已迁移到 Riverpod 的调用方传入（真正订阅 provider 变化）；
-/// 只拿得到 `BuildContext` 的旧调用方按当前值构造一次菜单。
+/// [ref] 由能订阅 provider 的调用方传入（真正跟随变化）；
+/// 只拿得到 `BuildContext` 的调用方按当前值构造一次菜单。
 List<RowAction> trackCommonActions(
   BuildContext context,
   Track track, {
@@ -61,7 +61,7 @@ List<RowAction> trackCommonActions(
     }
   }
 
-  // 入口可见性也由请求层给出：本地 / 已下载 / 进行中统一隐藏，UI 不再
+  // 入口可见性也由请求层给出：本地 / 已下载 / 进行中统一隐藏，UI 不
   // 分别读 supported / DownloadRecords / DownloadTask。
   //
   // 修订号只是失效信号：记录 / 任务结构变化时重建入口，资格判定从控制器
@@ -178,8 +178,8 @@ Future<void> _enqueueTrack(BuildContext context, Track track) async {
 /// 直接按默认音质下载：保留省流确认，成功 / 失败都有回执。
 ///
 /// 与本地数据页不同，菜单入口不跳页：入队后立即确认一句，失败在任务结束时
-/// 补提示。终态由请求层给出；活动任务只提示「正在下载」不等待，保持入口
-/// 原来的非阻塞语义。
+/// 补提示。终态由请求层给出；活动任务只提示「正在下载」不等待，保持
+/// 入口的非阻塞语义。
 Future<void> _downloadTrack(BuildContext context, Track track) async {
   final requests = ProviderScope.containerOf(
     context,

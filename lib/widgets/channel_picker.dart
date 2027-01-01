@@ -23,9 +23,9 @@ enum ChannelPickerSurface {
 /// 这里按**最长的启用渠道名**实测字段宽度，扣掉弹层内边距 / item 内边距后
 /// 仍能放下「网易音乐 / 哔哩哔哩」这类 4 字内置平台名。
 ///
-/// item 不再为右侧打勾预留固定槽位：只有选中行才显示勾，未选中行把整行
-/// 宽度留给渠道名。旧实现给每一行固定预留 24dp，窄弹层里正是只剩
-/// 「前两个字 + 省略号」的直接原因。
+/// item 不为右侧打勾预留固定槽位：只有选中行才显示勾，未选中行把整行
+/// 宽度留给渠道名；固定预留 24dp 会让窄弹层里只放得下
+/// 「前两个字 + 省略号」。
 class ChannelPicker extends StatelessWidget {
   const ChannelPicker({
     super.key,
@@ -142,7 +142,7 @@ class ChannelPicker extends StatelessWidget {
     );
   }
 
-  /// 下拉 item：未选中行不再预留右侧打勾槽，只有选中行显示勾。
+  /// 下拉 item：未选中行不预留右侧打勾槽，只有选中行显示勾。
   ///
   /// 选中态沿用 M3E 的 itemSelectedBackgroundColor；勾只占选中行自己的
   /// 宽度，窄弹层里其它行可以把整行宽度让给渠道名。
@@ -207,7 +207,7 @@ class ChannelPicker extends StatelessWidget {
       selectedLabel,
       m3e.typeScale.bodyMedium,
     );
-    // 弹层里选中行右侧还有 8 间距 + 20 勾；未选中行不再预留这个槽位。
+    // 弹层里选中行右侧还有 8 间距 + 20 勾；未选中行不预留这个槽位。
     final selectedCheck = channels.any((c) => c.key == selectedKey)
         ? 28.0
         : 0.0;

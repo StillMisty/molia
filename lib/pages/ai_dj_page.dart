@@ -133,7 +133,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
       // 弹层）；按钮与系统返回共用当前层动作，页面只声明层级关系。
       leadingKey: const Key('aiDjCloseButton'),
       actions: [
-        // 历史入口取代原「更多」溢出菜单：换一批 / 补一批已回到页内按钮排，
+        // 历史入口：换一批 / 补一批在页内按钮排，
         // 顶栏只留一个稳定性入口；功能关闭时历史仍可查看。
         M3EIconButton(
           key: const Key('aiDjHistoryButton'),
@@ -218,7 +218,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
             : l10n.aiDjLastUpdated(aiDjUpdatedText(l10n, batch.generatedAt)),
       ),
       // 按钮排常显：列表为空时「播放全部」置灰，换一批改用「生成推荐」文案，
-      // 空态里不再放第二颗同意图按钮。
+      // 空态里不放第二颗同意图按钮。
       const SizedBox(height: 4),
       Wrap(
         spacing: 8,
@@ -284,7 +284,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
           );
         },
       ),
-      // 生成中且没有旧列表：进度带已经说明正在生成，不再回落成引导卡。
+      // 生成中且没有旧列表：进度带已经说明正在生成，不回落成引导卡。
       if (_controller.progress != null && items.isEmpty)
         const SizedBox.shrink()
       else if (batch == null || items.isEmpty)
@@ -577,7 +577,7 @@ class _AiDjPageState extends ConsumerState<AiDjPage> {
   }
 
   /// 子页 push 到最近的 Navigator：设置入口下是设置弹层的内部 Navigator，
-  /// 发现页入口下是 AI 页自己的内部 Navigator；不再叠新的 sheet。
+  /// 发现页入口下是 AI 页自己的内部 Navigator；不叠新的 sheet。
   void _openPage(Widget page) {
     HapticsService.lightImpact();
     unawaited(openSettingsSubPage(context, page));

@@ -282,7 +282,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
                   key: const Key('downloadsWaitingToggle'),
                   icon: Icons.schedule_rounded,
                   // 收起态说「还有 N 首」；展开后总数已经全部铺在列表中，
-                  // 标题改成「等待中 N 首」，不再重复「还有」的暗示。
+                  // 标题用「等待中 N 首」，不重复「还有」的暗示。
                   title: _showAllQueued
                       ? l10n.downloadsWaitingTotal(queued.length)
                       : l10n.downloadsWaitingMore(hiddenQueued),
@@ -474,7 +474,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
   /// 批量下载：省流确认 → 一次性入队 → 立即提示；页面不锁。
   ///
   /// 候选过滤（本地 / 已下载 / 进行中 / 重复）由请求层的 `startBatch` 转交
-  /// 下载服务唯一实现，页面不再先算一遍候选。
+  /// 下载服务唯一实现，页面不先算一遍候选。
   Future<void> _batchDownload(List<Track> queue) async {
     final l10n = AppLocalizations.of(context)!;
     final DownloadRequests? requests = ref.read(
@@ -494,7 +494,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
           );
         },
       );
-      // 没有候选时 onEnqueued 已提示过，不再补一条「0 成功 0 失败」。
+      // 没有候选时 onEnqueued 已提示过，不补一条「0 成功 0 失败」。
       if (!mounted || result.enqueued == 0) return;
       _showMessage(l10n.downloadsBatchDone(result.done, result.failed));
     } catch (error) {
@@ -591,7 +591,7 @@ class _DownloadsManagePageState extends ConsumerState<DownloadsManagePage> {
   }
 
   /// 等待 / 运行中都能行内取消；完成、失败（失败区有单独动作）与已取消
-  /// 不再提供取消键。
+  /// 不提供取消键。
   ///
   /// 显式按状态判断而不是复用 `task.isActive`：这条规则的语义是「这个任务
   /// 还能被撤销吗」，与队列内部「是否还占活动位」是两件事，后续状态增加时

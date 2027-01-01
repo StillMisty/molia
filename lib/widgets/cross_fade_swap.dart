@@ -61,7 +61,7 @@ class _CrossFadeSwapState extends State<CrossFadeSwap>
   /// 「闪了一下」。
   static const Duration _duration = M3EMotion.short4;
 
-  /// fade-through 的离场结束点（总进度占比）：旧层在这之后不再参与绘制。
+  /// fade-through 的离场结束点（总进度占比）：旧层在这之后不参与绘制。
   static const double _fadeThroughOutgoingEnd = 0.4;
 
   /// fade-through 的入场起点：与离场尾部只留 5% 重叠，保证任一时段都有

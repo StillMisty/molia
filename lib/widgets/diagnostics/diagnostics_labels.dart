@@ -141,7 +141,7 @@ String diagnosticCheckRowDetail(AppLocalizations l10n, DiagnosticCheckRow row) {
   } else {
     final result = row.steps[row.id]!;
     // 标题已含状态（「检查名 · 状态」），副标题只补充原因 / 短值与耗时，
-    // 不再重复状态词。
+    // 不重复状态词。
     final failure = result.failure;
     if (failure != null &&
         (result.status == DiagnosticCheckStatus.failed ||

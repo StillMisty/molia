@@ -15,7 +15,7 @@ AppLocalizations _l10n(BuildContext context) =>
 /// 桌面全局搜索的组合搜索条：单层胶囊，渠道选择占据原搜索图标位置。
 ///
 /// 多渠道时整条是一个 M3E 风格胶囊：左侧透明背景 + outline 描边的渠道 chip
-/// → 输入 → 清除键；不再嵌套第二层 [AppSearchBar]，也不显示搜索图标。
+/// → 输入 → 清除键；不嵌套第二层 [AppSearchBar]，也不显示搜索图标。
 /// 单渠道时没有可切换目标，回退到 [AppSearchBar]（左侧搜索图标 + 输入占满）。
 ///
 /// [showChannelChip] 为 false 时是同一条胶囊的「无 chip」变体：不渲染渠道
@@ -70,7 +70,7 @@ class ChannelSearchBar extends StatelessWidget {
 
   /// 是否在胶囊左侧渲染渠道 chip（≥2 个启用渠道时才真正出现）。
   ///
-  /// 资料库搜索 tab 传 false：渠道选择常驻页面顶部，条内不再重复。
+  /// 资料库搜索 tab 传 false：渠道选择常驻页面顶部，条内不重复。
   final bool showChannelChip;
 
   /// 渠道选择的焦点节点（宿主可在选择后主动失焦，避免关闭时抢回焦点）。
@@ -152,7 +152,7 @@ class ChannelSearchBar extends StatelessWidget {
                 builder: (context, constraints) {
                   // 输入区至少留 100、清除键 48、间距 12：渠道 chip 再长
                   // 也不能把搜索输入挤到不可用。Ctrl+F 是输入优先的场景，
-                  // chip 上限固定 148（旧下拉框的宽度）；超长脚本名在 chip /
+                  // chip 上限固定 148（沿用下拉框宽度）；超长脚本名在 chip /
                   // 弹层里省略，4 字内置渠道名仍完整显示。
                   final chipMaxWidth = math.max(
                     104.0,
@@ -254,7 +254,7 @@ class ChannelSearchBar extends StatelessWidget {
 
 /// 组合条内部的裸输入：复用 M3E 搜索栏自己的输入组件。
 ///
-/// 为什么不再用裸 [TextField]：`InputDecoration.collapsed` 会把 hint 交给
+/// 为什么不用裸 [TextField]：`InputDecoration.collapsed` 会把 hint 交给
 /// `InputDecorator` 的默认排版（默认字号 / 行高与传入的 `hintStyle` 不一致），
 /// 胶囊高度固定后 hint 会偏离垂直中心；[M3ESearchBarInput] 用 Stack +
 /// `Align(centerStart)` 直接排 hint / EditableText，和 Ctrl+F、歌单搜索条

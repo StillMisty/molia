@@ -162,7 +162,7 @@ class _ShortcutRecorderTileState extends State<ShortcutRecorderTile> {
               M3EIconButton(
                 key: widget.resetKey,
                 variant: M3EIconButtonVariant.standard,
-                // 复用既有单数文案（恢复默认 / Reset to default），不再用
+                // 复用既有单数文案（恢复默认 / Reset to default），不用
                 // 组级「恢复全部」的语义标签（不新增 l10n key）。
                 semanticLabel: l10n.downloadReset,
                 icon: const Icon(Icons.restart_alt_rounded),

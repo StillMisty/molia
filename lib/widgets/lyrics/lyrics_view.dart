@@ -266,7 +266,7 @@ class _LyricsWidgetState extends ConsumerState<LyricsWidget>
       forceCompact: widget.compact,
     );
 
-    // 可见性门控：隐藏页（壳层不在前台，或播放页停在队列 / 信息 tab）不再
+    // 可见性门控：隐藏页（壳层不在前台，或播放页停在队列 / 信息 tab）不
     // 订阅进度、不自动滚动、不跑快捷操作弹簧。nearest scope 已把「壳层可见
     // && 当前 tab」组合好（见 nowplaying.dart），无壳层挂载时按可见处理。
     final bool active = ShellPageVisibility.maybeVisibleOf(context) ?? true;

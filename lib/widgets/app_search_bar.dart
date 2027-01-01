@@ -58,7 +58,7 @@ class AppSearchBar extends StatefulWidget {
   /// 键盘提交（回车 / 搜索键）回调。
   final ValueChanged<String>? onSubmitted;
 
-  /// Esc 回调：设置后 Esc 交给调用方（如关闭遮罩），不再退化为「输入框失焦」。
+  /// Esc 回调：设置后 Esc 交给调用方（如关闭遮罩），不退化为「输入框失焦」。
   final VoidCallback? onEscape;
 
   /// 清除键右侧的额外尾部动作（如歌词搜索的加载指示），最多两个。
@@ -199,7 +199,7 @@ appSearchBarLayoutFor(BuildContext context, BoxConstraints? override) {
   // hint 的 ascent 会顶出 pill 上缘（1.3× 实测 2–4px 被裁）。这里用真实
   // 字体行高测量把额外行高同时补到约束、输入框与 hintStyle：
   // - 1.0× 时 scaledLine == baseLine，高度仍是 56、文字样式不变；
-  // - 放大时 pill 跟着行高增长，输入 / hint 行框也足够容纳字形，不再只靠
+  // - 放大时 pill 跟着行高增长，输入 / hint 行框也足够容纳字形，不只靠
   //   某个页面单独加 Padding。
   final theme = M3ETheme.of(context);
   final barTheme = theme.searchBarTheme;

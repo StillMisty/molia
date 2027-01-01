@@ -5,7 +5,7 @@ part of 'nowplaying.dart';
 /// - 小窗聚焦态（默认只显示播放器 / 点圆点后内容占满正文，底部固定圆点条）。
 ///
 /// 小窗聚焦态由正文可用宽高与字号计算（见 `usesPlayerOnlyNowPlayingLayout`），
-/// 不再依赖固定窗口高度阈值。单独成 part：版式只消费页面状态与现有展开控制器，
+/// 不使用固定窗口高度阈值。单独成 part：版式只消费页面状态与现有展开控制器，
 /// 主文件才守得住 800 行棘轮；拖拽、返回与壳层协议仍留在 `nowplaying_gestures.dart`。
 
 extension _NowPlayingCompactLayout on _NowPlayingState {

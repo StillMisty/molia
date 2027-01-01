@@ -187,7 +187,7 @@ class _NearbyPairingDialogState extends State<_NearbyPairingDialog> {
       _pendingCancel = widget.provider.state.pairingAttempts.listen(
         _cancelWhenIdArrives,
       );
-      // 弹层马上关闭；把这条订阅移交给流收口，dispose 不再取消它。
+      // 弹层马上关闭；把这条订阅移交给流收口，dispose 不取消它。
       _pendingCancelHandedOff = true;
     }
     if (!mounted) return;

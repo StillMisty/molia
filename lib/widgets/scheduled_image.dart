@@ -11,8 +11,7 @@ import 'image_load_scheduler.dart';
 /// 仍同步出帧，不会先闪一帧占位。
 ///
 /// 淡入用单个控制器同时驱动图片淡入与占位淡出，结束后直接返回图片子树，
-/// 不再像 `CachedNetworkImage` 的 OctoImage 那样常驻两层 `FadeWidget` 与
-/// `Stack`。
+/// 不常驻两层 `FadeWidget` 与 `Stack`。
 class ScheduledImage extends StatefulWidget {
   const ScheduledImage({
     super.key,
@@ -35,7 +34,7 @@ class ScheduledImage extends StatefulWidget {
   final double? height;
   final BoxFit fit;
 
-  /// 首帧前的占位；null 时不显示占位（本地文件路径沿用原行为）。
+  /// 首帧前的占位；null 时不显示占位（本地文件路径不传占位）。
   final Widget? placeholder;
 
   final ImageErrorWidgetBuilder? errorBuilder;

@@ -329,7 +329,6 @@ class _GlobalSearchView extends ConsumerStatefulWidget {
   /// 搜索条静止矩形（整窗坐标，来自宿主占位盒的实测值）。
   final Rect restingRect;
 
-  /// 「查看全部结果」（或面板内回车）→ 关闭遮罩并切到资料库目的地。
   final VoidCallback onViewAllResults;
 
   @override
@@ -364,7 +363,7 @@ class _GlobalSearchViewState extends ConsumerState<_GlobalSearchView> {
     _search = ref.read(searchControllerProvider);
     _session = _search.session;
     // 会话是搜索状态的唯一源：遮罩打开时用绑定器种上当前关键词，
-    // 之后资料库改词 / 清空也会立即反映到输入框（不再逐帧补同步）。
+    // 之后资料库改词 / 清空也会立即反映到输入框（不逐帧补同步）。
     _input = SearchInputBinding(session: _session, controller: _field);
     _assist = SearchAssistController(
       search: _search,
@@ -384,7 +383,7 @@ class _GlobalSearchViewState extends ConsumerState<_GlobalSearchView> {
       }
     });
     _scheduleLoadHotSearches();
-    // 快照变更（含预览高亮移动）都由 provider 合并后通知：不再直接订阅会话。
+    // 快照变更（含预览高亮移动）都由 provider 合并后通知：不直接订阅会话。
     ref.listenManual(searchProvider, (previous, next) {
       if (!mounted) return;
       setState(() {});

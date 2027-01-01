@@ -20,7 +20,7 @@
 /// 都在 layout 阶段建子树，profile 下首帧 LAYOUT ≈45–51ms（嵌套 build ≈27ms
 /// + 同帧 GC 17–27ms），是统计页开页的唯一大头。现在整张网格只有：
 /// 一个 `CustomPaint`（色块批量绘制）+ 一个指针区域（按局部坐标反算格子）+
-/// 一个按需挂载的 `Tooltip`。格子不再有 Element / RenderObject，悬停只移动
+/// 一个按需挂载的 `Tooltip`。格子没有 Element / RenderObject，悬停只移动
 /// 一个放大格的 overlay，不重建网格、不 repaint 网格。
 ///
 /// 语义（读屏）仍按格提供：`CustomPainter.semanticsBuilder` 为每格生成一个
@@ -31,7 +31,7 @@
 /// 会把已经降到 ~25ms 的内容帧重新推回 40ms+。[_HeatGridState] 首帧只暴露
 /// 48 格，之后每帧补 48 格；节点内容不变，只是晚 ~10 帧（120Hz <100ms）出现，
 /// 换掉的是整页唯一超过 8.33ms 的语义尖峰。单格文案按格缓存，补齐时重放前缀
-/// 不再重复格式化日期 / 时长。最终内容帧剩余的大头是统计页其它卡片与文案
+/// 不重复格式化日期 / 时长。最终内容帧剩余的大头是统计页其它卡片与文案
 /// （summary / 指标 / 榜单的首轮 text layout ≈15–20ms），不属于本文件。
 library;
 
@@ -292,9 +292,8 @@ class _CalendarHeatmapState extends State<CalendarHeatmap> {
               left: week * pitch,
               top: 0,
               height: _headerHeight,
-              // 列宽只有一格，月份标签向右溢出。顶部对齐：旧实现的
-              // OverflowBox 把 16dp 紧约束传给 Text，行盒从顶边开始画；
-              // 居中会多出约 3dp 的垂直偏移。
+              // 列宽只有一格，月份标签向右溢出。顶部对齐：紧约束下 Text
+              // 行盒从顶边开始画；居中会多出约 3dp 的垂直偏移。
               width: 84,
               child: Align(
                 alignment: Alignment.topLeft,

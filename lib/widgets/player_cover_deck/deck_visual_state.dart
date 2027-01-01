@@ -1,7 +1,7 @@
 /// 空闲视觉状态：中心同 id 换图与槽位身份交叉淡化。
 ///
-/// 由 [DeckController] 组合持有；入口组件只在离散变化时 setState。所有时长
-/// 与门控和原实现一致，这里只负责「什么时候开始淡化、淡出起点是谁」。
+/// 由 [DeckController] 组合持有；入口组件只在离散变化时 setState。时长与
+/// 门控由组合方提供，这里只负责「什么时候开始淡化、淡出起点是谁」。
 library;
 
 import 'package:material_ui/material_ui.dart';

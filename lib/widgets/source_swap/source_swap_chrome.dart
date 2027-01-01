@@ -64,7 +64,7 @@ class SourceSwapSourceOption {
 /// 「全部 + 所有可搜索来源」筛选 chips。
 ///
 /// 焦点 / 自动滚入视野 / 选项增删由共享的 [SourceFilterChips] 承担；本类
-/// 只保留换源页原有的 Key 与文案口径。
+/// 只负责换源页的 Key 与文案口径。
 class SourceSwapSourceChips extends StatelessWidget {
   const SourceSwapSourceChips({
     super.key,

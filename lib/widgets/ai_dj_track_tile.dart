@@ -171,7 +171,7 @@ class AiDjTrackTile extends ConsumerWidget {
               ],
             ),
           ),
-          // 触摸端行尾 ⋮ 常显；桌面端入口是行表面右键，不再渲染 ⋮。
+          // 触摸端行尾 ⋮ 常显；桌面端入口是行表面右键，不渲染 ⋮。
           if (!isDesktopPlatform() && actions.isNotEmpty && !replacing)
             RowActionMenuButton(
               compact: true,

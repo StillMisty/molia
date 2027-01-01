@@ -13,7 +13,7 @@ import 'package:flutter/widgets.dart';
 /// ```
 ///
 /// - 可见：正常 `watch`（依赖随重建重新登记）；
-/// - 隐藏：`read` 不建立依赖，通知不再触发本页重建；重新可见时
+/// - 隐藏：`read` 不建立依赖，通知不触发本页重建；重新可见时
 ///   [ShellPageVisibility.updateShouldNotify] 触发一次重建并重新订阅；
 /// - 脱离壳层挂载（单测直接挂页面）时 [maybeVisibleOf] 返回 null，
 ///   调用方按可见处理，行为与门控引入前一致。

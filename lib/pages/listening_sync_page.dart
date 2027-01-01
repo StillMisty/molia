@@ -62,7 +62,7 @@ class _ListeningSyncPageState extends ConsumerState<ListeningSyncPage> {
   ) {
     return [
       SettingsSectionCard(
-        // 页面标题已说明本页主题，卡内不再重复一层标题。
+        // 页面标题已说明本页主题，卡内不重复一层标题。
         footer: SettingsSectionHint(text: l10n.listeningSyncIntro),
         children: [
           SettingsSwitchTile(

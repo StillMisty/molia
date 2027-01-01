@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Molia 品牌标志图标：替代 Material 音符字形（封面占位/回退等）。
+/// Molia 品牌标志图标：封面占位 / 回退等场景使用品牌标志，不用 Material 音符字形。
 ///
 /// - 默认实心版；[outlined] 用描边（非填充）版，供导航「未选中」等空心语境；
 /// - [color]/[size] 缺省时跟随环境 [IconTheme]（与 `Icon` 行为一致）；

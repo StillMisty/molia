@@ -175,7 +175,7 @@ class _ReleaseSection extends StatelessWidget {
         SettingsSectionCard(
           title: l10n.updateReleaseSection,
           // 更新说明是卡片说明而不是列表行：放 footer，避免打断分段卡片
-          // 行形状；整页本身可滚动，不再套 maxHeight 内层滚动区。
+          // 行形状；整页本身可滚动，不套 maxHeight 内层滚动区。
           footer: release.notes.isNotEmpty
               ? SettingsSectionHint(text: release.notes)
               : null,

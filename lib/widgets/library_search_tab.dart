@@ -181,7 +181,7 @@ class _LibrarySearchTabState extends ConsumerState<LibrarySearchTab>
             //
             // 用 AnimatedSize 收起而不是直接拔掉：轮播占 198 + 间距，搜索激活
             // 时整块突然消失会让下方输入区向上跳约 256dp。减弱动效时
-            // `effectDurationOf` 归零，等价于原来的硬切。
+            // `effectDurationOf` 归零，等同于硬切。
             if (!shortViewport)
               AnimatedSize(
                 duration: effectDurationOf(context, M3EMotion.short4),

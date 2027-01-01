@@ -227,7 +227,7 @@ class DesktopLyricsSettingsPage extends ConsumerWidget {
                 ),
               ],
             ),
-            // 重置位置是卡片外的独立动作，不再作为分段行插进卡片。
+            // 重置位置是卡片外的独立动作，不放进卡片分段行。
             Padding(
               padding: const EdgeInsets.only(top: kSettingsSmallSpacing),
               child: Align(
@@ -307,8 +307,8 @@ class DesktopLyricsSettingsPage extends ConsumerWidget {
       builder: (context) => CardListSurface(
         position: SettingsRowPosition.of(context),
         padding: kSettingsRowPadding,
-        // 预览行保留页面底色：内部预览画布用 surfaceContainerHighest 与
-        // 原来的对比关系一致，不会和行表面糊成一块。
+        // 预览行保留页面底色：内部预览画布用 surfaceContainerHighest，
+        // 与页面底色保持对比，不会和行表面糊成一块。
         color: Theme.of(context).colorScheme.surface,
         onPressed: null,
         child: Column(

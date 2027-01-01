@@ -26,7 +26,7 @@ import '../../widgets/app_dialogs.dart';
 import '../../widgets/app_message.dart';
 import '../../widgets/settings/settings_tiles.dart';
 
-/// 本地删除的反馈：缓存行沿用原提示（写入中 / 无缓存），失败统一提示。
+/// 本地删除的反馈：缓存行使用「写入中 / 无缓存」提示，失败统一提示。
 void reportFavoritesLocalDelete({
   required BuildContext context,
   required AppLocalizations l10n,

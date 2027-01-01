@@ -25,7 +25,7 @@ enum SearchAssistVariant {
   /// 桌面遮罩：与结果面板同一块圆角容器，紧贴搜索条下缘。
   docked,
 
-  /// 资料库搜索 tab：外层 gutter 由宿主提供，面板本身不再额外缩进。
+  /// 资料库搜索 tab：外层 gutter 由宿主提供，面板本身不额外缩进。
   page,
 }
 

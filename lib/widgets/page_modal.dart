@@ -29,7 +29,7 @@ class PageModalCard extends StatelessWidget {
     this.heightFactor = 0.86,
   });
 
-  /// 页面内容；自带 Scaffold / AppBar 的整页，不再是弹窗正文。
+  /// 页面内容；自带 Scaffold / AppBar 的整页，不是弹窗正文。
   final Widget child;
 
   /// 卡片最大宽度；缺省取 [M3EDialogTheme.maxWidth]（560）。

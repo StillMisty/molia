@@ -1,8 +1,8 @@
 /// 下载与缓存子页：保存位置 / 下载任务入口 / 缓存策略与清理。
 ///
-/// 原先「下载设置 / 下载管理 / 缓存管理」三个首屏入口合成一页：下载是
-/// 「文件存到哪」，缓存是「临时占用怎么治理」，两者都属于存储，分三个入口
-/// 只会让首屏多两行。任务队列仍由 [DownloadsManagePage] 承担，本页只留入口。
+/// 「下载设置 / 下载管理 / 缓存管理」合成一页：下载是「文件存到哪」，
+/// 缓存是「临时占用怎么治理」，两者都属于存储，分开入口只会让首屏多两行。
+/// 任务队列仍由 [DownloadsManagePage] 承担，本页只留入口。
 library;
 
 import 'dart:async';
@@ -256,7 +256,7 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
             ),
           ),
         // 文件名模板 / 标签写入 / 下载通知：与保存位置同属「下载」域，低频
-        // 但改的时候一定是在这张卡里找，不再拆去高级设置。
+        // 但改的时候一定是在这张卡里找，不拆去高级设置。
         SettingsValueTile(
           key: const Key('downloadFilenameTemplateItem'),
           icon: Icons.edit_note_rounded,
@@ -343,7 +343,7 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
             await _service?.setAudioMaxMb(value);
           },
         ),
-        // 歌词 / 封面保留策略：与音频容量同属缓存治理，不再拆去高级设置。
+        // 歌词 / 封面保留策略：与音频容量同属缓存治理，不拆去高级设置。
         SettingsValueTile(
           icon: Icons.schedule_rounded,
           title: l10n.cachePolicyLyricsTtl,
@@ -431,7 +431,7 @@ class _DownloadsAndCachePageState extends ConsumerState<DownloadsAndCachePage> {
     );
   }
 
-  /// 清理按钮的 key 后缀（沿用旧缓存页的测试 key）。
+  /// 清理按钮的 key 后缀（测试依赖既有 key 命名）。
   static String _partitionSuffix(CachePartition partition) {
     return switch (partition) {
       CachePartition.audio => 'Audio',

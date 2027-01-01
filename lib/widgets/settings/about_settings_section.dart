@@ -25,7 +25,7 @@ class AboutSettingsSection extends StatelessWidget {
       icon: Icons.info_rounded,
       children: [
         // 版本与更新：渠道 / 启动时检查 / 下载安装 / 更新源。
-        // 可更新只由副标题表达（「可更新至 x.y.z」），不再叠 badge。
+        // 可更新只由副标题表达（「可更新至 x.y.z」），不叠 badge。
         if (update != null)
           SettingsNavTile(
             key: const Key('settingsUpdateItem'),

@@ -2,7 +2,7 @@
 ///
 /// 定时关闭、来源分享、换封面等弹层的正文都是「可滚动的一列控件」；
 /// 统一在这里补标准内边距、滚动与底部余量，弹层宿主（底部抽屉 / 对话框）
-/// 已经消费安全区与键盘 inset，正文不再重复包 SafeArea。
+/// 已经消费安全区与键盘 inset，正文不重复包 SafeArea。
 library;
 
 import 'package:material_ui/material_ui.dart';

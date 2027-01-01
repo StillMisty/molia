@@ -12,7 +12,7 @@ import '../../widgets/settings/settings_tiles.dart';
 ///
 /// 这些策略由 `LyricsDisplayProvider` 在 Dart 侧统一应用，改一次对桌面
 /// 悬浮窗、通知栏·锁屏与蓝牙全部生效。只在「歌词与输出」页出现一份，
-/// 桌面歌词页不再重复铺同一组行。
+/// 桌面歌词页不重复铺同一组行。
 class LyricsSharedDisplaySection extends ConsumerWidget {
   const LyricsSharedDisplaySection({super.key, this.title});
 

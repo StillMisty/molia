@@ -80,7 +80,7 @@ class TrackInfoView extends ConsumerWidget {
       ),
     );
     // 恢复态（冷启动未起播）没有真实播放，音质行只读；手动切换覆盖省流
-    // 上限时不再显示「省流模式」后缀。
+    // 上限时不显示「省流模式」后缀。
     final restored = ref.watch(
       playbackProvider.select((provider) => provider.hasRestoredSession),
     );
@@ -341,7 +341,7 @@ class TrackInfoView extends ConsumerWidget {
   }
 
   /// 封面行：有真实封面先看原图（查看器内可换封面）；没有真实封面时
-  /// 保持原行为直接进封面选择弹层。
+  /// 直接进封面选择弹层。
   Future<void> _openCover(
     BuildContext context,
     Track track,

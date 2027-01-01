@@ -124,7 +124,7 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
   /// 上一步没走动的方向（+1 / −1，0 = 没有）与当时的滚动位置。
   ///
   /// 贴着末尾时一步的位移可能超出当前可滚范围（M3E 内容总长随滑动增长），
-  /// 动画被边界拉回、焦点原地不动：这个方向不再截流，交给发现页整体滚动。
+  /// 动画被边界拉回、焦点原地不动：这个方向不截流，交给发现页整体滚动。
   /// 位置一变（拖动 / 换卡）判断即作废，所以只记位置不记「已到尽头」。
   int _wheelStalledDirection = 0;
   double _wheelStalledPixels = 0;
@@ -200,7 +200,7 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
         ),
         const SizedBox(height: 8),
         // 已有列表时只留一条细进度条（生成里也照常浏览 / 播放旧卡）；
-        // 列表为空时只显示下方骨架，不再叠加进度条。
+        // 列表为空时只显示下方骨架，不叠加进度条。
         if (hasCards)
           ValueListenableBuilder<AiGenerationState>(
             valueListenable: controller.generationState,
@@ -457,7 +457,7 @@ class _AiDjCarouselState extends ConsumerState<AiDjCarousel> {
             ),
           ),
         ),
-        // 只留图标：卡片上不再写「换一批」，读屏名靠语义标签。
+        // 只留图标：卡片上不写「换一批」，读屏名靠语义标签。
         semanticLabel: l10n.aiDjRefreshBatch,
         onTap: () {
           final controller = ref.read(maybeAiDjControllerProvider);

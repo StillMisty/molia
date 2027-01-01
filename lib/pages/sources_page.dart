@@ -265,7 +265,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
           icon: Icons.link_rounded,
           title: l10n.sourcesImportFromUrl,
           subtitle: l10n.sourcesImportFromUrlSubtitle,
-          // 下载中禁用整行并显示进度（点按不再重复发起）。
+          // 下载中禁用整行并显示进度（点按不重复发起）。
           onTap: _importingFromUrl
               ? null
               : () => _importFromUrl(context, provider),

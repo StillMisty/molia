@@ -254,7 +254,7 @@ class _LibraryBrowseViewState extends State<LibraryBrowseView> {
   ) {
     final m3e = M3ETheme.of(context);
     final scheme = m3e.colorScheme;
-    // 与收藏页多选栏、选中行同一套颜色 token：上下文栏不再单独用
+    // 与收藏页多选栏、选中行同一套颜色 token：上下文栏不单独用
     // primaryContainer（饱和青），避免顶栏与选中态分成两套配色。
     final foreground = scheme.onSecondaryContainer;
     return ColoredBox(
@@ -304,7 +304,7 @@ class _LibraryBrowseViewState extends State<LibraryBrowseView> {
     LibraryBrowseGroup group,
     String normalized,
   ) {
-    // 无搜索时直接复用 group 的曲目列表：多选 / 展开等 setState 不再对每条
+    // 无搜索时直接复用 group 的曲目列表：多选 / 展开等 setState 不对每条
     // 曲目的标题 / 歌手 / 专辑各跑一遍归一化。
     final filtered = normalized.isEmpty
         ? group.tracks
