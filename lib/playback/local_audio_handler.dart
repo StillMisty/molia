@@ -159,8 +159,9 @@ class LocalAudioHandler {
   /// 字段与缓存，不提前向原生发元数据 / 动作 / 车机媒体库通道调用。
   bool _platformReady;
 
-  /// 首帧后再激活的门（生产 Android 注入 `PlatformBootstrap.firstFrame`；
-  /// 其它平台 / 测试为 null，`runApp` 前激活）。
+  /// 后台激活门：非空时先返回 handler、激活在后台推进（Android 注入
+  /// `PlatformBootstrap.firstFrame` 等首帧，Linux 注入已完成 Future 立即
+  /// 开始但仍不阻塞启动；其它平台 / 测试为 null，`runApp` 前 await 激活）。
   final Future<void>? _activationGate;
 
   /// 车机媒体库回调在平台就绪前晚绑定时暂存，就绪后补注册。

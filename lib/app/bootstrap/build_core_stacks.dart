@@ -107,11 +107,15 @@ Future<CoreStacks> buildCoreStacks({
       artworkCache: local.artworkCache,
       // 自定义 → 原始 → 默认封面；本地文件由 handler 按平台转裸路径 / URI。
       coverResolver: local.customCovers.resolution,
-      // Android 的 Media3 服务激活与平台通道放到首帧后（不占启动关键路径；
-      // 后台冷启动仍由 handler 的 `wasStartedInBackground` 判定立即推进）。
-      activationGate: defaultTargetPlatform == TargetPlatform.android
-          ? platform.firstFrame
-          : null,
+      // Android 的 Media3 服务激活放到首帧后；Linux 的 MPRIS 激活也只
+      // 后台推进、不阻塞首帧（但不必等首帧，立即开始以便尽早接管媒体键）。
+      // 后台冷启动仍由 handler 的 `wasStartedInBackground` 判定立即推进；
+      // Windows 仍需尽早接管冷启动时的媒体键；macOS 保持原时序。
+      activationGate: switch (defaultTargetPlatform) {
+        TargetPlatform.android => platform.firstFrame,
+        TargetPlatform.linux => Future<void>.value(),
+        _ => null,
+      },
     ),
   );
   // 标题编辑直接写会话 JSON：先等协调者排空（会冲刷待写的展示元数据防抖，

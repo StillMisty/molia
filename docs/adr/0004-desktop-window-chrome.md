@@ -41,12 +41,14 @@ Linux/Windows 桌面端此前保留系统标题栏：窗口最小化/最大化/�
      `windowManager.ensureInitialized()` → `waitUntilReadyToShow(
      WindowOptions(titleBarStyle: TitleBarStyle.hidden), show + focus)`，
      首帧渲染时标题栏已是隐藏态，不会闪一下系统标题栏；
-   - **Linux 窗口图标**（2026-10-16 修订）：`ensureInitialized` 末尾在 Linux 调
-     `windowManager.setIcon('assets/icons/app_icon.png')`（原生
-     `gtk_window_set_icon_from_file`，写 WM_HINTS 的 icon pixmap）——X11 会话
-     直接可见；Wayland 没有窗口图标协议，dock / 应用菜单按
+   - **Linux 窗口图标**（2026-10-16 修订，2027-01-01 时序调整）：Linux 在
+     `WindowChrome.applyPlatformIconAfterFirstFrame()` 里调 nativeapi
+     `Application.setIcon('assets/icons/app_icon.png')`（写 WM_HINTS 的 icon
+     pixmap）——X11 会话可见；Wayland 没有窗口图标协议，dock / 应用菜单按
      `app_id ↔ .desktop 文件名` 匹配，靠随发布包安装的 `linux/packaging/`
-     （见 `docs/pitfalls.md` #36、`linux/packaging/README.md`）；
+     （见 `docs/pitfalls.md` #36、`linux/packaging/README.md`）。图标读取 / 解码
+     同步耗时约 20ms，已从 `ensureInitialized` 移到首帧后，不占首帧前装配；
+     `ensureInitialized` 与各业务栈并行、仍由组合根在 `runApp` 前 await；
      Windows 不收这条路径（exe 资源里的 IDI_APP_ICON 已经决定窗口/任务栏图标）；
    - 最大化状态由 `WindowListener`（maximize / unmaximize / restore）写入
      `ValueListenable<bool> maximized`，顶栏用它切换「最大化 ⇄ 还原」图标；

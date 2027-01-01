@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../playback/desktop_audio_init.dart';
 import '../../services/onboarding_store.dart';
 import '../../services/playback_session_store.dart';
 import '../../services/window/window_chrome.dart';
@@ -70,6 +71,10 @@ Future<void> runMoliaApp() async {
     container: container,
   );
 
+  // 窗口 chrome 与上面各栈装配并行；runApp 前确保就绪（隐藏标题栏 / 恢复
+  // 几何必须在首帧显示前落位），此时通常早已完成，只剩零等待。
+  await platform.windowChromeReady;
+  markStartupStep('窗口就绪', platform.startup);
   final onboardingCompleted = await onboardingFuture;
   runApp(
     buildRootWidget(
@@ -109,5 +114,15 @@ Future<void> runMoliaApp() async {
         lyrics: features.lyrics,
       ),
     );
+    // 首帧已提交后再跑同步原生初始化（libmpv dlopen ~40ms、Linux 窗口图标
+    // ~20ms）：首帧前只注册后端（idle 播放器不触发原生 init），这两步用
+    // Timer.run 放到下一事件循环，既不占首帧前的装配等待，也不在
+    // post-frame 回调里阻断首帧提交；用户真正点播放前已经就绪。
+    Timer.run(() {
+      final desktopAudioWatch = Stopwatch()..start();
+      initDesktopAudioIfNeeded();
+      markStartupStep('sub.desktopAudio.init（首帧后）', desktopAudioWatch);
+      unawaited(WindowChrome.applyPlatformIconAfterFirstFrame());
+    });
   });
 }

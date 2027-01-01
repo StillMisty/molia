@@ -46,7 +46,9 @@ Future<DecodedPlaybackSessionSnapshot> _loadStartupDecodedSnapshot() async {
   }
   try {
     final file = await MoliaDatabase.databaseFile();
-    if (!await file.exists()) {
+    // 存在性是单个 stat：同步判断比 async exists 少一轮事件循环 / IO 线程
+    // 往返（实测启动等待 6ms → <1ms），把短命 isolate 尽早发出去。
+    if (!file.existsSync()) {
       return (handled: true, raw: null, queueHash: null, error: null);
     }
     final path = file.path;

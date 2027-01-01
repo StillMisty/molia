@@ -163,6 +163,17 @@ class WindowChrome {
     if (isSupported) _installWindowChannelHandler();
     // 显示前先摆好位置：show() 后再设置 bounds 会肉眼可见地跳一下。
     await _restoreSavedGeometry();
+    // Linux 窗口图标（WM_HINTS）同步读取/解码图标，本机实测 ~20ms；不占
+    // 首帧关键路径，由首帧后的 [applyPlatformIconAfterFirstFrame] 补上。
+  }
+
+  /// 首帧后补平台窗口装饰（目前只有 Linux 的 WM_HINTS 窗口图标）。
+  ///
+  /// `Application.setIcon` 在 UI isolate 同步读图并写入窗口属性，桌面实测
+  /// 约 20ms；窗口先显示、图标随后补上，不影响窗口内容与交互，也不阻塞
+  /// 首帧前装配。X11 属性更新会刷新任务栏 / 窗口列表图标。
+  static Future<void> applyPlatformIconAfterFirstFrame() async {
+    if (!isSupported) return;
     await _applyLinuxWindowIcon();
   }
 

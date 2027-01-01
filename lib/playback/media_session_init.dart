@@ -31,9 +31,9 @@ import 'playback_commands.dart';
 /// [artworkBlocked] 为省流模式封面网关；[artworkCache] 为组合根注入的唯一
 /// 封面缓存（带 UA + Referer 落到本地文件后补发，未命中回落远程 URL）。
 ///
-/// [activationGate] 非空时（Android 首帧后激活）：先返回 handler，动作流 /
-/// 服务激活在后台推进；`wasStartedInBackground` 仍按原语义立即判定，后台
-/// 无界面冷启动不等待首帧门。
+/// [activationGate] 非空时（Android 等首帧；Linux 用已完成 Future 立即
+/// 后台激活）：先返回 handler，动作流 / 服务激活在后台推进；
+/// `wasStartedInBackground` 仍按原语义立即判定，后台无界面冷启动不等待首帧门。
 Future<LocalAudioHandler?> initSystemMediaSession(
   LocalPlaybackService service, {
   required PlaybackCommandPort commands,
@@ -67,8 +67,8 @@ Future<LocalAudioHandler?> initSystemMediaSession(
       markStartupStep('sub.mediaSession.activate（handler）', activateWatch);
       return handler;
     }
-    // Android 首帧前不等待 Media3 服务创建与平台通道往返：动作流订阅、
-    // 启动后台判定和服务激活在后台推进，不阻塞 runApp / 首帧。
+    // 不等待平台媒体会话激活（Media3 服务创建 / MPRIS D-Bus 往返）：
+    // 动作流订阅、启动后台判定和服务激活在后台推进，不阻塞 runApp / 首帧。
     unawaited(
       handler
           .activate()

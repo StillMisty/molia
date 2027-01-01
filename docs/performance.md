@@ -24,6 +24,12 @@ pid 存活判定缩短这段，2026-11 起改为 OS 文件锁，2026-12 起改�
 GTK 建窗 ~46ms + libmpv `dlopen` ~39ms + 引擎与首帧渲染 ~100ms；我们自己 Dart 侧
 的装配只剩 ~20ms。
 
+**2027-01-01 Linux 复测（§5.8）**：同一台机器、release 冷启动 11 次，首帧中位
+**127ms → 52ms（−59%）**；首帧前 Dart 装配收敛到 **8ms**。libmpv `dlopen`
+（~41ms）与 Linux 窗口图标（~20ms）移到首帧后的下一事件循环，窗口 chrome 与
+栈装配并行，播放会话启动快读的 `stat` 改同步，Linux MPRIS 激活改为后台推进。
+Windows / Android / macOS 本轮未实测。
+
 **改动门槛**：性能改动必须给同机、同口径的 A/B（原始日志目录）；只做结构解耦 /
 补埋点而没有可测收益时，提交说明与文档要标明，不冒充性能提升；既无收益又无结构
 必要的改动回退，不留在仓库里。
@@ -188,6 +194,11 @@ I/O 空档。试法：在后台 isolate 里先 `DynamicLibrary.open` 一次（�
 但「窗口就绪」同时从 46ms 涨到 89ms —— **两次 dlopen 争用进程级动态加载器锁，
 与 GTK 建窗互相串行，总时长一分不省**。已回退，代码里留了注释。
 
+2027-01-01 改为**首帧后不挡首帧**（§5.8）：首帧前只 `JustAudioMediaKit.registerWith()`
+注册后端并设置 buffer / title；`AudioPlayer` 构造只建 idle 播放器，恢复态是纯 Dart
+展示，不触发原生 `init`。`initDesktopAudioIfNeeded()` 放到首帧提交后的下一事件循环
+（`Timer.run`），dlopen 仍占 ~41ms，但不再计入首帧前等待。
+
 ### 5.5 首帧内的界面树：**不用优化**（否证）
 
 用 `--dart-define` 临时把 `runApp` 的整棵树换成 `SizedBox.shrink()` 实测：
@@ -235,14 +246,55 @@ Linux microbenchmark（非端到端启动采样，绝对值只用于比较量级
 - 本轮**不做 Windows 实测**，也不把 Linux 数字外推到 Windows；Windows 的固定
   成本与文件系统行为不同，需要时按 §3 单独采样。
 
+### 5.8 2027-01-01 首帧前收敛（Linux A/B）
+
+同一台采样机、同一 `tool/agent/startup.sh`、release / 冷启动：
+改前原始日志 `/tmp/molia-agent/startup-linux-20270101-153110`（5 次，首轮 356ms
+为冷缓存首启，中位 **127ms**）；改后 `/tmp/molia-agent/startup-linux-20270101-155917`
+（11 次，中位 **52ms**，最小–最大 43–56ms）。
+
+| 阶段（`molia.startup`，ms，中位） | 改前 | 改后 |
+| --- | ---: | ---: |
+| 窗口就绪 | 21 | **8** |
+| 本地数据 / 资料库栈 | 63 | **3** |
+| 播放栈（含媒体会话） | 81 | **3** |
+| 主题 / 歌词显示 | 85 | **8** |
+| 同步 / 更新栈（装配完成） | 85 | **8** |
+| **首帧** | **127** | **52（−59%）** |
+
+- **libmpv 延后到首帧后**：`desktop_audio_init_io.dart` 拆成首帧前的
+  `prepareDesktopAudioIfNeeded()`（只注册 just_audio 后端 + buffer/title）与首帧后的
+  `initDesktopAudioIfNeeded()`（`MediaKit.ensureInitialized()` 同步 dlopen，实测
+  ~41ms）；首帧前只构造 idle 播放器，不触发原生 init。`app_bootstrap.dart` 首帧提交后
+  用 `Timer.run` 跑它，不在 post-frame 回调里阻塞首帧提交。
+- **Linux 窗口图标延后到首帧后**：`WindowChrome.ensureInitialized()` 原来末尾同步调
+  `Application.setIcon`（`sub.windowChrome.init` 实测 20–22ms，其中图标本身 ~20ms）；
+  现在由 `WindowChrome.applyPlatformIconAfterFirstFrame()` 在首帧后补，X11 WM_HINTS
+  属性更新刷新任务栏 / 窗口列表图标；`ensureInitialized` 本身降到 ~2ms，并与核心 /
+  功能 / 尾部栈并行、`runApp` 前 await（`windowChromeReady`）。
+- **Linux MPRIS 激活不阻塞启动**：`build_core_stacks.dart` 对 Linux 传已完成 Future
+  作为 `activationGate`，`LocalAudioHandler.activate()` 后台推进、不再在 runApp 前
+  await 18ms D-Bus / 平台通道往返；不在首帧前操作平台媒体会话。首帧前
+  `sub.mediaSession.activate` 0ms，首帧后激活在无头 Xvfb 下约 230–254ms（与首帧后
+  启动尾巴 / 平台线程争用，绝对值只作 Linux 无头参考）。
+- **启动会话快读更快发起**：`_loadStartupDecodedSnapshot` 用单次
+  `File.existsSync()` 代替 async `exists()`（实测主路径 6ms → <1ms），`sub.session.load`
+  11ms → 3ms；短命 isolate 仍负责 SQLite 读取 + JSON 解码，不把同步 I/O 搬回主 isolate。
+- **验证**：`flutter analyze --no-pub` 0 issue；`flutter test --no-pub` 全量通过
+  （4770 用例）；release 启动日志确认首帧后 `sub.desktopAudio.init` 约 41ms 正常完成、
+  无 media_kit / MPRIS 初始化报错。Windows（同样 deferred dlopen）、Android（共享
+  `existsSync` 快读与栈装配调整）与 macOS 本轮未采样，不把 Linux 数字外推。
+
 ## 6. 剩下的固定成本（不建议再碰）
 
 | 项 | 实测 | 为什么留着 |
 | --- | ---: | --- |
-| GTK 建窗 + 隐藏 + 几何恢复（`WindowChrome.ensureInitialized`） | ~46ms | 窗口必须存在才能 `runApp`；窗口先隐藏、首帧回调再亮（避免盯空白窗）是既定交互 |
-| libmpv `dlopen`（`initDesktopAudioIfNeeded`） | ~39ms | 播放后端注册必须早于播放栈（恢复会话要用），推迟到首帧后会让恢复态/通知状态可见地迟一拍 |
-| 引擎 + 框架 + 首帧渲染 | ~100ms | 见 §5.5，与界面树无关 |
-| Dart 侧装配（`molia.startup` 各阶段合计） | ~20ms | 省流探测、下载存储、播放会话主库预热；都是首帧内容或播放链路的前置 |
+| 引擎 + 框架 + 首帧渲染 | ~44ms（52 − 8） | 见 §5.5，与界面树无关；首帧前只剩 ~8ms Dart 装配 |
+| Dart 侧首帧前装配（`molia.startup` 到窗口就绪） | ~8ms | 偏好 / 窗口 chrome（~2ms）/ 播放会话启动快读（~3ms）；都是首帧内容或恢复态前置 |
+| 桌面音频 libmpv `dlopen`（首帧后 `sub.desktopAudio.init`） | ~41ms | 已移到首帧后下一事件循环；不占首帧，但仍是启动后 UI isolate 的一次同步加载 |
+| Linux 窗口图标 WM_HINTS（首帧后 `applyPlatformIconAfterFirstFrame`） | ~20ms | 已移到首帧后；不阻塞窗口出现与交互 |
+| Linux MPRIS 激活（首帧后 `sub.mediaSession.activate（handler）`） | 首帧前 0；首帧后 ~247ms（Xvfb） | 后台推进不挡首帧；平台线程 / 尾部队列争用，绝对值仅无头参考 |
+| GTK 原生建窗（runner，Dart `molia.startup` 计时外） | — | 窗口必须先于 Dart 存在；`WindowChrome.ensureInitialized` 已并行化并降到 ~2ms |
 
 ## 7. Android 参考（模拟器，非真机）
 

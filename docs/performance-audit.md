@@ -9,6 +9,8 @@
 > - 2026-11-07 复测：Linux（Xvfb 无头）/ Android 模拟器（Windows 未测）
 > - 2026-11-15 代码级低风险审查：静态审查 + 单测，补 Linux release 启动与
 >   帧场景同机 A/B（各 1 轮，Android / Windows 未测）
+> - 2027-01-01 Linux 启动首帧前收敛：libmpv / 窗口图标后移、chrome 并行、MPRIS
+>   后台激活、会话快读 stat（同机 A/B，见 `docs/performance.md` §5.8）
 
 ## 2026-10-22 首轮：全链路性能体检
 
@@ -1265,3 +1267,24 @@ A/B LocalSend；同时采窗口矩形与光标位置、窗口消息循环响应�
   （`tool/agent/perf.sh frames android --only mobile-favorites-covers-scroll`）
   覆盖同一封面列表路径；drive 的 raster 恒 0，只作 build 回归入口，真实掉帧
   差异必须看上面的 profile 主应用计时口径。
+
+
+## 2027-01-01 Linux 启动首帧前收敛（同机 A/B）
+
+> 完整分段与代码口径见 `docs/performance.md` §5.8；这里只留可复核的 A/B 结论。
+
+- 采样：同一台机器、`tool/agent/startup.sh`（Linux / Xvfb 无头 / release 冷启动）。
+  改前 `/tmp/molia-agent/startup-linux-20270101-153110`（5 次，中位 **127ms**）；
+  改后 `/tmp/molia-agent/startup-linux-20270101-155917`（11 次，中位 **52ms**，
+  范围 43–56ms），首帧中位 **−59%**。
+- 首帧前 `molia.startup` 装配：窗口就绪 21→8ms、本地数据 / 资料库 63→3ms、
+  播放栈 81→3ms、主题 / 歌词 85→8ms、同步 / 更新 85→8ms；首帧前只剩 ~8ms。
+- 主要改动：`desktop_audio_init_io.dart` 拆出首帧前只注册后端、libmpv dlopen
+  （首帧后实测 ~41ms）移入首帧后下一事件循环；`WindowChrome` 的 Linux 窗口图标
+  （~20ms）改为首帧后补、chrome 初始化与各栈并行（~2ms）；Linux MPRIS 激活后台
+  推进不阻塞首帧（首帧前激活 0ms）；启动会话快读用 `existsSync` 单次 stat，
+  `sub.session.load` 11→3ms。
+- 验证：`flutter analyze --no-pub` 0 issue；`flutter test --no-pub` 全量 4770 用例
+  通过（16 skip）；release 启动日志无 media_kit / MPRIS 初始化错误。
+- 未测：Windows / Android / macOS 未采样；Xvfb 首帧后 MPRIS 激活 ~247ms 受
+  无头环境平台线程争用影响，不当作真机绝对值。

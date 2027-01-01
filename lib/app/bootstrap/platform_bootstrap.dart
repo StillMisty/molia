@@ -63,7 +63,7 @@ Future<PlatformBootstrap> bootstrapPlatform() async {
       defaultTargetPlatform == TargetPlatform.macOS;
   final windowSettingsWatch = Stopwatch()..start();
   final windowPrefixWatch = Stopwatch()..start();
-  final chromeWatch = Stopwatch()..start();
+  Future<void> windowChromeReady = Future<void>.value();
   if (desktopPlatform) {
     final windowSettingsFuture = WindowSettings.load();
     final (_, _, instanceRole) = await (
@@ -81,24 +81,30 @@ Future<PlatformBootstrap> bootstrapPlatform() async {
     // 标题栏）并恢复几何。Linux/Windows 先建不显、首帧回调里再亮出来（其余平台
     // 是空操作）；macOS 的窗口随 NIB 显示（隐藏窗口会停帧，首帧回调里再 show
     // 起来），那里 `show()` 只是幂等重复。
-    await WindowChrome.ensureInitialized();
-    markStartupStep('sub.windowChrome.init', chromeWatch);
+    //
+    // 不在这里等待：与后面的核心 / 功能 / 尾部栈装配并行推进，runApp 前再
+    // await（见 app_bootstrap.dart），把窗口初始化的同步原生调用藏进装配时间。
+    final chromeWatch = Stopwatch()..start();
+    windowChromeReady = WindowChrome.ensureInitialized().whenComplete(
+      () => markStartupStep('sub.windowChrome.init', chromeWatch),
+    );
   } else {
     // 窗口几何只属于桌面；Android/iOS 不读这个设备键，别让首帧等一次用不到
     // 的 prefs 读取。
     markStartupStep('sub.windowSettings.load', windowSettingsWatch);
     markStartupStep('sub.window.prefix', windowPrefixWatch);
-    markStartupStep('sub.windowChrome.init', chromeWatch);
+    markStartupStep('sub.windowChrome.init', Stopwatch()..start());
   }
   // 显示兜底：首帧回调是主路径；装配异常 / 卡住时窗口也必须出现（show 幂等）。
   final revealFallback = Timer(
     const Duration(seconds: 5),
     () => unawaited(WindowChrome.show()),
   );
-  markStartupStep('窗口就绪', startup);
 
-  // 桌面端本地播放后端（Windows/Linux: media_kit）
-  initDesktopAudioIfNeeded();
+  // 桌面端本地播放后端（Windows/Linux: media_kit）：首帧前只注册后端，
+  // libmpv 的同步 dlopen 移到首帧后（`app_bootstrap.dart` 的首帧回调），
+  // 不占首帧。
+  prepareDesktopAudioIfNeeded();
 
   // 移动端播放功耗策略：与 `AppPresence` 完全独立（后者是桌面窗口可见性，
   // 驱动预取 / 取色停产，移动端退后台不能写进去）。桌面不接生命周期事件，
@@ -132,5 +138,6 @@ Future<PlatformBootstrap> bootstrapPlatform() async {
     markFirstFrame: () {
       if (!firstFrame.isCompleted) firstFrame.complete();
     },
+    windowChromeReady: windowChromeReady,
   );
 }
