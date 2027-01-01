@@ -98,7 +98,7 @@ class SourceRouteExecutor {
     }
   }
 
-  /// 路由不可用 → 与既有实现一致的错误（未知 / 无实现 / 能力门关闭）。
+  /// 路由不可用 → 按原因给出统一错误（未知 / 无实现 / 能力门关闭）。
   Never _throwUnavailable(UnavailableSourceRoute route) {
     switch (route.capability) {
       case SourceCapability.search:
@@ -147,7 +147,7 @@ class SourceRouteExecutor {
     }
   }
 
-  /// 路由第一条路线；不可用路线直接按能力给出既有错误。
+  /// 路由第一条路线；不可用路线直接按能力给出统一错误。
   ///
   /// `available=false` 只可能出现在 any-listen 路线（配置由适配器裁决），
   /// 这里不拦；内置 / 脚本路线生成时已通过能力门。
@@ -446,8 +446,7 @@ class SourceRouteExecutor {
 
   /// 清掉某平台的原生取词缓存（B 站扫码登录后调用）。
   ///
-  /// `BuiltinLyricDispatch` 会缓存 null 5 分钟；登录态从无到有时必须清掉，
-  /// 否则当前曲目仍会走跨平台回退。
+  /// 登录态从无到有时必须清掉，确保当前曲目重新取一次原生字幕。
   void invalidateLyricCacheFor(String sourceKey) {
     _builtinLyricFallback.invalidateSource(sourceKey);
   }
@@ -485,11 +484,11 @@ class SourceRouteExecutor {
     }
   }
 
-  /// 获取专辑（内置五平台；脚本扩展源 / any-listen 无专辑能力）。
+  /// 获取专辑（内置六个音乐平台；脚本扩展源 / any-listen 无专辑能力）。
   ///
-  /// [albumId] 为平台内专辑 id（wy 数字 id / tx albumMid / kg/kw/mg albumId，
-  /// 取自曲目 payload 的 `albumId` / `albumMid` 原样字段）。失败统一归一化为
-  /// [SourceFailure]；分页与缓存由 data 层 `AlbumService` 承担。
+  /// [albumId] 为平台内专辑 id（wy 数字 id / tx albumMid / kg/kw/mg/qs
+  /// albumId，取自曲目 payload 的 `albumId` / `albumMid` 原样字段）。失败统一
+  /// 归一化为 [SourceFailure]；分页与缓存由 data 层 `AlbumService` 承担。
   Future<Album> fetchAlbum(
     String sourceKey,
     String albumId, {
@@ -603,9 +602,9 @@ class SourceRouteExecutor {
 
   /// 获取封面（搜索自带封面 / 脚本 pic action / 内置平台原生实现）。
   ///
-  /// 平台搜索响应已带封面（wy/tx/kg/kw/mg）时直接复用；否则脚本 pic 优先，
+  /// 平台搜索响应已带封面（wy/tx/kg/kw/mg/qs）时直接复用；否则脚本 pic 优先，
   /// 再回退内置实现（kw/kg 取图接口、wy 歌曲详情、tx 专辑 mid 拼 URL、
-  /// mg 资源封面）。
+  /// mg 资源封面、qs H5 详情）。
   Future<String?> fetchPic(SourceTrack track) async {
     var profiles = _profiles();
     // any-listen 的封面来自远端服务器，优先于曲目自带封面。

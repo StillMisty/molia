@@ -1,4 +1,4 @@
-/// SAF 的 Pigeon bridge（issue #85）。
+/// SAF 的 Pigeon bridge。
 ///
 /// [PigeonSafBridge] 把生成的 Pigeon transport 映射成 data 层的 [SafBridge]；
 /// 平台层不 import data，本文件是唯一的端口映射点。

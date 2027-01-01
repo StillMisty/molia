@@ -2,7 +2,7 @@
 ///
 /// 平台差异（必须如实告知 UI，能力位保持为真但分页不可信）：
 /// - 歌手搜索 `POST /api/luna/v1/platform/search/`（`search_type=artist`）
-///   支持游标分页（旧 PC 接口 `/luna/search/artist` 匿名返回 `empty_search`）；
+///   支持游标分页（PC 接口 `/luna/search/artist` 匿名返回 `empty_search`）；
 /// - 歌手详情没有匿名 API，`share/artist` 只给「热门作品」样本（实测 4 首）
 ///   与最新 4 张专辑。这里用「按歌手名搜索后按歌手 id 过滤」把列表补到一页，
 ///   仍然拿不到完整曲库，因此 `hasMore` 恒为 false；

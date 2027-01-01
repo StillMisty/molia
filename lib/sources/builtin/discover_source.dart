@@ -4,13 +4,13 @@ import 'channel/channels.dart';
 
 /// 内置平台「发现」能力抽象：热榜 / 歌单（标签浏览、搜索、详情）/ 热搜词。
 ///
-/// 每个平台一个实现（与 `builtin_search.dart` 的平台注册一致：wy/tx/kg/kw/mg/bili），
+/// 每个平台一个实现（与 `builtin_search.dart` 的平台注册一致：wy/tx/kg/kw/mg/qs/bili），
 /// 由 [BuiltinDiscover] 统一注册；能力差异通过 `supports*` 暴露给 UI 做降级
 /// （隐藏入口而不是展示报错）。
 abstract class DiscoverSource {
   const DiscoverSource();
 
-  /// 平台键（`wy` / `tx` / `kg` / `kw` / `mg` / `bili`）。
+  /// 平台键（`wy` / `tx` / `kg` / `kw` / `mg` / `qs` / `bili`）。
   String get sourceKey;
 
   /// 静态榜单表（无网络）。
@@ -73,8 +73,8 @@ abstract class DiscoverSource {
 
 /// 内置平台发现注册表。
 ///
-/// 平台顺序/实现由 `SongChannels` 的同一份条目提供：发现族不再单独维护
-/// 一份平台表，避免与搜索/评论等能力族静默漂移。
+/// 平台顺序/实现由 `SongChannels` 的同一份条目提供：发现族直接复用
+/// 这份平台表，避免与搜索/评论等能力族静默漂移。
 class BuiltinDiscover {
   BuiltinDiscover._();
 

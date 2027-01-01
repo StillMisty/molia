@@ -30,7 +30,7 @@ AudioPredownloadTask? startAudioPredownload({
 }) {
   // 已有完整缓存文件：边播边缓存会直接命中，无需重复下载。
   if (File(targetPath).existsSync()) return null;
-  // 同一缓存目标已有播放侧 `.part` writer：预取不再并发写另一份半成品。
+  // 同一缓存目标已有播放侧 `.part` writer：预取不并发写另一份半成品。
   if (File('$targetPath$audioCachePartSuffix').existsSync()) return null;
   // 同一路径已有在途预取：让现有 writer 写完，不并行写同一份半成品。
   if (!_activeTargets.add(targetPath)) return null;
@@ -108,7 +108,7 @@ AudioPredownloadTask? startAudioPredownload({
 }
 
 /// 落位前复查：下载期间同一路径可能已经被别人（边播边缓存的 writer）接手，
-/// 此时再 rename 会与 `.part` 并存、甚至覆盖刚写好的完整缓存（issue #60）。
+/// 此时再 rename 会与 `.part` 并存、甚至覆盖刚写好的完整缓存。
 bool _canLand(String targetPath) {
   if (File(targetPath).existsSync()) return false;
   if (File('$targetPath$audioCachePartSuffix').existsSync()) return false;

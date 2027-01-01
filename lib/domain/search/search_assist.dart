@@ -67,8 +67,7 @@ SearchAssistChips buildSearchAssistChips({required List<String> hotKeywords}) {
 
 /// 输入过程中的建议：精确 → 前缀 → 包含。
 ///
-/// 返回最多 [limit] 条（默认 6），去重按规范化文本。同步、无网络、无日志、
-/// 无 Flutter 依赖。
+/// 返回最多 [limit] 条（默认 6），去重按规范化文本；同步执行、无副作用。
 List<SearchSuggestion> rankSearchSuggestions({
   required String query,
   required List<String> hotKeywords,

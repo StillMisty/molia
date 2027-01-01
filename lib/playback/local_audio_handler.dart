@@ -73,8 +73,8 @@ const Map<bool, String> favoriteActionIcons = {
 ///
 /// 类名与媒体控制方法名保持不变（ADR-0010）；读取只依赖窄接口（生产实现投影
 /// `LocalPlaybackService`，测试注入普通值假实现），写入一律经命令面（恢复态
-/// 与 live 的分叉、落盘时机都在 `PlaybackSessionCoordinator`，handler 不再
-/// 自己判断 phase 或落盘）。界面文案经 [MediaSessionCopy] 注入，handler 不读
+/// 与 live 的分叉、落盘时机都在 `PlaybackSessionCoordinator`，handler 只
+/// 转发动作，不自行判断 phase 或落盘）。界面文案经 [MediaSessionCopy] 注入，handler 不读
 /// 全局 locale，也不硬编码歌手回退文案。
 ///
 /// 不继承 `audio_service` 的 `BaseAudioHandler`，而用「控制器 + 可注入
@@ -420,7 +420,7 @@ class LocalAudioHandler {
   void _onCopyChanged() => _syncFromService(force: true);
 
   Future<void> skipToNext() async {
-    // 恢复态回落（服务无真实曲目）也由命令面按阶段处理，handler 不再分叉。
+    // 恢复态回落（服务无真实曲目）也由命令面按阶段处理，handler 只转发命令。
     await _commands.skipToNext();
     _syncFromService(force: true);
   }

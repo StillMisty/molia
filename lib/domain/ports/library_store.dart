@@ -16,7 +16,7 @@ abstract interface class LibraryStore {
 
   /// 批量把列表曲目加入播放历史（最近播放置顶）。
   ///
-  /// 批内 `playedAt` 与写入顺序由存储实现负责：调用方不再自己造时间戳。
+  /// 批内 `playedAt` 与写入顺序由存储实现负责：调用方不自行生成时间戳。
   /// [playedAt] 非空时作为批内基准（测试 / 固定时刻用）。
   Future<int> addHistoryTracks(List<PlaylistTrack> tracks, {int? playedAt});
   Future<List<PlayHistoryEntry>> listHistory({int limit = kHistoryLimit});

@@ -117,7 +117,7 @@ abstract interface class StatisticsSyncWriter {
 
   /// 创建一条进行中事件（含内容行 upsert、`syncKey` 与来源设备），返回行 id。
   ///
-  /// 事务由实现负责：仓库只表达「开始一次播放」，不再自己拼同步列。
+  /// 事务由实现负责：仓库只表达「开始一次播放」，不拼同步列。
   Future<int> startEvent({
     required String sourceKey,
     required String songId,
@@ -335,7 +335,7 @@ class SqliteStatisticsSyncStore
   /// 释放进程内的导出缓存（托盘隐藏 / 系统低内存）。
   ///
   /// 幂等：只把缓存置空，下一次导出按需全量重读。在途加载不会被取消——
-  /// 等待方仍拿到自己那份完整列表；但释放前开始的全量加载不再把结果写回
+  /// 等待方仍拿到自己那份完整列表；但释放前开始的全量加载不把结果写回
   /// 缓存（[_exportGeneration] 守卫），避免刚清完又被旧任务填满。
   /// [_syncRevision] 不动：它是跨设备可见的变更指纹，回退会让对端误判
   /// 「内容未变」而跳过 anti-entropy。

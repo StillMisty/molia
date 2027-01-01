@@ -2,7 +2,7 @@
 ///
 /// 默认走 `dart:io`；组合根在本地数据栈建好后 `attach` 到下载存储的
 /// 存在性探测，Android 的 `content://` locator 因此也走 SAF bridge，
-/// 不再由 `LocalMusicSource` 误用 `File.exists()`。
+/// 不能直接用 `File.exists()` 判断存在性。
 library;
 
 import 'local_file_probe_io.dart' as platform;

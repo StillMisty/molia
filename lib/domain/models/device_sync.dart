@@ -78,7 +78,7 @@ abstract final class SyncRecordKeys {
   ///
   /// 记录 data 携带 `clearedAt`（真实清除时间，内容时间）；版本三元组决定
   /// 水位线自身的 LWW。它是一次「清空全部统计」的删除语义：早于水位线的
-  /// 旧事件（全量快照 / 备份 / 离线对端）不再被导入，晚于水位线的新事件照常保留。
+  /// 旧事件（全量快照 / 备份 / 离线对端）不被导入，晚于水位线的新事件照常保留。
   static const String statisticsClearAllKey = '__statistics_clear_all__';
 
   static const String _separator = '\u0001';
@@ -820,7 +820,7 @@ enum SyncCellularPolicy {
 /// 一轮同步的结论（五态）。
 ///
 /// 区分「没发现对端」与「没有变化」是这套模型的核心：两者都显示成
-/// 「同步成功」时用户无法自查。判定规则见 `SyncEngine._resolveOutcome`。
+/// 「同步成功」时用户无法自查。判定规则见 `resolveSyncRoundOutcome`。
 enum SyncOutcome {
   /// 有对端可通信，且完成了数据流转（或有本地变更外发）。
   ok,

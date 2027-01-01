@@ -158,7 +158,7 @@ class LibraryWriteEngine {
   /// 批内 `playedAt` 由写路径发：第 i 条 = `(playedAt ?? 当前时钟) + i`。
   /// 这与行的隐式 `rowid` 同向递增，`listHistory` 的
   /// `ORDER BY playedAt DESC, rowid DESC` 因而让整批按**倒序**出现在历史顶部
-  /// （最后一条最先）。调用方不再自己造时间戳——时间口径只在写路径一处。
+  /// （最后一条最先）。调用方无需自己造时间戳——时间口径只在写路径一处。
   ///
   /// [playedAt] 非空时作为批内基准（测试 / 导入固定时刻用）。
   Future<int> addHistoryTracks(

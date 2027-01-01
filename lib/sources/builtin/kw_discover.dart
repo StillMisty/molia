@@ -470,8 +470,7 @@ class KwDiscoverSource extends DiscoverSource {
             '&vipver=MUSIC_8.7.7.0_BCS37&plat=pc&devid=28156413&ft=playlist'
             '&pay=0&needliveshow=0',
           );
-          // 伪 JSON 的转换异常与 XML 错误一样直接上抛（迁移前就在缓存
-          // 回调里，不重试也不包装）。
+          // 伪 JSON 的转换异常与 XML 错误一样直接上抛（不重试也不包装）。
           return objStr2JSON(text);
         },
         isInvalid: (body) => body is! Map,

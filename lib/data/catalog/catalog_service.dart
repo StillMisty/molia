@@ -310,7 +310,7 @@ class CatalogService {
   /// payload 稳定摘要（排序键 JSON → md5）。
   ///
   /// 记忆化：raw payload 按不变量「原样透传」（同一引用），同一曲目的重复
-  /// 取链 / 缓存占用查询（单曲清缓存、信息页）不再重复做递归排序 + 编码
+  /// 取链 / 缓存占用查询（单曲清缓存、信息页）省去重复的递归排序 + 编码
   /// + md5；Expando 弱引用不阻止 payload 回收。
   static final Expando<String> _payloadDigests = Expando<String>();
 

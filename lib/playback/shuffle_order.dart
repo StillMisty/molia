@@ -10,7 +10,7 @@ const int kSmartShuffleMinQueue = 10;
 /// 队列曲目 id + 最近播放证据 → 每个队列下标的权重。
 ///
 /// 关闭智能随机、队列过短、证据为空或与队列完全不相交时返回 null
-/// （调用方据此走与今天完全一致的均匀洗牌）。证据缺失只降级、不抛错：
+/// （调用方据此走均匀洗牌）。证据缺失只降级、不抛错：
 /// 随机播放不能因为读不到历史而失败。
 List<double>? shuffleWeightsFor({
   required List<String> trackIds,

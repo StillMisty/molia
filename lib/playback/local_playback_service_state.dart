@@ -1,4 +1,4 @@
-/// 本地播放服务的低频快照（从 `local_playback_service.dart` 拆出，控制单文件体积）。
+/// 本地播放服务的低频快照（单独成文件以控制单文件体积）。
 library;
 
 import 'package:flutter/foundation.dart';

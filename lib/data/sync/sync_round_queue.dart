@@ -25,7 +25,7 @@ typedef SyncRoundExecutor = Future<SyncRoundReport> Function(
 /// 一轮的实际执行结果：报告 + 队列对该轮的唯一交付判定。
 ///
 /// 交付判定由队列在真正跑完这一轮后用本轮开始时的真实快照算出一次；调用方
-/// （引擎门面 / 调度器）只读结果，不再拿报告自行重算。
+/// （引擎门面 / 调度器）只读结果，不拿报告自行重算。
 class SyncRoundResult {
   const SyncRoundResult({required this.report, required this.delivery});
 
@@ -158,7 +158,7 @@ class SyncRoundQueue {
     if (_running) _changedDuringRound.addAll(pending);
   }
 
-  /// 丢弃已关闭类别的待发标记（关闭后不再外发，不必等下一轮失败）。
+  /// 丢弃已关闭类别的待发标记（关闭后不外发，不必等下一轮失败）。
   ///
   /// 公开读接口已经动态过滤关闭类别；这里只清理内部集合（调度器在环境刷新
   /// 与每轮结束后调用）。

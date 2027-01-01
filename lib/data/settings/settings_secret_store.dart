@@ -11,7 +11,7 @@ abstract interface class SettingsSecretStore {
 
 /// 生产实现：本机凭据库（`molia_credentials_v1.sqlite`，明文 SQLite）。
 ///
-/// 这是明确的取舍：不再依赖系统钥匙串 / Keystore，因此没有钥匙串的
+/// 这是明确的取舍：不依赖系统钥匙串 / Keystore，因此没有钥匙串的
 /// WSLg / 容器里也不会在启动或读凭据时被 libsecret 原生异常终止；代价是
 /// 凭据明文落盘，能读本机数据目录的用户也能读到。同步载荷仍由同步口令
 /// 加密，口令本身只在本机凭据库中保存（见 ADR-0016 修订）。

@@ -28,7 +28,7 @@ typedef _PreparedTags = ({Uint8List prefix, int audioStart});
 ///
 /// 重写走「新标签前缀 + 原文件从音频帧起点流式拷贝」：不把整首歌读进内存，
 /// 也不在 UI isolate 上做整文件 `BytesBuilder` 拼接。磁盘字节仍是「读一次
-/// 原音频 + 写一次新文件」，但大 FLAC 不再产生几十 MB 的临时 Uint8List。
+/// 原音频 + 写一次新文件」，但大 FLAC 不产生几十 MB 的临时 Uint8List。
 Future<bool> embedDownloadTags({
   required DownloadStorage storage,
   required String filePath,

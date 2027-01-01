@@ -182,7 +182,7 @@ class BiliClient {
     };
   }
 
-  /// 只有风控响应才刷新（取链 / UP 等端点的既有语义）。
+  /// 只有风控响应才刷新（取链 / UP 等端点的默认口径）。
   Future<dynamic> _getRiskOnly(
     String path,
     Map<String, Object?>? query,
@@ -247,7 +247,6 @@ class BiliClient {
       original = SourceFailure.from(error);
     }
 
-    // 刷新失败时报第一次的失败（旧搜索行为：refresh 异常不覆盖结果）。
     final refreshed = await _refreshOrThrow(original);
     final retried = await _sendWithSession(
       refreshed,

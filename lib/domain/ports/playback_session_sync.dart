@@ -58,7 +58,7 @@ class PlaybackSessionSaveSnapshot {
 }
 
 /// 可选能力：会话端口同时是本地保存摘要源时，适配器可复用保存元数据走轻量
-/// 游标路径；不实现它的测试替身仍按旧路径读原始 JSON。
+/// 游标路径；不实现它的测试替身直接读原始 JSON。
 abstract interface class PlaybackSessionSaveSnapshotSource {
   PlaybackSessionSaveSnapshot? get lastSaveSnapshot;
 }

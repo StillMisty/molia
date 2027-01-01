@@ -12,8 +12,8 @@ import 'track.dart';
 /// 本地下载音源 key（`TrackId.sourceKey` / `SourceTrack.sourceKey`）。
 ///
 /// 约定：本地曲目的 payload 携带 `path`（音频文件路径）与可选的
-/// `lyricPath`/`coverPath`；`songId` 固定为 `{原音源key}:{原曲目id}`，
-/// 保证与下载记录一一对应、跨设备同步时可按该 key 过滤。
+/// `lyricPath`/`coverPath`；下载副本的 `songId` 为 `{原音源key}:{原曲目id}`、
+/// 本地导入为 `localKey`，保证与下载记录一一对应、跨设备同步时可按该 key 过滤。
 const String kLocalSourceKey = 'local';
 
 /// 翻译歌词边车文件路径约定：`xxx.lrc` → `xxx.t.lrc`。
@@ -129,7 +129,7 @@ class DownloadedTrack {
   /// 本地曲目的 `TrackId.id`。
   ///
   /// 导入 = 稳定 `localKey`（`file:<uuid>`）；下载副本沿用原音源键
-  /// （`<原音源>:<原曲目id>`，带一层 `local:` 前缀），两者都不含路径。
+  /// （`<原音源>:<原曲目id>`，`TrackId.uri` 再带一层 `local:` 前缀），两者都不含路径。
   String get localSongId {
     final stable = localKey;
     if (imported && stable != null && stable.isNotEmpty) return stable;

@@ -276,7 +276,7 @@ class LanPairingService implements SyncPairingPort, PairingHttpHandler {
     if (_disposed || !_canUsePairing) return false;
     // 探测端口不可用时本机发不出 MSP：先收回扫描状态并清空候选，避免页面
     // 已显示不可用、服务却仍停在「正在扫描」。运行时没有发现层接线
-    // （probePort 为 null）保持原行为。
+    // （probePort 为 null）时继续正常扫描。
     final probePort = runtime.probePort;
     if (probePort != null && probePort == 0) {
       _abortScan();

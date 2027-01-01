@@ -107,7 +107,6 @@ class SourceManagerMusicSource implements MusicSource {
         limit: query.limit,
       );
     } catch (e) {
-      // 边界错误归一化：上层只消费 SourceFailure（kind/retryable）。
       throw SourceFailure.from(e);
     }
     // 协议层不支持取消：以“丢弃结果”等价实现。
@@ -142,7 +141,6 @@ class SourceManagerMusicSource implements MusicSource {
         limit: query.limit,
       );
     } catch (e) {
-      // 边界错误归一化：上层只消费 SourceFailure（kind/retryable）。
       throw SourceFailure.from(e);
     }
     if (cancel?.isCancelled ?? false) return SearchResult.empty<LyricHit>();

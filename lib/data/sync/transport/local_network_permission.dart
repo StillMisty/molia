@@ -32,7 +32,7 @@ enum LocalNetworkPermissionStatus {
 /// - 永久拒绝时 `ensure` 不再请求（系统不会弹窗），UI 直接给「去系统设置」；
 /// - 生产实现走 Android 自有通道（`top.stillmisty.molia/local_network`），
 ///   不引入权限库：项目只需要这一个 Android 运行时权限，而 `permission_handler`
-///   的 Windows 实现会在注册时开启定位会话（上游 #1394）；
+///   的 Windows 实现会在注册时开启定位会话；
 /// - 申请 / 查询 / 跳系统设置都经构造注入，单测不触发平台通道。
 class LocalNetworkPermission {
   LocalNetworkPermission({

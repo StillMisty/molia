@@ -1,6 +1,6 @@
 /// 汽水音乐单曲搜索（`POST /api/luna/v1/platform/search/`，车机匿名通道）。
 ///
-/// 旧 PC 接口 `/luna/search/track` 与 `/luna/pc/search/track` 匿名请求实测
+/// PC 接口 `/luna/search/track` 与 `/luna/pc/search/track` 匿名请求实测
 /// 返回 `200` + 空 body；车机开放平台搜索接口无需签名 / 登录，按
 /// `search_type=track` 返回结果组。
 ///

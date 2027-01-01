@@ -16,8 +16,8 @@ int? nextQueueIndex(int currentIndex, int length, {required bool wrap}) {
 
 /// 上一首的队列下标；[wrap] 为 true（列表循环）时队首回到队尾。
 ///
-/// 队列为空 / 下标非法返回 null；顺序播放到队首返回 null，调用方按既有
-/// 语义回退到队首（重播当前）。
+/// 队列为空 / 下标非法返回 null；顺序播放到队首返回 null，调用方回退到
+/// 队首（重播当前）。
 int? previousQueueIndex(int currentIndex, int length, {required bool wrap}) {
   if (length <= 0 || currentIndex < 0 || currentIndex >= length) return null;
   if (currentIndex > 0) return currentIndex - 1;

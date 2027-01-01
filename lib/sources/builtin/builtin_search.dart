@@ -7,9 +7,8 @@ import '../source_track.dart';
 import 'channel/channels.dart';
 import 'builtin_transport.dart';
 
-/// 内置平台搜索调度（六个音乐平台与 lx-music 内置音源一致：tx/wy/kg/kw/mg；
-/// 第六个平台 bili 是原生搜索；第七个 qs 是汽水音乐，同样登记在
-/// `SongChannels`）。
+/// 内置平台搜索调度（与 lx-music 内置音源一致的音乐五平台：tx/wy/kg/kw/mg；
+/// bili 是原生视频搜索；qs 是汽水音乐，同样登记在 `SongChannels`）。
 ///
 /// 说明：官方 LX 自定义源只负责取链（musicUrl/lyric/pic），搜索由宿主内置实现，
 /// 因此这里把 lx-music 的平台搜索接口移植为 Dart，产出与 LX `musicInfo` 一致的
@@ -26,7 +25,7 @@ class BuiltinSearch {
   /// 分页搜索（返回曲目与 total/hasMore 等分页信息）。
   ///
   /// [http] 由组合根注入（生产只有一个实例，测试各自构造），平台适配器
-  /// 不再从进程级静态变量取传输。
+  /// 只消费传入的传输。
   static Future<SourceSearchResult> searchWithMeta(
     BuiltinTransport http,
     String sourceKey,

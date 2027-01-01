@@ -234,7 +234,7 @@ AnnualReport buildAnnualReport({
 
   /// 全局首播（本地时间；null = 没有首播记录）。
   ///
-  /// 由调用方从快照 / 统计 view 的同一份事实传入；年度域不再自己从
+  /// 由调用方从快照 / 统计 view 的同一份事实传入；年度域不自行从
   /// `summary.firstPlayedAt` 换算。
   required DateTime? firstPlayedAt,
   bool recordingEnabled = true,

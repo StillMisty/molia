@@ -40,8 +40,8 @@ Track trackFromSourceTrack(SourceTrack source) {
     ],
     payload: source.raw,
     // 平台网页地址 / 专辑 id 是渠道自述的一部分（渠道文件里声明），
-    // 映射层不再维护按 key 的 switch。`Track.payload` 的契约仍是 UI 禁读：
-    // 页面需要的派生数据在这里算一次并随 `Track` 传递。
+    // 映射层直接从渠道自述读取，不按 key 维护 switch。`Track.payload` 的
+    // 契约仍是 UI 禁读：页面需要的派生数据在这里算一次并随 `Track` 传递。
     platformPageUrl: _channelOf(source)?.pageUrl?.call(source.raw),
     platformAlbumId: _channelOf(source)?.albumId?.call(source.raw),
   );

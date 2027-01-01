@@ -2,8 +2,8 @@
 /// 自动换源。
 ///
 /// **为什么单独成模块**：重试次数、换源守卫与 provenance 只随恢复策略变化，
-/// 与 UI 快照投影无关。收进这里之后，策略可以用记录型 [PlaybackCommandPort]
-/// 直接测试，不必拉起 facade / 协调者 / 设置 / messenger。
+/// 与 UI 快照投影无关；策略因此可以用记录型 [PlaybackCommandPort] 直接测试，
+/// 不必拉起 facade / 协调者 / 设置 / messenger。
 ///
 /// 恢复过程完全静默：只有链走到终态（自动恢复耗尽 / 不适用）才回调
 /// `onUnrecoverableFailure` 一次；成功恢复、切歌或错误变化时旧链静默退出。

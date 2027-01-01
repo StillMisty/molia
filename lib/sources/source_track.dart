@@ -9,10 +9,10 @@ export 'raw_track.dart' show SourceQuality;
 /// `raw` 用于在调用音源脚本 `musicUrl / lyric / pic` 时原样回传
 /// （LX 脚本依赖 musicInfo 中的平台字段，如 songmid / hash / copyrightId）。
 class SourceTrack {
-  /// 平台 key：kw / kg / tx / wy / mg 或脚本自定义 key。
+  /// 平台 key：kw / kg / tx / wy / mg / qs / bili、脚本自定义 key 或 any_listen。
   final String sourceKey;
 
-  /// 数据来源：builtin（内置平台搜索）或 lx（脚本扩展搜索）。
+  /// 数据来源：builtin（内置平台搜索）、lx（脚本扩展搜索）或 any_listen。
   final String origin;
 
   final String title;

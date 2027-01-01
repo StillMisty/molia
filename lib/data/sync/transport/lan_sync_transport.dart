@@ -140,7 +140,7 @@ class LanSyncTransport
   int? _hiddenAt;
   int _snapshotGetCount = 0;
 
-  /// 生命周期代次：stop / 退后台递增，使在途 pull 不再写状态或发起新请求。
+  /// 生命周期代次：stop / 退后台递增，使在途 pull 不写状态或发起新请求。
   int _lifecycleGeneration = 0;
 
   /// 在途 pull 的 HTTP client：stop / 退后台强制关闭，避免请求挂住。
@@ -383,7 +383,7 @@ class LanSyncTransport
     _sightingSub = null;
     await _networkSub?.cancel();
     _networkSub = null;
-    // 先停配对再停 UDP：配对服务停止时清 pending 密钥，不再依赖发现层。
+    // 先停配对再停 UDP：配对服务停止时清 pending 密钥，不依赖发现层。
     try {
       await _pairing?.stop();
     } catch (e) {
@@ -748,7 +748,7 @@ class LanSyncTransport
     var succeeded = 0;
     var failed = 0;
     SyncIssue? firstError;
-    // 推送直接使用候选端点，不再依赖「上一轮 pull 留下的 _peers」。本轮起点
+    // 推送直接使用候选端点，不依赖「上一轮 pull 留下的 _peers」。本轮起点
     // 由引擎显式传入（与 pull 同一个窗口）：presence 的 lastHeardAt 来自
     // 同一次轮次的探测窗口，刚在 pull 里听到的对端仍算预期对端，失败才会计
     // 入 failedIds（名册看不到真实推送失败的问题由此避免）。
@@ -826,7 +826,7 @@ class LanSyncTransport
     }
     for (final presence in _discovery.presence) {
       // 本轮没再听到的 presence 只是历史记忆：仍可直连（推送 / 拉取兜底），
-      // 但失败不再计入「预期对端」，否则离线设备会把整轮打成 partial。
+      // 但失败不计入「预期对端」，否则离线设备会把整轮打成 partial。
       final fresh = presence.lastHeardAt >= roundStartedAt;
       add(
         SyncPeerCandidate(
@@ -1020,7 +1020,7 @@ class LanSyncTransport
     return null;
   }
 
-  /// 剩余预算；已耗尽返回 null（不再发起新地址尝试）。
+  /// 剩余预算；已耗尽返回 null（不发起新地址尝试）。
   Duration? _remainingBudget(DateTime deadline) {
     final remaining = deadline.difference(DateTime.now());
     if (remaining <= Duration.zero) return null;

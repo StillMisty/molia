@@ -1,6 +1,6 @@
 /// 系统媒体会话初始化入口：装配后端 / handler，并在首帧门存在时异步激活。
 ///
-/// 拆出 `local_audio_handler.dart`：控制器的状态映射与测试都留在原文件，
+/// 控制器的状态映射与测试留在 `local_audio_handler.dart`，
 /// 这里只放平台后端的创建与生命周期时序。
 library;
 
@@ -33,7 +33,7 @@ import 'playback_commands.dart';
 ///
 /// [activationGate] 非空时（Android 等首帧；Linux 用已完成 Future 立即
 /// 后台激活）：先返回 handler，动作流 / 服务激活在后台推进；
-/// `wasStartedInBackground` 仍按原语义立即判定，后台无界面冷启动不等待首帧门。
+/// `wasStartedInBackground` 立即判定，后台无界面冷启动不等待首帧门。
 Future<LocalAudioHandler?> initSystemMediaSession(
   LocalPlaybackService service, {
   required PlaybackCommandPort commands,

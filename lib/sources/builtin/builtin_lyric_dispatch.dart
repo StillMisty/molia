@@ -1,4 +1,4 @@
-/// 内置平台原生取词的派发入口（wy / tx / kg / kw / mg / bili）。
+/// 内置平台原生取词的派发入口（六个音乐平台 + B 站：wy / tx / kg / kw / mg / qs / bili）。
 ///
 /// 平台矩阵只在 `SongChannels` 声明：本文件按 `lyric` 适配器查表，
 /// `SourceCapabilities.lyrics` 与真实派发共用同一条目——平台没登记取词

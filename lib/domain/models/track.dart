@@ -1,6 +1,6 @@
 import 'equality.dart';
 
-/// 曲目来源（本项目只有本地后端）。
+/// 曲目来源：内置平台 / LX 脚本 / any-listen / 本地文件。
 enum TrackOrigin { builtin, lx, anyListen, localFile }
 
 /// 曲目唯一标识：`sourceKey`（kw / kg / 脚本 key / any_listen）+ 平台内 id。
@@ -8,7 +8,7 @@ enum TrackOrigin { builtin, lx, anyListen, localFile }
 /// `uri` 与 `SourceTrack.id` 的 `'$sourceKey:$id'` 约定保持一致：
 /// 持久化数据（历史记录里的 `sourceKey:id`）使用同一形态。
 class TrackId {
-  /// 音源 key：内置平台（kw/kg/tx/wy/mg/bili）、脚本自定义 key 或 any_listen。
+  /// 音源 key：内置平台（kw/kg/tx/wy/mg/qs/bili）、脚本自定义 key、any_listen 或 local（本地下载副本）。
   final String sourceKey;
 
   /// 平台内唯一 id（raw 中的 songmid/hash/songId/id/mid...）。

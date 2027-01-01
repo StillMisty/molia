@@ -1,6 +1,6 @@
 /// 系统媒体会话的本地化文案快照。
 ///
-/// handler 不再读全局 `LanguageService.localeNotifier`：组合根解析当前界面
+/// handler 不读全局 `LanguageService.localeNotifier`：组合根解析当前界面
 /// 语言后把 [MediaSessionCopy] 经 `ValueListenable` 注入，语言切换由来源通知
 /// handler 重发通知动作文案。测试因此可以注入任意语言的普通值。
 library;

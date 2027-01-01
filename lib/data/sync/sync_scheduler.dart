@@ -99,7 +99,7 @@ class SyncScheduler {
 
   final SyncSchedulerHost _host;
 
-  /// 与引擎共享的轮次队列：待发类别与在途状态只在这里，调度器不再自己记。
+  /// 与引擎共享的轮次队列：待发类别与在途状态只在这里，调度器不另记。
   final SyncRoundQueue _queue;
 
   final SyncSchedulerState _state;

@@ -46,7 +46,7 @@ class SmartListSources {
   final List<PlayStatTrackEntry> stats;
   final LibraryBrowseIndex browse;
 
-  /// 统计曲目表的全部键（null = 退化用 [stats] 的键）。
+  /// 统计曲目表的全部键（可选；当前构建路径直接由 [stats] 与 [history] 推导已播集合）。
   final Set<String>? playedKeys;
 }
 

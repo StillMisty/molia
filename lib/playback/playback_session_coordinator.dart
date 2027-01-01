@@ -1,13 +1,13 @@
 /// 播放会话协调者：恢复态（冷启动未起播）与真实播放（live）之间的唯一交接点，
 /// 也是 `PlaybackSessionStore` 的唯一写者。
 ///
-/// **为什么需要它**：恢复态原本是 `PlaybackProvider` 里的第二套状态机——每条
-/// 命令（播放 / seek / 切歌 / 模式 / 换源）都要在「facade 快照 or 恢复会话」之间
-/// 分叉，恢复态展示快照也在 provider 里手工拼装；同一个会话存储由 provider /
-/// 观察者 / 系统媒体 handler 三处并写，只靠 `pendingWrite` 排序。收进本模块后：
-/// - 三阶段状态机 [phase] 只在这里演进，命令按阶段路由（provider 不再分叉）；
+/// **为什么需要它**：恢复态与真实播放（live）之间的路由必须只有一处实现：每条
+/// 命令（播放 / seek / 切歌 / 模式 / 换源）都涉及「facade 快照 or 恢复会话」，
+/// 若各处分叉，恢复态展示快照也得各自拼装；会话存储若由 provider / 观察者 /
+/// 系统媒体 handler 多处并写，只能依赖 `pendingWrite` 排序。因此：
+/// - 三阶段状态机 [phase] 只在这里演进，命令按阶段路由（消费方不必分叉）；
 /// - 落盘（payload / cursor / 清除）全部经本模块：**只在具体动作时写**，
-///   没有 1Hz / 定时写；`pendingWrite` 串行化随之收进来。动作 = 播放 / 暂停 /
+///   没有 1Hz / 定时写；`pendingWrite` 串行化也在这里。动作 = 播放 / 暂停 /
 ///   seek / 切歌 / 队列模式上下文变化 / 曲末 / 停止 / 换源 / 退后台 / 退出；
 ///   改变会话的命令返回前等写队列排空（「已提交」语义），系统媒体控制与
 ///   壳层挂起 / 退出共用同一个写队列；
@@ -177,8 +177,8 @@ class PlaybackSessionCoordinator
   /// 最近一次写入的会话内容（命令提交点的去重依据）。
   ///
   /// 命令改完 facade 后统一走 [_commitLiveSession]：若快照监听已经写过同一份
-  /// 内容（切歌 / 暂停），这里按内容比较跳过重复写——不再用「写次数是否变化」
-  /// 猜监听有没有替我写。`flushSession` 仍无条件写（刷新 `savedAt` 的抢占语义）。
+  /// 内容（切歌 / 暂停），这里按内容比较跳过重复写。`flushSession` 仍无条件写
+  /// （刷新 `savedAt` 的抢占语义）。
   PlaybackSession? _lastWrittenSession;
 
   /// 上一帧是否在播放（播放中→暂停/停止时强制保存一次进度）。
@@ -201,7 +201,7 @@ class PlaybackSessionCoordinator
   /// 展示快照（恢复态感知）：恢复态返回本模块构造的恢复快照，其余原样透传
   /// facade。
   ///
-  /// UI 只读这一面：恢复态构造只在本模块发生（播放后端与恢复态不再各拼一份），
+  /// UI 只读这一面：恢复态构造只在本模块发生，
   /// 消费方不需要、也不应该自己判断「恢复态还是 live」。
   PlaybackSnapshot get displaySnapshot =>
       _restoredSnapshot ?? _facade.snapshot.value;
@@ -420,7 +420,7 @@ class PlaybackSessionCoordinator
     if (phase == PlaybackSessionPhase.restored) return resume();
     final live = _facade.snapshot.value;
     if (live.current == null) {
-      // 无曲目时保留 UI 既有语义：toggle 仍下发（后端空操作），不是错误。
+      // 无曲目时 toggle 仍下发（后端空操作），不是错误。
       await _facade.toggle();
       return PlaybackCommandOutcome.none;
     }
@@ -446,7 +446,7 @@ class PlaybackSessionCoordinator
           if (length == 1) {
             next = session.index;
           } else {
-            // 沿用恢复态已展示的本轮排列，不再每次新建一轮：右槽与队列面板
+            // 沿用恢复态已展示的本轮排列，避免每次新建一轮：右槽与队列面板
             // 的「接下来」必须和真正起播的顺序一致；轮末 next 才重洗。
             _ensureRestoredShuffleOrder();
             final order = _restoredShuffleOrder;
@@ -716,7 +716,7 @@ class PlaybackSessionCoordinator
       await _facade.replaceQueueTrack(trackUri, newTrack);
     }
     // live 替换可能触发真实播放接管并撤下恢复态；改恢复态前重新读取，
-    // 与「先 live 再 restored」的既有顺序一致。
+    // 与「先 live 再 restored」的处理顺序一致。
     final session = scope == PlaybackReplaceScope.liveAndRestored
         ? _restoredSession
         : null;
@@ -839,8 +839,8 @@ class PlaybackSessionCoordinator
     _cancelDisplayMetadataWrite();
     await _facade.stop();
     _dropRestoredSession();
-    // 会话已明确结束：不再持有上一份完整队列（Track 含 raw payload）。
-    // 不这么做时 `_lastWrittenSession` 会一直挂到下次播放，托盘常驻期间
+    // 会话已明确结束：清掉 `_lastWrittenSession`，不继续持有上一份完整队列
+    // （Track 含 raw payload）。否则它会一直挂到下次播放，托盘常驻期间
     // 等于白留一整份队列；命令提交点的去重依据在无会话时也不再需要。
     _lastWrittenSession = null;
     await _store.clear();

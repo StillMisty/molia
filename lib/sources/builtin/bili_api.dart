@@ -225,7 +225,7 @@ class BiliApi {
 
   /// 当前会话（缓存过期或未拉取时发起一次请求；并发调用共用同一 Future）。
   ///
-  /// [transport] 由组合根 / 业务文件注入（不再读进程级静态传输）。
+  /// [transport] 由组合根 / 业务文件注入。
   static Future<BiliAnonSession> session({
     required BuiltinTransport transport,
   }) {

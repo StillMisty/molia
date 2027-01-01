@@ -133,7 +133,7 @@ class HealthRun {
   );
 }
 
-/// 本地文件日志状态（设置页只需区分“正在记录 / 不可用”）。
+/// 本地文件日志状态（设置页按状态显示「正在记录 / 已停止 / 不可用」）。
 enum DiagnosticLogStatus { recording, unavailable, stopped }
 
 /// 统一检查分组（页面按组展示，不按实现模块）。

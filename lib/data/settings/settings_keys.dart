@@ -177,9 +177,9 @@ const kLyricsDisplaySettings = SettingsKey<String?>(
 
 // 跟人走：海报样式（歌词海报 / 统计海报 / 年度报告共用）
 //
-// 三键此前只存本地 prefs，换设备或重装后样式丢失，也不进完整备份；海报是
-// 用户显式调过的外观偏好，与「跟随应用字体」等设备能力无关，因此按跟人走
-// 登记。字体族在目标设备缺失时由渲染层回退，不影响海报生成。
+// 海报是用户显式调过的外观偏好，与「跟随应用字体」等设备能力无关，因此按
+// 跟人走登记：换设备或重装后样式不丢失，也进入完整备份。字体族在目标设备
+// 缺失时由渲染层回退，不影响海报生成。
 const kPosterColorSourceKey = SettingsKey<String>(
   'poster_color_source',
   'appTheme',

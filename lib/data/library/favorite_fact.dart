@@ -67,7 +67,7 @@ class FavoriteFact implements SnapshotSource<FavoriteFactState> {
     /// 读取超时上限（生产默认 10s；测试可注入更短的值）。
     ///
     /// 数据库连接被长时间占住时，收藏页会把「收藏列表曲目在途」当成
-    /// loading；超时把挂住收敛成可重试的失败，晚到的结果不再采用。
+    /// loading；超时把挂住收敛成可重试的失败，晚到的结果不采用。
     Duration readTimeout = const Duration(seconds: 10),
   }) => FavoriteFact._(repository, readTimeout);
 
@@ -250,7 +250,7 @@ class FavoriteFact implements SnapshotSource<FavoriteFactState> {
 
   /// 丢弃可信基线（`.lxmc` 导入等全量失效）。
   ///
-  /// 键先保留（UI 不闪空），但不再被当作计数 / 去重的权威快照；随后的
+  /// 键先保留（UI 不闪空），但只用于展示，不作为计数 / 去重的权威快照；随后的
   /// 校准会把真实快照读回来。
   ///
   /// 由 provider 驱动，方法本身不通知；`_invalidateAll` 会在整轮失效后
@@ -520,7 +520,7 @@ class FavoriteFact implements SnapshotSource<FavoriteFactState> {
   /// 缓存到下一次键变化：UI 每次通知都重建资料库快照，不必重新拷贝整表。
   Set<String> get keys => _keysSnapshot ??= Set<String>.unmodifiable(_keys);
 
-  /// dispose 后不再向已销毁的监听器发通知（写入 / 读取可能跨销毁边界完成）。
+  /// dispose 后不向已销毁的监听器发通知（写入 / 读取可能跨销毁边界完成）。
   void _notify() {
     if (!_disposed) _changes.notify();
   }

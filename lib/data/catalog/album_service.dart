@@ -81,7 +81,7 @@ class AlbumService implements AlbumRepository {
   /// 清空全部分页缓存（托盘隐藏时由内存守卫调用；页面重建后按需重取）。
   ///
   /// 本服务所有 key 都以 `album:` 开头，整段前缀即全清；在途条目一并移除，
-  /// 结果仍返回原等待方，只是不再写回缓存（与单专辑失效同一语义）。
+  /// 结果仍返回原等待方，只是不写回缓存（与单专辑失效同一语义）。
   void clearCache() => _pages.invalidatePrefix('album:');
 
   /// 指定专辑当前的缓存条目数（含 in-flight）。

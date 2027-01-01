@@ -15,7 +15,7 @@ const int kResolveMaxAttempts = 2;
 /// 单曲取链总预算（硬截止，含重试与退避）。
 ///
 /// 每次尝试只拿「剩余预算」当超时提示并叠加 `.timeout` 兜底，所以总耗时不会
-/// 因为重试而翻倍；超过后不再发起新尝试。
+/// 因为重试而翻倍；超过后停止尝试。
 const Duration kResolveBudget = Duration(seconds: 25);
 
 /// 重试基础退避；实际值带 ±30% 抖动，避免多个失败请求同时重发。

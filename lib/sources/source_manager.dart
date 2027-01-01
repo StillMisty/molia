@@ -54,7 +54,7 @@ export 'source_manager_state.dart';
 ///
 /// 本类只保留生命周期（引擎 / 脚本仓库 / 偏好 / any-listen 配置）与画像
 /// facade；搜索 / 取链 / 歌词 / 封面 / 评论 / 专辑 / 歌手 / 歌词搜索的实际
-/// 路线执行在 [SourceRouteExecutor]，公开签名与错误语义保持不变。
+/// 路线执行在 [SourceRouteExecutor]，对外提供同一套公开签名与错误语义。
 class SourceManager implements SnapshotSource<SourceManagerState> {
   final LxScriptRepository repository = LxScriptRepository();
 
@@ -62,7 +62,7 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
   final SnapshotSignal _changes = SnapshotSignal();
 
   /// 引擎自愈包装：超时/isolate 退出后自动按退避重启。
-  /// 构造参数仅用于测试注入（默认创建真实 supervisor，行为不变）。
+  /// 构造参数仅用于测试注入（默认创建真实 supervisor）。
   final LxEngineSupervisor _engine;
   final SettingsAccess _settings;
   final AnyListenSource _anyListenSource;
@@ -584,8 +584,7 @@ class SourceManager implements SnapshotSource<SourceManagerState> {
 
   /// 清掉某平台的原生取词缓存（B 站扫码登录后调用）。
   ///
-  /// `BuiltinLyricDispatch` 会缓存 null 5 分钟；登录态从无到有时必须清掉，
-  /// 否则当前曲目仍会走跨平台回退。
+  /// 登录态从无到有时必须清掉，确保当前曲目重新取一次原生字幕。
   void invalidateLyricCacheFor(String sourceKey) =>
       _executor.invalidateLyricCacheFor(sourceKey);
 

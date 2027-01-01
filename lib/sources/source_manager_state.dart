@@ -1,4 +1,4 @@
-/// 音源管理器的不可变快照类型（从 `source_manager.dart` 拆出，控制单文件体积）。
+/// 音源管理器的不可变快照类型。
 library;
 
 import 'package:flutter/foundation.dart';
@@ -11,7 +11,7 @@ import 'lx/lx_script_info.dart';
 
 /// 音源管理器对 UI / 日志暴露的不可变快照。
 ///
-/// 字段名沿用旧 `SourceManager` 的公开 getter；画像（渠道 / 能力 / 可见性）
+/// 字段名对应 `SourceManager` 的公开 getter；画像（渠道 / 能力 / 可见性）
 /// 也在快照里给出，消费方不必再为同一轮状态重复推导。
 @immutable
 class SourceManagerState {

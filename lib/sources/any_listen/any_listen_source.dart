@@ -262,7 +262,7 @@ class AnyListenSource {
       throw AnyListenException.badResponse('歌词响应缺少 info 字段');
     }
     final lyric = _asText(info['lyric']);
-    // 有响应但无歌词：返回 null，让上层回退到现有 QQ/网易/LRCLIB 歌词源。
+    // 有响应但无歌词：返回 null，让上层回退到其它歌词源。
     if (lyric == null) return null;
     return AnyListenLyric(
       lyric: lyric,

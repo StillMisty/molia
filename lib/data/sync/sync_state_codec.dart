@@ -188,7 +188,7 @@ abstract final class SyncStateCodec {
 
   /// 解码 `sync_state_v2`；载荷根本不是 JSON 对象时返回 null。
   ///
-  /// 字段级容错与存储层原来的解析规则一致：类型不符按默认值、非法条目丢弃、
+  /// 字段级容错规则：类型不符按默认值、非法条目丢弃、
   /// 超限截断。不会抛异常——调用方只按「有没有可用状态」分支（解析失败 /
   /// 损坏时仍走设备身份恢复，不能把身份一起重生成）。
   static SyncPersistedState? decode(Object? raw) {

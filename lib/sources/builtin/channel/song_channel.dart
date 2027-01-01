@@ -12,7 +12,7 @@
 /// 混成一个通用返回值会把上述差异抹平。
 ///
 /// 每个适配器的第一个参数都是 [BuiltinTransport]：传输实例由组合根注入
-/// （生产一份、测试各自构造），适配器不再从进程级静态变量取 HTTP 客户端。
+/// （生产一份、测试各自构造），适配器只消费传入的 HTTP 客户端。
 ///
 /// 新增渠道 = 在本目录加一个 `{key}_channel.dart` 声明条目 + 在
 /// `channels.dart` 的 `all` 里登记一行；注册表与各 facade 不需要再改。
@@ -146,7 +146,7 @@ class SongChannel {
 
   /// 曲目在平台上的网页地址（分享 / 「在平台打开」）；没有网页时返回 null。
   ///
-  /// 平台事实放在渠道自述里：`track_mapper` 不再维护按 key 的 switch。
+  /// 平台事实放在渠道自述里，`track_mapper` 不维护按 key 的 switch。
   final String? Function(Map<String, dynamic> raw)? pageUrl;
 
   /// 曲目所属专辑 id（专辑页入口）；平台没有专辑概念时为 null。

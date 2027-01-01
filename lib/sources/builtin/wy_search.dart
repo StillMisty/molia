@@ -11,8 +11,8 @@ import 'wy_music_detail.dart';
 /// 音质，因此与歌手歌曲 / 歌词搜索同一流程：取 song id → [WyMusicDetail.getList]
 /// （`weapi/v3/song/detail`）补成规范 raw；`result.songCount` 用于分页。
 ///
-/// 旧 eapi `/api/search/song/list/page` 对匿名请求实测返回 `code=400`
-/// （「搜索结果空，请稍后重试」），已弃用。
+/// eapi `/api/search/song/list/page` 对匿名请求实测返回 `code=400`
+/// （「搜索结果空，请稍后重试」），因此单曲搜索走上面的免签名接口。
 class WySearch {
   WySearch._();
 

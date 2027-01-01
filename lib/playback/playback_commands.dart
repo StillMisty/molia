@@ -12,7 +12,7 @@ import '../domain/models/play_mode.dart';
 
 /// 命令真正改变的 UI 领域。
 ///
-/// provider 只按变化域决定通知 / 失效，不再把「命令在哪个阶段处理」翻译成
+/// provider 只按变化域决定通知 / 失效，不把「命令在哪个阶段处理」翻译成
 /// 通知类别——阶段是协调者的内部事实，调用方只关心结果。
 enum PlaybackDomain {
   /// 曲目面：当前曲目 / 播放态 / 模式 / 进度（UI 的快照 + position 通道）。

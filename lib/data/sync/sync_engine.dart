@@ -113,7 +113,7 @@ class SyncEngine
     required this._clock,
   }) : _runner = runner {
     // 队列由引擎持有：调度器、手动请求与入站轮都经它排队；交付判定与待发
-    // 类别台账只在队列里定义一份（调度器不再自己记 `_roundRunning` / 待发）。
+    // 类别台账只在队列里定义一份（调度器不另记 `_roundRunning` / 待发）。
     _queue = SyncRoundQueue(
       runRound: _runQueuedRound,
       enabledCategories: () => _state.enabledCategories,
@@ -359,7 +359,7 @@ class SyncEngine
   /// 本方法只负责「初始化 + 同步开关」这两道入口判断。
   ///
   /// 同步关闭时任何请求都直接返回 null（即使已有一段轮次链在跑）：关闭后
-  /// 不再把请求并入补跑，避免同步已经停了还多跑一轮。
+  /// 不把请求并入补跑，避免同步已经停了还多跑一轮。
   ///
   /// [onlyCategories] 非空时只处理这些类别（蜂窝小类别策略；适配器的本地
   /// 变化登记照常进行，不受影响）。[antiEntropy] 允许全量兜底（周期性比对
@@ -440,7 +440,7 @@ class SyncEngine
   /// 跑一轮并落日志 / 通知（阶段编排在 [SyncRoundRunner.runRound]）。
   ///
   /// 通知由队列在「是否有轮次在跑」翻转时发出：本方法只更新 `lastReport`
-  /// 与提交状态，不再逐轮通知（否则一段补跑链会多出整树重建）。
+  /// 与提交状态，不逐轮通知（否则一段补跑链会多出整树重建）。
   Future<SyncRoundReport> _runQueuedRound(SyncQueuedRound round) async {
     final report = await _runner.runRound(
       trigger: round.trigger,

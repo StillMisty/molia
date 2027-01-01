@@ -90,7 +90,7 @@ Future<DecodedPlaybackSessionSnapshot> _loadStartupDecodedSnapshot() async {
     }
     if (snapshot.handled) {
       final present = snapshot.raw != null;
-      // 提示只在变化时落盘：已有会话的常规启动不再每次都重写偏好文件。
+      // 提示只在变化时落盘：已有会话的常规启动不必每次重写偏好文件。
       if (presentHint != present) {
         await _rememberSessionPresentHint(settings, present);
       }
@@ -260,7 +260,7 @@ class PlaybackSessionRepository {
   /// 写入已编码的 payload JSON（编码在调用方后台 isolate 完成）。
   Future<void> savePayloadJson(String json, {required int savedAt}) async {
     // 先落盘「可能有会话」提示，再写库：提示写入失败则跳过本次保存，保证
-    // 下次启动不会因为旧 false 标记而跳过恢复。提示已在 true 时不再写盘。
+    // 下次启动不会因为旧 false 标记而跳过恢复。提示已在 true 时跳过写盘。
     if (_fastStartupReadAllowed &&
         !await _deviceSettings.writeChecked(kPlaybackSessionPresentKey, true)) {
       throw StateError('无法写入播放会话状态提示');

@@ -1,8 +1,8 @@
 /// 音源能力路由：一个 key × 一个能力 → 谁来实现（或不可用）。
 ///
-/// 这是 `SourceManager` 唯一的路由决策点。管理器不再写
-/// `sourceKey == any_listen` / `SongChannels.isSupported` / 脚本 action 分支，
-/// 只按 [SourceRoute] 的类型执行对应适配器。
+/// 这是 `SourceManager` 唯一的路由决策点：管理器按 [SourceRoute] 的类型执行
+/// 对应适配器，不按 `sourceKey == any_listen` / `SongChannels.isSupported` /
+/// 脚本 action 分支判定。
 ///
 /// 输入只有两份事实：
 /// - [SourceProfile]：由 [SourceProfiles.build] 从渠道自述、激活脚本声明与
@@ -51,7 +51,7 @@ enum SourceCapability {
   };
 }
 
-/// 不可用原因：管理器据此给出与既有实现一致的错误文案。
+/// 不可用原因：管理器据此生成对应错误文案。
 enum SourceUnavailableReason {
   /// 画像里没有这个 key（脚本已下架 / 从未声明）。
   unknownSource,
@@ -111,7 +111,7 @@ final class ScriptSourceRoute extends SourceRoute {
 
   /// 搜索 action 的具名选择（`musicSearch` / `search`）；其它能力为空串。
   ///
-  /// 管理器只执行这里给出的 action，不再读声明自行判定路由。
+  /// 管理器只执行这里给出的 action；路由选择以本字段为准。
   final String action;
 }
 

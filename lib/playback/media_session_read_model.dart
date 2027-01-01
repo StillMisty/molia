@@ -1,7 +1,7 @@
 /// 系统媒体会话的读取面：通知 / 锁屏 / 耳机键需要的播放事实。
 ///
 /// **为什么单独成接口**：`LocalAudioHandler` 是平台媒体控件的适配层，不该认识
-/// 1178 行的 `LocalPlaybackService`（读七个具体 getter）。生产实现把服务
+/// `LocalPlaybackService`（读七个具体 getter）。生产实现把服务
 /// （外加曲库收藏回调）投影成这个窄面，测试用普通值假实现即可，不必再
 /// `extends LocalPlaybackService` 拉起整条 just_audio 链路。
 ///

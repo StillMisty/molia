@@ -193,8 +193,8 @@ class SessionSyncAdapter implements SyncAdapter {
     await _noteLoadedRaw(raw, now: now);
   }
 
-  /// 复用会话存储刚保存的轻量摘要：同队列 cursor 保存不再读取 / 解码整份
-  /// payload，也不再重算队列哈希；只有首次或队列变化才读取整份。
+  /// 复用会话存储刚保存的轻量摘要：同队列 cursor 保存不读取 / 解码整份
+  /// payload，也不重算队列哈希；只有首次或队列变化才读取整份。
   Future<void> _noteLocalSnapshot(
     PlaybackSessionSaveSnapshot snapshot, {
     required int now,

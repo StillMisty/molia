@@ -41,7 +41,7 @@ class SyncPullRequest {
 /// 「一个对端都没发现」与「没有变化」必须能被上层区分开。
 ///
 /// [failedIssues] 把失败及原因落到具体设备（名册据此写 `lastError` 且不刷新
-/// 成功时间）；[failedPeers] 保持「预期对端失败计数」的旧语义，二者不是同一
+/// 成功时间）；[failedPeers] 只表示「预期对端失败计数」，二者不是同一
 /// 件事：只有持久化端点的试探性对端失败会进 [failedIssues]，但不计入
 /// [failedPeers]。
 ///

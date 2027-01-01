@@ -2,7 +2,7 @@
 ///
 /// 为什么单独成模块：播放层只认识这一个窄接口，测试用记录型假实现即可覆盖
 /// 激活顺序、配置快照与释放时机；真实的 `audio_session` 调用只出现在移动端
-/// 适配器里，桌面在本次工作流里是 no-op（P1 的桌面输出监听复用同一接口）。
+/// 适配器里，桌面在本次工作流里是 no-op（桌面输出监听复用同一接口）。
 library;
 
 import 'package:audio_session/audio_session.dart';
@@ -33,7 +33,7 @@ class AppVolumeState {
 /// 完成）；桌面 no-op 的流始终为空。
 abstract class PlatformAudioPort {
   /// 是否有真实平台实现。桌面 no-op / 桌面输出监听为 false：生命周期仍然
-  /// 可调用，但不做配置 / 激活 / 释放，桌面会话行为与改动前完全一致。
+  /// 可调用，但不做配置 / 激活 / 释放，桌面会话行为保持不变。
   bool get supported;
 
   /// 是否会产生 [outputLost] 事件。

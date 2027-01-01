@@ -76,7 +76,7 @@ class BiliComment {
 
   static bool _hasMoreOf(Map cursorData, String? nextOffset) {
     final isEnd = cursorData['is_end'];
-    // is_end 存在时沿用旧语义（`!= true` 即还有下一页）；缺失（null / 无字段）
+    // is_end 存在时以 `!= true` 表示还有下一页；缺失（null / 无字段）
     // 才看下一页游标。
     if (isEnd != null) return isEnd != true;
     return nextOffset != null && nextOffset.isNotEmpty;

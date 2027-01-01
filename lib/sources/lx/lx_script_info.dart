@@ -4,7 +4,7 @@ import 'package:crypto/crypto.dart';
 
 /// LX Music 自定义源脚本支持的音乐源声明（来自脚本 `inited` 事件）。
 class LxSourceDecl {
-  final String key; // kw / kg / tx / wy / mg / local / 自定义 key
+  final String key; // kw / kg / tx / wy / mg / qs / bili / local / 自定义 key
   final String name;
   final List<String>
   actions; // musicUrl / lyric / pic / search / musicSearch ...

@@ -66,7 +66,7 @@ PositionSamplingMode positionSamplingModeFor({
   return playing ? PositionSamplingMode.periodic : PositionSamplingMode.none;
 }
 
-/// 未注入设置时的默认策略：与其他应用同时播放（新默认行为）。
+/// 未注入设置时的默认策略：与其他应用同时播放。
 class _AlwaysPlayWithOtherApps implements ValueListenable<bool> {
   const _AlwaysPlayWithOtherApps();
 
@@ -83,8 +83,6 @@ class _AlwaysPlayWithOtherApps implements ValueListenable<bool> {
 const ValueListenable<bool> _alwaysPlayWithOtherApps =
     _AlwaysPlayWithOtherApps();
 
-/// 本地播放服务的不可变快照（ADR-0041「启动期状态对象」）。
-///
 /// 将音源曲目解析为可播放流的回调（由播放组合根提供）。
 ///
 /// 返回 [PlayableStream] 而不是 URL：B 站等平台的直链需要 `Referer` / `UA`，
@@ -110,7 +108,7 @@ class LocalPlaybackService
   /// 变更信号（替代 `ChangeNotifier` 的订阅面）。
   final SnapshotSignal _changes = SnapshotSignal();
 
-  /// 服务是否已释放：异步装载 / 会话启动的收尾不再通知已释放的订阅方。
+  /// 服务是否已释放：异步装载 / 会话启动的收尾不通知已释放的订阅方。
   bool _disposed = false;
 
   /// 快照队列视图缓存（按 [queueRevision] 失效）。
@@ -225,7 +223,7 @@ class LocalPlaybackService
   late final AudioCacheWriterRegistry _cacheWriters;
 
   /// 已知平台后端不支持 StreamAudioSource（如桌面 media_kit）：
-  /// 本会话内不再尝试边播边缓存，直接流播。
+  /// 本会话内跳过边播边缓存，直接流播。
   bool _audioCacheUnsupported = false;
 
   /// 平台音频会话生命周期（配置 / 激活 / 释放的唯一所有者，ADR-0035）。
@@ -912,7 +910,7 @@ class LocalPlaybackService
     return true;
   }
 
-  /// 清掉历史遗留错误并通知（仅当前确实有错误时通知，避免多余刷新）。
+  /// 清掉残留错误并通知（仅当前确实有错误时通知，避免多余刷新）。
   void _clearLastError() {
     if (_lastError == null) return;
     _lastError = null;
@@ -978,8 +976,8 @@ class LocalPlaybackService
   /// 队列投影：快照的 next / previous / previousOfPrevious / upNext 唯一推导
   /// （纯函数在 `queue_projection.dart`；恢复态共用同一实现）。
   ///
-  /// shuffle 排列只在长度 > 1 时需要——单曲队列的「下一首」就是自己，
-  /// 与既有语义一致；排列缺失时按当前曲目置首补齐（正常路径在
+  /// shuffle 排列只在长度 > 1 时需要——单曲队列的「下一首」就是自己；
+  /// 排列缺失时按当前曲目置首补齐（正常路径在
   /// playTracks / setMode 已重置）。
   QueueProjection<SourceTrack> get queueProjection {
     if (_queue.isEmpty || _currentIndex < 0 || _currentIndex >= _queue.length) {
@@ -1688,7 +1686,7 @@ class LocalPlaybackService
           if (audioCacheFileState(cacheFilePath) ==
               AudioCacheFileState.complete) {
             // 完整缓存已在位：直接 file:// 播放，不再创建 writer。否则会在完整
-            // 文件旁边写出第二个 `.part`（issue #60），命中判定也会因为残留
+            // 文件旁边写出第二个 `.part`，命中判定也会因为残留
             // 半成品永远落空。同路径有本进程 writer 时不动半成品。
             //
             // 与「音频缓存」开关无关：命中已有文件不产生新写入，`LocalMediaLookup`
@@ -2703,8 +2701,8 @@ class LocalPlaybackService
   /// 低频快照通知的唯一出口（[changes] 的触发点）。
   ///
   /// `@protected`：测试里的服务替身改完自己的状态后也走同一条信号；
-  /// 外部订阅方只能监听 [changes]。释放后的异步收尾不再打扰已解绑的
-  /// 订阅方（`ChangeNotifier` 旧实现会在此时断言）。
+  /// 外部订阅方只能监听 [changes]。释放后的异步收尾不打扰已解绑的
+  /// 订阅方。
   @protected
   void notifyChanges() {
     if (_disposed) return;

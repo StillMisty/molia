@@ -3,7 +3,7 @@ import 'dart:io';
 import '../../platform/pigeon/downloads_publisher_adapter.dart';
 import 'downloads_publisher_types.dart';
 
-/// Pigeon channel 模式的公共 Downloads 发布器（issue #80）。
+/// Pigeon channel 模式的公共 Downloads 发布器。
 ///
 /// 把平台层 [DownloadsPublisherTransport] 投影成 data 层 [DownloadsPublisher]
 /// 端口；失败 / transport 不可用时保持 null / false 的 best-effort 语义，

@@ -85,7 +85,7 @@ class ArtistService implements ArtistRepository {
   /// 清空全部分页缓存（托盘隐藏时由内存守卫调用；页面重建后按需重取）。
   ///
   /// 本服务所有 key 都以 `artist:` 开头，整段前缀即全清；在途条目一并移除，
-  /// 结果仍返回原等待方，只是不再写回缓存。
+  /// 结果仍返回原等待方，只是不写回缓存。
   void clearCache() => _pages.invalidatePrefix('artist:');
 
   /// 指定歌手当前的缓存条目数（含 in-flight）。

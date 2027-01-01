@@ -61,7 +61,7 @@ class PlaybackEngine implements PlaybackFacade {
   int? _cachedQueueRevision;
 
   /// 队列投影缓存：位置 tick 不改变投影输入，命中后复用同一份
-  /// `QueueProjection`（含 upNext / upNextIndices），不再跑 O(N) 推导。
+  /// `QueueProjection`（含 upNext / upNextIndices），避免重跑 O(N) 推导。
   final QueueProjectionCache<SourceTrack> _projectionCache =
       QueueProjectionCache<SourceTrack>();
 
@@ -405,7 +405,7 @@ class PlaybackEngine implements PlaybackFacade {
       _trackCache.putIfAbsent(source, () => trackFromSourceTrack(source));
 
   /// 领域曲目转音源曲目，同时把配对写回身份缓存：服务后续按同一对象身份
-  /// 通知队列时，`_toTrack` 直接拿回原 Track，不再反向重建一遍。
+  /// 通知队列时，`_toTrack` 直接拿回原 Track，无需反向重建。
   List<SourceTrack> _sourceTracksWithCache(List<Track> tracks) {
     final sources = <SourceTrack>[];
     for (final track in tracks) {

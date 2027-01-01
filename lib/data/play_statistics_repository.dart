@@ -17,7 +17,7 @@
 /// - 日/小时分桶在 Dart 侧按本地时区计算（SQLite 无时区语义）。
 ///
 /// **曲目内容（`play_tracks`，每曲一行）**：元数据（title / artist / album /
-/// coverUrl / durationMs）与取链参数（`raw`，gzip BLOB）不再逐事件复制——事件
+/// coverUrl / durationMs）与取链参数（`raw`，gzip BLOB）不逐事件复制——事件
 /// 是 append-only 的，逐行复制在保留窗口（[maxRetainedEvents] 行 / 365 天）下把
 /// 库顶到数十 MB（LX 脚本原样透传平台对象时单条 2–8 KB，见 ADR-0003 实测）。
 /// 语义：元数据是**该曲最近一次播放时的快照**（`updatedAt` = 该次事件的内容
@@ -100,7 +100,7 @@ class PlayStatisticsRepository {
   /// 开始一次播放事件，返回行 id（`endedAt` 为 null = 进行中）。
   ///
   /// 事件行（含 `syncKey` / 来源设备）与曲目内容行由同步写入点在同一事务里
-  /// 创建：仓库不再自己拼同步列（见 [StatisticsSyncWriter.startEvent]）。
+  /// 创建：仓库不拼同步列（见 [StatisticsSyncWriter.startEvent]）。
   Future<int> startEvent({
     required String sourceKey,
     required String songId,

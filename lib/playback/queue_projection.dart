@@ -2,16 +2,16 @@
 /// `next` / `previous` / `previousOfPrevious` / `upNext` / `upNextIndices`。
 ///
 /// **为什么单独成模块**：真实播放（`LocalPlaybackService`）与冷启动恢复态
-/// （`PlaybackSessionCoordinator`）原本各写一套近似——恢复态只能按下标
-/// `±1` 推，洗牌顺序还要另起一套逻辑；「排除与当前同 id 的上一首」也复制了
-/// 两份。投影收成纯函数后，两处对同一个 [PlaybackSnapshot] 形状只有一种口径。
+/// （`PlaybackSessionCoordinator`）共用同一套投影口径——若各写一套，恢复态
+/// 只能按下标 `±1` 推、洗牌顺序另起一套逻辑，「排除与当前同 id 的上一首」也会
+/// 出现两份实现。纯函数保证两处对同一个 [PlaybackSnapshot] 形状只有一种语义。
 ///
 /// **恢复态的限制**：播放顺序栈不落盘，恢复态调用时把
 /// [QueueOrder.previousIndex] / [QueueOrder.previousOfPreviousIndex] 留空，
 /// previous / previousOfPrevious 只按队列前一位依次回退。洗牌排列虽然也不
 /// 落盘，但 `PlaybackSessionCoordinator` 装载恢复态时会生成一份**会话内**的
 /// 本轮顺序（当前曲目置首）并通过 [QueueOrder.shuffleIndices] 传入，因此
-/// 恢复态 shuffle 的 next / upNext 与恢复播放共用同一顺序，不再为空。
+/// 恢复态 shuffle 的 next / upNext 与恢复播放共用同一顺序。
 /// 调用方确实没有排列时仍可传 null（next 为 null、upNext 为空——「不知道」
 /// 不伪装成线性下一首），这是 [QueueOrder] 保留的 null 语义。
 library;
@@ -233,7 +233,7 @@ int? _nextIndex(
 ) {
   switch (mode) {
     case PlayMode.shuffle:
-      // 单曲队列的「下一首」就是自己（与既有服务语义一致）。
+      // 单曲队列的「下一首」就是自己。
       if (length <= 1) return currentIndex;
       final order = shuffleIndices;
       if (order == null) return null;
@@ -250,7 +250,7 @@ int? _nextIndex(
 }
 
 /// 上一首下标：播放顺序栈优先；没有栈时回退队列前一位（列表循环回绕）。
-/// 播放顺序里的越界下标（队列已被替换）不回退——与服务的既有语义一致。
+/// 播放顺序里的越界下标（队列已被替换）不回退。
 int? _previousIndex(
   int length,
   int currentIndex,

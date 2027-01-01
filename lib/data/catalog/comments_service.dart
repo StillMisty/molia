@@ -67,7 +67,7 @@ class CommentsService {
   /// 清空全部评论分页缓存（托盘隐藏时由内存守卫调用）。
   ///
   /// 本服务所有 key 都以 `comments:` 开头，整段前缀即全清；在途条目一并
-  /// 移除，结果仍返回原等待方，只是不再写回缓存。
+  /// 移除，结果仍返回原等待方，只是不写回缓存。
   void clearCache() => _pages.invalidatePrefix('comments:');
 
   /// 指定曲目当前的评论缓存条目数（含 in-flight）。

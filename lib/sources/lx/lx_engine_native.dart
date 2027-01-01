@@ -653,8 +653,8 @@ class _LxIsolateHost {
         return;
       }
       // 取到消息入口的 JS 函数引用：之后所有 Dart -> JS 投递都以 Dart 值直接
-      // 调用（FFI 值转换），不再拼接 JS 源码再 evaluate —— 省掉「jsonEncode →
-      // QuickJS 编译大字符串 → JS 解析」三段开销，也不再让大 payload 在
+      // 调用（FFI 值转换），不拼接 JS 源码再 evaluate —— 省掉「jsonEncode →
+      // QuickJS 编译大字符串 → JS 解析」三段开销，也避免大 payload 在
       // JS 堆里以「源码 + 对象」两份形态驻留（堆上限 64MiB）。
       final deliverFn = runtime.evaluate('__lxDeliver');
       final setupFn = runtime.evaluate('__lxSetup');
@@ -991,7 +991,7 @@ class _LxIsolateHost {
       // 只回原文（raw）：body 由 prelude 在 JS 侧 JSON.parse 还原。
       // 宿主侧同时回原文 + 解析好的 body 会让同一份数据走两遍
       // 「解码 → 编码 → 解析」，且两份都驻留 JS 堆（上限 64MiB）。
-      // 脚本读 resp.raw / resp.body / 回调第三参数的行为不变（见 lx_prelude.js）。
+      // 脚本侧的 resp.raw / resp.body / 回调第三参数都由 prelude 按此约定提供（见 lx_prelude.js）。
       _deliver(<String, dynamic>{
         'type': 'httpResult',
         'reqId': reqId,

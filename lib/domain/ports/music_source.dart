@@ -121,6 +121,6 @@ abstract interface class MusicSource {
     int limit = 50,
   });
 
-  /// 把任意 Track 归一化到本源的 payload（如平台 id → Track）。
+  /// 只认本源 key 的曲目：`track.id.sourceKey` 匹配则原样返回，否则 null。
   Track? adopt(Track track) => null;
 }

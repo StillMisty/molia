@@ -43,7 +43,7 @@ class DeviceSettingKey<T extends Object> implements DeviceSettingEntry {
 
 /// 一个 JSON 对象键：键名、缺键默认值，以及该键自己的编解码。
 ///
-/// 多个标量合并进同一个键时，字段形状由键表定义一次，store 不再各自解析
+/// 多个标量合并进同一个键时，字段形状由键表定义一次，store 不各自解析
 /// `Map<String, dynamic>`。解码返回 `null` 表示字段缺失 / 类型不符 /
 /// 非有限数值；读取入口按「缺键」处理。
 class DeviceJsonSettingKey<T extends Object> implements DeviceSettingEntry {

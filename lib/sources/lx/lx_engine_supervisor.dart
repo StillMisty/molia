@@ -55,7 +55,7 @@ enum LxEngineState {
 ///   [LxEngineState.ready]；失败重新进入 `failed` 并重置冷却。并发请求共享
 ///   同一次半开恢复（single-flight），不会重复 `start`；[retryNow] 供「重试」
 ///   按钮 / 网络恢复绕过冷却立即尝试一次；
-/// - invoke 超时不再杀掉引擎（引擎侧会自动探活，只有真卡死才重启），
+/// - invoke 超时只让本次请求失败，不杀引擎（引擎侧会自动探活，只有真卡死才重启），
 ///   但连续 [maxConsecutiveTimeouts] 次超时说明脚本「每次起来都慢」，
 ///   同样进入 [LxEngineState.failed] 并记录 [failureReason]；
 /// - 每次状态迁移通过 [onStateChanged] 同步通知（SourceManager 借此在重启
@@ -91,7 +91,7 @@ class LxEngineSupervisor {
   /// 连续超时熔断阈值（见 [restartAttempts] 旁的说明）。
   final int _maxConsecutiveTimeouts;
 
-  /// failed 后的半开恢复冷却：冷却期内请求直接失败，不再反复重跑脚本
+  /// failed 后的半开恢复冷却：冷却期内请求直接失败，不反复重跑脚本
   /// （脚本启动本身要几百毫秒，断网时每次请求都重跑等于白烧 CPU）。
   final Duration _recoveryCooldown;
 
@@ -239,7 +239,7 @@ class LxEngineSupervisor {
     if (_state == LxEngineState.ready) return true;
     if (_state == LxEngineState.starting ||
         _state == LxEngineState.restarting) {
-      // 已有启动 / 重启在途：等它出结果，不再叠加第二次 start。
+      // 已有启动 / 重启在途：等它出结果，不叠加第二次 start。
       try {
         await _ensureReady();
       } on LxEngineException {

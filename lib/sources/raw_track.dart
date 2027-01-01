@@ -7,7 +7,8 @@
 ///   发现曲目 `songId` 共用的取键优先级；[platformRawIdOf] 是 `.lxmc`
 ///   导出场景的平台优先顺序；
 /// - **规范字段**：[withCanonicalId] 补齐脚本取链读取的字段
-///   （wy/tx/kw → songmid、kg → hash、mg → copyrightId），只增不删；
+///   （wy/tx/kw → songmid、kg → hash、mg → copyrightId、qs → track_id），
+///   只增不删；
 /// - **音质**：[qualitiesFromRaw] 解析 `qualitys/_qualitys`（LX）与
 ///   `_types`（内置平台）映射。
 library;

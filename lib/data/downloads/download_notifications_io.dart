@@ -3,7 +3,7 @@ import 'dart:io';
 import '../../platform/pigeon/download_notifications_adapter.dart';
 import 'download_notifications_types.dart';
 
-/// Pigeon channel 模式的下载类任务通知实现（issue #82）。
+/// Pigeon channel 模式的下载类任务通知实现。
 ///
 /// 把平台层 [DownloadNotificationsTransport] 投影成 data 层
 /// [DownloadNotifications] 端口；渠道枚举在这里映射成 wire 字符串。

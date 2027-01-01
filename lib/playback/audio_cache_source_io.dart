@@ -52,7 +52,7 @@ enum AudioCacheFileState {
   partial,
 
   /// 完整文件已在位：直接 `file://` 播放，**不能**再建 writer（否则会在
-  /// 完整缓存旁边写出第二个 `.part`，见 issue #60）。
+  /// 完整缓存旁边写出第二个 `.part`）。
   complete,
 }
 

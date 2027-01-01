@@ -146,7 +146,7 @@ class RequestCache {
     return removed;
   }
 
-  /// 清空全部条目（含 in-flight：结果仍会返回给原来的等待方，只是不再写回）。
+  /// 清空全部条目（含 in-flight：结果仍会返回给原来的等待方，只是不写回）。
   ///
   /// 托盘隐藏这类「界面已卸载、缓存没必要常驻」的时机使用；与
   /// [invalidatePrefix] 一样，在途请求的 identity 校验会阻止旧结果复活条目。

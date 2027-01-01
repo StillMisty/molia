@@ -1,7 +1,7 @@
 /// 设备本地设置键总表：设备本地设置键只在这里声明。
 ///
 /// 默认值集中在此，store 的公开常量引用这里，避免同一默认值出现两份。
-/// JSON 键在这里同时声明字段形状（decode / encode），store 不再各自解析
+/// JSON 键在这里同时声明字段形状（decode / encode），store 不各自解析
 /// 原始 Map。
 ///
 /// 这些键**不**进入 `settings_keys.dart` / `kAllSettingsKeys`：设备本地
@@ -95,9 +95,7 @@ const DeviceSettingKey<bool> kOnboardingCompletedKey = DeviceSettingKey(
   false,
 );
 
-// ---------------------------------------------------------------------------
 // 触感（设备能力）
-// ---------------------------------------------------------------------------
 
 /// 触感反馈总开关。
 const String kHapticsEnabledKeyName = 'haptics_enabled';
@@ -107,9 +105,7 @@ const DeviceSettingKey<bool> kHapticsEnabledKey = DeviceSettingKey(
   kDefaultHapticsEnabled,
 );
 
-// ---------------------------------------------------------------------------
 // 下载（本机路径 / 平台能力）
-// ---------------------------------------------------------------------------
 
 /// 下载保存目录、文件名模板、标签嵌入、公共目录发布与下载通知。
 const String kDownloadSaveDirKeyName = 'download_save_dir';
@@ -142,9 +138,7 @@ const DeviceSettingKey<bool> kDownloadNotificationsKey = DeviceSettingKey(
   true,
 );
 
-// ---------------------------------------------------------------------------
 // 缓存策略（容量相关，缺键时按设备容量建议上限）
-// ---------------------------------------------------------------------------
 
 const String kCacheAudioEnabledKeyName = 'cache_audio_enabled';
 const String kCacheAudioMaxMbKeyName = 'cache_audio_max_mb';
@@ -181,9 +175,7 @@ const DeviceSettingKey<int> kCacheArtworkStaleDaysKey = DeviceSettingKey(
   kDefaultCacheArtworkStaleDays,
 );
 
-// ---------------------------------------------------------------------------
 // 省流（移动网络）
-// ---------------------------------------------------------------------------
 
 const String kDataSaverEnabledKeyName = 'data_saver_enabled';
 const String kDataSaverQualityKeyName = 'data_saver_quality';
@@ -206,9 +198,7 @@ const DeviceSettingKey<bool> kDataSaverCoversKey = DeviceSettingKey(
   kDefaultDataSaverCovers,
 );
 
-// ---------------------------------------------------------------------------
 // 应用内更新（安装渠道）
-// ---------------------------------------------------------------------------
 
 const String kUpdateCheckOnStartupKeyName = 'update_check_on_startup';
 const String kUpdateChannelKeyName = 'update_channel';
@@ -256,9 +246,7 @@ const DeviceSettingKey<int> kUpdatePendingBuildKey = DeviceSettingKey(
   kDefaultUpdatePendingBuild,
 );
 
-// ---------------------------------------------------------------------------
 // 音源脚本自动更新（与上面的应用更新独立）
-// ---------------------------------------------------------------------------
 
 /// 检查频率 / 静默应用开关（本机事实，不跟人走）。
 const String kSourceUpdatePolicyKeyName = 'source_update_policy';
@@ -277,9 +265,7 @@ const DeviceSettingKey<bool> kSourceUpdateSilentKey = DeviceSettingKey(
   kDefaultSourceUpdateSilent,
 );
 
-// ---------------------------------------------------------------------------
 // 窗口 / 托盘（屏幕与桌面平台）
-// ---------------------------------------------------------------------------
 
 const String kTrayCloseToTrayKeyName = 'tray_close_to_tray';
 const String kWindowRememberBoundsKeyName = 'window_remember_bounds';
@@ -409,9 +395,7 @@ kWindowMaximizedByDesktopKey = DeviceJsonSettingKey(
   encode: _encodeWindowMaximizedByDesktop,
 );
 
-// ---------------------------------------------------------------------------
 // 曲库 UI 状态 / 本地音乐文件夹
-// ---------------------------------------------------------------------------
 
 const String kLibraryBrowseModeKeyName = 'library_browse_mode_v1';
 const String kPlaylistFolderCollapsedKeyName = 'playlist_folder_collapsed_v1';
@@ -446,9 +430,7 @@ const DeviceJsonListSettingKey<MusicFolder> kMusicFoldersKey =
       encode: _encodeMusicFolder,
     );
 
-// ---------------------------------------------------------------------------
 // 听歌同步（设备本地开关 / 同意 / 账号；凭证走 secure 盒）
-// ---------------------------------------------------------------------------
 
 const String kScrobbleMasterEnabledKeyName = 'scrobble_master_enabled_v1';
 const String kScrobbleListenBrainzEnabledKeyName =
@@ -496,9 +478,7 @@ const DeviceSettingKey<String> kScrobbleLastFmAccountKey = DeviceSettingKey(
   kDefaultScrobbleAccount,
 );
 
-// ---------------------------------------------------------------------------
 // 全局应用字体（本机已装字体）
-// ---------------------------------------------------------------------------
 
 const String kAppFontFamilyKeyName = 'app_font_family';
 
@@ -507,9 +487,7 @@ const DeviceSettingKey<String> kAppFontFamilyKey = DeviceSettingKey(
   '',
 );
 
-// ---------------------------------------------------------------------------
 // 问题排查（设备本地：退出状态 / 最近问题历史）
-// ---------------------------------------------------------------------------
 
 /// 上一次进程最后可见状态；只用于解释本次启动是否异常。
 const String kDiagnosticSessionStateKeyName = 'diagnostic_session_state_v1';

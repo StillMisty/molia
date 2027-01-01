@@ -7,7 +7,7 @@ import 'zlib_io.dart' as zlib_impl;
 ///
 /// 算法为标准 3DES（DES-EDE3，ECB、无填充）+ zlib inflate；
 /// **注意**：QRC 使用的 DES S-box 是非标准变体（S2[23]=15、S4[53]=10，
-/// 标准 DES 为 14、1），这两个值与原 native 插件二进制一致，不可“修正”，
+/// 标准 DES 为 14、1），这两个值必须保持不变，不可“修正”，
 /// 否则解密结果错误。
 ///
 /// 数据流程：hex 字符串 → 字节 → 3DES 解密 → zlib inflate → UTF-8 文本。
@@ -45,7 +45,7 @@ class TxQrc {
     0x4c,
   ]);
 
-  /// 非标准 DES S-box（与原 C++ 插件逐字节一致，见类注释）。
+  /// 非标准 DES S-box（见类注释）。
   static const List<List<int>> _sbox = [
     [
       14,

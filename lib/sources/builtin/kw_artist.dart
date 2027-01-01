@@ -15,8 +15,8 @@ import 'builtin_transport.dart';
 
 /// 酷我音乐歌手（搜索 `r.s?ft=artist`；详情 / 歌曲走 wbd `artist/*`）。
 ///
-/// - 搜索：`GET http://search.kuwo.cn/r.s?...&ft=artist`（标准 JSON；历史上
-///   出现过伪 JSON（单引号），解析先试 [jsonDecode] 再回退
+/// - 搜索：`GET http://search.kuwo.cn/r.s?...&ft=artist`（通常为标准 JSON，
+///   也兼容伪 JSON（单引号）：解析先试 [jsonDecode] 再回退
 ///   `KwDiscoverSource.objStr2JSON`；响应含简介 / 头像 / 歌曲数）；
 /// - 详情：`wbd/api/bd/artist/artist_info`（AES-128-ECB + sign，与榜单同一套
 ///   加密工具；响应为 percent-encoded base64 密文）；
