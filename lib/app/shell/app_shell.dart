@@ -154,7 +154,7 @@ class _MyAppState extends ConsumerState<MyApp>
   /// [_tabTransition] 统一驱动）。
   ///
   /// M3E no-overshoot spatial 弹簧（`aospSpatial` 380/1.0）：副本在弹簧
-  /// 落定帧零速度精确交接。页面滑动过渡不再另起这条弹簧。
+  /// 落定帧零速度精确交接。页面滑动过渡不另起这条弹簧。
   late final SingleMotionController _morphAnimation = SingleMotionController(
     motion: SpringMotion(M3EMotion.aospSpatial.toDescription()),
     vsync: this,
@@ -501,7 +501,7 @@ class _MyAppState extends ConsumerState<MyApp>
     final bool targetExpanded = _expansionTarget ?? state.expanded;
     if (targetExpanded == expand) {
       // 已在目标态 / 正朝同方向飞行：不重起飞行；非飞行时仍同步页面弹簧
-      // （保持旧入口「展开态再请求 expand 会确保页面落位」的语义）。
+      // （展开态再请求 expand 仍确保页面落位）。
       if (!flying) {
         if (expand) {
           _nowPlaying.expand();

@@ -122,7 +122,7 @@ Future<LibraryStack> buildLibraryStack({
   sourceSwapSettings = SourceSwapSettings(settings: sourceSwapScope);
   // 同步状态 init / 统计服务 init / 换源偏好 init / 加入位置偏好 init
   // 互不依赖：并行执行。全库最大戳查询要打开 drift 库（含迁移），不参与
-  // 首帧内容，后移到 `startLibraryAfterFirstFrame`。写入方经 `beforeWrite`
+  // 首帧内容，交给 `startLibraryAfterFirstFrame`。写入方经 `beforeWrite`
   // 等 `stampSeedReady`，不会在校验前取号。
   await (
     syncStateInit,
@@ -136,7 +136,7 @@ Future<LibraryStack> buildLibraryStack({
     stamps: syncState.stampIssuer,
     journal: syncJournal,
     addToTop: () => libraryAddSettings.addToTop,
-    // 全库最大戳的查询后移到首帧（`startLibraryAfterFirstFrame`）；在那之前
+    // 全库最大戳的查询在首帧后执行（`startLibraryAfterFirstFrame`）；在那之前
     // 写入方不得取号，否则新戳可能低于库内已有记录。
     beforeWrite: () => syncState.stampSeedReady,
   );
@@ -222,7 +222,7 @@ void wireNotificationFavorite({
 
 /// 首帧后的资料库启动尾巴：补入全库最大戳种子 + 统计收尾/裁剪。
 ///
-/// 为什么后移：`maxVersion` 要打开 drift 库（含迁移），统计收尾/裁剪也写
+/// 为什么放在首帧后：`maxVersion` 要打开 drift 库（含迁移），统计收尾/裁剪也写
 /// 同一库；它们都不决定首帧内容。写入方在取号前等
 /// [SyncStateStore.stampSeedReady]，因此晚到的种子不会造成「新戳低于库内
 /// 最大戳」的同步回退。

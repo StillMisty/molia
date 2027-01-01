@@ -85,8 +85,8 @@ class PlaybackVolumeState {
 
 /// UI 经 `ref.watch(playbackProvider)` 读到的播放器快照。
 ///
-/// 字段沿用旧 [PlaybackProvider] 的公开 getter；曲目 / 队列 / 下标 / 模式
-/// 留在 [PlaybackSnapshot] 里不透传摊平（它仍是 UI 唯一播放态类型）。
+/// 曲目 / 队列 / 下标 / 模式留在 [PlaybackSnapshot] 里不透传摊平（它仍是
+/// UI 唯一播放态类型）。
 /// **高频进度不在快照里**：进度走 `playbackControllerProvider.position`
 /// （`ValueListenable`），4Hz 变化不为它发快照。
 @immutable
@@ -174,7 +174,7 @@ class PlaybackState {
 ///   且不新增节流类别；
 /// - 只保留命令 / 队列 / 模式与快照投影：命令一律转给
 ///   [PlaybackSessionCoordinator]（恢复态与 live 的交接、恢复态快照构造与会话
-///   落盘都在那里，本类不再持有恢复态分支）；失败恢复策略（同源重试一次 →
+///   落盘都在那里）；失败恢复策略（同源重试一次 →
 ///   自动换源）在 [PlaybackErrorRecovery]，本类只转发失败快照；持久化 / 写库 /
 ///   桌面小组件 / 封面预取与补取 / 历史等副作用由 [PlaybackObserver] 承担
 ///   （组合根创建并挂接），本类只转发 [suspendPlaybackSession] 与最后播放信息读取。
@@ -382,8 +382,8 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
     // （`_pauseAtTrackEnd` 推 playing→paused 快照），完成事件先于暂停落地时
     // onFire 的 pause 只等这次曲末暂停收尾，不再重复下发。会话提交由
     // 快照监听完成，退出应用则等暂停真正落地后执行。
-    // 订阅协调者的 live 投影（当前实现即 facade 快照通道）：provider 不再
-    // 直接认识 facade 的快照对象，恢复态覆盖由协调者负责。
+    // 订阅协调者的 live 投影（当前实现即 facade 快照通道）：provider 只通过
+    // 协调者读快照，恢复态覆盖由协调者负责。
     _session.liveSnapshotChannel.addListener(_onLiveSnapshot);
     // position 走独立 ValueListenable 通道（_positionChannel）：进度 tick
     // 只重建进度条/歌词行，不触发整 Provider 重建（会话只在动作时落盘，
@@ -431,9 +431,9 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
 
   /// 领域播放快照：协调者的展示投影（恢复态感知）。
   ///
-  /// 真实播放接管后它原样透传 facade；恢复态返回协调者构造的恢复快照。
-  /// provider 不再自己判断该用哪一份。服务（统计 / 同步 / 桌面小组件）直接
-  /// 读它；UI 读 [state]（同一投影 + 设备本地偏好）。
+  /// 真实播放接管后它原样透传 facade；恢复态返回协调者构造的恢复快照，
+  /// 选择由协调者决定。服务（统计 / 同步 / 桌面小组件）直接读它；UI 读
+  /// [state]（同一投影 + 设备本地偏好）。
   PlaybackSnapshot get snapshot => _session.displaySnapshot;
 
   /// 恢复态本轮洗牌是否加权（测试 / 诊断用）。
@@ -675,7 +675,7 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
   }
 
   /// 按命令结果通知 UI：只失效真正变化的领域（协调者返回的 change set），
-  /// 空操作不必通知。provider 不再解读「命令由恢复态还是 live 处理」。
+  /// 空操作不必通知。命令由恢复态还是 live 处理由协调者路由。
   void _applyOutcome(PlaybackCommandOutcome outcome) {
     if (outcome.changed.contains(PlaybackDomain.track)) {
       _notifyCategory('track');
@@ -686,7 +686,7 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
   }
 
   /// 循环播放模式：交给协调者的阶段感知实现（恢复态读保存会话，live 读
-  /// facade），UI 不再自己从快照推导下一模式。
+  /// facade），下一模式由协调者算好返回。
   Future<void> togglePlayMode() async {
     _applyOutcome(await _session.togglePlayMode());
   }
@@ -945,8 +945,8 @@ class PlaybackProvider implements SnapshotSource<PlaybackState> {
 
   /// 真实播放快照变化：同步失败提示状态并交给同源重试 / 自动换源策略。
   ///
-  /// 失败提示不再在失败快照到达时立即弹出：由 [PlaybackErrorRecovery] 在
-  /// 恢复耗尽 / 不适用时回调终态，再经短静默窗口合并；窗口内错误清空、
+  /// 失败提示由 [PlaybackErrorRecovery] 在恢复耗尽 / 不适用时回调终态，再经
+  /// 短静默窗口合并；窗口内错误清空、
   /// 切歌或失败身份变化会取消旧提示，同一失败的普通状态变化不会打断倒计时。
   void _handlePlaybackSnapshot() {
     // 错误恢复只处理真实播放的失败：恢复快照里的 error 不是本次播放产生的。

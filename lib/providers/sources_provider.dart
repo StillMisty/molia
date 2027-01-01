@@ -13,8 +13,7 @@ import 'sources_backend.dart';
 
 /// 音源管理页读到的不可变快照。
 ///
-/// 字段名沿用旧 [SourcesProvider] 的公开 getter；命令仍落在
-/// [SourcesProvider] 上，经 `sourcesControllerProvider` 取实例。
+/// 命令仍落在 [SourcesProvider] 上，经 `sourcesControllerProvider` 取实例。
 @immutable
 class SourcesState {
   const SourcesState({

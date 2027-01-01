@@ -402,7 +402,7 @@ class ArtworkPaletteService {
       try {
         return await _copyRgba(frame.image);
       } finally {
-        // 字节已复制，后续量化读取独立字节，不再需要解码后的帧图像。
+        // 字节已复制，后续量化读取独立字节，无需解码后的帧图像。
         frame.image.dispose();
       }
     } finally {
@@ -463,7 +463,7 @@ class ArtworkPaletteService {
   ///
   /// [ImageStreamListener] 收到的是图片流克隆给监听方的 [ImageInfo]（各自
   /// 持有一个 image 句柄）：像素必须在句柄释放前复制完，所以复制在回调内启动，
-  /// 复制结束立即 dispose；后续采样 / 量化读取独立字节，不再依赖 image。
+  /// 复制结束立即 dispose；后续采样 / 量化读取独立字节，不依赖 image。
   /// 先移除监听再异步读图则可能读到已被图片流 / 缓存释放的图（use-after-dispose）。
   Future<_SampledImage?> _extractRgba(ImageProvider imageProvider) {
     final completer = Completer<_SampledImage?>();

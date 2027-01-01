@@ -168,7 +168,7 @@ CatalogStack buildCatalogStack({
   }
 
   // 换源查询规划：手动换源、自动换源与封面补取共用同一实例，关键词口径
-  // 与候选来源不再各拼一份。
+  // 与候选来源共用同一实现。
   final swapQueryPlanner = SwapQueryPlanner(registry: sourceRegistry);
   final catalogService = CatalogService(
     registry: sourceRegistry,

@@ -212,7 +212,7 @@ class ShortcutBindings {
   /// **键位只用 `HotKey.isSupportedKey` 收录的键**（字母 / 数字 / F1–F12 /
   /// 空格）：macOS 与 Windows 的系统 API 只接受这几类，方向键一律
   /// `unsupported`；Ctrl+Alt+F1..F12 在 Linux 会切 TTY，也一并避开。
-  /// `test/services/shortcut_settings_test.dart` 锁定「默认值全部可注册」。
+  /// 默认值必须全部可注册。
   static const Map<ShortcutCommand, ShortcutCombo> globalDefaults = {
     ShortcutCommand.togglePlayPause: ShortcutCombo(
       key: LogicalKeyboardKey.space,

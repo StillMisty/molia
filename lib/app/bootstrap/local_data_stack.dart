@@ -111,7 +111,7 @@ Future<LocalDataStack> buildLocalDataStack({
   ).wait;
   // 缓存门面与封面缓存的唯一实例：组合根构造后显式注入 LyricsService /
   // DownloadService / LocalMediaLookup / AudioPredownloader / 播放链与 UI。
-  // 缓存目录走 drift 仓库，不再有进程级单例或运行期回填。
+  // 缓存目录走 drift 仓库，无进程级单例或运行期回填。
   final cacheCatalog = CacheCatalog(persistence: CacheCatalogRepository());
   final cacheService = CacheService(
     settings: DeviceSettings(),
@@ -133,7 +133,7 @@ Future<LocalDataStack> buildLocalDataStack({
 
   // Android 的本地导入是 SAF 文档 URI：存储只把 content:// 路由到应用内
   // Kotlin bridge，下载 / 封面 / 歌词仍走 dart:io。桌面不创建 bridge。
-  // Android 上走 Pigeon channel（issue #85）。
+  // Android 上走 Pigeon channel。
   final safBridge = createSafBridge();
   final downloadStorage = createDownloadStorage(
     customRoot: () => downloadSettings.saveDir,
@@ -285,7 +285,7 @@ Future<LocalDataStack> buildLocalDataStack({
     return path == null || path.isEmpty ? null : path;
   });
 
-  // 下载记录 / `.part` 清扫后移到首帧之后：存储根解析、全量记录读取与目录
+  // 下载记录 / `.part` 清扫放在首帧之后：存储根解析、全量记录读取与目录
   // 扫描都不参与首帧内容。服务先构造好交给 Provider 树，`post_frame_init`
   // 调 `init()`；依赖记录的方法经 `ready` 自行等待就绪。
   //

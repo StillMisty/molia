@@ -179,7 +179,7 @@ class SourceSwapProvider extends _$SourceSwapProvider {
     return _snapshot();
   }
 
-  // 兼容旧读接口（页面可持有 notifier 直接读）。
+  // 页面可持有 notifier 直接读。
   bool get isSearching => _searchSession.isSearching;
   bool get hasSession => _request != null;
   Track? get seed => _request?.seed;
@@ -377,7 +377,7 @@ class SourceSwapProvider extends _$SourceSwapProvider {
   /// （事务内删重复行并把旧行替换为新曲目）。
   ///
   /// 仓库写失败在边界收口成 [SourceSwapApplyStatus.writeFailed]：队列保持
-  /// 原样（不跟随），弹层据此提示后可重试，不再把异常抛给调用方。
+  /// 原样（不跟随），弹层据此提示后可重试，不把异常抛给调用方。
   Future<SourceSwapApplyResult> apply({bool removeDuplicate = false}) async {
     final request = _request;
     final selected = _searchSession.selected;

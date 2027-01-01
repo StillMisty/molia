@@ -2,7 +2,7 @@
 ///
 /// 这些值来自启动阶段（数据库、设置注册表、平台服务），不属于某个功能模块，
 /// 因此由 `app_bootstrap.dart` 在创建 [ProviderContainer] 时 override；
-/// 功能 provider 只通过 `ref.watch(...)` 读取，不再各自 new 一份。
+/// 功能 provider 只通过 `ref.watch(...)` 读取，共用同一实例。
 library;
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';

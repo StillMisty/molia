@@ -104,7 +104,7 @@ enum LyricsPreviewStatus {
 /// 选中结果的前几行歌词预览。
 ///
 /// 预览文本的解析 / 截断 / 缓存都在会话内完成：视图只按 [status] 渲染，
-/// 不再自己判断 LRC 或纯文本，避免和确认取词走两套解析口径。
+/// 不自己判断 LRC 或纯文本，避免和确认取词走两套解析口径。
 class LyricsPreview {
   const LyricsPreview.loading()
     : status = LyricsPreviewStatus.loading,
@@ -437,7 +437,7 @@ class LyricsSourceSearchSession
   /// [channelKey] 省略 / null = 用会话当前筛选 [activeSourceKey]（空串 =
   /// 全部）：列出**有结果或有不可用原因**的来源（header + 结果）——未登录
   /// B 站没有结果，但 header 要挂「怎么办」提示。显式传 key 时只列该来源
-  /// 结果（不再重复分组头）；header 与空态提示由视图承担。
+  /// 结果（不重复分组头）；header 与空态提示由视图承担。
   ///
   /// 「全部」模式每组只出前 [allModePreviewLimit] 条；单源模式出完整结果。
   List<LyricsSearchEntry> entriesFor([String? channelKey]) {
@@ -683,7 +683,7 @@ class LyricsSourceSearchSession
   }
 
   Future<void> _fetchPreview(LyricsSearchResult result, int generation) async {
-    // 排队微任务期间可能已经 dispose / 换选中：不再发无意义的取词请求。
+    // 排队微任务期间可能已经 dispose / 换选中：不发无意义的取词请求。
     if (_disposed || generation != _previewGeneration) return;
     try {
       final payload = await result.provider.fetchForMatch(result.match);

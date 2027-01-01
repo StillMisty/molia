@@ -23,7 +23,7 @@ const List<String> kFilenameTemplatePlaceholders = [
   '{album}',
 ];
 
-/// 下载设置对 UI 暴露的不可变快照（字段名沿用旧 getter）。
+/// 下载设置对 UI 暴露的不可变快照。
 @immutable
 class DownloadSettingsState {
   const DownloadSettingsState({

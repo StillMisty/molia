@@ -72,7 +72,7 @@ class CoverImageCodec {
   /// 解码像素预算（所有帧合计）：防止小体积恶意 GIF 声明超大画布。
   static const int maxDecodePixels = 32 * 1024 * 1024;
 
-  /// 兼容旧调用方的命名：动图 / 任意封面进入同步记录的字节上限。
+  /// 动图 / 任意封面进入同步记录的字节上限。
   ///
   /// 与 `kCoverSyncMaxBytes` 同值；超过时归一化会先降参数，最终仍超限才
   /// 抛 [CoverImageException]。保留这个别名是因为存储层 / 测试直接引用它。

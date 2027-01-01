@@ -1,7 +1,7 @@
 /// 桌面骨架的常驻底部播放条（80dp）。
 ///
 /// 左：封面 + 歌名/作者（点击进播放页，封面与播放页共享元素飞行）；
-/// 中：上一首 / 播放暂停 / 下一首 + 可拖波浪进度 + 时间；
+/// 中：上一首 / 播放暂停 / 下一首 + 可拖进度条 + 时间；
 /// 右：收藏 + 播放模式 + 音量（图标 + 弹出滑杆）+ 队列。
 ///
 /// 只在非播放页出现：播放页是沉浸主场，整条由壳层让位（见
@@ -45,7 +45,7 @@ class DesktopNowPlayingBar extends StatelessWidget {
   static const double barHeight = 80;
 
   /// 窄窗口（贴靠 / 手动缩到 480）的底栏高度：单行只留曲目 + 传输 + 收藏 /
-  /// 模式 / 队列，不再把 720 内容缩成小字。
+  /// 模式 / 队列，不把 720 内容缩成小字。
   static const double compactBarHeight = 64;
 
   /// 紧凑底栏的稳定 Key（测试定位）。
@@ -56,7 +56,7 @@ class DesktopNowPlayingBar extends StatelessWidget {
   static const double coverSize = 48;
 
   /// 三个分区（左信息 / 中控制 / 右动作）互不挤压的宽度下限：更窄时换成
-  /// 紧凑单行（[compactBarHeight]），不再把整条内容等比缩成小字。
+  /// 紧凑单行（[compactBarHeight]），不把整条内容等比缩成小字。
   static const double _minComfortableWidth = 720;
 
   /// 中区（传输 + 进度排）宽度上限：宽屏时再宽也换不来更好读的进度条，
@@ -111,7 +111,7 @@ class DesktopNowPlayingBar extends StatelessWidget {
               },
             ),
           ),
-          // 右区按内容宽贴右缘：中区封顶后余量给左区，不再从进度排身上扣。
+          // 右区按内容宽贴右缘：中区封顶后余量给左区，不从进度排身上扣。
           _BarActions(onOpenQueue: onOpenQueue),
         ],
       ),
@@ -238,7 +238,7 @@ class _BarControls extends StatelessWidget {
 
 /// 右区：收藏 + 播放模式 + 音量 + 队列入口。
 ///
-/// 收藏从左侧标题区移到这里：它和模式 / 音量 / 队列一样是「播放动作」，
+/// 收藏位于右侧播放动作区：它和模式 / 音量 / 队列一样是「播放动作」，
 /// 左区只负责当前曲目。模式按钮与播放页进度排同源（[PlaybackModeButton]）：
 /// 两处都是「当前会话的播放顺序」的一步切换，图标 / 标签 / 触感只在共享
 /// 模块维护一份。按内容宽收口（不吃 Expanded），余量让给中区进度排与左区

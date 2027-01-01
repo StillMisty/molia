@@ -20,7 +20,7 @@ class ImagePreloadManager {
     AppPresence? presence,
   }) : _presence = presence ?? AppPresence.instance;
 
-  /// 组合根注入封面缓存时构造独立服务；未注入（旧测试）复用无缓存实例。
+  /// 组合根注入封面缓存时构造独立服务；未注入（测试）复用无缓存实例。
   factory ImagePreloadManager({ArtworkCache? artworkCache}) =>
       artworkCache == null ? _shared : ImagePreloadManager._(artworkCache);
 
@@ -70,7 +70,7 @@ class ImagePreloadManager {
   int _currentConcurrent = 0;
 
   /// 预取代次：每次 [preloadPlaybackImages] 开始新一曲即递增；尚未开始的
-  /// 旧代次任务直接丢弃，快速连续切歌不再按旧曲目顺序白解码。
+  /// 旧代次任务直接丢弃，快速连续切歌不按旧曲目顺序白解码。
   int _generation = 0;
 
   /// 入队预加载单张图片（内部使用）；[priority] 数值越大越优先。

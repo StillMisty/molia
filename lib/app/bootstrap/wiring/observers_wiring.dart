@@ -2,7 +2,7 @@
 ///
 /// 这些动作都挂在已建好的 provider / 服务上，不创建新的子系统；调用顺序由
 /// `build_core_stacks.dart`（渠道 / 收藏 / 热键）与 `build_aux_stacks.dart`
-/// （统计 / 听歌同步）保证，与拆分前一致。
+/// （统计 / 听歌同步）保证。
 library;
 
 import 'dart:async';

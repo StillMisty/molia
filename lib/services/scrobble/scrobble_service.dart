@@ -184,7 +184,7 @@ class ScrobbleService implements SnapshotSource<ScrobbleState> {
   bool get lastFmConfigured => _lastFmConfig.isConfigured;
 
   /// 打开外部页面（项目主页 / Last.fm 授权）走组合根注入的浏览器端口，
-  /// 页面不再直接 import url_launcher。
+  /// 页面不直接 import url_launcher。
   Future<bool> openExternal(Uri uri) => _openBrowser(uri);
 
   LastFmAuthStage get lastFmStage => _lastFmAuth?.stage ?? LastFmAuthStage.idle;

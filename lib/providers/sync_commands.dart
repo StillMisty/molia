@@ -9,7 +9,7 @@ import 'sync_ui_state.dart';
 /// 用户动作面：设置页 / 弹层只经这些命令改同步状态。
 ///
 /// 与 [SyncUiState] 分开：读是每次通知后重建的不可变快照，写是低频命令。
-/// provider 仍是 Provider 树里的绑定对象，但 UI 不再直接摸引擎 / 控制面 /
+/// provider 仍是 Provider 树里的绑定对象；UI 只经这些命令访问引擎 / 控制面 /
 /// 调度器 / 权限门 / 备份 / 配对六个协作者。
 abstract interface class SyncCommands {
   /// 配对 / 附近扫描 / 备份 / 本机地址各自收成子命令，避免一个类继续膨胀。

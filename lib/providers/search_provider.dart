@@ -21,7 +21,7 @@ export 'search_results.dart' show SearchResults;
 export 'search_row.dart' show SearchRow;
 export 'search_session.dart';
 
-/// 搜索对 UI 暴露的不可变快照（字段名沿用旧 getter，页面只换读取来源）。
+/// 搜索对 UI 暴露的不可变快照。
 @immutable
 class SearchState {
   const SearchState({

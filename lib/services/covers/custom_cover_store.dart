@@ -133,7 +133,7 @@ class CustomCoverEntry {
 /// 再经 Provider（UI）与构造参数（下载 / 同步 / 取色）向下传递。
 ///
 /// 只负责写入 / 持久化 / 同步落地与只读索引；「哪张封面优先」由
-/// [resolution]（`cover_resolution.dart`）决定，UI / 下载 / 取色不再调用
+/// [resolution]（`cover_resolution.dart`）决定，UI / 下载 / 取色不调用
 /// 存储里的解析方法。
 class CustomCoverStore implements cover_resolution.CoverIndex {
   CustomCoverStore({
@@ -633,7 +633,7 @@ class CustomCoverStore implements cover_resolution.CoverIndex {
     required Uint8List bytes,
   }) async {
     // 扩展名跟内容走：远端可能发来 WebP，既有本地封面也可能是 JPEG /
-    // PNG / GIF。未知字节只可能是测试或损坏文件，按 JPEG 落盘保持旧行为
+    // PNG / GIF。未知字节只可能是测试或损坏文件，按 JPEG 落盘
     //（同步面会先做格式校验，不会把未知字节发出去）。
     final format =
         CoverImageFormats.detect(bytes)?.format ?? CoverImageFormat.jpeg;

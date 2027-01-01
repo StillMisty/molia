@@ -76,7 +76,7 @@ class CollectionIdentity {
 /// 套展示字段与身份键，页面按变体取展示与动作载荷，不再拿三份平行列表。
 ///
 /// 稳定 key 保留各合集原有的前缀（历史 `h:`、本地歌曲 `l:`），切换 / 删除 /
-/// 导入后列表原地刷新、不整段重建的语义不变。
+/// 导入后列表原地刷新、不整段重建。
 sealed class CollectionRow {
   const CollectionRow();
 
@@ -448,7 +448,7 @@ class CollectionPresenter {
   }
 
   /// 一行应有哪些行动作（顺序 / 是否移除类在这里定；图标 / 文案 / 流程由
-  /// 页面按种类接线）。页面不再按 [CollectionKind] 挑动作集合。
+  /// 页面按种类接线）。页面不按 [CollectionKind] 挑动作集合。
   List<CollectionRowActionSpec> rowActionsFor(
     CollectionRow row,
     CollectionIdentity identity,

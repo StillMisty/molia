@@ -1,7 +1,7 @@
 /// 一次生成请求的完整输入：偏好、合并反馈、排除项与数量。
 ///
 /// 预览、显式生成、换一首、静默补歌都从同一个组装点构造本对象：预览只读取
-/// 字段，其余路径原样交给 [AiGenerationExecutor]；调用点不再各自拼
+/// 字段，其余路径原样交给 [AiGenerationExecutor]；调用点不各自拼
 /// `preferences` / `skippedLabels` / `likedLabels` / `exclude*`，预览与实际
 /// 请求的输入顺序也不会漂移。
 library;

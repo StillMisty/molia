@@ -46,7 +46,7 @@ class ShellAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   /// M3E compact 档内容高度（`M3EAppBarTheme.defaults` 的 64 − 8）。
   ///
-  /// 与旧 `kToolbarHeight`（56）一致：工具行高度是壳层对外承诺，测试按它
+  /// 与 Flutter `kToolbarHeight`（56）一致：工具行高度是壳层对外承诺，测试按它
   /// 校验，改 M3E 档位时这里先红。
   static const double defaultToolbarHeight = 56;
 

@@ -102,7 +102,7 @@ class AnnualReportProvider extends _$AnnualReportProvider {
     );
   }
 
-  // 兼容旧读接口：页面辅助函数仍可直接读 notifier。
+  // 页面辅助函数可直接读 notifier。
   List<int> get years => state.years;
   int get selectedYear => state.selectedYear;
   AnnualReport? get report => state.report;

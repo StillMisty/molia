@@ -41,7 +41,7 @@ class SyncPeerRow {
 /// 同步设置页设备区的不可变投影：名册顺序、连接状态与手动命名一次算好。
 ///
 /// 纯值对象（不是 ChangeNotifier）：provider 通知后页面重新构建一份，
-/// 页面只读 [rows] / [connected] / [lost]，不再各自循环名册推导状态。
+/// 页面只读 [rows] / [connected] / [lost]，不各自循环名册推导状态。
 class SyncPeerView {
   SyncPeerView._({
     required this.rows,

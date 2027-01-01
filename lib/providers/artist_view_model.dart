@@ -26,7 +26,7 @@ class _ArtistPageResult extends PagedResult<Track> {
 
 /// 歌手页的不可变快照：头部实体 + 当前分页状态。
 ///
-/// 字段名沿用旧 getter（`artist` / `items`）；分页状态本身仍由
+/// 头部实体（`artist`）与已加载条目（`items`）；分页状态本身仍由
 /// [PagedListController] 发布 —— 快照只在它变更后重新读取一次，不复制列表。
 @immutable
 class ArtistViewState {

@@ -36,9 +36,9 @@ typedef _LoadMode = LibraryReadIntent;
 
 /// 资料库对 UI 暴露的不可变快照。
 ///
-/// 字段名沿用旧 `LibraryProvider` 的公开 getter：页面只 `ref.watch` 这里的值，
-/// 命令（收藏 / 列表 CRUD / 加载）仍落在 [LibraryProvider] 上，经
-/// `libraryControllerProvider` 取实例（ADR-0041「启动期状态对象：快照 + 控制器」）。
+/// 页面只 `ref.watch` 这里的值，命令（收藏 / 列表 CRUD / 加载）仍落在
+/// [LibraryProvider] 上，经 `libraryControllerProvider` 取实例（ADR-0041
+/// 「启动期状态对象：快照 + 控制器」）。
 ///
 /// 列表 / 历史只在真值变化时换新引用；[favoriteKeys] 由收藏事实缓存，
 /// 因此每次通知重建快照不会重新拷贝整表收藏键。
@@ -953,7 +953,7 @@ class LibraryProvider implements SnapshotSource<LibraryState> {
 
   /// 批量复制曲目到目标列表（跳过重复）。
   ///
-  /// 写失败在边界收口成 failed：调用方据此提示，不再让异常逃进
+  /// 写失败在边界收口成 failed：调用方据此提示，不让异常逃进
   /// `unawaited`；成功时 `changed` 是实际新增数。
   Future<LibraryMutationOutcome> addTracksToPlaylist(
     int playlistId,
@@ -980,7 +980,7 @@ class LibraryProvider implements SnapshotSource<LibraryState> {
   /// 返回 `(playlistId, 本次新增数, 曲目总数)`；曲目为空时不落库。
   ///
   /// 新建列表时，写入返回的行就是本次导入的全量：先直接放进缓存，收藏页
-  /// 切到新列表不再依赖一次读库（Windows 上出现过读连接被占住、页面一直
+  /// 切到新列表不依赖一次读库（Windows 上出现过读连接被占住、页面一直
   /// loading 的情况）；真实数据仍由随后的变更加载原地校准。同名复用列表里
   /// 还有旧曲目，不能只拿本次导入的曲目当全量，仍走读库。
   Future<({int playlistId, int added, int total})> importTracksAsPlaylist({

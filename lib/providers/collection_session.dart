@@ -29,7 +29,7 @@ import 'snapshot_source.dart';
 /// 资料库的一帧读取快照。
 ///
 /// 会话只消费值：列表清单、播放历史、两者的读取阶段，以及（给定当前选集时）
-/// 该列表的曲目视图。provider 的其余成员不再逐个映射成语义等价的 getter——
+/// 该列表的曲目视图。provider 的其余成员不逐个映射成语义等价的 getter——
 /// 接口宽度停在「页面当前帧要显示什么」，而不是「provider 暴露什么」。
 class CollectionLibrarySnapshot {
   const CollectionLibrarySnapshot({
@@ -335,8 +335,8 @@ class CollectionSessionView {
 
 /// 收藏 / 历史页共用会话的不可变快照。
 ///
-/// 字段名沿用旧 [CollectionSession] 的公开 getter；需要当前视图的命令
-/// （`allSelected` / `selectedRows` / `isSelected`）仍落在会话上。
+/// 需要当前视图的命令（`allSelected` / `selectedRows` / `isSelected`）仍落在
+/// 会话上。
 @immutable
 class CollectionSessionState {
   const CollectionSessionState({
@@ -412,7 +412,7 @@ class CollectionSession implements SnapshotSource<CollectionSessionState> {
   bool _disposed = false;
 
   /// 最近一次 sync 的资料库端口：切换合集 / 页面重新可见的事件意图用它。
-  /// 命令（弹层计数 / 重试）不再从这里读快照，只读调用方交回的
+  /// 命令（弹层计数 / 重试）不从 [CollectionSession] 读快照，只读调用方交回的
   /// [CollectionFrame]。
   CollectionLibrary? _library;
 

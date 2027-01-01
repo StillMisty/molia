@@ -10,7 +10,7 @@ import 'lyrics_channel.dart';
 /// 探测函数与变化流可注入（单测不触平台通道）；非 Android 平台恒为 false；
 /// 检测失败按「未连接」处理，仅影响蓝牙 output 的生效率。
 ///
-/// 快照是单个布尔值（[state]），订阅面是 [changes]；不再继承 `ChangeNotifier`。
+/// 快照是单个布尔值（[state]），订阅面是 [changes]。
 class AudioRouteMonitor implements SnapshotSource<bool> {
   AudioRouteMonitor({
     LyricsChannel? channel,

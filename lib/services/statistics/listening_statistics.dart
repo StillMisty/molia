@@ -95,8 +95,7 @@ class ListeningStatisticsView {
 
   /// 全局首播时刻（本地时间；无首播记录 = null）。
   ///
-  /// 页面「数据起始日」、日历起点与年度报告覆盖起点都消费这一份事实
-  /// （年度域不再自己从 `summary.firstPlayedAt` 反推）。
+  /// 页面「数据起始日」、日历起点与年度报告覆盖起点都消费这一份事实。
   final DateTime? firstPlayedAt;
 
   /// 日历热力图的起始日（本地零点；无首播记录时退回今天）。

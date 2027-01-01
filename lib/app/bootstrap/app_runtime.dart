@@ -18,7 +18,7 @@ class AppRuntime {
     _values[T] = value as Object;
   }
 
-  /// 读取可空依赖（测试未注入时等价于旧 provider 树里的“未注册”）。
+  /// 读取可空依赖（测试未注入时返回 null）。
   T? maybe<T>() => _values[T] as T?;
 
   /// 读取必需依赖（缺失说明组合根漏接线）。

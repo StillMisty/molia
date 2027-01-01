@@ -86,7 +86,7 @@ class LifecycleWiring {
     await coordinator.resumed();
   }
 
-  /// 接上原生生命周期（放在托盘存在态监听之后，与拆分前顺序一致）。
+  /// 接上原生生命周期（放在托盘存在态监听之后）。
   void install({
     required DesktopStack desktop,
     required SourceEngineNetworkRecovery sourceEngineRecovery,
@@ -123,7 +123,7 @@ class LifecycleWiring {
 
 /// 建生命周期协调者并注册各子系统的前后台反应。
 ///
-/// 注册顺序与拆分前一致：同步 → 更新 → 省流网络刷新 → 播放会话 / 统计落盘；
+/// 注册顺序：同步 → 更新 → 省流网络刷新 → 播放会话 / 统计落盘；
 /// 诊断会话标记排在最前（它只写本地设置，不依赖其它子系统）。
 LifecycleWiring buildLifecycleWiring({
   required LocalDataStack local,

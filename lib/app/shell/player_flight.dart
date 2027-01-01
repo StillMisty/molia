@@ -182,9 +182,9 @@ extension _ShellPlayerFlight on _MyAppState {
 
   /// 页面切换（进入 / 离开播放页）的统一共享封面准备。
   ///
-  /// 与旧的就地展开 / 收起飞行共用同一 Overlay 副本与端点真身，但进度由
-  /// `_tabTransition` 唯一驱动：手指拖动 / 松手弹簧同一条曲线，页面过渡不会
-  /// 再另跑一套独立弹簧。离开方向可立即抓两端锚点；进入方向的页内端点要等
+  /// 与页面层共用同一 Overlay 副本与端点真身，进度由 `_tabTransition` 唯一
+  /// 驱动：手指拖动 / 松手弹簧同一条曲线，页面过渡不会另跑一套独立弹簧。
+  /// 离开方向可立即抓两端锚点；进入方向的页内端点要等
   /// 目标页首次布局后用帧末再抓。
   void _prepareTransitionMorph(_ShellTransition tr) {
     if (reduceMotionOf(context)) return;
@@ -196,7 +196,7 @@ extension _ShellPlayerFlight on _MyAppState {
         tr.to != ShellDestination.nowPlaying;
     if (!entering && !leaving) return;
     // 收起态（歌词整页）：可见封面已经在顶栏播放条上，页内封面被高度 0
-    // 裁掉，没有可起飞的页内真身；切页直接对齐稳态，不再触发一次飞行。
+    // 裁掉，没有可起飞的页内真身；切页直接对齐稳态，不触发一次飞行。
     if (leaving &&
         _presentation.state.miniCapable &&
         !_presentation.state.expanded) {

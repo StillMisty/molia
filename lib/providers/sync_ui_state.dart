@@ -8,7 +8,7 @@ import '../domain/ports/sync_transport.dart';
 import 'sync_nearby_availability.dart';
 import 'sync_peer_view.dart';
 
-/// 传输的类型化标识：UI 投影与用户动作只认枚举，不再传裸 `String kind`。
+/// 传输的类型化标识：UI 投影与用户动作只认枚举，不传裸 `String kind`。
 ///
 /// 持久化 / 协议层仍是字符串（[kind]），转换只在投影边界发生。
 enum SyncTransportId {

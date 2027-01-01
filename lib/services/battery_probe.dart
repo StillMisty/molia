@@ -40,7 +40,7 @@ class BatteryProbe {
 
   Future<BatterySnapshot> read() async {
     // Android：JNI 直连同一个 Kotlin 对象，不经通道序列化；失败（类未加载 /
-    // 未初始化 / JNI 异常）时仍走下面的通道，保持旧行为不变。
+    // 未初始化 / JNI 异常）时仍走下面的通道。
     if (Platform.isAndroid) {
       final snapshot = android_interop.readBatterySnapshot();
       if (snapshot != null) {

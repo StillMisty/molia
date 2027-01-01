@@ -245,8 +245,7 @@ Future<SyncStack> _buildFullSyncStack({
   // （缓存与凭据库一起更新）。这里先声明、用惰性闭包接线；真正的调用都
   // 发生在启动之后，不会读到未赋值的槽位。
   late final SyncControlPlane syncControlPlane;
-  // 本机局域网事实的唯一实例：传输 / 发现 / 配对都读这一份，组合根不再把
-  // 端口、地址、蜂窝与端点回写分别传给三者。
+  // 本机局域网事实的唯一实例：传输 / 发现 / 配对都读这一份。
   final lanRuntime = LanRuntime(
     deviceId: syncState.deviceId,
     deviceName: () => syncState.deviceName,
@@ -351,15 +350,13 @@ Future<SyncStack> _buildFullSyncStack({
     known: SyncKnownRepository(databaseProvider: () => MoliaDatabase.instance),
     // 增量日志：**引擎与仓库共用同一实例**——写入点在仓库侧追加、引擎侧
     // 读窗口 / 按 ack 裁剪。漏传这一项不报错，但引擎会整体退化为
-    // 「每轮全量快照」：全库指纹、整库加密推送、日志永不裁剪；
-    // 组合根冒烟测试（`test/app/bootstrap_smoke_test.dart`）守住这条接线。
+    // 「每轮全量快照」：全库指纹、整库加密推送、日志永不裁剪。
     journal: library.syncJournal,
     runtime: syncTransportRuntime,
     clock: () => DateTime.fromMillisecondsSinceEpoch(syncState.nowMs()),
   );
   engineRef = syncEngine;
-  // 接线契约显式化：漏传增量日志会让引擎静默退化为「每轮全量」（全库指纹 +
-  // 整库加密推送）。冒烟测试是主守卫，这里再兜一层 debug 断言。
+  // 接线契约显式化：这里兜一层 debug 断言，漏传直接失败。
   assert(syncEngine.incrementalEnabled, '同步引擎必须注入 library.syncJournal');
   // 控制面与引擎共享同一个状态存储：设置页的开关 / 身份写入就是引擎下一轮
   // 读到的状态，不存在第二份内存副本。
@@ -470,13 +467,12 @@ Future<SyncStack> _buildFullSyncStack({
   // 未捕获异常都会让桌面端停在「窗口已显示但没有首帧」的黑窗状态。
   // 这里兜一层初始化异常（日志 + 继续，同步页表现为未配置）。
   //
-  // 引擎 init 与调度器启动都后移到首帧之后（见 [startSync]）：启动路径
-  // 不读写凭据库，调度器
-  // 还要跑电量 / 网络探针（sync_scheduler 的 refreshEnvironment），都不
-  // 参与首帧内容。
+  // 引擎 init 与调度器启动都在首帧之后（见 [startSync]）：启动路径不读写
+  // 凭据库，调度器还要跑电量 / 网络探针（sync_scheduler 的
+  // refreshEnvironment），都不参与首帧内容。
   //
   // 网络变化统一由 SyncScheduler.onNetworkChanged 处理（它自己订阅
-  // dataSaver.networkEvents）：这里不再挂 ChangeNotifier 监听，避免同一次
+  // dataSaver.networkEvents）：这里不挂 ChangeNotifier 监听，避免同一次
   // 网络切换触发两次环境重估 / 轮次。
 
   return (

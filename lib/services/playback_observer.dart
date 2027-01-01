@@ -253,7 +253,7 @@ class PlaybackObserver {
       _pendingArtworkTrackId = null;
     } else if (trackId != _processedTrackId) {
       _processedTrackId = trackId;
-      // 真实播放接管：展示曲目改由 live 快照提供，恢复态兜底不再参与预取。
+      // 真实播放接管：展示曲目改由 live 快照提供，恢复态兜底不参与预取。
       _restoredDisplayTrack = null;
       _pendingArtworkTrackId = null;
       _persistLastPlayedTrackInfo(track!);

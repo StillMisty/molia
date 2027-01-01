@@ -229,7 +229,7 @@ class DiscoverProvider extends _$DiscoverProvider {
 
   /// 切换渠道（空值或同值忽略；允许无发现能力的渠道——相关能力降级）。
   ///
-  /// 只委托给 [ChannelSelection]：搜索也读同一实例，不再需要调用方同步两份
+  /// 只委托给 [ChannelSelection]：搜索也读同一实例，调用方不必同步两份
   /// 渠道状态。偏好持久化与失败吞错在 selection 内。
   void selectChannel(String sourceKey) => _selection?.select(sourceKey);
 

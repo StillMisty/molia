@@ -428,7 +428,7 @@ class AiDjProvider implements SnapshotSource<AiDjState> {
   /// 保存推荐偏好：改动即时生效，只影响下一次生成，不自动生成。
   Future<void> savePreferences(AiPreferences preferences) async {
     // 净化已由 AiPreferences.tryFromJson 在读取时完成；这里只固定「种子
-    // 以反馈记忆为准」这一条会话语义，不再重复截断 / 校正。
+    // 以反馈记忆为准」这一条会话语义，不重复截断 / 校正。
     final next = preferences.copyWith(seeds: _feedback.seeds);
     final autoFeedDisabled = _preferences.autoFeed && !next.autoFeed;
     final autoFeedEnabled = !_preferences.autoFeed && next.autoFeed;

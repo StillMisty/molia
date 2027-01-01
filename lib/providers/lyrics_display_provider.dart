@@ -295,9 +295,9 @@ class LyricsDisplayProvider implements SnapshotSource<LyricsDisplayState> {
 
   void _dispatch({bool force = false}) {
     if (_disposed) return;
-    // 同一 tick 里所有输出共享同一份 presentation：桌面歌词 + 媒体会话都开
-    // 时，之前会在循环里把行跟踪 / 偏移计算跑两遍。只在真正有启用的输出时
-    // 才构建（首次需要才懒算），保持「全部关闭时不产生计算」。
+    // 同一 tick 里所有输出共享同一份 presentation，桌面歌词 + 媒体会话都开
+    // 时行跟踪 / 偏移计算只跑一遍。只在真正有启用的输出时才构建（首次需要
+    // 才懒算），保持「全部关闭时不产生计算」。
     LyricsPresentation? presentation;
     var built = false;
     for (final output in _outputs) {

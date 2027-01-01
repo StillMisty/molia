@@ -87,9 +87,9 @@ void initAfterFirstFrame({
     local.customCovers.pruneMissingFiles,
   );
 
-  // 设备本地缓存索引：只做最小装载，让收藏页「本地歌曲」退出加载态。
-  // 启动不再读历史 / 扫缓存做隐性扫描；旧版本缓存 / 进程被杀丢失的完成
-  // 事件由用户在合集 ⋮ 菜单显式「核对本地缓存」补入。
+  // 设备本地缓存索引：启动只做最小装载，让收藏页「本地歌曲」退出加载态，
+  // 不读历史 / 不扫缓存；旧版本缓存 / 进程被杀丢失的完成事件由用户在
+  // 合集 ⋮ 菜单显式「核对本地缓存」补入。
   _runStartupStep('localCacheIndex.init', local.localCacheIndex.init);
 
   // 资料库启动尾巴：全库最大戳种子 → 统计收尾/裁剪

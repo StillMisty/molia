@@ -46,7 +46,7 @@ class LyricsService {
   /// 是否允许网络歌词回退（缺省允许）。
   ///
   /// 组合根对本地下载曲目返回 false：离线歌词缺失时不发起跨平台网络搜索
-  /// （「离线播放全程不联网」）；在线曲目行为不变。
+  /// （「离线播放全程不联网」）；在线曲目照常走网络回退。
   final bool Function(Track track)? _networkFallbackAllowed;
 
   /// 曲目原生歌词现在是否可用（B 站登录后 true）：缓存来源与曲目不同源时

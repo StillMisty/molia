@@ -25,7 +25,7 @@ typedef LyricsStack = ({
   LyricsSourceRegistry lyricsSourceRegistry,
 });
 
-/// 装配歌词会话（与播放页共享同一实例：去重 / 预取行为不变）。
+/// 装配歌词会话（与播放页共享同一实例；去重与预取由 provider 负责）。
 LyricsStack buildLyricsStack({
   required LocalDataStack local,
   required ProviderContainer container,

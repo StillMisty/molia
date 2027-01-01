@@ -72,8 +72,8 @@ class UpdateProgress {
 
 /// UI 经 `ref.watch(updateProvider)` 读到的更新快照。
 ///
-/// 字段名沿用旧 [UpdateProvider] 的公开 getter；下载进度是高频通道，仍在
-/// [UpdateProvider.progress] 这个独立 `ValueListenable` 上，不进快照。
+/// 下载进度是高频通道，仍在 [UpdateProvider.progress] 这个独立
+/// `ValueListenable` 上，不进快照。
 @immutable
 class UpdateState {
   const UpdateState({
@@ -300,10 +300,10 @@ class UpdateProvider implements SnapshotSource<UpdateState> {
   /// 启动准备（组合根在**首帧之后**调用一次）：平台包信息 → 本地偏好 →
   /// 平台信息。
   ///
-  /// 为什么后移：读包信息要过平台通道，读偏好要碰磁盘，两者都不参与首帧
-  /// 内容，放在 `runApp` 之前只是让用户多等一次 IPC（桌面实测 ~14ms）。
-  /// 后移不改变可见行为——自动检查（`UpdateCheckCoordinator.start`）本来
-  /// 就排在首帧之后，且排在 [start] 之后（见 `post_frame_init.dart`）。
+  /// 为什么放在首帧后：读包信息要过平台通道，读偏好要碰磁盘，两者都不参与
+  /// 首帧内容，放在 `runApp` 之前只是让用户多等一次 IPC（桌面实测 ~14ms）。
+  /// 放在首帧后不改变可见行为——自动检查（`UpdateCheckCoordinator.start`）
+  /// 本来就在首帧之后，且排在 [start] 之后（见 `post_frame_init.dart`）。
   Future<void> start() async {
     try {
       final packageInfo = await PackageInfo.fromPlatform();

@@ -126,7 +126,7 @@ class PagedListState<T> {
 /// 1. 切换筛选条件（平台 / 标签 / 关键词）时先 [reset]（使在途请求过期），
 ///    再 [loadFirstPage]；
 /// 2. 触底自动调用 [loadMore]（加载中 / 已到底时由控制器忽略）；
-/// 3. 通过 [state]（不可变值）渲染，不再自己维护 flag。
+/// 3. 通过 [state]（不可变值）渲染，不自己维护 flag。
 ///
 /// 语义：
 /// - 过期响应（reset / 新请求之后的返回）直接丢弃，不覆盖新状态；
@@ -139,7 +139,7 @@ class PagedListState<T> {
 ///   保留已加载项并置 [PagedListState.loadMoreFailed]；
 /// - 每次成功且仍为当前请求的页，在发布新状态前调用一次 [onPageAccepted]；
 ///   过期响应、失败、[reset] 与 [dispose] 都不调用——持有方的同页元数据
-///   与列表共用这一道过期守卫，不再各自维护代际；
+///   与列表共用这一道过期守卫，不各自维护代际；
 /// - [dispose] 使在途请求过期：销毁后不写状态、不发通知。
 class PagedListController<T> extends ValueNotifier<PagedListState<T>> {
   PagedListController({

@@ -43,8 +43,8 @@ enum ShellBackIntent {
 
 /// 壳层展示状态的不可变快照。
 ///
-/// 字段沿用旧 [ShellPresentation] 的公开 getter；派生的可见性 / 返回裁决
-/// 只读本快照，因此接口测试可以直接覆盖 ADR-0039 的矩阵。
+/// 派生的可见性 / 返回裁决只读本快照，因此接口测试可以直接覆盖 ADR-0039
+/// 的矩阵。
 @immutable
 class ShellPresentationState {
   const ShellPresentationState({

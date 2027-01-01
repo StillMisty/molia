@@ -5,7 +5,7 @@
 /// 镜像不可变快照，命令经 `xxxControllerProvider` 落在实例自己身上。
 ///
 /// 组合根自己的派生状态（评论 / 发现 / 换源 / 下载请求 / 单曲信息等）直接
-/// 在 provider 里懒构造，跟旧 `provider_tree.dart` 的 `create:` 语义一致。
+/// 在 provider 里懒构造。
 ///
 /// 新代码不要再往里加：新增状态应直接写 `Notifier` / `AsyncNotifier`
 /// （ADR-0041）。
@@ -74,10 +74,6 @@ import 'package:molia/services/update/update_check_coordinator.dart';
 import 'package:molia/sources/source_manager.dart';
 
 T _require<T>(Ref ref) => ref.watch(appRuntimeProvider).require<T>();
-
-// ---------------------------------------------------------------------------
-// 启动期登记的实例。
-// ---------------------------------------------------------------------------
 
 final playbackProvider =
     NotifierProvider<
@@ -369,9 +365,7 @@ final sourceManagerProvider =
     >(() => SnapshotNotifier((ref) => _require<SourceManager>(ref)));
 final sourceManagerControllerProvider = snapshotController<SourceManager>();
 
-// ---------------------------------------------------------------------------
 // 可空别名：设置页等“可选入口”消费方使用，未接线时返回 null。
-// ---------------------------------------------------------------------------
 
 /// 可空快照：发现页轮播在没有 AI 栈（测试 / 独立预览）时整块不渲染。
 final maybeAiDjProvider =
@@ -410,9 +404,7 @@ final maybeSourcesControllerProvider =
     maybeSnapshotController<SourcesProvider>();
 final maybeSourceManagerProvider = _maybeService<SourceManager>();
 
-// ---------------------------------------------------------------------------
 // 纯依赖（不随通知重建，只做注入）。
-// ---------------------------------------------------------------------------
 
 final saveAsProvider = Provider<SaveAs>((ref) => _require<SaveAs>(ref));
 final maybeSaveAsProvider = Provider<SaveAs?>(
@@ -494,9 +486,7 @@ final diagnosticsExporterProvider = Provider<DiagnosticsExporter>(
   (ref) => _require<DiagnosticsExporter>(ref),
 );
 
-// ---------------------------------------------------------------------------
-// 组合根派生状态：懒构造，等价于旧 `provider_tree.dart` 的 `create:`。
-// ---------------------------------------------------------------------------
+// 组合根派生状态：懒构造。
 
 /// 跨页收藏请求的控制器：已登记（测试 / 宿主）优先复用。
 final libraryCollectionRequestControllerProvider =

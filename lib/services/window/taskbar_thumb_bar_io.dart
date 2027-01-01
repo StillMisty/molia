@@ -505,7 +505,7 @@ class NativeTaskbarButtonsHost implements TaskbarButtonsHost {
 /// 一个已挂载按钮与它的 spec / listener 的配对。
 ///
 /// 任务栏按钮创建可能部分失败；所有更新、主题刷新与清理都走配对对象，
-/// 不再用两个平行 List 的下标对齐。
+/// 避免两个平行 List 的下标对齐。
 class _ButtonHandle {
   _ButtonHandle({
     required this.button,

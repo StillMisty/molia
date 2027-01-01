@@ -52,7 +52,7 @@ class ArtworkCache {
   }
 
   /// 省流模式网关（composition root 注入）：返回 true 时封面只用本地缓存，
-  /// 不发起任何网络请求。null / false 表示不限制（默认行为不变）。
+  /// 不发起任何网络请求。null / false 表示不限制。
   bool Function()? networkImageBlocked;
 
   /// CacheManager 的 cacheKey（同时是数据库名 / 目录名标识）。
@@ -237,7 +237,7 @@ class ArtworkCache {
   /// 统一 ImageProvider（带 headers + 共享 cacheManager）。
   ///
   /// `file://` 地址（本地下载封面）返回 [FileImage]，供封面取色复用；
-  /// 其余走 CachedNetworkImageProvider（省流网关语义不变）。
+  /// 其余走 CachedNetworkImageProvider。
   Future<ImageProvider> imageProvider(
     String url, {
     int? maxWidth,

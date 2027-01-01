@@ -53,7 +53,7 @@ typedef LyricsDisplayStack = ({
 /// 位置采样（后台开着悬浮窗仍按 5Hz，关掉后降为 1s）。
 ///
 /// [customCovers] 是本地数据栈构造的唯一存储；取色接线与启动预解析都用它的
-/// 解析器，不再读进程级单例。
+/// 解析器，不读进程级单例。
 Future<LyricsDisplayStack> buildLyricsDisplayStack({
   required CatalogStack catalog,
   required PlaybackProvider playback,
@@ -189,7 +189,7 @@ Future<LyricsDisplayStack> buildLyricsDisplayStack({
   lyricsDisplay.updatePosition(playback.currentPosition);
   lyricsDisplay.syncLyrics(container.read(lyricsProvider));
 
-  // 曲目变化 → 歌词会话唯一加载入口：页面 / 输出都不再各自触发取词，
+  // 曲目变化 → 歌词会话唯一加载入口：页面 / 输出不各自触发取词，
   // 是否启用桌面歌词也不影响（会话只负责把当前曲目的状态准备好）。
   wireLyricsSession(
     playback: playback,

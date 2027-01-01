@@ -33,7 +33,7 @@ class UpdateInstaller {
   /// 当前平台标识与产物架构（清单里 platform / arch 的取值）。
   Future<UpdatePlatformInfo> platformInfo() async {
     if (Platform.isAndroid) {
-      // 运行时 ABI 纯 Dart 读取：不再经通道问 Kotlin `Build.SUPPORTED_ABIS`，
+      // 运行时 ABI 纯 Dart 读取：不经通道问 Kotlin `Build.SUPPORTED_ABIS`，
       // 避免清单架构与进程实际 ABI 不一致（ADR-0038）。
       return UpdatePlatformInfo(
         platform: 'android',
@@ -194,7 +194,7 @@ class UpdateInstaller {
       }
 
       final payload = await _resolvePayloadRoot(staging);
-      // 压缩包不再需要：助手脚本只负责把 payload 搬到安装目录。
+      // 解压后即可删除压缩包：助手脚本只负责把 payload 搬到安装目录。
       await _deleteQuietly(archive);
       final logPath = await _installLogPath();
 

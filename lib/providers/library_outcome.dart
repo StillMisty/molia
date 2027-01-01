@@ -37,7 +37,7 @@ enum LibraryMutationStatus { applied, unchanged, failed }
 /// 一次写入的结果：成功写入 / 无变化（幂等去重等）/ 失败。
 ///
 /// 失败不会抛出到调用方：写入方（provider）统一在边界收口成 failed，
-/// 页面据此决定是否清空多选与提示，不再让异常逃进 `unawaited`。
+/// 页面据此决定是否清空多选与提示，不让异常逃进 `unawaited`。
 class LibraryMutationOutcome {
   const LibraryMutationOutcome.applied([this.changed = 0])
     : status = LibraryMutationStatus.applied,

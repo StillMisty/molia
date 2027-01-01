@@ -3,7 +3,7 @@ import '../domain/models/track.dart';
 /// 搜索结果行（不可变）：展示、收藏、播放共用的唯一形状。
 ///
 /// 只暴露领域 [Track]：音源侧的 `SourceTrack`（含 raw payload）留在
-/// [SearchProvider] 内部，不跨 provider 边界；UI 不再解码
+/// [SearchProvider] 内部，不跨 provider 边界；UI 只读领域字段，不解码
 /// `Map<String, dynamic>` 的私有键。
 class SearchRow {
   const SearchRow({required this.track, this.lyricSnippet});

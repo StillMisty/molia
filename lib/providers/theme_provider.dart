@@ -34,8 +34,7 @@ enum SystemBaseColorSource {
 
 /// 主题对 UI 暴露的不可变快照。
 ///
-/// 与旧 `ThemeProvider` 的公开读接口一一对应；宿主注入的壁纸 / 莫奈 seed
-/// 只影响派生结果，不单独暴露。
+/// 宿主注入的壁纸 / 莫奈 seed 只影响派生结果，不单独暴露。
 @immutable
 class ThemeState {
   const ThemeState({

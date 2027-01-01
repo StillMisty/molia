@@ -163,7 +163,7 @@ class NavProvider extends _$NavProvider {
     return _loadPreferences(generation);
   }
 
-  /// 兼容旧读接口。
+  /// 页面可直接读的转发 getter。
   List<ShellDestination> get order => state.order;
   List<ShellDestination> get visibleDestinations => state.visibleDestinations;
   bool isVisible(ShellDestination destination) => state.isVisible(destination);

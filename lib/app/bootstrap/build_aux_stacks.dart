@@ -1,6 +1,6 @@
 /// 尾部栈：观察者收尾 → 同步 → 内存清单 → 更新 → 诊断导出 → 生命周期。
 ///
-/// 顺序不变量与拆分前一致：热键 attach 在首帧前等完，统计 / 听歌同步接线
+/// 顺序不变量：热键 attach 在首帧前等完，统计 / 听歌同步接线
 /// 早于同步栈（同步会读统计导出）；内存释放清单在同步栈之后（要拿 engine）；
 /// 更新栈拿桌面 `quitApp`；导出器最后读设置 / 渠道 / 数据库 / 更新信息。
 library;
@@ -98,7 +98,7 @@ Future<AuxStacks> buildAuxStacks({
     library: library,
     scrobble: core.scrobble,
   );
-  // ⑩ 跨设备同步（可选子系统；引擎 init / 调度器启动后移到首帧，见
+  // ⑩ 跨设备同步（可选子系统；引擎 init / 调度器启动放在首帧后，见
   //    post_frame_init.dart 的 startSync）。
   final sync = await buildSyncStack(
     catalog: catalog,
@@ -126,7 +126,7 @@ Future<AuxStacks> buildAuxStacks({
     releasePageCaches: releasePageCaches,
     aiDjProvider: features.ai.djProvider,
   );
-  // ⑪ 应用内更新（纯构造；包信息 / 偏好 / 平台信息读取后移到首帧）。
+  // ⑪ 应用内更新（纯构造；包信息 / 偏好 / 平台信息读取放在首帧后）。
   final update = buildUpdateStack(
     quitApp: features.desktop.quitApp,
     sourceManager: catalog.sourceManager,

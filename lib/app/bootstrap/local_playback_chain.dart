@@ -3,8 +3,7 @@
 /// 都只是它的消费者——服务与引擎因此不再互相引用实例。
 ///
 /// 为什么单独成文件：这段是**平台绑定的装配**（just_audio 插件），
-/// 与 provider/观察者的接线分开，便于单测只覆盖可注入部分
-/// （见 `test/app/bootstrap_smoke_test.dart`）。
+/// 与 provider/观察者的接线分开，便于单测只覆盖可注入部分。
 library;
 
 import 'dart:async';
@@ -26,8 +25,7 @@ import '../../sources/source_track.dart';
 import 'catalog_stack.dart';
 import 'local_data_stack.dart';
 
-/// 取链装饰 + 服务 / 引擎组装（原组合根的 `late final playbackBackend` 绕行
-/// 在这里变成「一个解析函数两个消费者」）。
+/// 取链装饰 + 服务 / 引擎组装（「一个解析函数两个消费者」）。
 class LocalPlaybackChain {
   LocalPlaybackChain({
     required this.catalog,

@@ -73,7 +73,7 @@ class IoCacheStorage implements CacheStorage, CacheFileStatSource {
   /// （上层回退固定默认值）。
   ///
   /// 优先 JNI（与通道共用的 Kotlin `SystemInterop.totalBytes()`），失败再回
-  /// 退 `device_storage` 通道：JNI 类未初始化 / 引擎早期都能保持旧行为。
+  /// 退 `device_storage` 通道：JNI 类未初始化 / 引擎早期也能取值。
   static Future<int?> _readDeviceTotalSpace() async {
     if (!Platform.isAndroid) return null;
     final viaJni = android_interop.readTotalSpaceBytes();

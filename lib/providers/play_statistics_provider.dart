@@ -100,7 +100,7 @@ class PlayStatisticsProvider extends _$PlayStatisticsProvider {
     );
   }
 
-  // 兼容旧读接口：页面辅助函数仍可直接读 notifier。
+  // 页面辅助函数可直接读 notifier。
   PlayStatisticsRange get range => state.range;
   PlayStatisticsValueMode get valueMode => state.valueMode;
   bool get isLoading => state.isLoading;

@@ -68,7 +68,7 @@ class TrackedLine {
 /// 歌词行跟踪：position + lines → 当前行 / 扩展行 / 后续行（纯逻辑）。
 ///
 /// 所有展示策略（偏移、未同步回退、扩展行开关、后续行数量）都在这里应用，
-/// 输出端只负责渲染，不再各自计算。
+/// 输出端只负责渲染，不各自计算。
 class LyricLineTracker {
   const LyricLineTracker();
 

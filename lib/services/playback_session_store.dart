@@ -342,7 +342,7 @@ class PlaybackSessionStore {
   /// 整份 payload）。
   PlaybackSessionSaveSnapshot? get lastSaveSnapshot => _lastSaveSnapshot;
 
-  /// 只刷新播放进度（保留 API；协调者不再周期调用，动作落盘走 [save]）。
+  /// 只刷新播放进度（保留 API；动作落盘走 [save]）。
   ///
   /// 不写 payload、不触发 [onSaved]；不存在的 cursor 行不会被凭空创建。
   Future<void> savePosition(int positionMs) {

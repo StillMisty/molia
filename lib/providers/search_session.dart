@@ -204,7 +204,7 @@ class SearchPreviewSession {
 
 /// 视图消费的会话快照：当前 kind 的结果 / 预览 / 空态判据一次取齐。
 ///
-/// UI 不再按 kind 自己 switch 结果集合；行类型投影由本类提供，视图只保留
+/// UI 不按 kind 自己 switch 结果集合；行类型投影由本类提供，视图只保留
 /// 「歌手行还是曲目行」这一层必要的呈现分派。
 @immutable
 class SearchProjection {

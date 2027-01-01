@@ -87,7 +87,7 @@ class BackOwnership extends WidgetsBindingObserver {
     _claims.remove(claim);
     _order.remove(claim);
     if (identical(_active, claim)) {
-      // 登记方在交互中销毁（路由被外部关闭）：丢弃本轮后续事件，不再把
+      // 登记方在交互中销毁（路由被外部关闭）：丢弃本轮后续事件，不把
       // update / cancel / commit 发给已卸载对象，也不改投给其它登记方。
       _active = null;
     }

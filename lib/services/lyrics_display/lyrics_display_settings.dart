@@ -66,9 +66,8 @@ abstract final class DesktopControlKeys {
 
 /// 歌词显示配置的不可变快照。
 ///
-/// 字段名沿用 [LyricsDisplaySettings] 原来的公开 getter，消费方读
-/// `ref.watch(lyricsDisplaySettingsProvider)` 后直接取同名字段；写入仍经
-/// 控制器的 `setXxx`。
+/// 消费方读 `ref.watch(lyricsDisplaySettingsProvider)` 后直接取同名字段；
+/// 写入仍经控制器的 `setXxx`。
 @immutable
 class LyricsDisplaySettingsState {
   const LyricsDisplaySettingsState({
@@ -886,7 +885,7 @@ class LyricsDisplaySettings
     final hadPendingTimer = _persistTimer != null;
     _persistTimer?.cancel();
     _persistTimer = null;
-    // 已经落盘 / 没有待写状态时不再整文件重写：滑杆松手、页面切换都会调
+    // 已经落盘 / 没有待写状态时不整文件重写：滑杆松手、页面切换都会调
     // 这里，不能把「确认」变成一次多余写。
     if (!_dirty && !hadPendingTimer) return Future<void>.value();
     return _enqueuePersist();

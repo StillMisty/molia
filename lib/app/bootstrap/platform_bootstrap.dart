@@ -102,7 +102,7 @@ Future<PlatformBootstrap> bootstrapPlatform() async {
   );
 
   // 桌面端本地播放后端（Windows/Linux: media_kit）：首帧前只注册后端，
-  // libmpv 的同步 dlopen 移到首帧后（`app_bootstrap.dart` 的首帧回调），
+  // libmpv 的同步 dlopen 放在首帧后（`app_bootstrap.dart` 的首帧回调），
   // 不占首帧。
   prepareDesktopAudioIfNeeded();
 

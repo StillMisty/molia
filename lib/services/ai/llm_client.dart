@@ -75,7 +75,7 @@ class LlmClient {
   ///
   /// [jsonMode] 为 true 时请求 `response_format: {"type":"json_object"}`；
   /// 若服务商不认该参数（HTTP 400），自动退回一次不带参数的请求（提示词
-  /// 本身已要求纯 JSON），并按 `baseUrl|model` 记住该服务商，后续不再重复
+  /// 本身已要求纯 JSON），并按 `baseUrl|model` 记住该服务商，后续不重复
   /// 发送带参数的探测请求。
   ///
   /// JSON Output 下服务端会把无法识别为 JSON 的内容替换成空格，`content`

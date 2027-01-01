@@ -467,7 +467,7 @@ Future<void> commitBeforeQuit({
 
   final statsWatch = Stopwatch()..start();
   try {
-    // 统计现在只在动作时写库；退出是最后一个动作，必须等写入完成，
+    // 统计只在动作时写库；退出是最后一个动作，必须等写入完成，
     // 否则进程可能在数据库落盘前退出，丢掉最后一段收听时长。
     await Future<void>.sync(flushStatistics).timeout(statisticsTimeout);
   } on TimeoutException {
