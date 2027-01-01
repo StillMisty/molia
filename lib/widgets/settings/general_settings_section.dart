@@ -69,6 +69,7 @@ class _GeneralSettingsSectionState extends State<GeneralSettingsSection> {
     final nav = widget.availability.nav;
     return SettingsSectionCard(
       title: l10n.settingsGeneralTitle,
+      icon: Icons.tune_rounded,
       children: [
         if (nav != null) ...[
           _StartupDestinationRow(provider: nav),

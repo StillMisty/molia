@@ -23,6 +23,7 @@ class PlaybackSettingsSection extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     return SettingsSectionCard(
       title: l10n.settingsPlaybackTitle,
+      icon: Icons.play_circle_rounded,
       children: [
         Consumer(
           builder: (context, ref, _) {

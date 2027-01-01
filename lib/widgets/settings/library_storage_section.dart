@@ -25,6 +25,7 @@ class LibraryStorageSection extends ConsumerWidget {
         ref.watch(maybeLibraryAddSettingsProvider) ?? availability.libraryAdd;
     return SettingsSectionCard(
       title: l10n.settingsLibraryStorageTitle,
+      icon: Icons.folder_rounded,
       children: [
         // 音乐文件夹：扫描目录、进度 / 摘要与手动重扫（iOS 不展示）。
         if (availability.musicFoldersRowVisible)

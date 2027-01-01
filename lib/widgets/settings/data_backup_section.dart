@@ -27,6 +27,7 @@ class DataBackupSection extends StatelessWidget {
     final statistics = availability.statistics;
     return SettingsSectionCard(
       title: l10n.settingsDataBackupTitle,
+      icon: Icons.sync_rounded,
       children: [
         // 听歌统计：事件级采集（本机），播放次数 / 热力图 / 导出。
         // 采集开关在统计页内，首屏只留入口。

@@ -22,6 +22,7 @@ class DesktopSettingsSection extends StatelessWidget {
     final tray = availability.tray;
     return SettingsSectionCard(
       title: l10n.settingsDesktopSection,
+      icon: Icons.desktop_windows_rounded,
       // Linux 托盘提示是操作前提（没有扩展就没有图标），保留。
       footer: availability.trayLinuxHintVisible
           ? SettingsSectionHint(text: l10n.settingsTrayLinuxHint)

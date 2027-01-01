@@ -27,6 +27,7 @@ import 'package:molia/services/library/library_add_settings.dart';
 import 'package:molia/services/play_statistics_service.dart';
 import 'package:molia/services/scrobble/scrobble_service.dart';
 import 'package:molia/services/window/tray_settings.dart';
+import 'package:molia/widgets/app_section_header.dart';
 import 'package:molia/widgets/nav_destination_style.dart';
 import 'package:molia/widgets/settings/settings_tiles.dart';
 
@@ -153,11 +154,11 @@ void main() {
     for (final title in const [
       '外观',
       '播放',
+      '通用',
       '歌词',
       '音源与在线服务',
       '曲库与存储',
       '数据与同步',
-      '通用',
       '桌面',
       '关于',
     ]) {
@@ -168,6 +169,78 @@ void main() {
     expect(find.text('高级设置'), findsNothing);
     expect(find.byKey(const Key('settingsAdvancedItem')), findsNothing);
     expect(find.byKey(const Key('settingsDataItem')), findsNothing);
+  });
+
+  testWidgets('首屏域卡按使用频率重排：日常体验与通用在前，内容与系统在后', (tester) async {
+    await pumpSettings(tester, size: const Size(360, 1600));
+    const order = [
+      '外观',
+      '播放',
+      '通用',
+      '歌词',
+      '音源与在线服务',
+      '曲库与存储',
+      '数据与同步',
+      '桌面',
+      '关于',
+    ];
+    final tops = [
+      for (final title in order) tester.getTopLeft(find.text(title)).dy,
+    ];
+    for (var i = 0; i < tops.length - 1; i++) {
+      expect(
+        tops[i],
+        lessThan(tops[i + 1]),
+        reason: '${order[i]} 应排在 ${order[i + 1]} 之前',
+      );
+    }
+  });
+
+  testWidgets('首屏域卡标题升级为带图标的分区标题', (tester) async {
+    await pumpSettings(tester);
+    for (final title in const [
+      '外观',
+      '播放',
+      '通用',
+      '歌词',
+      '音源与在线服务',
+      '曲库与存储',
+      '数据与同步',
+      '桌面',
+      '关于',
+    ]) {
+      final header = tester.widget<AppSectionHeader>(
+        find.ancestor(
+          of: find.text(title),
+          matching: find.byType(AppSectionHeader),
+        ),
+      );
+      expect(header.icon, isNotNull, reason: '$title 缺分区图标');
+      expect(header.role, AppSectionHeaderRole.section, reason: '$title 标题层级');
+    }
+  });
+
+  testWidgets('宽屏两列：左列日常体验，右列内容、数据与系统，行数配平', (tester) async {
+    await pumpSettings(tester, size: const Size(900, 1800));
+    const left = ['外观', '播放', '通用', '歌词'];
+    const right = ['音源与在线服务', '曲库与存储', '数据与同步', '桌面', '关于'];
+    final leftX = tester.getTopLeft(find.text(left.first)).dx;
+    final rightX = tester.getTopLeft(find.text(right.first)).dx;
+    expect(leftX, lessThan(rightX));
+    for (final title in left.skip(1)) {
+      expect(
+        tester.getTopLeft(find.text(title)).dx,
+        closeTo(leftX, 0.5),
+        reason: '$title 应在左列',
+      );
+    }
+    for (final title in right.skip(1)) {
+      expect(
+        tester.getTopLeft(find.text(title)).dx,
+        closeTo(rightX, 0.5),
+        reason: '$title 应在右列',
+      );
+    }
   });
 
   testWidgets('低频项各自归位，首屏不再有全局高级设置', (tester) async {

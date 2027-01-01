@@ -29,6 +29,7 @@ class AppearanceSettingsSection extends ConsumerWidget {
     final seedColor = theme.seedColor;
     return SettingsSectionCard(
       title: l10n.settingsAppearanceTitle,
+      icon: Icons.palette_rounded,
       children: [
         SettingsChoiceRow<ThemeMode>(
           key: const Key('settingsThemeModeItem'),

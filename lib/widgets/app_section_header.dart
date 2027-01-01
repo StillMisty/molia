@@ -28,6 +28,7 @@ class AppSectionHeader extends StatelessWidget {
     super.key,
     required this.title,
     this.role = AppSectionHeaderRole.section,
+    this.icon,
     this.caption,
     this.trailing,
     this.padding,
@@ -36,6 +37,9 @@ class AppSectionHeader extends StatelessWidget {
   final String title;
 
   final AppSectionHeaderRole role;
+
+  /// 标题前的主语义图标；配合强调标题（section）时使用主题强调色。
+  final IconData? icon;
 
   /// 标题下方的补充说明（`bodySmall` + `onSurfaceVariant`）。
   final String? caption;
@@ -77,11 +81,27 @@ class AppSectionHeader extends StatelessWidget {
         color: scheme.onSurfaceVariant,
       ),
     };
+    final icon = this.icon;
     final column = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(title, style: titleStyle),
+        if (icon == null)
+          Text(title, style: titleStyle)
+        else
+          Row(
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: role == AppSectionHeaderRole.section
+                    ? scheme.primary
+                    : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text(title, style: titleStyle)),
+            ],
+          ),
         if (caption != null) ...[
           const SizedBox(height: AppSpacing.xs),
           Text(

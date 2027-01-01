@@ -30,6 +30,7 @@ class NetworkSettingsSection extends ConsumerWidget {
     final sources = availability.sources;
     return SettingsSectionCard(
       title: l10n.settingsNetworkSourcesTitle,
+      icon: Icons.cloud_rounded,
       children: [
         SettingsNavTile(
           key: const Key('settingsSourcesItem'),

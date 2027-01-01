@@ -126,11 +126,17 @@ class SettingsSectionCard extends StatelessWidget {
   const SettingsSectionCard({
     super.key,
     this.title,
+    this.icon,
     required this.children,
     this.footer,
   });
 
   final String? title;
+
+  /// 首屏域卡图标。带图标时标题升级为强调分区标题（`section` 角色）并与
+  /// 行首图标左对齐；设置子页不传图标，保持紧凑的 `settings` 角色标题。
+  final IconData? icon;
+
   final List<Widget> children;
 
   /// 卡片下方的说明文字（[SettingsSectionHint] 或任意组件）。
@@ -156,11 +162,14 @@ class SettingsSectionCard extends StatelessWidget {
         if (title != null) ...[
           AppSectionHeader(
             title: title!,
-            role: AppSectionHeaderRole.settings,
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.xs,
+            icon: icon,
+            role: icon == null
+                ? AppSectionHeaderRole.settings
+                : AppSectionHeaderRole.section,
+            padding: EdgeInsets.fromLTRB(
+              icon == null ? AppSpacing.xs : AppSpacing.md,
               0,
-              AppSpacing.xs,
+              icon == null ? AppSpacing.xs : AppSpacing.md,
               kSettingsSmallSpacing,
             ),
           ),

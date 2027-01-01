@@ -46,6 +46,7 @@
 | 酷安式横滑预测返回 | `docs/adr/0050-coolapk-horizontal-predictive-slide.md` | 实测 1:1 整屏横滑、父页 0.25W 视差 + 0.5×(1−p) scrim、设备圆角恒定、300ms 提交 / 320ms 程序化横滑与共享会话连续性 |
 | 横屏 / 紧凑小窗降级与封面辅助点击区 | `docs/adr/0043-compact-window-and-short-landscape-layout.md` | 派生档位、只显示播放器与圆点展开、渐进式列档位、48dp 侧封面命中区 |
 | 设置首屏归位 / 选择控件收敛 | `docs/adr/0044-settings-domain-convergence.md` | 取消全局高级设置、低频项回域卡、启动选择投影原两键、统一单选弹层 |
+| 设置首屏轻量重整（通用前置 / 带图标分区标题 / 两列配平） | `docs/adr/0052-settings-first-screen-refresh.md` | 卡片顺序、标题层级、32dp 首屏网格间距与左右列归属 |
 | 问题排查（支持中心 / 分层自检 / 日志 / 报告） | `docs/adr/0040-troubleshooting-support-center.md` | 结论优先、分层自检、只做可逆修复；报告默认本机，复制 / 预览 / 保存 / 分享三档上限；报告问题正文只走剪贴板；首屏结构与动作由 ADR-0045 修订 |
 | 问题排查首屏收敛 / 统一导出弹层 | `docs/adr/0045-diagnostics-support-center-convergence.md` | 摘要 / 需要处理 / 日志与导出三段，合并同源问题并只留一个主操作，本次运行进报告证据 |
 | 决策记录（ADR） | `docs/adr/` | 只追加，不重写历史 |

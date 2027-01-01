@@ -2,6 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'settings_tiles.dart';
 
+/// 首屏域卡之间的间距：比设置子页的分区间距（[kSettingsSectionSpacing]）
+/// 更宽，让带图标的域标题与卡片形成清楚的层级节奏。
+const double kSettingsSectionGridSpacing = 32.0;
+
 /// 设置首屏分区容器：宽屏两列瀑布式、窄屏单列。
 ///
 /// 宽屏时按「列」而不是「行」排：两列各自堆叠，短卡不会把同一行撑出大片
@@ -65,7 +69,7 @@ class SettingsSectionGrid extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(child: _buildColumn(left)),
-          const SizedBox(width: kSettingsSectionSpacing),
+          const SizedBox(width: kSettingsSectionGridSpacing),
           Expanded(child: _buildColumn(right)),
         ],
       );
@@ -79,7 +83,7 @@ class SettingsSectionGrid extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < sections.length; i++) ...[
-          if (i > 0) const SizedBox(height: kSettingsSectionSpacing),
+          if (i > 0) const SizedBox(height: kSettingsSectionGridSpacing),
           sections[i],
         ],
       ],

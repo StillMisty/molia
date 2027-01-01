@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:molia/l10n/app_localizations.dart';
+import 'package:molia/widgets/app_section_header.dart';
 import 'package:molia/widgets/card_list_surface.dart';
 import 'package:molia/widgets/settings/settings_tiles.dart';
 
@@ -78,6 +79,34 @@ void main() {
       positionOf(tester, const Key('revealedRowSwitch')),
       M3ECardPosition.last,
     );
+  });
+
+  testWidgets('域卡图标把标题升级为强调分区标题，子页无图标保持紧凑', (tester) async {
+    Future<AppSectionHeader> headerFor({required bool withIcon}) async {
+      await tester.pumpWidget(
+        M3EMaterialApp(
+          data: M3EThemeData.fromMaterial(ThemeData.light()),
+          theme: ThemeData.light(),
+          home: Scaffold(
+            body: SettingsSectionCard(
+              title: '外观',
+              icon: withIcon ? Icons.palette_rounded : null,
+              children: const [SizedBox(height: 1)],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return tester.widget<AppSectionHeader>(find.byType(AppSectionHeader));
+    }
+
+    final strong = await headerFor(withIcon: true);
+    expect(strong.icon, Icons.palette_rounded);
+    expect(strong.role, AppSectionHeaderRole.section);
+
+    final compact = await headerFor(withIcon: false);
+    expect(compact.icon, isNull);
+    expect(compact.role, AppSectionHeaderRole.settings);
   });
 
   testWidgets('设置行图标：中性项用低强调底，危险项用 error 成对色', (tester) async {

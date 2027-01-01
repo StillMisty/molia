@@ -116,18 +116,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
           maxWidth: twoColumn ? kSettingsSheetDesktopWidth : null,
           child: SettingsSectionGrid(
             twoColumn: twoColumn,
-            // 宽屏按内容量分列：外观 / 歌词 / 曲库 / 通用在左，播放 /
-            // 音源与在线服务 / 数据与同步 / 桌面 / 关于在右；九张卡按
-            // 「同一类事情」聚合，同类不跨卡。
-            startColumn: const {0, 2, 4, 6},
+            // 宽屏按内容量分列：外观 / 播放 / 通用 / 歌词在左（日常个性化与
+            // 行为），音源与在线服务 / 曲库与存储 / 数据与同步 / 桌面 / 关于
+            // 在右（内容、数据与系统）。九张卡按「同一类事情」聚合，同类不
+            // 跨卡；左右列行数接近，瀑布式堆叠。
+            startColumn: const {0, 1, 2, 3},
             children: [
               const AppearanceSettingsSection(),
               PlaybackSettingsSection(availability: availability),
+              GeneralSettingsSection(availability: availability),
               _lyricsSection(context, l10n, availability: availability),
               NetworkSettingsSection(availability: availability),
               LibraryStorageSection(availability: availability),
               DataBackupSection(availability: availability),
-              GeneralSettingsSection(availability: availability),
               if (isDesktopPlatform())
                 DesktopSettingsSection(availability: availability),
               AboutSettingsSection(availability: availability),
@@ -138,10 +139,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     );
   }
 
-  /// 歌词：桌面歌词 / 歌词与输出（两条叶子入口）。
+  /// 歌词：歌词与输出（始终可用）/ 桌面歌词（按悬浮窗能力显隐）。
   ///
-  /// 桌面歌词入口按悬浮窗能力显隐；通知栏·锁屏与车机歌词并进「歌词与输出」
-  /// 子页，由该页按媒体会话能力分段展示，不再占首屏一行。
+  /// 通知栏·锁屏与车机歌词并进「歌词与输出」子页，由该页按媒体会话能力
+  /// 分段展示，不再占首屏一行。
   Widget _lyricsSection(
     BuildContext context,
     AppLocalizations l10n, {
@@ -152,7 +153,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
       children: [
         SettingsSectionCard(
           title: l10n.settingsLyricsSection,
+          icon: Icons.lyrics_rounded,
           children: [
+            // 「歌词与输出」始终可用，排在平台限定的桌面歌词之前：
+            // 入口位置稳定，不因平台能力切换而换位。
+            SettingsNavTile(
+              key: const Key('settingsLyricsContentItem'),
+              icon: Icons.lyrics_rounded,
+              title: l10n.lyricsContentTitle,
+              subtitle: l10n.lyricsContentSubtitle,
+              onTap: () => openSettingsSubPage(
+                context,
+                const LyricsContentSettingsPage(),
+              ),
+            ),
             if (availability.desktopLyricsVisible)
               SettingsNavTile(
                 key: const Key('settingsDesktopLyricsItem'),
@@ -164,16 +178,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                   const DesktopLyricsSettingsPage(),
                 ),
               ),
-            SettingsNavTile(
-              key: const Key('settingsLyricsContentItem'),
-              icon: Icons.lyrics_rounded,
-              title: l10n.lyricsContentTitle,
-              subtitle: l10n.lyricsContentSubtitle,
-              onTap: () => openSettingsSubPage(
-                context,
-                const LyricsContentSettingsPage(),
-              ),
-            ),
           ],
         ),
         // 桌面歌词与系统媒体两路输出都不可用：给一句解释，而不是静默只剩一条

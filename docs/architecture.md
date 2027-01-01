@@ -2413,8 +2413,9 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   `M3EBottomSheet.show`、U2 直调 `M3ESnackbar.show`、U3 裸 `M3ECard`、U4 直调
   `M3EDialog.show`）：白名单只保留共享宿主 / 表面组件，业务代码新增直连或陈旧条目
   都会让守卫失败。
-- 设置页（ADR-0027 / ADR-0033 由 ADR-0044 修订）：首屏 9 个语义分区（外观 / 播放 /
-  歌词 / 音源与在线服务 / 曲库与存储 / 数据与同步 / 通用 / 桌面〔仅桌面〕/ 关于），
+- 设置页（ADR-0027 / ADR-0033 由 ADR-0044 修订，首屏顺序与标题层级由
+  ADR-0052 重整）：首屏 9 个语义分区（外观 / 播放 / 通用 / 歌词 /
+  音源与在线服务 / 曲库与存储 / 数据与同步 / 桌面〔仅桌面〕/ 关于），
   不设纯目录子页，也没有全局「高级设置」出口；同一域只在一张卡，卡内按「常用 →
   少用、开关 → 入口」排序，低频项回域或进同域子页：字体与默认封面进外观子页、
   淡入淡出 / 智能随机 /「回到播放页时显示歌词」（默认开、跟人走，只在从其它
@@ -2431,7 +2432,12 @@ LX 脚本 / 内置平台 / any-listen 的模块布局、监督状态机、在线
   歌词输出 / 托盘…）由
   `lib/widgets/settings/settings_section_availability.dart::SettingsSectionAvailability`
   一次解析成不可变快照，卡片只读行可见性，值订阅仍留在行内；
-  分组标题 + 分段卡片行：行表面统一走共享的
+  分组标题 + 分段卡片行：首屏域卡经 `SettingsSectionCard.icon` 使用带主色图标的
+  `section` 角色标题（`titleMedium + onSurface`，缩进与行首图标对齐），设置子页
+  不传图标保持紧凑 `settings` 角色；首屏域卡经 `SettingsSectionGrid` 使用 32dp
+  网格间距（子页分区间距仍 24dp），宽屏左列 `{0, 1, 2, 3}`
+  （外观 / 播放 / 通用 / 歌词）、右列为内容与系统卡。歌词卡固定「歌词与输出」在前、
+  「桌面歌词」按能力在后。行表面统一走共享的
   `lib/widgets/card_list_surface.dart`
   （`CardListSurface`：静止内 4dp / 首末外侧 16dp、hover 12dp、press 16dp，
   expressive spatial 形状弹簧；`TrackRow`、设置行、AI 推荐卡同一套形状语言），
