@@ -163,6 +163,31 @@ void main() {
     expect(entry.years, contains(old.year));
   });
 
+  test('releaseMemory：清空统计视图并作废在途结果，保留范围 / 维度', () async {
+    final pending = Completer<ListeningStatisticsSnapshot>();
+    final repo = scripted()..enqueue(() => pending.future);
+    addTearDown(repo.dispose);
+    final scoped = _scopedProvider(repo, () => DateTime(2031, 1, 1));
+    scoped.setValueMode(PlayStatisticsValueMode.count);
+
+    final loading = scoped.ensureLoaded();
+    scoped.releaseMemory();
+    pending.complete(_snapshot(totalListenedMs: 100));
+    await loading;
+
+    expect(scoped.view, isNull);
+    expect(scoped.hasLoaded, isFalse);
+    expect(scoped.hasError, isFalse);
+    expect(scoped.isLoading, isFalse);
+    expect(scoped.range, PlayStatisticsRange.month);
+    expect(scoped.valueMode, PlayStatisticsValueMode.count);
+
+    repo.enqueue(() async => _snapshot(totalListenedMs: 200));
+    await scoped.ensureLoaded();
+    expect(scoped.hasLoaded, isTrue);
+    expect(scoped.snapshot?.summary.totalListenedMs, 200);
+  });
+
   test('跨午夜：一次加载只读一次时钟，窗口 / 视图 / 高亮一致', () async {
     final first = DateTime(2031, 1, 1, 23, 59, 59);
     final second = DateTime(2031, 1, 2, 0, 0, 1);

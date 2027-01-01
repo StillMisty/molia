@@ -126,6 +126,38 @@ void main() {
     expect(source.leaderboardCoverCalls, 2, reason: '失败不缓存，允许下次重试');
   });
 
+  test('releaseCaches：清空热搜 / 榜单封面缓存；在途响应不再回写；可重新加载', () async {
+    final board = discover.leaderboards.single;
+    await discover.loadHotSearches();
+    expect(await discover.loadLeaderboardCover(board), isNotNull);
+    expect(discover.hotSearches, ['晴天', '夜曲']);
+
+    discover.releaseCaches();
+    expect(discover.hotSearches, isEmpty);
+    expect(discover.state.hotSearches, isEmpty);
+    expect(discover.leaderboardCoverOf(board), isNull);
+
+    await discover.loadHotSearches();
+    expect(source.hotSearchCalls, 2, reason: '释放后按需重取');
+    expect(discover.hotSearches, ['晴天', '夜曲']);
+    await discover.loadLeaderboardCover(board);
+    expect(source.leaderboardCoverCalls, 2, reason: '释放后榜单封面按需重取');
+
+    // 释放后在途请求落地：不把旧结果写回刚清空的缓存。
+    final hotGate = Completer<void>();
+    source
+      ..hotSearchGate = hotGate
+      ..hotWords = const ['旧热词'];
+    discover.releaseCaches();
+    final pending = discover.loadHotSearches();
+    await Future<void>.delayed(Duration.zero);
+    discover.releaseCaches();
+    hotGate.complete();
+    await pending;
+    expect(discover.hotSearches, isEmpty);
+    expect(discover.state.hotSearchLoading, isFalse);
+  });
+
   test('错误归一化为 DiscoverFailure（SourceFailure 包装）', () async {
     source.fail = true;
     await expectLater(

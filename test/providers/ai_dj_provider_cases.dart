@@ -788,6 +788,28 @@ void main() {
     );
   });
 
+  test('releaseMemory：清掉最近发送 / 原文预览，保留 active 与配置', () async {
+    generator.batchFactory = () => _batch(0, 3).copyWith(
+      prompt: const AiPrompt(
+        systemPrompt: 'visible-system',
+        userPrompt: 'visible-user',
+      ),
+      rawResponse: 'visible-raw',
+    );
+    await enableWithList();
+    final activeId = provider.state.activeBatchId;
+    expect(provider.state.lastSentPrompt, isNotNull);
+    expect(provider.state.lastRawResponse, 'visible-raw');
+
+    provider.releaseMemory();
+
+    expect(provider.state.lastSentPrompt, isNull);
+    expect(provider.state.lastRawResponse, isNull);
+    expect(provider.state.activeBatchId, activeId);
+    expect(provider.state.recommendations?.items, hasLength(3));
+    expect(provider.state.hasConfig, isTrue);
+  });
+
   test('静默自动补歌不改写可见的「上次发送 / 上次返回」', () async {
     generator.batchFactory = () => _batch(0, 3).copyWith(
       prompt: const AiPrompt(

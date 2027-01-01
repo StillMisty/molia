@@ -8,6 +8,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../providers/ai_dj_provider.dart';
 import '../../../providers/library_provider.dart';
 import '../../../providers/local_library_provider.dart';
 import '../../../providers/search_provider.dart';
@@ -50,6 +51,8 @@ void wireMemoryReclaim({
   required LibraryProvider libraryProvider,
   required SearchProvider searchProvider,
   required LocalLibraryProvider Function() localLibraryProvider,
+  required void Function() releasePageCaches,
+  required AiDjProvider aiDjProvider,
 }) {
   final reclaimableCaches = <void Function()>[
     libraryProvider.releaseBrowseCaches,
@@ -65,7 +68,10 @@ void wireMemoryReclaim({
     catalog.sourceManager.releaseBuiltinLyricCache,
     catalog.sourceManager.releaseBuiltinPicCache,
     local.coverBackfill.clearCache,
+    local.lyricsService.clearLookupCache,
     sync.engine.releaseIdleCaches,
+    releasePageCaches,
+    aiDjProvider.releaseMemory,
   ];
   for (final releaser in reclaimableCaches) {
     AppMemoryManager.instance

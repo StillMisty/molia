@@ -247,4 +247,20 @@ void main() {
     expect(provider.stateOf(CommentKind.hot).items, isEmpty);
     expect(provider.stateOf(CommentKind.hot).page, 0);
   });
+
+  test('releaseMemory：托盘隐藏清空会话，之后重新 open 正常加载', () async {
+    build();
+    await provider.open(track);
+    expect(provider.stateOf(CommentKind.hot).items, hasLength(20));
+
+    provider.releaseMemory();
+    expect(provider.track, isNull);
+    expect(provider.isSupported, isFalse);
+    expect(provider.stateOf(CommentKind.hot).items, isEmpty);
+    expect(provider.stateOf(CommentKind.hot).page, 0);
+
+    await provider.open(track);
+    expect(provider.stateOf(CommentKind.hot).items, hasLength(20));
+    expect(provider.stateOf(CommentKind.hot).total, 45);
+  });
 }

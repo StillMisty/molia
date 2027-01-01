@@ -3,7 +3,7 @@
 > 本文只记**可复现的数字**与**为什么这样改**。采样入口：Linux
 > `tool/agent/memory.sh`（RSS 曲线 + 应用自己的 `molia.memory` 日志），Windows
 > `dart run tool/agent/cli.dart win mem`（旧 `memory.ps1` 只作兜底）。
-> 最新一轮是 2026-11-17（§10–§11）；更早的 Linux / Windows 基线见 §4。
+> 最新一轮是 2027-01-01（§12，含网络最佳实践对照）；更早的 Linux / Windows 基线见 §4。
 
 ## 1. 结论（一行）
 
@@ -372,5 +372,85 @@ Android 14+ 实际只送 `TRIM_MEMORY_UI_HIDDEN(20)` / `TRIM_MEMORY_BACKGROUND(4
 - `cd android && ./gradlew :app:compileDebugKotlin`；
 - 真机退后台 / 回前台：`molia.memory` 不再新增「系统低内存」日志；若 OEM
   仍上报 running-low，日志会保留，且低内存清理与现场保存照常执行。
+
+## 12. 2027-01-01：网络最佳实践对照 / glibc arena / 页面级 provider 释放
+
+### 12.1 查了哪些实践，怎么取舍
+
+- **Flutter 官方 `ImageCache` / 图片内存**：`clear()` 只清 pending + keepAlive，
+  `clearLiveImages()` 单独释放 live 引用；`cacheWidth` / `cacheHeight` /
+  `ResizeImage` 按展示尺寸解码，否则 4K 图一张可占 >30 MB。本仓已有「先卸载
+  界面树一帧，再 `clear()` + `clearLiveImages()`」以及封面展示尺寸解码，维持
+  不变；`clearLiveImages()` 本身不减少仍被界面引用的图，所以**不能**省掉休眠
+  门（`TrayDormantGate`）。
+- **Linux glibc arena（SimpMusic / Yapfast 的托盘与隐藏窗口实测）**：mpv /
+  FFmpeg / Flutter 引擎线程多，glibc 默认最多 `8 × CPU 核数` 个 per-thread
+  arena；页 `free` 后留在各自 arena 里，内核 RSS 不降，`malloc_trim(0)` 只能
+  逐页归还。做法是在进程早期、线程/音频引擎创建前限制 `M_ARENA_MAX`。本仓
+  据此在 `linux/runner/main.cc` 启动最前面调用 `mallopt(M_ARENA_MAX, 2)`；
+  与现有“清理后再 `malloc_trim`”互补。
+- **Windows 工作集与提交**：`EmptyWorkingSet` / `SetProcessWorkingSetSize`
+  只是把可换出页移到 standby list，任务管理器「内存」会降，但「提交大小」
+  不会；这与 §4.4 的实测一致。继续保留现有 `EmptyWorkingSet`，不做
+  `HeapCompact`（非线程安全，音频线程仍在运行时风险大于收益），也不接入
+  mimalloc（§9.3 已实测否决）。macOS 已有
+  `malloc_zone_pressure_relief`。
+- **释放长生命周期引用（GC 的前提）**：Dart GC 不会回收仍被 provider /
+  服务字段挂住的列表。除了既有 `TrayDormantGate` 卸载 UI，本轮把页面级
+  keepAlive provider 的派生状态纳入托盘 / 低内存 releaser。
+- **明确不采用**：在托盘期销毁整个 Flutter engine（会连播放 / 托盘 / 媒体
+  会话一起拆掉）、用空 `runApp` 重挂根（实测不释放引擎与 Dart 堆，还会丢
+  播放态）、把 Windows trim 当“真正释放”。参见：
+  - <https://api.flutter.dev/flutter/painting/ImageCache-class.html>
+  - <https://docs.flutter.dev/perf/best-practices>
+  - <https://github.com/maxrave-dev/SimpMusic/blob/dev/desktopApp/MEMORY_TUNING.md>
+  - <https://yapfast.com/blog/where-did-my-freed-memory-go/>
+  - <https://github.com/longbridge/nsh/pull/5056>
+
+### 12.2 改了什么
+
+| 位置 | 行为 |
+| --- | --- |
+| `linux/runner/main.cc` | 启动最早期（任何 Flutter / GTK / mpv 线程创建前）在 glibc 上限 `mallopt(M_ARENA_MAX, 2)`，减少多线程分配器把释放页分散扣在大量 arena 里 |
+| `lib/providers/play_statistics_provider.dart` | `releaseMemory()`：托盘 / 低内存释放统计窗口投影（榜单 + 全量日历 rollup）、停订阅、递增 token 作废在途加载；保留用户选择的范围 / 维度，下次打开按需重载 |
+| `lib/providers/annual_report_provider.dart` | `releaseMemory()`：清空年度报告 / 年份 / 来源名投影、停订阅、作废在途查询；重新进页由 `configure` 恢复 |
+| `lib/providers/comments_provider.dart` | `releaseMemory()`：清空评论会话与两 tab 分页结果（页面在托盘休眠时已卸载，避免 keepAlive provider 保留评论正文） |
+| `lib/providers/discover_provider.dart` | `releaseCaches()`：清热搜词（按渠道）与榜单封面地址；代际守卫让释放前的在途响应不再回写；保留渠道 / 静态榜单 / 列表清单 |
+| `lib/providers/ai_dj_history_controller.dart`、`lib/providers/ai_dj_provider.dart` | `releaseIdleCaches()` / `releaseMemory()`：只保留 active 推荐，释放最多 20 份非 active 历史批次（含 raw payload）与上次发送提示词 / LLM 原文；电台自动补歌与当前推荐不受影响 |
+| `lib/services/lyrics_service.dart`（经 `local.lyricsService.clearLookupCache`） | 托盘 / 低内存清空进程内歌词 provider 查找负缓存 / single-flight |
+| `lib/app/bootstrap/build_aux_stacks.dart`、`lib/app/bootstrap/wiring/memory_wiring.dart` | 将上述释放注册进托盘 releaser / 低内存 releaser；页面级 provider 用 `provider.exists` 判断，只为已创建实例释放，不为释放而新建 |
+
+恢复语义不变：托盘恢复仍按一次「保留播放与托盘的冷启动」重建界面；统计 /
+年度报告 / 评论 / 发现页重新进入时按需读库或重拉，AI active 列表与当前播放
+队列保留。
+
+### 12.3 验证（本地 Linux VM / Android 模拟器）
+
+- `flutter analyze --no-pub`：0 issue；
+- `flutter test --no-pub`：全量通过（新增：评论 / 统计 / 年度报告 / 发现缓存 /
+  AI 历史缓存释放与在途结果作废 / AI 预览释放 / Linux runner
+  `mallopt(M_ARENA_MAX, 2)` 契约）；
+- `dart run tool/agent/cli.dart smoke linux`：真实 `main()` + provider 树在
+  Xvfb 下首帧正常（1574ms），`build_aux_stacks` 新增接线不阻断启动；
+- `dart run tool/agent/cli.dart test linux --wait`（Xvfb + debug）：
+  - `桌面托盘内存：隐藏后清理图片缓存并压低上限，恢复后还原` 通过：
+    `[tray-memory-test] rss_before=606.4MB rss_after=596.7MB`，断言
+    `imageCache=0`、上限 `16 MiB`、`liveImageCount=0`、恢复 `64 MiB`；
+  - `桌面托盘：创建 / 更新 / 销毁冒烟` 通过；
+  - 同批 `设置页 UI：粘贴导入音源脚本并激活` 失败：`SettingsSelectRow.build`
+    在未注册本地化 delegate 的测试 `MaterialApp` 里执行
+    `AppLocalizations.of(context)!` 空断言（`sources_update_section.dart`），
+    与内存改动无关的既有测试环境问题；
+- `tool/agent/perf.sh memory android`（本地 `molia_api37` x86_64 模拟器，
+  release，30 张本地封面 fixture）：
+  - 空闲 `PSS 100.4MB / RSS 233.8MB` → 退后台 35s `PSS 97.7MB / RSS 226.9MB`
+    → 回前台 `PSS 97.2MB / RSS 226.5MB`；`molia.memory` 记录
+    `imageCache=0.0MB/64MB → 16MB`。封面仍以 live 图存在，未进
+    `ImageCache.currentSizeBytes`，与 §8.3 同口径，不把这 3–7MB 归因于图片缓存；
+- 仍**未做真实托盘宿主（KDE / GNOME + AppIndicator）或 Windows 实机的旧/新
+  release A/B**：Linux runner 的 arena 上限是启动期参数，绝对收益需要在真实
+  托盘宿主下同机同 fixture 对照；页面级 provider 释放的收益取决于用户是否
+  打开过统计 / 评论 / AI 历史等页面——它们此前会在托盘常驻期间一直挂到
+  重新打开窗口甚至退出。
 
 

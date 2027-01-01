@@ -153,6 +153,16 @@ class AiDjHistoryController {
     return true;
   }
 
+  /// 托盘隐藏 / 系统低内存：只保留 active，释放按需加载的历史详情缓存。
+  ///
+  /// 历史页关闭 / 托盘休眠后没有必要在内存里挂住最多 20 份完整批次（含
+  /// Track raw payload）；再次浏览历史时 [load] 按需从存储重读。active 必须
+  /// 保留：AI 电台自动补歌与当前推荐轮播仍要读它。幂等。
+  void releaseIdleCaches() {
+    final activeId = _active?.id;
+    _cache.removeWhere((id, _) => id != activeId);
+  }
+
   /// 清空历史：保留 active（及其批次键）。
   ///
   /// 返回 false 表示存储失败（调用方保留内存状态并记录日志）。

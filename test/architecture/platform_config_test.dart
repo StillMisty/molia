@@ -20,6 +20,19 @@ void main() {
     _expectLinuxContract();
     _expectDesktopBackendIdentity();
   });
+
+  test('Linux runner 启动早期限制 glibc arena（托盘 / 后台常驻内存）', () {
+    const path = 'linux/runner/main.cc';
+    final source = _read(path, 'docs/memory.md §12');
+    expect(
+      source,
+      contains('mallopt(M_ARENA_MAX, 2)'),
+      reason:
+          'docs/memory.md §12：$path 必须在创建任何引擎 / 音频线程前调用 '
+          'mallopt(M_ARENA_MAX, 2)，否则 glibc per-thread arena 会把已释放的页'
+          '分散留在进程里，托盘 trim 只能逐页归还。',
+    );
+  });
 }
 
 // ---------------------------------------------------------------------------

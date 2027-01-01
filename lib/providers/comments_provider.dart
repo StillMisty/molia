@@ -203,6 +203,23 @@ class CommentsProvider extends _$CommentsProvider {
     );
   }
 
+  /// 托盘隐藏 / 系统低内存：释放评论会话与已加载的分页结果。
+  ///
+  /// 评论页在托盘休眠时已卸载，但 provider 是 keepAlive，若未走 panel
+  /// dispose（或退出时通知被推迟）仍会挂住评论正文 / 用户信息；这里复位到
+  /// 空会话，并丢弃分页控制器里的在途与已完成页。下次打开评论页由
+  /// `open(track)` 重新取数。
+  void releaseMemory() {
+    _resetTabs();
+    state = CommentsState(
+      track: null,
+      kind: CommentKind.hot,
+      tabs: {
+        for (final kind in CommentKind.values) kind: const CommentsTabState(),
+      },
+    );
+  }
+
   Future<PagedResult<Comment>> _fetchPage(CommentKind kind, int page) async {
     final track = state.track;
     final service = _service;

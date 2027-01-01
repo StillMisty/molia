@@ -248,6 +248,39 @@ void main() {
     expect(await controller.load('missing'), isNull);
   });
 
+  test('releaseIdleCaches：保留 active 详情，非 active 历史下次按需重读', () async {
+    final store = _CountingStore(
+      preferences: prefs,
+      clock: () => _now,
+      directoryProvider: () async => tempDir,
+    );
+    await store.saveBatch(_encode(_batch('a')), makeActive: true);
+    await store.saveBatch(_encode(_batch('b')));
+    final controller = buildController(store: store);
+    await controller.init();
+    final active = controller.active;
+    final loaded = await controller.load('b');
+    expect(loaded?.id, 'b');
+    final callsBefore = store.loadBatchCalls;
+
+    controller.releaseIdleCaches();
+    expect(controller.active, same(active));
+    expect(await controller.load('a'), same(active));
+    expect(store.loadBatchCalls, callsBefore, reason: 'active 不需要重读');
+
+    final reloaded = await controller.load('b');
+    expect(reloaded?.id, 'b');
+    expect(
+      store.loadBatchCalls,
+      callsBefore + 1,
+      reason: '非 active 的释放后再次浏览时从存储重读',
+    );
+
+    controller.releaseIdleCaches();
+    controller.releaseIdleCaches();
+    expect(controller.active?.id, 'a');
+  });
+
   test('setActive：只切换浏览批次；找不到时保持原 active', () async {
     final store = newStore();
     final controller = buildController(store: store);

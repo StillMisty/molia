@@ -154,6 +154,25 @@ class PlayStatisticsProvider extends _$PlayStatisticsProvider {
   /// 手动刷新（下拉/重试）：不走防抖，立即查询。
   Future<void> refresh() => _loadNow();
 
+  /// 托盘隐藏 / 系统低内存：释放统计视图与页面订阅。
+  ///
+  /// 统计页的 `ListeningStatisticsView` 持有榜单与全量日历 rollup，页面卸载
+  /// 后 provider 仍是 keepAlive；托盘常驻时没有必要挂住这份派生数据。保留
+  /// 用户选择的 `range` / `valueMode`，清空 `view` 与加载态；递增 token 让
+  /// 释放前的在途查询结果作废。下次打开统计页时 [ensureLoaded] 会按需重载。
+  void releaseMemory() {
+    stopWatching();
+    _loadToken++;
+    state = PlayStatisticsState(
+      range: state.range,
+      valueMode: state.valueMode,
+      isLoading: false,
+      hasLoaded: false,
+      hasError: false,
+      view: null,
+    );
+  }
+
   /// 某一天的播放明细（热力图点按弹层按需加载）。
   Future<DayPlayEvents> loadDay(DateTime day) =>
       ref.read(playStatisticsRepositoryProvider).dayEvents(day);

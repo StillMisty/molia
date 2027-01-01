@@ -1103,6 +1103,18 @@ class AiDjProvider implements SnapshotSource<AiDjState> {
 
   void _bumpPreferencesRevision() => _preferencesRevision++;
 
+  /// 托盘隐藏 / 系统低内存：释放历史详情缓存与最近一次生成原文。
+  ///
+  /// 配置 / 偏好 / 反馈记忆 / active 推荐 / 电台会话仍然保留（托盘内播放
+  /// 与自动补歌继续工作）；非 active 的历史批次下次浏览时按需重读。
+  void releaseMemory() {
+    if (_disposed) return;
+    _history.releaseIdleCaches();
+    _lastSentPrompt = null;
+    _lastRawResponse = null;
+    _notify();
+  }
+
   SourceFailure _failureOf(Object error) =>
       error is SourceFailure ? error : SourceFailure.from(error);
 

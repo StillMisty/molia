@@ -114,4 +114,30 @@ void main() {
     );
     expect(provider.selectedYear, 2025);
   });
+
+  test('releaseMemory：清空报告 / 年份 / 在途结果，重新 configure 可加载', () async {
+    await insert(2026, 3, 'new');
+    provider.configure(
+      years: [2026],
+      featuredYear: 2026,
+      sourceNames: const {'wy': '网易云'},
+    );
+    await provider.ensureLoaded();
+    expect(provider.report, isNotNull);
+
+    provider.releaseMemory();
+    expect(provider.report, isNull);
+    expect(provider.years, isEmpty);
+    expect(provider.selectedYear, 0);
+    expect(provider.hasLoaded, isFalse);
+    expect(provider.isLoading, isFalse);
+
+    provider.configure(
+      years: [2026],
+      featuredYear: 2026,
+      sourceNames: const {'wy': '网易云'},
+    );
+    await provider.ensureLoaded();
+    expect(provider.report?.topTracks.single.songId, 'new');
+  });
 }

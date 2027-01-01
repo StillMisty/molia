@@ -171,6 +171,10 @@ class DiscoverProvider extends _$DiscoverProvider {
   int _lastFavoritesRevision = 0;
   int _lastPlaylistsRevision = 0;
 
+  /// 派生缓存代际：托盘隐藏释放热搜 / 榜单封面后，释放前的在途请求不得
+  /// 把旧结果写回缓存。
+  int _cacheGeneration = 0;
+
   bool _disposed = false;
 
   /// 当前渠道 key（由 [ChannelSelection] 唯一持有，默认规范顺序第一个平台）。
@@ -264,6 +268,20 @@ class DiscoverProvider extends _$DiscoverProvider {
   String? leaderboardCoverOf(DiscoverLeaderboard board) =>
       _leaderboardCovers[board.id];
 
+  /// 托盘隐藏 / 系统低内存：释放可重建的发现页派生缓存。
+  ///
+  /// 清热搜词（按渠道）与榜单封面地址，并递增代际让释放前的在途请求不再
+  /// 回写；保留渠道选择、静态榜单表与列表清单。恢复后下次打开发现页 / 搜索
+  /// 辅助时按需重新拉取。
+  void releaseCaches() {
+    if (_disposed) return;
+    _cacheGeneration++;
+    _hotSearchesBySource.clear();
+    _leaderboardCovers.clear();
+    _hotSearchRequested = false;
+    _emit();
+  }
+
   /// 按需加载榜单封面：先问平台的轻量接口，失败再用首曲封面兜底。
   ///
   /// 只由可见磁贴触发（SliverGrid 懒构建），不会在打开热榜 tab 时并发拉
@@ -276,12 +294,15 @@ class DiscoverProvider extends _$DiscoverProvider {
     if (existing != null) return existing;
     final source = _source;
     if (source == null) return Future.value(null);
+    final generation = _cacheGeneration;
     late final Future<String?> request;
     request = _resolveLeaderboardCover(source, board)
         .then((value) {
           // 只缓存成功结果：失败 / 无封面时下一次调用可以重试，避免一次
-          // 瞬时网络错误把占位钉死到本次会话结束。
-          if (value != null && value.isNotEmpty) {
+          // 瞬时网络错误把占位钉死到本次会话结束。释放后的旧响应不写回。
+          if (generation == _cacheGeneration &&
+              value != null &&
+              value.isNotEmpty) {
             _leaderboardCovers[board.id] = value;
           }
           return value;
@@ -366,10 +387,13 @@ class DiscoverProvider extends _$DiscoverProvider {
       if (key == channelKey) _emit();
       return;
     }
+    final generation = _cacheGeneration;
     try {
       final words = await source.hotSearches(_builtinTransport);
       if (_disposed) return;
-      if (_hotSearchesEnabled) _hotSearchesBySource[key] = words;
+      if (generation == _cacheGeneration && _hotSearchesEnabled) {
+        _hotSearchesBySource[key] = words;
+      }
     } catch (e) {
       debugPrint('[Discover] 加载热搜词失败($key): $e');
     } finally {

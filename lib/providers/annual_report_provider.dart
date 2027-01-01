@@ -166,6 +166,26 @@ class AnnualReportProvider extends _$AnnualReportProvider {
 
   Future<void> refresh() => _load();
 
+  /// 托盘隐藏 / 系统低内存：释放年度报告与页面订阅。
+  ///
+  /// 报告对象包含全年月度 / 榜单聚合与来源名投影；页面关闭后 provider 仍
+  /// 常驻。清空报告并把加载态归零、递增 token 作废在途查询，下次打开页面
+  /// 由 `configure` 重新装载年份并按需查询。
+  void releaseMemory() {
+    stopWatching();
+    _loadToken++;
+    _sourceNames = const {};
+    state = const AnnualReportState(
+      years: [],
+      selectedYear: 0,
+      report: null,
+      isLoading: false,
+      hasLoaded: false,
+      hasError: false,
+      recordingEnabled: true,
+    );
+  }
+
   /// 页面打开：统计变更先攒一个窗口再查询，页面关闭即取消。
   void startWatching() {
     _subscription ??= ref.read(playStatisticsRepositoryProvider).changes.listen(
