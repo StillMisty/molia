@@ -59,6 +59,7 @@ class AiDjStatusSection extends StatelessWidget {
           children: [
             SettingsTileRow(
               // 开关行整体不可点：交互只走右侧 Switch，避免误触开启/关闭。
+              icon: Icons.auto_awesome_rounded,
               title: l10n.aiDjToggle,
               subtitle: l10n.aiDjToggleSubtitle,
               onPressed: null,
