@@ -131,3 +131,12 @@ nativeapi 的 `Window` / `WindowManager` / 窗口事件 API，以及
   `Window.setMaximizeButtonBounds`）；点击 / hover 仍由 Flutter 按钮处理。
   最小窗口同步降到 480×400 以适配主流贴靠区。细节与虚拟桌面、按桌面分组
   记忆见 ADR-0032。
+
+- **2027-01-01：Windows 启动窗口装饰后移**。Windows 上首帧前在隐藏窗口改
+  nativeapi `titleBarStyle` / `bounds` 各会同步触发约 100ms 的 SetWindowPos；
+  现在 `WindowChrome.ensureInitialized` 只记录待应用的标题栏样式与恢复几何，
+  runner 去掉 `OnCreate` 的 next-frame `Show`；Dart 首帧回调 `show()` 先经 runner
+  的 `showCloaked`（DWM cloak + ShowWindow）映射窗口，套用推迟的装饰与最大化，
+  再 `revealCloaked` 解除 cloak。窗口出现时标题栏与几何都已落位，不闪原生标题栏 /
+  默认几何；托盘恢复仍走原来的 `showAfterFirstFrame`。见 `docs/performance.md`
+  §4.2、`docs/pitfalls.md` #65。

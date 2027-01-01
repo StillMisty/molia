@@ -218,6 +218,12 @@ bool FlutterWindow::OnCreate() {
                  result) {
         if (call.method_name() == "showAfterFirstFrame") {
           ShowAfterFirstFrame(std::move(result));
+        } else if (call.method_name() == "showCloaked") {
+          ShowCloaked();
+          result->Success();
+        } else if (call.method_name() == "revealCloaked") {
+          RevealCloaked();
+          result->Success();
         } else if (call.method_name() == "destroy") {
           if (GetHandle() == nullptr) {
             result->Error("window_unavailable", "窗口尚未就绪");
@@ -355,13 +361,10 @@ bool FlutterWindow::OnCreate() {
 
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
-  });
-
-  // Flutter can complete the first frame before the "show window" callback is
-  // registered. The following call ensures a frame is pending to ensure the
-  // window is shown. It is a no-op if the first frame hasn't completed yet.
+  // 首帧显示由 Dart 侧 `WindowChrome.show()` 统一驱动：Windows 上隐藏标题栏
+  // 与恢复几何推迟到首帧后应用（首帧前调用会同步触发约 100ms 的
+  // SetWindowPos），Dart 在 post-frame 里配好窗口后再显示。这里只请求一帧，
+  // 让窗口在隐藏态完成首帧构建与光栅化。
   flutter_controller_->ForceRedraw();
 
   return true;
@@ -448,6 +451,30 @@ void FlutterWindow::ShowAfterFirstFrame(
     FinishShowAfterFirstFrame();
   }
   result->Success();
+}
+
+void FlutterWindow::ShowCloaked() {
+  HWND window = GetHandle();
+  if (window == nullptr) {
+    return;
+  }
+  // 先 cloak 再映射：Dart 侧在解除前套用标题栏样式与恢复几何。cloak 不可用
+  // 时保持隐藏，由 RevealCloaked 直接 ShowWindow，避免闪出未配置的窗口。
+  if (SetWindowCloaked(true)) {
+    ::ShowWindow(window, SW_SHOW);
+  }
+}
+
+void FlutterWindow::RevealCloaked() {
+  HWND window = GetHandle();
+  if (window == nullptr) {
+    return;
+  }
+  SetWindowCloaked(false);
+  if (!::IsWindowVisible(window)) {
+    ::ShowWindow(window, SW_SHOW);
+  }
+  ::SetForegroundWindow(window);
 }
 
 void FlutterWindow::FinishShowAfterFirstFrame() {

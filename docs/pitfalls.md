@@ -317,6 +317,8 @@
     `WindowChrome.ensureInitialized()` 只建窗（隐藏标题栏 + 恢复几何）不 `show`，
     窗口由 `main()` 的首帧回调 `WindowChrome.show()` 亮出（runApp 前的装配有几百 ms，
     先显示会让用户盯空白窗），并挂 5s 超时兜底（装配异常时窗口也一定出现）。
+    Windows 上隐藏标题栏与恢复几何实际推迟到首帧后 `show()` 里 cloak 期间应用
+    （原因与顺序见 #65）。
     单实例只剩一层：`SingleInstance` 先装 nativeapi
     `ApplicationSecondInstanceEvent` 监听，再调
     `Application.requestSingleInstanceLock('top.stillmisty.molia')`。锁被拒绝即
@@ -688,10 +690,16 @@
     `DwmSetWindowAttribute` 会返回 `E_ACCESSDENIED`。改 `show()` 顺序前先看
     `lib/services/window/window_chrome_io.dart` 与
     `windows/runner/flutter_window.cpp`。
-    **启动首帧绝不能走这条**：Windows runner 在 `OnCreate` 已经挂了 next-frame
-    `Show`；Dart 首帧回调再调 `showAfterFirstFrame` 会覆盖它，beta.15 实测首帧后
-    崩在 ucrtbase 0xc0000409。现在只有 `AppPresence.isTrayHidden`（真正的托盘恢复）
-    才走 cloak / 透明度；启动 reveal 继续用 `windowManager.show()`。
+    **启动首帧不要复用 `showAfterFirstFrame`**：beta.15 曾因首帧回调调它覆盖
+    runner next-frame `Show` 而崩在 ucrtbase 0xc0000409；2027-01-01 起 runner
+    已删除 `OnCreate` 的 next-frame `Show`，启动显示改由 Dart `show()` 驱动：
+    `showCloaked`（cloak + ShowWindow）→ 套用推迟的隐藏标题栏 / 恢复几何 →
+    `revealCloaked`。原因是 Windows 上首帧前在隐藏窗口改 `titleBarStyle` /
+    `bounds` 各要 ~100ms SetWindowPos，首帧后 cloak 窗口上只要十几毫秒。
+    `showAfterFirstFrame` 仍只服务 `AppPresence.isTrayHidden`（真正的托盘恢复），
+    它内部设置 next-frame 回调 `FinishShowAfterFirstFrame` 再 uncloak；不要把它
+    串到启动首帧路径，也不要恢复 runner 的自动 `Show`，否则会抢在 Dart 配置窗口
+    之前亮出未隐藏标题栏 / 未恢复几何的窗口。
 66. **局域网同步已硬断代：旧包静默、旧状态不读、旧文件是幽灵**：
     内部迭代期显式不兼容历史数据，四层命名空间一起切开——状态
     `sync_state_v2` / 身份 `sync_device_id_v2` / 口令 `sync_passphrase_v2` /

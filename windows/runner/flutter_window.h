@@ -41,6 +41,8 @@ class FlutterWindow : public Win32Window {
   // ShowWindow 后等首帧光栅化再 uncloak，避免白色空窗闪一下。
   void ShowAfterFirstFrame(
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void ShowCloaked();
+  void RevealCloaked();
   void FinishShowAfterFirstFrame();
   bool SetWindowCloaked(bool cloak);
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>

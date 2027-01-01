@@ -33,14 +33,18 @@ Future<void> _rememberSessionPresentHint(
   await settings.writeChecked(kPlaybackSessionPresentKey, present);
 }
 
-/// 启动预取的会话快照（短命 isolate 读取 + 解码，主 isolate 不做同步 SQLite
-/// I/O 或整份 JSON 解析）。
+/// 启动预取的会话快照。
+///
+/// 非 Windows 平台在短命 isolate 里读取 + 解码（主 isolate 不做同步 SQLite /
+/// 整份 JSON 解析）；Windows 的 `Isolate.run` 冷启动代价高于同步读，走同步
+/// 快读分支（见 [_loadStartupDecodedSnapshot]）。
 Future<DecodedPlaybackSessionSnapshot>? _startupDecodedPrefetch;
 
 /// 是否支持首帧前直接读 SQLite 文件的启动快读。
 ///
-/// 桌面端与 Android 都走同一短命 isolate 直读路径，避免在首帧前触发 Drift
-/// 后台连接 / schema 迁移握手；iOS 也适用（与 Android 同一类文件库）。
+/// 桌面端与 Android 都走同一文件直读路径（Windows 同步、其余短命 isolate），
+/// 避免在首帧前触发 Drift 后台连接 / schema 迁移握手；iOS 也适用（与 Android
+/// 同一类文件库）。
 bool get supportsPlaybackSessionStartupFastRead =>
     Platform.isAndroid ||
     Platform.isIOS ||
@@ -48,8 +52,10 @@ bool get supportsPlaybackSessionStartupFastRead =>
     Platform.isWindows ||
     Platform.isMacOS;
 
-/// 在启动最早期调用：后台预取播放会话（Android / 桌面生产）与首帧前的
-/// 偏好 / 栈装配并行，不阻塞 UI isolate；未建库或无需快读时很快返回。
+/// 在启动最早期调用：预取播放会话（Android / 桌面生产）与首帧前的偏好 /
+/// 栈装配并行；Windows 同步快读会在启动最早期短暂占用 UI isolate（典型会话
+/// 实测 ~15ms，远低于 `Isolate.run` 冷启动 ~120ms），其余平台不阻塞 UI isolate。
+/// 未建库或无需快读时很快返回。
 void startPlaybackSessionStartupPrefetch() {
   _startupDecodedPrefetch ??= _loadStartupDecodedSnapshot();
 }
@@ -68,13 +74,26 @@ Future<DecodedPlaybackSessionSnapshot> _loadStartupDecodedSnapshot() async {
     // 存在性是单个 stat：同步判断比 async exists 少一轮事件循环 / IO 线程
     // 往返（实测启动等待 6ms → <1ms），把短命 isolate 尽早发出去。
     if (!file.existsSync()) {
-      await _rememberSessionPresentHint(settings, false);
+      if (presentHint != false) {
+        await _rememberSessionPresentHint(settings, false);
+      }
       return (handled: true, raw: null, queueHash: null, error: null);
     }
     final path = file.path;
-    final snapshot = await Isolate.run(() => _readStartupDecodedFile(path));
+    final DecodedPlaybackSessionSnapshot snapshot;
+    if (Platform.isWindows) {
+      // Windows 上 Isolate.run 冷启动实测 ~120ms，同步读库 + 解码典型会话
+      // ~15ms；启动最早期的 UI isolate 还没有提交帧，同步读不会卡可见帧。
+      snapshot = _readStartupDecodedFile(path);
+    } else {
+      snapshot = await Isolate.run(() => _readStartupDecodedFile(path));
+    }
     if (snapshot.handled) {
-      await _rememberSessionPresentHint(settings, snapshot.raw != null);
+      final present = snapshot.raw != null;
+      // 提示只在变化时落盘：已有会话的常规启动不再每次都重写偏好文件。
+      if (presentHint != present) {
+        await _rememberSessionPresentHint(settings, present);
+      }
     }
     return snapshot;
   } catch (_) {
@@ -82,8 +101,9 @@ Future<DecodedPlaybackSessionSnapshot> _loadStartupDecodedSnapshot() async {
   }
 }
 
-/// 在短命 isolate 中直接打开主库文件读取会话两表并完成整份 JSON 解码 /
-/// cursor 合并 / 队列哈希；不触发 Drift 连接 / schema 迁移。
+/// 直接打开主库文件读取会话两表并完成整份 JSON 解码 / cursor 合并 / 队列
+/// 哈希；不触发 Drift 连接 / schema 迁移。Windows 在 UI isolate 同步调用，
+/// 其余平台在短命 isolate 中调用。
 DecodedPlaybackSessionSnapshot _readStartupDecodedFile(String path) {
   sqlite3.Database? connection;
   try {

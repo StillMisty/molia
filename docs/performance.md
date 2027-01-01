@@ -5,8 +5,8 @@
 > （`lib/app/bootstrap/startup_trace.dart` 的 `molia.startup` 埋点，release 也输出）。
 >
 > 采样脚本：`tool/agent/startup.sh`（见 §3）。启动全表基线：2026-10-18（Linux）；
-> Windows 基线：2026-10-21（§4.1）。全链路体检与后续复测归档见
-> `docs/performance-audit.md`（最新一轮 2027-01-01）。
+> Windows 基线：2026-10-21（§4.1）；2027-01-01 启动优化 A/B 见 §4.2。
+> 全链路体检与后续复测归档见 `docs/performance-audit.md`（最新一轮 2027-01-01）。
 
 ---
 
@@ -28,12 +28,19 @@ GTK 建窗 ~46ms + libmpv `dlopen` ~39ms + 引擎与首帧渲染 ~100ms；我们
 **127ms → 52ms（−59%）**；首帧前 Dart 装配收敛到 **8ms**。libmpv `dlopen`
 （~41ms）与 Linux 窗口图标（~20ms）移到首帧后的下一事件循环，窗口 chrome 与
 栈装配并行，播放会话启动快读的 `stat` 改同步，Linux MPRIS 激活改为后台推进。
-Windows / macOS 本轮未实测。
+macOS 本轮未实测（Windows 复测见下一段）。
 
 **2027-01-01 Android 复测（§7.3）**：同一模拟器、release APK、无会话夹具、交替
 A/B 各 10 次，首帧中位 **85ms → 71ms（−16%）**，首帧前 `molia.startup` 装配
 **67ms → 22ms**；系统 `Activity TotalTime` 约 **800ms → 785ms**（引擎 / Impeller /
 首帧光栅仍是主要固定成本，模拟器噪声内）。
+
+**2027-01-01 Windows 复测（§4.2）**：同机 release 冷启动、交替 A/B 各 10 次，
+应用内首帧中位 **295ms → 83ms（−72%）**，首帧前 `molia.startup` 装配
+**280ms → 67ms**，进程起→窗口可见（50ms 轮询）**651ms → 414ms（−36%）**。
+Windows 首帧前 `titleBarStyle` / `bounds` 各约 100ms 的 SetWindowPos 移到首帧后
+cloak 期间应用，播放会话快读在 Windows 改同步读库解码（`Isolate.run` 短命
+isolate 冷启动 ~120ms → 同步 ~15ms）。
 
 **改动门槛**：性能改动必须给同机、同口径的 A/B（原始日志目录）；只做结构解耦 /
 补埋点而没有可测收益时，提交说明与文档要标明，不冒充性能提升；既无收益又无结构
@@ -60,10 +67,14 @@ A/B 各 10 次，首帧中位 **85ms → 71ms（−16%）**，首帧前 `molia.s
   `DISPLAY` 不够：GDK 见到 `WAYLAND_DISPLAY` 会优先连真实合成器）。
 - **测量机器**：2026-10 的作者采样环境，WSL2（Arch，20 vCPU / 23GB），
   Flutter 3.47.7 / Dart 3.13.5；其它机器的绝对值不可直接对比，只看量级。
-- **Windows 说明**：该环境没有 Windows 侧 Flutter SDK；Windows 数字用 CI
-  `windows-dev` 的 release 产物，在 Windows 上从 `molia.exe` 重定向 stdout 抓
-  `molia.startup`，并用 `MainWindowHandle` 轮询「进程起 → 窗口可见」的墙钟。
-  引擎 / DLL 加载是 Windows 的固定成本，不能拿 Linux 的 207ms 代替。
+- **Windows 说明**：2026-10 的基线用 CI `windows-dev` 的 release 产物，在
+  Windows 上从 `molia.exe` 重定向 stdout 抓 `molia.startup`，并用
+  `MainWindowHandle` 轮询「进程起 → 窗口可见」的墙钟。2027-01-01 复测时 WSL
+  已可调用 Windows 侧 Flutter SDK（`C:\Tools\flutter\bin\flutter.bat`，
+  3.50.4 / Dart 3.14.4）与 `tool/agent/startup_windows.ps1`：release x64 构建，
+  每次新进程、重定向 stdout、`Process.MainWindowHandle` 50ms 轮询；同机交替
+  A/B 各 10 次取中位。引擎 / DLL 加载是 Windows 的固定成本，不能拿 Linux 的
+  207ms 代替。
 
 ## 3. 复测方法
 
@@ -74,6 +85,17 @@ tool/agent/startup.sh --runs 9        # 采样 9 次
 tool/agent/startup.sh --no-build      # 复用已有产物（只重测）
 tool/agent/startup.sh --window        # Linux：在真实显示上跑（WSLg 会弹窗）
 ```
+
+Windows 在 Windows 侧 PowerShell 里跑：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tool/agent/startup_windows.ps1 `
+  -Flutter C:\Tools\flutter\bin\flutter.bat -Runs 5
+```
+
+`-NoBuild` 复用 `build\windows\x64\runner\Release\molia.exe`；结果写
+`startup-run-N.log` 与 `startup.jsonl`（`wall_ms` 是 `MainWindowHandle` 首次非零的
+墙钟，受 50ms 轮询粒度限制；`first_frame_ms` 是应用内 `molia.startup: 首帧`）。
 
 - 结果落在 `${TMPDIR:-/tmp}/molia-agent/startup-<平台>-<时间戳>/`：每轮原始日志 `run-N.log`
   + `summary.txt`（各阶段中位 / 最小 / 最大 / 原始样本）。
@@ -147,6 +169,49 @@ tool/agent/startup.sh --window        # Linux：在真实显示上跑（WSLg 会
   §5.6 的 OS 存活判定先修掉这段（dev54 日志「锁进程 … 已退出，立即重抢」）。
   当前实现已改用 nativeapi 单实例锁（ADR-0042），文件锁、sidecar 与 pid 存活判定
   均已删除；强杀 / 更新后的再次启动不再有陈旧锁等待。
+
+### 4.2 Windows（2027-01-01 启动首帧前收敛，同机交替 A/B）
+
+同一台 Windows 11（26H2）机器，Windows 侧 Flutter 3.50.4 / Dart 3.14.4，
+`flutter build windows --release --dart-define=MOLIA_PERF_TRACE=true`（x64），
+`tool/agent/startup_windows.ps1 -NoBuild -Runs 5`。改前 = `3e270199`（复制项目到
+`C:\Users\Still\molia-win-base` 构建），改后 = 本提交（`C:\Users\Still\molia-win`），
+按 B1 → F1 → B2 → F2 交替各 5 次（共各 10 次冷启动）；原始日志：
+`/tmp/molia-agent/startup-windows-20270101/{baseline-b1,baseline-b2,final-f1,final-f2}/`。
+
+| 口径（10 次合并，ms） | 改前中位 | 改后中位 | 改后最小–最大 |
+| --- | ---: | ---: | ---: |
+| 应用内 `molia.startup: 首帧` | **295**（279–303） | **83（−72%）** | 81–85 |
+| 首帧前装配（`窗口就绪`） | 280（265–289） | **67（−76%）** | 65–69 |
+| ├ `sub.windowChrome.init` | 248（232–258） | 37（−85%） | 35–39 |
+| ├ `本地数据/资料库栈` | 136（124–140） | 37 | 34–37 |
+| ├ `播放栈（含媒体会话）` | 266（249–275） | 49 | 47–50 |
+| ├ `sub.session.load` | 134（118–136） | ~0（预取已完成） | 0 |
+| └ `主题/歌词显示` | 280（265–289） | 67 | 64–69 |
+| 进程起→窗口可见（`wall_ms`，50ms 轮询） | **651**（410–771） | **414（−36%）** | 379–531 |
+
+- **Windows 原生窗口装饰后移到首帧后**：首帧前 `window.titleBarStyle = hidden`
+  与恢复几何 `window.bounds = ...` 在隐藏窗口上各触发一次约 100ms 的同步
+  SetWindowPos（nativeapi 内部走窗口线程 / Windows 帧更新）；同一调用在首帧后
+  可见 / cloaked 窗口上只要十几毫秒。改动把这两步存为 `_pendingTitleBarStyle` /
+  `_pendingStartupBounds`，`ensureInitialized` 只做轻量属性 / 监听；runner 移除
+  `OnCreate` 里的 next-frame `Show`，由 Dart 首帧回调 `WindowChrome.show()` 统一
+  显示：先用 runner 的 `showCloaked`（DWM cloak + ShowWindow）映射窗口，套用
+  推迟的标题栏 / 恢复几何与最大化，再 `revealCloaked` 解除 cloak。用户看不到
+  中间态，也不会闪出原生标题栏或默认几何。测试中窗口 outer rect 恢复为
+  prefs 里保存的 `896,157,1168×761`（150% 缩放下的逻辑值），截图确认自绘顶栏。
+- **Windows 启动会话快读改为同步**：`Isolate.run` 在 Windows 冷启动实测约
+  120ms（短命 isolate 创建 / 调度成本），而同步读 SQLite + 解码典型 3 首会话
+  约 15ms；启动最早期的 UI isolate 尚未提交任何可见帧，`Platform.isWindows`
+  分支直接同步读，其它平台仍保留短命 isolate。同时 `playback_session_present_v1`
+  提示只在值变化时落盘，已有会话的启动不再每次重写偏好文件。
+- **未覆盖 / 口径**：只测了这一台 Windows 11 机器（WSL2 宿主，x64 release，
+  `MainWindowHandle` 50ms 轮询）；`wall_ms` 的 50ms 粒度与偶发宿主负载会造成
+  抖动（改前有一次 410ms，改后有一次 531ms），首帧埋点中位数更稳定；cloak
+  映射到解除 cloak 之间约十几毫秒，脚本检测到句柄非零可能略早于真正可见。
+  仍需覆盖不同机器 / 缩放 / Defender 冷扫描等环境；Windows 固定引擎启动
+  （`FlutterViewController` 构造 ~210ms + runner OnCreate ~40ms）仍是进程起
+  总时长的主要部分。
 
 ## 5. 逐项：改了什么、实测多少
 
@@ -450,8 +515,9 @@ F2 `/tmp/molia-agent/startup-android-20270101-161942`。
 ## 8. 未覆盖
 
 - **iOS**：本轮未采集 iOS 设备侧数据；做法同 Android（release 构建 + 平台日志）。
-- **Windows / 真机**：Windows 已用 CI `windows-dev` + 重定向 stdout 采样（§4.1）；
-  仍需覆盖不同机器 / Defender 冷扫描等环境。Android 只有模拟器，真机数据待补。
+- **Windows / 真机**：Windows 已有 CI `windows-dev`（§4.1）与 2027-01-01 本机
+  交替 A/B（§4.2）；仍需覆盖不同机器 / 缩放 / Defender 冷扫描等环境。
+  Android 只有模拟器，真机数据待补。
 
 ## 9. 运行时体检归档
 

@@ -13,6 +13,8 @@
 >   后台激活、会话快读 stat（同机 A/B，见 `docs/performance.md` §5.8）
 > - 2027-01-01 Android 启动首帧前收敛：原生预取 SharedPreferences、无会话跳过
 >   SQLite isolate、移动端跳过全局热键（模拟器交替 A/B，见 `docs/performance.md` §7.3）
+> - 2027-01-01 Windows 启动首帧前收敛：窗口装饰后移到首帧后 cloak、runner 显示
+>   由 Dart 驱动、会话快读同步（同机交替 A/B，见 `docs/performance.md` §4.2）
 
 ## 2026-10-22 首轮：全链路性能体检
 
@@ -1310,3 +1312,29 @@ A/B LocalSend；同时采窗口矩形与光标位置、窗口消息循环响应�
   确认恢复 3 首 / 下标 1 / 20s，`seed.sh restore` 后无会话快路径 2–3ms。
 - 未测：真机与不同 Android 版本的 SharedPreferences / 启动器差异；模拟器系统
   `Activity TotalTime` 波动较大，不作为真机绝对值。
+
+
+## 2027-01-01 Windows 冷启动首帧前收敛（同机交替 A/B）
+
+> 完整分段、行为说明与原始日志目录见 `docs/performance.md` §4.2。
+
+- 口径：同一台 Windows 11（26H2）机器，Windows 侧 Flutter 3.50.4 / Dart 3.14.4，
+  release x64（`--dart-define=MOLIA_PERF_TRACE=true`），
+  `tool/agent/startup_windows.ps1 -NoBuild -Runs 5`；改前 = `3e270199`，改后 =
+  本提交，B1 → F1 → B2 → F2 交替各 5 次，共各 10 次冷启动。
+- 结果：应用内首帧中位 **295ms → 83ms（−72%）**；首帧前 `molia.startup` 装配
+  **280ms → 67ms**；进程起→窗口可见（`MainWindowHandle` 50ms 轮询）中位
+  **651ms → 414ms（−36%）**。`sub.windowChrome.init` 248→37ms，
+  `sub.session.load` 134ms（主阻塞下）→ 预取已完成 0ms。
+- 改动：`WindowChrome` 在 Windows 上把 `titleBarStyle` 与恢复 `bounds` 推迟到
+  首帧后；runner 去掉 `OnCreate` 的 next-frame `Show`，新增 `showCloaked` /
+  `revealCloaked`；Dart 首帧回调 `show()` 先 cloak 映射窗口、套用推迟的装饰与
+  最大化、再解除 cloak，避免原生标题栏 / 默认几何闪现。`PlaybackSessionRepository`
+  在 Windows 同步读库解码（`Isolate.run` 冷启动 ~120ms → 同步 ~15ms），其它平台
+  保留 isolate；`playback_session_present_v1` 提示只在变化时落盘。
+- 验证：截图与窗口 rect 确认恢复几何（896,157,1168×761）与自绘顶栏；`flutter analyze
+  --no-pub` 0 issue；`flutter test --no-pub` 全量通过；docs check 通过。
+- 未测 / 口径：仅一台 Windows 11 机器；`wall_ms` 50ms 轮询与宿主抖动有偶发离群值
+  （改前 410ms 一次、改后 531ms 一次）；cloak 映射到解除约十几毫秒，句柄检测可能
+  略早于真正可见。不同机器 / 缩放 / Defender 冷扫描未覆盖；Windows 固定引擎启动
+  （FlutterViewController ~210ms + runner OnCreate ~40ms）仍是总时长主力。

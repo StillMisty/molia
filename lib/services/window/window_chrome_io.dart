@@ -93,6 +93,15 @@ class WindowChrome {
   /// [_applyDesktopForShow]）。
   static Rect? _pendingDesktopBounds;
 
+  /// Windows 首帧后才补的标题栏样式与启动恢复几何。
+  ///
+  /// Windows 上首帧前改 `titleBarStyle` / `bounds` 会同步触发 SetWindowPos，
+  /// 实测各约 100ms；首帧后同样的调用只要十几毫秒。窗口在首帧前保持隐藏，
+  /// 把这些原生装饰推迟到首次 [show] 之前应用，不改变用户看到的窗口样式，
+  /// 也不让它们挡住首帧前装配。其它平台仍在 [ensureInitialized] 里直接应用。
+  static TitleBarStyle? _pendingTitleBarStyle;
+  static Rect? _pendingStartupBounds;
+
   /// 关闭请求策略（顶栏关闭键 / 系统关闭按钮）：由组合根注入
   /// （最小化到托盘 / 真正退出）。未注入时直接退出。
   static FutureOr<void> Function()? _onCloseRequested;
@@ -143,9 +152,14 @@ class WindowChrome {
       _windowMaximized = false;
       _windowMinimized = false;
       _maximized.value = false;
-      window.titleBarStyle = usesCustomTitleBar
+      final titleBarStyle = usesCustomTitleBar
           ? TitleBarStyle.hidden
           : TitleBarStyle.normal;
+      if (Platform.isWindows) {
+        _pendingTitleBarStyle = titleBarStyle;
+      } else {
+        window.titleBarStyle = titleBarStyle;
+      }
       // 最小尺寸与桌面骨架的折叠阈值配套：再窄时侧栏 + 播放器列 + 队列
       // 面板会把内容区挤成破版式，直接在原生层拦住（初始 1280×800 见
       // 原生 runner 默认值）。
@@ -216,14 +230,43 @@ class WindowChrome {
       if (window == null) return;
       final areas = DesktopDisplayAreas.read();
       if (areas == null) return;
-      window.bounds = resolveRestoredBounds(
+      final target = resolveRestoredBounds(
         saved: savedBounds,
         displayVisibleAreas: areas.visibleAreas,
         primaryVisibleArea: areas.primary,
-      ).toNative();
+      );
+      if (Platform.isWindows) {
+        _pendingStartupBounds = target;
+      } else {
+        window.bounds = target.toNative();
+      }
     } catch (error) {
       // 恢复失败不阻断启动：窗口按系统默认位置显示。
       _logger.warning('窗口几何恢复失败：$error');
+    }
+  }
+
+  /// 首次显示前补上 Windows 推迟的标题栏样式与启动几何（见
+  /// [_pendingTitleBarStyle]）。顺序与首帧前路径一致：先隐藏标题栏，再套
+  /// 几何；失败不阻断显示。
+  static void _applyPendingStartupChrome(Window window) {
+    final titleBarStyle = _pendingTitleBarStyle;
+    _pendingTitleBarStyle = null;
+    if (titleBarStyle != null) {
+      try {
+        window.titleBarStyle = titleBarStyle;
+      } catch (error) {
+        _logger.warning('窗口标题栏样式应用失败：$error');
+      }
+    }
+    final startupBounds = _pendingStartupBounds;
+    _pendingStartupBounds = null;
+    if (startupBounds != null) {
+      try {
+        window.bounds = startupBounds.toNative();
+      } catch (error) {
+        _logger.warning('窗口几何恢复失败：$error');
+      }
     }
   }
 
@@ -561,12 +604,30 @@ class WindowChrome {
     if (!isSupported) return;
     final window = _window;
     if (window == null) return;
-    // 只有「关闭到托盘后的恢复」才走首帧后显示。启动首帧时 runner 已经挂了
-    // 自己的 next-frame callback（Show），这里再设一次会覆盖它——Windows 上
-    // 实测会在首帧后崩（ucrtbase 0xc0000409）。
     final fromTray = AppPresence.instance.isTrayHidden;
     AppPresence.instance.markVisible();
     _pendingDesktopBounds = null;
+    // Windows 启动首帧后的第一次显示：窗口先以 cloaked 态映射，套上推迟的
+    // 标题栏样式 / 恢复几何（可见窗口上这些调用才快），再解除 cloak。用户
+    // 看不到中间态，也不会闪出原生标题栏或默认几何。
+    final startupChromePending =
+        Platform.isWindows &&
+        (_pendingTitleBarStyle != null || _pendingStartupBounds != null);
+    if (startupChromePending) {
+      await _showWindowsCloaked();
+      _applyPendingStartupChrome(window);
+      await _applyDesktopForShow(window);
+      if (window.isMinimized) window.restore();
+      if (_restoreMaximized) {
+        _restoreMaximized = false;
+        window.maximize();
+      }
+      await _revealWindowsCloaked();
+      window.focus();
+      return;
+    }
+    // 只有「关闭到托盘后的恢复」才走首帧后 cloaked 显示；非 Windows 启动
+    // 路径和普通显示走平台默认 `show()`。
     await _applyDesktopForShow(window);
     // Dock 点击恢复时窗口可能在最小化态：先还原再显示（macOS 的
     // `makeKeyAndOrderFront` 不会自动把窗口从 Dock 里拉回来）。
@@ -589,6 +650,36 @@ class WindowChrome {
     if (_restoreMaximized) {
       _restoreMaximized = false;
       window.maximize();
+    }
+  }
+
+  /// Windows 启动首帧：cloak + ShowWindow，窗口已映射但 DWM 不绘制；随后由
+  /// [_revealWindowsCloaked] 解除。平台通道失败时退回普通 `window.show()`。
+  static Future<void> _showWindowsCloaked() async {
+    try {
+      await _windowChannel
+          .invokeMethod<void>('showCloaked')
+          .timeout(const Duration(milliseconds: 800));
+    } on MissingPluginException {
+      _showWindow();
+    } on PlatformException {
+      _showWindow();
+    } on TimeoutException {
+      _showWindow();
+    }
+  }
+
+  static Future<void> _revealWindowsCloaked() async {
+    try {
+      await _windowChannel
+          .invokeMethod<void>('revealCloaked')
+          .timeout(const Duration(milliseconds: 800));
+    } on MissingPluginException {
+      // 原生不支持 cloak 通道：窗口已普通显示，无需额外动作。
+    } on PlatformException {
+      // 同上：显示失败不阻断已可用的窗口。
+    } on TimeoutException {
+      // 同上。
     }
   }
 
