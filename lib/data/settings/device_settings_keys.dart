@@ -25,6 +25,9 @@ const String kPlaybackVolumeStateKeyName = 'playback_volume_state_v1';
 /// 首次引导完成标记。
 const String kOnboardingCompletedKeyName = 'onboarding_completed_v1';
 
+/// 播放会话 payload 是否存在过的启动快读提示（缺键 = 未知，先读库）。
+const String kPlaybackSessionPresentKeyName = 'playback_session_present_v1';
+
 /// 播放手感的默认值（store 的公开常量引用这里）。
 const bool kDefaultSmartShuffle = true;
 
@@ -612,11 +615,17 @@ kDiagnosticFailureHistoryKey = DeviceJsonListSettingKey(
   encode: _encodeDiagnosticFailureRecord,
 );
 
+const DeviceSettingKey<bool> kPlaybackSessionPresentKey = DeviceSettingKey(
+  kPlaybackSessionPresentKeyName,
+  false,
+);
+
 /// 设备本地设置键表（顺序即登记顺序；唯一性由测试核对）。
 const List<DeviceSettingEntry> kDeviceSettingsKeys = [
   kPlaybackFeelStateKey,
   kPlaybackVolumeStateKey,
   kOnboardingCompletedKey,
+  kPlaybackSessionPresentKey,
   kHapticsEnabledKey,
   kDownloadSaveDirKey,
   kDownloadFilenameTemplateKey,

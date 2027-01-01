@@ -6,7 +6,7 @@
 >
 > 采样脚本：`tool/agent/startup.sh`（见 §3）。启动全表基线：2026-10-18（Linux）；
 > Windows 基线：2026-10-21（§4.1）。全链路体检与后续复测归档见
-> `docs/performance-audit.md`（最新一轮 2026-11-15）。
+> `docs/performance-audit.md`（最新一轮 2027-01-01）。
 
 ---
 
@@ -28,7 +28,12 @@ GTK 建窗 ~46ms + libmpv `dlopen` ~39ms + 引擎与首帧渲染 ~100ms；我们
 **127ms → 52ms（−59%）**；首帧前 Dart 装配收敛到 **8ms**。libmpv `dlopen`
 （~41ms）与 Linux 窗口图标（~20ms）移到首帧后的下一事件循环，窗口 chrome 与
 栈装配并行，播放会话启动快读的 `stat` 改同步，Linux MPRIS 激活改为后台推进。
-Windows / Android / macOS 本轮未实测。
+Windows / macOS 本轮未实测。
+
+**2027-01-01 Android 复测（§7.3）**：同一模拟器、release APK、无会话夹具、交替
+A/B 各 10 次，首帧中位 **85ms → 71ms（−16%）**，首帧前 `molia.startup` 装配
+**67ms → 22ms**；系统 `Activity TotalTime` 约 **800ms → 785ms**（引擎 / Impeller /
+首帧光栅仍是主要固定成本，模拟器噪声内）。
 
 **改动门槛**：性能改动必须给同机、同口径的 A/B（原始日志目录）；只做结构解耦 /
 补埋点而没有可测收益时，提交说明与文档要标明，不冒充性能提升；既无收益又无结构
@@ -400,6 +405,47 @@ Linux microbenchmark（非端到端启动采样，绝对值只用于比较量级
   仍有 1–45ms 抖动（短命 isolate 预取与启动并发），同一分支前一构建曾测到
   首帧 91ms / TotalTime 744ms，样本间宿主抖动不小；首帧后 Media3 激活约
   181ms 属首帧后成本；桌面尚未用同分支重测。
+
+### 7.3 2027-01-01 Android 冷启动首帧前收敛（模拟器 A/B）
+
+同一模拟器（`emulator-5554`，x86_64，`molia_api37`，headless 软件渲染）、release
+x86_64 APK。改前 = 桌面启动优化提交 `a53e82be`（APK 保存为 `/tmp/opencode/app-baseline.apk`），
+改后 = 本提交（`/tmp/opencode/app-final.apk`）。数据恢复为无会话夹具后交替跑
+B1 → F1 → B2 → F2，每段同一 `tool/agent/startup.sh android --no-build --runs 5`
+（`am start -W -S` 冷启动）；原始日志：
+B1 `/tmp/molia-agent/startup-android-20270101-161848`、
+F1 `/tmp/molia-agent/startup-android-20270101-161906`、
+B2 `/tmp/molia-agent/startup-android-20270101-161924`、
+F2 `/tmp/molia-agent/startup-android-20270101-161942`。
+
+| 口径（10 次合并，ms） | 改前中位 | 改后中位 | 说明 |
+| --- | ---: | ---: | --- |
+| `molia.startup: 首帧` | **85** | **71（−16%）** | 范围 31–126 → 28–99ms |
+| 首帧前装配（`窗口就绪`） | 67 | **22（−67%）** | 主要是首平台通道 / 隔离期等待 |
+| ├ `本地数据/资料库栈` | 22 | 8 | 预取 SharedPreferences 后不再等首次 XML 解析 |
+| ├ `sub.session.load` | 4 | 2 | 无会话快路径跳过 isolate；首次升级仍走慢路径 |
+| `Activity TotalTime` | ~800 | ~785 | 进程 / 引擎 / Impeller 首帧光栅占大头，模拟器噪声内 |
+
+- **原生预取 SharedPreferences**：`MainActivity.onCreate` 在 `super.onCreate` 前起
+  一个短命 daemon 线程加载 `FlutterSharedPreferences`（`getSharedPreferences(...).getAll()`），
+  与 Flutter 引擎初始化（本机实测 `provideFlutterEngine` ~135ms）并行；Dart 首次
+  `SharedPreferences.getInstance()` 命中进程内缓存，不再把 XML 解析 / 首次平台通道
+  等待算进首帧。加载失败静默，Dart 仍按原路径自行加载。
+- **无会话启动快路径**：`PlaybackSessionRepository` 维护设备本地提示键
+  `playback_session_present_v1`（`kPlaybackSessionPresentKey`，`DeviceSettings` 键）。明确为 `false`
+  时跳过 path_provider + SQLite 短命 isolate；缺失（首次安装 / 升级）走原读取并回写；
+  写 payload 前先把提示置 `true` 并等待落盘（失败则跳过本次 payload 保存），`clear()`
+  删除后写 `false`，保证不会「库里有会话、标记 false 被跳过」。`seed.sh session / clear`
+  同步提示并备份 / 恢复 prefs；恢复会话验证：`seed.sh android session` 后冷启动日志为
+  `已恢复上次播放会话: 晴天 @20s`，`seed.sh android restore` 后提示回到 `false`、
+  `sub.session.load 2–3ms`。
+- **移动端跳过全局热键装配**：`startGlobalHotkeys` 在 `!GlobalHotkeys.isSupported`
+  的平台直接返回已完成 Future，不构造 `ShortcutActions`、不进入异步注册链。
+- **验证**：`flutter analyze --no-pub` 0 issue；`flutter test --no-pub` 全量通过；
+  seed 注入 / 恢复链路验证通过；无会话快路径与有会话慢路径都确认可恢复。
+- **未覆盖 / 口径**：仅 Android 模拟器（软件渲染）数据，未测真机；`Activity TotalTime`
+  主要受引擎 / Impeller 首帧光栅与系统调度影响，两位数次样本波动大，不把 785ms 当作
+  真机绝对值；`playback_session_present_v1` 只影响无会话启动，已有会话仍要读 SQLite。
 
 ## 8. 未覆盖
 

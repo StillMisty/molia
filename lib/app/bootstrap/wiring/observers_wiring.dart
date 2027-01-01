@@ -101,6 +101,8 @@ void wireNotificationFavoriteAction({
 /// 命令执行器用刚建好的播放 provider 接线——热键回调不依赖 widget 树。注册
 /// 失败在层内降级，不阻断启动（见 `global_hotkeys.dart`）。
 Future<void> startGlobalHotkeys({required PlaybackStack playback}) {
+  // 移动端没有系统级热键实现：不建命令执行器、不等异步链，直接完成。
+  if (!GlobalHotkeys.isSupported) return Future<void>.value();
   GlobalHotkeys.bindActions(
     ShortcutActions(playback: playback.playbackProvider),
   );

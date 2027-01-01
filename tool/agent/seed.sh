@@ -574,7 +574,7 @@ PY
   rm -f "$tmp-wal" "$tmp-shm"
   seed_push "$tmp" "$remote"
   seed_drop_sqlite_sidecars "$remote"
-  seed_session_clear_legacy_prefs
+  seed_session_sync_prefs true
   log "已写入恢复会话（3 首 / 下标 1 / 进度 20s）→ $remote"
 }
 
@@ -611,11 +611,14 @@ PY
       log "已清除恢复会话 → $remote"
     fi
   fi
-  seed_session_clear_legacy_prefs
+  seed_session_sync_prefs false
 }
 
-# 旧 prefs 会话键只清理、不读取；兼容从旧版本升级上来的设备。
-seed_session_clear_legacy_prefs() {
+# 同步旧 prefs 会话键与启动快读提示：旧键只清理、不读取；提示键让应用
+# 跳过「明确无会话」时的 SQLite isolate（seed 直接改库，必须同步它）。
+seed_session_sync_prefs() {
+  local present="$1"
+
   local prefs_remote prefs_local
   if [[ "$platform" == android ]]; then
     prefs_remote="$ANDROID_PREFS_PATH"
@@ -623,24 +626,33 @@ seed_session_clear_legacy_prefs() {
     prefs_remote="$(linux_prefs_path)"
   fi
   mkdir -p "$SEED_BACKUP_DIR/latest"
+  backup_file "$SEED_BACKUP_DIR/latest" "$prefs_remote" "$(basename "$prefs_remote")" >/dev/null
   prefs_local="$SEED_BACKUP_DIR/latest/work-$(basename "$prefs_remote")"
   seed_pull "$prefs_remote" "$prefs_local" || return 0
-  python3 - "$prefs_local" "$platform" <<'PY'
+  python3 - "$prefs_local" "$platform" "$present" <<'PY'
 import json, sys, xml.etree.ElementTree as ET
 
-path, platform = sys.argv[1], sys.argv[2]
-KEY = "flutter.playback_session_v1"
+path, platform, present_arg = sys.argv[1], sys.argv[2], sys.argv[3]
+OLD_KEY = "flutter.playback_session_v1"
+PRESENT_KEY = "flutter.playback_session_present_v1"
+present = present_arg == "true"
 if platform == "linux":
     data = json.load(open(path, encoding="utf-8"))
-    data.pop(KEY, None)
+    data.pop(OLD_KEY, None)
+    data[PRESENT_KEY] = present
     json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False)
 else:
     tree = ET.parse(path)
     root = tree.getroot()
     for node in list(root.findall("string")):
-        if node.get("name") == KEY:
+        if node.get("name") == OLD_KEY:
             root.remove(node)
+    for node in list(root.findall("boolean")):
+        if node.get("name") == PRESENT_KEY:
+            root.remove(node)
+    ET.SubElement(root, "boolean", {"name": PRESENT_KEY, "value": "true" if present else "false"})
     tree.write(path, encoding="utf-8", xml_declaration=True)
+print("session presence hint:", present)
 PY
   seed_push "$prefs_local" "$prefs_remote"
 }

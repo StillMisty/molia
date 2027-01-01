@@ -11,6 +11,8 @@
 >   帧场景同机 A/B（各 1 轮，Android / Windows 未测）
 > - 2027-01-01 Linux 启动首帧前收敛：libmpv / 窗口图标后移、chrome 并行、MPRIS
 >   后台激活、会话快读 stat（同机 A/B，见 `docs/performance.md` §5.8）
+> - 2027-01-01 Android 启动首帧前收敛：原生预取 SharedPreferences、无会话跳过
+>   SQLite isolate、移动端跳过全局热键（模拟器交替 A/B，见 `docs/performance.md` §7.3）
 
 ## 2026-10-22 首轮：全链路性能体检
 
@@ -1288,3 +1290,23 @@ A/B LocalSend；同时采窗口矩形与光标位置、窗口消息循环响应�
   通过（16 skip）；release 启动日志无 media_kit / MPRIS 初始化错误。
 - 未测：Windows / Android / macOS 未采样；Xvfb 首帧后 MPRIS 激活 ~247ms 受
   无头环境平台线程争用影响，不当作真机绝对值。
+
+
+## 2027-01-01 Android 冷启动首帧前收敛（模拟器交替 A/B）
+
+> 完整口径、正确性说明与原始日志目录见 `docs/performance.md` §7.3。
+
+- 口径：同一 `molia_api37` 模拟器（x86_64 / headless 软件渲染），改前 commit
+  `a53e82be` vs 改后本提交，无会话夹具；B1 → F1 → B2 → F2 交替各 5 次
+  `am start -W -S` 冷启动。
+- 结果：应用内首帧中位 **85ms → 71ms（−16%）**；首帧前 `molia.startup` 装配
+  **67ms → 22ms**；系统 `Activity TotalTime` ~**800ms → 785ms**（在引擎 / 首帧
+  光栅主导的模拟器噪声内）。
+- 改动：`MainActivity.onCreate` 提前在后台线程预取 `FlutterSharedPreferences`；
+  `PlaybackSessionRepository` 增加 `playback_session_present_v1` 提示，无会话时跳过
+  path_provider + SQLite 短命 isolate，写 payload / clear 维护且有失败安全约束，
+  `seed.sh` 注入 / 恢复同步提示；移动端 `startGlobalHotkeys` 直接完成。
+- 验证：analyze 0 issue、全量 `flutter test --no-pub` 通过；`seed.sh session` 冷启动
+  确认恢复 3 首 / 下标 1 / 20s，`seed.sh restore` 后无会话快路径 2–3ms。
+- 未测：真机与不同 Android 版本的 SharedPreferences / 启动器差异；模拟器系统
+  `Activity TotalTime` 波动较大，不作为真机绝对值。

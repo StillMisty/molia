@@ -292,6 +292,7 @@ void main() {
       'playback_feel_state_v1',
       'playback_volume_state_v1',
       'onboarding_completed_v1',
+      'playback_session_present_v1',
       'haptics_enabled',
       'download_save_dir',
       'download_filename_template',

@@ -15,9 +15,23 @@ import 'package:sqlite3/sqlite3.dart' as sqlite3;
 
 import 'molia_database.dart';
 import 'playback_session_codec.dart';
+import 'settings/device_settings.dart';
+import 'settings/device_settings_keys.dart';
 
 /// 会话单行表固定主键。
 const int playbackSessionRowId = 1;
+
+/// 只用设备本地提示键跳过「明确没有会话」时的 SQLite 路径：`false` 表示
+/// 上次确认无 payload；`true` 表示可能有（读取仍以库内数据为准）；缺失
+/// （旧安装 / 首次启动）走正常库读取并在读完后回写。写 payload 前先把标记
+/// 置 true 并等待落盘，因此不会出现「库里已有会话、标记仍为 false」被跳过。
+Future<void> _rememberSessionPresentHint(
+  DeviceSettings settings,
+  bool present,
+) async {
+  // 失败时保持原值：false 才能跳过读取，写入失败时不会产生假阴性。
+  await settings.writeChecked(kPlaybackSessionPresentKey, present);
+}
 
 /// 启动预取的会话快照（短命 isolate 读取 + 解码，主 isolate 不做同步 SQLite
 /// I/O 或整份 JSON 解析）。
@@ -44,15 +58,25 @@ Future<DecodedPlaybackSessionSnapshot> _loadStartupDecodedSnapshot() async {
   if (!supportsPlaybackSessionStartupFastRead) {
     return (handled: false, raw: null, queueHash: null, error: null);
   }
+  final settings = DeviceSettings();
+  final presentHint = await settings.readIfPresent(kPlaybackSessionPresentKey);
+  if (presentHint == false) {
+    return (handled: true, raw: null, queueHash: null, error: null);
+  }
   try {
     final file = await MoliaDatabase.databaseFile();
     // 存在性是单个 stat：同步判断比 async exists 少一轮事件循环 / IO 线程
     // 往返（实测启动等待 6ms → <1ms），把短命 isolate 尽早发出去。
     if (!file.existsSync()) {
+      await _rememberSessionPresentHint(settings, false);
       return (handled: true, raw: null, queueHash: null, error: null);
     }
     final path = file.path;
-    return await Isolate.run(() => _readStartupDecodedFile(path));
+    final snapshot = await Isolate.run(() => _readStartupDecodedFile(path));
+    if (snapshot.handled) {
+      await _rememberSessionPresentHint(settings, snapshot.raw != null);
+    }
+    return snapshot;
   } catch (_) {
     return (handled: false, raw: null, queueHash: null, error: null);
   }
@@ -126,6 +150,7 @@ class PlaybackSessionRepository {
       _fastStartupReadAllowed = database == null;
 
   final MoliaDatabase Function() _database;
+  final DeviceSettings _deviceSettings = DeviceSettings();
 
   /// 生产（未注入内存 / 假库）才允许启动快读，避免测试触碰真实文件。
   final bool _fastStartupReadAllowed;
@@ -214,6 +239,12 @@ class PlaybackSessionRepository {
 
   /// 写入已编码的 payload JSON（编码在调用方后台 isolate 完成）。
   Future<void> savePayloadJson(String json, {required int savedAt}) async {
+    // 先落盘「可能有会话」提示，再写库：提示写入失败则跳过本次保存，保证
+    // 下次启动不会因为旧 false 标记而跳过恢复。提示已在 true 时不再写盘。
+    if (_fastStartupReadAllowed &&
+        !await _deviceSettings.writeChecked(kPlaybackSessionPresentKey, true)) {
+      throw StateError('无法写入播放会话状态提示');
+    }
     await _db
         .into(_db.playbackSessionPayloads)
         .insert(
@@ -288,5 +319,9 @@ class PlaybackSessionRepository {
       await _db.delete(_db.playbackSessionPayloads).go();
       await _db.delete(_db.playbackSessionCursors).go();
     });
+    // 写 false 失败时保留 true 只会让下次走正常读取（多一次开销），安全。
+    if (_fastStartupReadAllowed) {
+      await _rememberSessionPresentHint(_deviceSettings, false);
+    }
   }
 }

@@ -218,6 +218,50 @@ class DeviceSettings {
     });
   }
 
+  /// 写入标量并返回是否落盘成功；走与 [write] 同一条串行写链。
+  ///
+  /// 供「写入失败必须阻止后续动作」的极少数调用方使用（如播放会话存在
+  /// 标记：写不成功就不能继续写库，否则下次启动会误跳过恢复）。普通设置
+  /// 仍用 [write] 的失败吞掉策略。
+  Future<bool> writeChecked<T extends Object>(
+    DeviceSettingKey<T> key,
+    T value,
+  ) async {
+    final kind = _kindOf(key);
+    final SharedPreferences prefs;
+    try {
+      prefs = await _openPreferences();
+    } catch (error) {
+      _log('写入 ${key.name} 失败（保留本次会话值）：$error');
+      return false;
+    }
+    final previous = _writeChains[prefs] ?? Future<void>.value();
+    var succeeded = false;
+    final next = previous.then((_) async {
+      try {
+        succeeded = switch (kind) {
+          _ValueKind.boolean => await prefs.setBool(key.name, value as bool),
+          _ValueKind.integer => await prefs.setInt(key.name, value as int),
+          _ValueKind.decimal => await prefs.setDouble(
+            key.name,
+            value as double,
+          ),
+          _ValueKind.text => await prefs.setString(key.name, value as String),
+          _ValueKind.stringList => await prefs.setStringList(
+            key.name,
+            (value as List).cast<String>(),
+          ),
+        };
+      } catch (error) {
+        _log('写入 ${key.name} 失败（保留本次会话值）：$error');
+        succeeded = false;
+      }
+    });
+    _writeChains[prefs] = next;
+    await next;
+    return succeeded;
+  }
+
   /// 删除键（读回默认值）；失败只记日志。
   ///
   /// 读写接口成对保留：调用方需要显式清掉设备本地事实时走这里，而不是

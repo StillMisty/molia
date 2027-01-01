@@ -33,6 +33,7 @@ class MainActivity : FlutterMediaSessionActivity() {
     private var notificationPermissionResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        warmFlutterPreferences()
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -73,6 +74,25 @@ class MainActivity : FlutterMediaSessionActivity() {
                 override fun onViewDetachedFromWindow(v: View) = Unit
             })
         }
+    }
+
+
+    /**
+     * 冷启动预取 Flutter 侧的 SharedPreferences。
+     *
+     * Dart 首帧前要等主题 / 导航 / 播放恢复偏好，第一次 getSharedPreferences
+     * 会同步解析 XML；在独立线程提前加载（与 Flutter 引擎初始化并行），
+     * Dart 侧平台通道命中进程内缓存，不再把这段 disk I/O 算进首帧。
+     * 失败静默：Dart 侧 SharedPreferences 会按原路径自行加载。
+     */
+    private fun warmFlutterPreferences() {
+        val appContext = applicationContext
+        Thread({
+            try {
+                appContext.getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).getAll()
+            } catch (_: Exception) {
+            }
+        }, "MoliaPrefsWarmup").apply { isDaemon = true }.start()
     }
 
     override fun onResume() {
