@@ -11,7 +11,7 @@ PATH 不含 SDK）时只警告、不阻塞提交；可用 `DART_BIN` 指定解�
 
 ## macOS 桌面运行要求
 
-- **macOS + Xcode（最低版本见 `AGENTS.md`「工具链」）**：macOS 与 iOS 目标都只用 Swift Package Manager（不跑
+- **macOS + Xcode（最低系统要求见 `README.md`「下载」）**：macOS 与 iOS 目标都只用 Swift Package Manager（不跑
   `pod install`，仓库里没有 `macos/Podfile` / `ios/Podfile`；插件都提供 `Package.swift`）。
   不需要在 Xcode 里选开发者团队——模板用 ad-hoc 签名（`CODE_SIGN_IDENTITY = "-"`），
   `flutter build macos --release` 可直接出包。
@@ -25,7 +25,7 @@ PATH 不含 SDK）时只警告、不阻塞提交；可用 `DART_BIN` 指定解�
   退出）；点 Dock 图标会经窗口通道恢复窗口。
 - **更新走手动**：macOS 没有应用内安装，发布产物是 `-unsigned.zip`；本地调试用
   `flutter run -d macos`，不需要签名证书。
-- **iOS 最低版本见 `AGENTS.md`「工具链」**：Xcode 工程的
+- **iOS 最低版本见 `README.md`「下载」**：Xcode 工程的
   `IPHONEOS_DEPLOYMENT_TARGET` 已同步；真机 / 模拟器需同版本以上。
 
 ## Linux 桌面运行要求
@@ -47,9 +47,8 @@ PATH 不含 SDK）时只警告、不阻塞提交；可用 `DART_BIN` 指定解�
   `sqlite3_flutter_libs`）；库文件 `molia_database_v2.sqlite` 在应用支持目录
   （Windows `%LOCALAPPDATA%\top.stillmisty\molia`，
   Linux `~/.local/share/top.stillmisty.molia`）。旧 `molia_database.sqlite` 与旧
-  Roaming 目录保留在原处但不读、不迁移。`schemaVersion = 6` 是包含当前全部表的
-  fresh 基线（无增量迁移链；版本不一致的旧库会按当前基线重建），
-  表结构见 `docs/architecture.md` §3，生成与校验流程见 ADR-0005。
+  Roaming 目录保留在原处但不读、不迁移。当前 fresh 基线（无增量迁移链；版本不一致
+  的旧库按当前基线重建）与表结构见 `docs/architecture.md` §3，生成与校验流程见 ADR-0005。
 - **集成测试默认 headless**：`dart run tool/agent/cli.dart test linux` 无条件套 `xvfb-run -a`
   （并强制 `GDK_BACKEND=x11`、去掉 `WAYLAND_DISPLAY`——只改 DISPLAY 挡不住 GTK 走 WSLg
   Wayland，窗口照样弹）；要肉眼观察加 `--window`。命令默认后台跑（打印日志 / 状态文件后
@@ -70,10 +69,8 @@ PATH 不含 SDK）时只警告、不阻塞提交；可用 `DART_BIN` 指定解�
 - **黑屏先看日志**：窗口黑屏不等于 GPU 问题。先 `tool/agent/app.sh log` 查
   `molia.startup: 首帧` 和 `Unhandled Exception`。典型原因是启动期异常（资源
   加载 / 数据库打开 / 状态对象晚绑定），日志里的第一条异常比画面本身更可信。
-- **截图**：`tool/agent/shot.sh` 目前只支持 Android。Linux 需要时用 Xvfb 跑应用，
-  再由 `xdotool getwindowgeometry --shell` 取窗口几何，`ffmpeg -f x11grab
-  -video_size WxH -i "$DISPLAY+$X,$Y" -frames:v 1 shot.png` 截取；不要在仓库里
-  新增 Windows PowerShell 截图脚本。
+- **截图**：`tool/agent/shot.sh` 目前只支持 Android；Linux 截图流程见
+  `.agents/skills/molia-device-debug/SKILL.md`。不要新增 Windows PowerShell 截图脚本。
 - **停止应用**：只用 `tool/agent/app.sh stop`。不要 `pkill -f <路径>`，它会把
   调用它的 shell 一起匹配掉。
 
@@ -148,15 +145,12 @@ tool/agent/seed.sh android restore       # 用最近一次备份还原（第一�
 - 数据位置：Android `/data/data/top.stillmisty.molia/files/molia_database_v2.sqlite`、
   `shared_prefs/FlutterSharedPreferences.xml`、`files/lx_sources.json`；
   Linux `~/.local/share/top.stillmisty.molia/`（DB 同处）。
-- 新 worktree 首次 Android / 体积构建先跑
-  `tool/agent/worktree_prepare.sh <worktree-dir> [branch]`：会补分支、签名
-  （优先用户级 `~/.config/molia/android.properties`）与 native assets hooks 缓存
-  （受限网络下 sqlite3 下载会卡）。Gradle wrapper 已入库，不需要复制。
-- 清构建产物用 `dart run tool/agent/cli.dart clean`，不要直接 `flutter clean`：
-  后者会删 `.dart_tool/hooks_runner` 的 native assets 预编译缓存，下次 host /
-  桌面构建要重编 cnativeapi、受限网络下还要重下 sqlite3（见 `docs/pitfalls.md` #122）。
-- APK 内容明细：`dart run tool/agent/cli.dart size apk [--check] <apk>`；不依赖 `unzip`。
-  内存采样：`tool/agent/perf.sh memory android`（先 `adb root`）。
+- 新 worktree 构建前置（分支 / 签名 / native assets hooks 缓存）见
+  `.agents/skills/molia-perf-tooling/SKILL.md`「新 worktree」。
+- 清构建产物用 `dart run tool/agent/cli.dart clean`，不要直接 `flutter clean`；
+  原因、分档与限制见 `docs/dev_workflow.md` §3.4。
+- APK 内容明细（`dart run tool/agent/cli.dart size apk [--check] <apk>`）与内存采样
+  入口见 `.agents/skills/molia-perf-tooling/SKILL.md`。
 
 ### Android 集成测试
 

@@ -35,8 +35,8 @@ dry-run（`workflow_dispatch`）。
    测试版 `v1.2.3-beta.1` 发布为 prerelease）。对不上 `prepare` job 直接失败。
 2. 走完 PR 校验后合并到 `main`。
 3. （可选，正式版建议写）公告放在 `docs/releases/<tag>.md`：它是 Release 正文；
-   同名 `<tag>.summary.txt` 是 `latest.json` 的 `notes`，也就是应用内「设置 › 更新」
-   显示的文字——纯文本、几行以内，不渲染 Markdown，需要细节时靠 `notesUrl` 指回正文。
+   同名 `<tag>.summary.txt` 是 `latest.json` 的 `notes`，也就是应用内「设置 › 关于 ›
+   检查更新」显示的文字——纯文本、几行以内，不渲染 Markdown，需要细节时靠 `notesUrl` 指回正文。
    两个文件都随 tag 提交。缺正文时流水线才退回 `generate-notes`，而它只跟「上一个
    已发布 Release」比对，稳定版会把整个 beta 期的提交算丢。
 4. 打签名 tag 并推送（稳定版 / 测试版二选一）：

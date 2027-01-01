@@ -174,7 +174,8 @@
   之间或复活已清除的会话。
 - **System media session（系统媒体会话）** — `lib/playback/local_audio_handler.dart` +
   `lib/playback/media_session_backend*.dart`：通知栏 / 锁屏 / 耳机键的会话层
-  （Android/iOS/macOS/Windows 走 `flutter_media_session`，Linux 走 MPRIS，见 ADR-0010）。
+  （Android/iOS/macOS/Windows/Linux 统一走 `flutter_media_session`，Linux 是其原生
+  MPRIS 2 实现，见 ADR-0010）。
   handler 只负责读路径与动作翻译：读取面 `MediaSessionReadModel`
   （`lib/playback/media_session_read_model.dart`，生产实现投影 `LocalPlaybackService`）
   提供当前曲目 / 状态 / 进度 / seek 版本 / 收藏，文案经注入的 `MediaSessionCopy`
@@ -469,7 +470,7 @@
   让位；壳层另叠一层整窗 `BackdropFilter` 跟遮罩开合淡入淡出。
 
 - **Desktop layout（桌面布局解析）** — `lib/widgets/desktop_layout.dart::DesktopLayout`：「是不是桌面宽布局」的唯一解析处（壳层在 `build` 里解析一次并向下提供，页面 / 骨架只消费；独立挂载页面 / 弹层路由按当前 context 回退解析，与生产同一公式）。全部判据都以窗口宽为来源：`masterDetail`（设置首屏两列的页面级增强）、`contentWidth`（窗口宽 − 实际栏宽；侧栏恒折叠 ⇒ 它就是内容区可用宽）、`tableColumns` / `tableColumnsFor`（内容宽 ≥ 720 / 历史档 812）。900 / 720 / 812 等阈值与宽度来源的选择集中在这里，页面 / 骨架只消费。
-- **Desktop window chrome（桌面窗口 chrome）** — `lib/services/window/window_chrome*.dart` + `lib/services/window/window_bounds_store.dart`：最小化 / 最大化 / 关闭、窗口几何记忆、托盘隐藏与恢复。Windows 额外做两件事：`MaximizeButtonSnapRegion` 把自绘最大化键的矩形上报原生（Win11 贴靠布局 / Win+Z 的 `HTMAXBUTTON` 命中区），`show()` 前经 `IVirtualDesktopManager` 把窗口跟到当前虚拟桌面；几何按虚拟桌面 GUID 分组保存在 `window_bounds_by_desktop` / `window_maximized_by_desktop`（每桌面上限 8 条，旧全局键只读兜底）。非 Windows 全部为空操作。见 ADR-0032、`docs/pitfalls.md` #109 / #110。
+- **Desktop window chrome（桌面窗口 chrome）** — `lib/services/window/window_chrome*.dart` + `lib/services/window/window_bounds_store.dart`：最小化 / 最大化 / 关闭、窗口几何记忆、托盘隐藏与恢复。Windows 额外做两件事：`MaximizeButtonSnapRegion` 把自绘最大化键的矩形上报原生（Win11 贴靠布局 / Win+Z 的 `HTMAXBUTTON` 命中区），`show()` 前经 `IVirtualDesktopManager` 把窗口跟到当前虚拟桌面；几何按虚拟桌面 GUID 分组保存在 `window_bounds_by_desktop` / `window_maximized_by_desktop`（每桌面上限 8 条；无桌面信息 / 无分组记录时回退全局单键 `window_bounds` / `window_maximized`，旧四键不再读取）。非 Windows 全部为空操作。见 ADR-0032、`docs/pitfalls.md` #109 / #110。
 
 - **Shell chrome（壳层 chrome spec）** — `lib/app/shell_chrome.dart::ShellChrome`：两套骨架（移动 / 桌面）共用的导航与顶栏 spec（目的地 + 标签 + 选择 + 顶栏槽位）。目的地 → 图标 / 标签映射（`railDestinations` / `barDestinations`）、索引 → 目的地回调（`selectDestinationAt`）、顶栏构造（`appBar`：titleSpacing / 无返回键 / 拖动区包装 / 设置按钮 / 窗口控件）只此一份；骨架不合并——顶栏槽里的内容、侧栏类型与底栏形态仍由各自适配渲染。移动骨架的顶栏槽额外装配**顶栏播放条**（封面 + 歌名/作者 + 播放/暂停 + 下一首 + 平直进度线），它是移动端唯一的迷你播放器；播放页展开时同一位置换成品牌位。
 
@@ -497,7 +498,7 @@
 
 - **EmptyState（空态配方）** — `lib/widgets/empty_state.dart`：空态的唯一配方（图标 40 · `onSurfaceVariant` + 12 + `bodyMedium` 居中文案 + 16 + 可选行动，`Column.mainAxisSize.min` 不占满屏）。收藏 / 资料 / 发现共用；居中与外边距（页面级 `Center` + 24、滚动内容 16/16）由调用方包一层，尺寸与间距只在本文件调整。
 
-- **Startup page（启动首页）** — `kShellHomeDestination`（跟人走）+ `NavProvider.homeDestination` / `effectiveHomeDestination` / `setStartupDestination`：设置 › 通用 ›「启动时打开」是单一选择（「上次停留的页面」+ 可见一级页），投影到 `kShellRestoreLastDestination` 与 `kShellHomeDestination` 两个既有键，不新增存储形状。冷启动落在上次停留的一级页（若仍可见）或选定的启动页（默认播放页）。存储首页不可见时（跨设备同步推来的 hidden 列表）按导航顺序取第一个可见项兜底且**读取不改写存储**（避免同步回环）；界面显示生效兜底页，用户显式选择时规范化写回可见页。关闭恢复后本地隐藏「正在作为首页的目的地」被拒绝（锁定），开启时首页只是兜底、允许隐藏。
+- **Startup page（启动首页）** — `NavProvider.homeDestination` / `effectiveHomeDestination` / `setStartupDestination`：设置 › 通用 ›「启动时打开」是单一选择（「上次停留的页面」+ 可见一级页），恢复意愿存在登记键 `kShellRestoreLastDestination`，首页与导航顺序 / 隐藏合并存在 `kShellNavLayout` JSON（`home` 字段，跟人走），不新增存储形状。冷启动落在上次停留的一级页（若仍可见）或选定的启动页（默认播放页）。存储首页不可见时（跨设备同步推来的 hidden 列表）按导航顺序取第一个可见项兜底且**读取不改写存储**（避免同步回环）；界面显示生效兜底页，用户显式选择时规范化写回可见页。关闭恢复后本地隐藏「正在作为首页的目的地」被拒绝（锁定），开启时首页只是兜底、允许隐藏。
 
 - **App volume（应用内音量）** — `PlaybackProvider.volume` 基值 + `muted` 独立静音位（`setVolume` / `toggleMute` / `adjustVolume`；设备本地持久化，不随同步：音量是设备能力）→ `PlaybackFacade.setOutputVolume({volume, muted})` → `LocalPlaybackService`。Windows / Linux 挂接系统应用会话（WASAPI `ISimpleAudioVolume` / `pactl` sink-input）时系统会话承载用户基值 / 静音，播放器只承载包络 × duck；未挂接时回退播放器有效音量（静音为 0）。系统混音器改动经 `PlatformAudioPort.appVolumeChanges` → `PlaybackFacade.outputVolumeChanges` 单向回 provider，只更新状态 / 独立音量通道 / 防抖持久化，不反向写会话（ADR-0051）。音量不进 `PlaybackSnapshot`（低频快照契约不动）。
 - **System app audio session（系统应用音频会话）** — 系统混音器里的本应用条目：Windows 是默认 render 端点上按进程 PID 匹配的 WASAPI 会话（`ISimpleAudioVolume` + `IAudioSessionEvents`），Linux 是 `application.process.id == 当前进程 pid` 的 PulseAudio / PipeWire-pulse `sink-input`（`pactl`）。是桌面用户音量的唯一用户层；挂接 / 断开状态、外部变化与写入统一走 `PlatformAudioPort`（ADR-0051）。
@@ -1014,8 +1015,8 @@
 - **历史推荐（recommendation history）** —
   `lib/services/ai/ai_recommendation_store.dart` + `lib/pages/ai_dj_history_page.dart`：
   索引键 `ai_dj_history_index_v1` + 每批一个文件
-  `<appSupport>/ai_history/<sha1(id)>.json`（旧版 `ai_dj_history_batch_v1:<id>`
-  键首次读取时迁移为文件后删除）；
+  `<appSupport>/ai_history/<sha1(id)>.json`（旧 `ai_dj_history_batch_v1:<id>` 键
+  不再读取、迁移、回写或清理）；
   保留 20 批 / 400 首 / 30 天，active 永不自动清理；删除 active 回退最近一批，
   清空历史保留 active。索引与批次载荷的写序统一为「先写索引、后删载荷」
   （删除 / 清空 / 保留裁剪都一样），孤儿载荷无害。旧单批键 `ai_dj_pending_batch_v1`
@@ -1331,10 +1332,10 @@
   决定：bool / int / double / String / List<String>），没有同步类别；
   `DeviceJsonSettingKey` / `DeviceJsonListSettingKey` 额外持有该键的 decode /
   encode（对象 / 数组各一种），合并存储时字段形状只声明一次。
-  `readIfPresent` 区分「缺键」与「存的就是默认值」（缓存上限借设备容量算建议值、
-  旧版窗口四键整组兜底）；`readJson` / `readJsonList` 缺键或损坏返回 `null`，让
-  store 走旧键兜底。已迁移的键登记在 `lib/data/settings/device_settings_keys.dart`，
-  名字与迁移前逐字一致。读写策略只有一份：读失败回键默认并记日志，写失败只记日志
+  `readIfPresent` 区分「缺键」与「存的就是默认值」（缓存上限借设备容量算建议值）；
+  `readJson` / `readJsonList` 缺键或损坏返回 `null`，store 直接回默认值。设备键表只声明
+  当前键，不保留旧键只读兜底与一次性迁移（键名见 `lib/data/settings/device_settings_keys.dart`）。
+  读写策略只有一份：读失败回键默认并记日志，写失败只记日志
   （本次会话值由调用方保留）；写动作跨实例串行（同一偏好文件共用一条链）、
   JSON 只有一个编解码入口。新代码直连 `SharedPreferences` 由
   `test/architecture/architecture_guards_test.dart` 拦截（白名单只减不增）；设备键名字面量
@@ -1613,5 +1614,5 @@
 - **Download task（下载任务）** — `DownloadTask`（`lib/services/download/download_queue.dart`）：一条任务的唯一状态载体，键 = `track.id.uri`（分项任务追加 `#lyrics` / `#cover`），持有曲目 / 任务种类 / 音质 / 是否带歌词封面 / 批量位置，以及状态（queued / running / paused / completed / failed / cancelled）、进度与失败原因。进度只由任务自己 notify（100ms 合并，首个分片 / 100% / 终态立即送达），队列与服务不在进度时通知；音频失败任务保留供本次进程重试，暂停任务（重启恢复）可由用户恢复 / 移除，完成 / 取消即移出队列。
 - **Download queue（下载队列）** — `DownloadQueue`（`lib/services/download/download_queue.dart`）：下载任务有界并发调度的唯一实现（`scheduleMicrotask` 启动）。音频与分项（歌词 / 封面）分 lane 计数，默认音频 1 / 分项 2，可注入 `DownloadConcurrencyConfig`；同一曲目 resource key `track.id.uri` 同时只跑一个任务；lane 内按入队顺序扫描并跳过冲突 / 超限队首（分项不排在长音频之后）。`enqueue` 同步进等待列表（批量一次入队全部）；同 key 已有排队 / 运行任务返回同一 future，失败 / 取消 / 暂停再入队则替换；`cancelQueued` 撤排队任务，运行中由服务取消 dio `CancelToken`；失败音频保留、分项失败自动移除，重试会新建不带批量位置的任务。任务意图经 `DownloadTaskStore` 异步串行持久化（queued / running / paused / failed；完成 / 取消 / 移除删行；写失败只记日志），不保存直链 / 字节偏移；启动恢复为 paused 不自动取链。
 - **Download journal（下载提交日志）** — `lib/services/download/download_journal.dart`：文件型 write-ahead journal，只覆盖「音频 `.part` 写完 → rename → DB 落库」这段提交窗口。位置是应用数据目录 `download_journal/`（`DownloadStorage.journalRoot()`），与下载根 / 公共目录解耦；marker 为 `<md5(key)>.json`，固定存清单格式（最终 `DownloadedTrack` + 按序暂存→最终 rename 对），`.tmp` + rename 原子写；旧平铺格式不再读取（按损坏 marker 清理）。写入失败会在 rename 前中止下载，不把没有恢复保障的文件落成最终文件。清单是所有暂存 / sidecar / 标签就绪后的提交点，最终落库后删除；启动时 `init` 在 `.part` 清扫前按清单补完未完成 rename 再落库，已有音频记录或音频目标无法补完则清理 marker（仅歌词 / 封面的分项记录不算已落库），补库失败保留 marker 下次再试。它**不是任务意图持久化**：任务意图另存 `download_tasks`（重启恢复 paused），journal 仍只包裹单次音频提交。
-- **Download progress channel（下载进度通道）** — 下载进度的消费面：`DownloadTask`（UI，100ms 合并）与系统通知 presenter（逐分块上报、500ms 节流）两条独立通道；`DownloadService` 自己只通知记录 / 能力 / 初始化变化（`changes`），不再转发进度。旧 `progressForTrack` 作为 `taskForTrack(track)?.progress` 的兼容入口保留。
+- **Download progress channel（下载进度通道）** — 下载进度的消费面：`DownloadTask`（UI，100ms 合并）与系统通知 presenter（逐分块上报、500ms 节流）两条独立通道；`DownloadService` 自己只通知记录 / 能力 / 初始化变化（`changes`），不转发进度；当前曲目的任务经 `taskForTrack(track)` 读取。
 - **Download management page（下载管理页）** — `lib/pages/downloads_manage_page.dart`（设置 › 曲库与存储）：任务区展示运行 / 等待 / 暂停 / 失败（等待超 20 首折叠；暂停任务显示标题、状态「已暂停」与恢复 / 移除，重启后不自动取链），任务区订阅 `taskChanges`、每行订阅自己的任务；失败区可单条重试 / 移除与全部重试；**不展示已完成列表**（已完成在收藏 › 本地歌曲）。批量下载只入队不锁页；文件维护（`.part` 清扫 / 孤儿回收 / Android 补发布）经 `DownloadMaintenance` 单独 busy；孤儿扫描只认应用格式（音频 / `.lrc` / 封面图片），确认弹层展示数量与文件名；省流生效时下载前先确认。

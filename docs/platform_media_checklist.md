@@ -93,13 +93,14 @@
 - 契约：应用作为媒体应用出现在 Android Auto 的媒体列表；可浏览「队列 / 收藏 /
   最近播放 / 歌单」四个分组，选中曲目后开始播放；语音请求（如「播放 晴天」）在
   队列、收藏、最近播放与歌单名里匹配后起播。
-- 当前实现：`flutter_media_session` 3.3.0 的 `setMediaLibrary` 把浏览树挂到同一个
+- 当前实现：`flutter_media_session` 的 `setMediaLibrary` 把浏览树挂到同一个
   Media3 `MediaLibraryService`（**没有**第二个会话）；Dart 侧由
   `CarMediaLibraryController` 按需读 `LibraryProvider` / 播放快照，节点与动作映射
   见 `lib/services/cast/car_browse_tree.dart`。决策修订见 ADR-0025 文末。
 - 必需声明：应用 manifest 的 `com.google.android.gms.car.application` meta-data →
-  `res/xml/automotive_app_desc.xml` 的 `<uses name="media" />`；service 仍由插件
-  合并，应用不声明第二套。`test/architecture/platform_config_test.dart` 守卫这三处。
+  `res/xml/automotive_app_desc.xml` 的 `<uses name="media" />`，以及
+  `dev.wyrin.flutter_media_session.background_engine`；service 仍由插件合并，
+  应用不声明第二套。`test/architecture/platform_config_test.dart` 守卫这些声明。
 - 冷启动：manifest 的 `dev.wyrin.flutter_media_session.background_engine` =
   `true`，`MainActivity` 继承 `FlutterMediaSessionActivity`，车机在应用未运行时
   也能启动 Dart 媒体库；`wasStartedInBackground()` 为 true 时只挂监听与浏览树，
@@ -107,10 +108,6 @@
 - 恢复：`setResumptionItem` 在曲目变化与暂停 / 停止时保存条目与进度；系统恢复
   卡片 / 蓝牙 / 车机连接以 `playFromMediaId`（`isResumption`）续播，Dart 侧先
   seek 到 `startPosition` 再 `play`（恢复态只改保存进度，随后取链）。
-- 必需声明：应用 manifest 的 `com.google.android.gms.car.application` meta-data →
-  `res/xml/automotive_app_desc.xml` 的 `<uses name="media" />`，以及
-  `dev.wyrin.flutter_media_session.background_engine`；service 仍由插件合并，
-  应用不声明第二套。`test/architecture/platform_config_test.dart` 守卫这些声明。
 - 人工验证：
   1. Android Auto 开发者设置打开「未知来源」，连接车机或使用 Desktop Head Unit。
   2. 应用在前台时打开车机媒体列表，确认四个分组与曲目可见；选中一首后车机与手机

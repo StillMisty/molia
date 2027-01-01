@@ -38,12 +38,7 @@ tool/agent/setup.sh               # 可选：Android 模拟器 / SDK 组件（�
 - **依赖体检**：`dart run tool/agent/cli.dart deps` 汇总 `pub outdated`、`flutter analyze --suggestions`、
   Gradle 的 KGP/AGP 实际版本与 Android CLI 版本；结果写到 `$RUN_DIR/deps-*`，升级前跑一次。
 - **跨端入口**：`dart run tool/agent/cli.dart <命令>` 是 Linux / macOS / Windows 同一套
-  工具入口（`-h` 看命令表）。已原生迁移：`info`、`deps`、`analyze`、`test`、`smoke`、
-  `app`、`emu`、`size apk` / `size desktop`、`perf report`；采样与注入类（`perf` / `startup` / `cpu` /
-  `memory` / `io` / `seed`）由 CLI 透传到平台后端（Linux/macOS 走 `tool/agent/*.sh`，
-  Windows 采样走 `win mem|scroll|frames|startup`，Dart + FFI），入口不再分两套。
-  `.ps1` 仅保留为 Windows 侧验证前的兜底，验证通过后删除；迁移顺序与退役条件
-  见 ADR-0031。
+  工具入口（`-h` 看命令表）；已迁命令、平台后端分工与 `.ps1` 退役条件见 ADR-0031。
 - **平台依赖**：Linux 的 libmpv / X11 开发包 / 中文字体，macOS 的 Xcode + Swift Package
   Manager（仓库没有 Podfile），Android 的 SDK / NDK —— 见 `docs/dev_environment.md`。
 - **并行会话**：新 worktree 先跑 `tool/agent/worktree_prepare.sh <dir> [branch]`，
@@ -119,8 +114,9 @@ dart run tool/agent/cli.dart clean --dry-run  # 只打印路径，不删
 `AGENTS.md`「生成物」维护，这里不重复。
 
 规则：生成物提交进仓库；**改源再生成**，不要反向改产物。改表结构直接更新当前
-fresh 基线、递增 `schemaVersion`（当前为 `6`）并重生成 `drift_schemas/molia/` 的
-对应快照与 `test/drift/molia/generated/`；beta 不兼容历史数据，不写增量迁移（ADR-0005）。
+fresh 基线、递增 `schemaVersion`（当前基线见 `docs/architecture.md` §3）并重生成
+`drift_schemas/molia/` 的对应快照与 `test/drift/molia/generated/`；beta 不兼容历史数据，
+不写增量迁移（ADR-0005）。
 
 ## 5. 质量门禁
 

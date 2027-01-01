@@ -35,5 +35,5 @@ description: 新增、修改或精简 Molia 测试（test/**、integration_test/
 
 ## 迭代与验证
 
-- 迭代中只跑改动范围：`flutter test --no-pub test/catalog`；
-- 提交前跑全量 `flutter test --no-pub` + `flutter analyze --no-pub`（0 error / 0 warning）。
+按范围迭代与提交前门禁、测试按模块聚合与文件拆分边界统一见
+`docs/dev_workflow.md` §5.1。

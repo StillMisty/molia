@@ -100,7 +100,7 @@ assets/lx/lx_prelude.js      # globalThis.lx（API v2.0.0，env=mobile）
 lib/data/catalog/            # SourceManagerMusicSource / SourceRegistryImpl / CatalogService
 lib/domain/ports/            # MusicSource / SourceRegistry / PlaybackFacade 等接口
 lib/playback/
-  local_playback_service.dart # 本地播放队列（just_audio），输出播放器形状兼容 map
+  local_playback_service.dart # 本地播放队列（just_audio）
   desktop_audio_init*.dart    # Windows/Linux media_kit 初始化（macOS 走 just_audio 原生 AVPlayer）
 ```
 
@@ -140,10 +140,12 @@ lib/playback/
   JSInvokable 是**同步** FFI 调用，满足脚本侧 `lx.utils.crypto` 的同步语义（fjs 仅异步
   bridge、lemon_js API 不同，均不兼容）；QuickJS-NG 支持 `Symbol.iterator` / `Proxy` /
   `BigInt` 等 ES2020+ 语法，早期 QuickJS 构建缺这些特性会让音源脚本直接解析失败；
-  Linux / Android 原生库由包自身 CMake 从源码编译，arm64 实测 16 KB 页对齐。
+  Linux / Android 原生库由包自身 CMake 从源码编译（Linux bundle 实测含
+  `libquickjs_c_bridge_plugin.so`，需 `linux/CMakeLists.txt` 末端一处导出宏补丁，
+  见 pitfalls #1），arm64 实测 16 KB 页对齐。
   不调 `getJavascriptRuntime()`（它会装内置 fetch 与 handlePromises 辅助 JS，
   见 pitfalls #2），直接建 `QuickJsRuntime2(stackSize: 1 MiB, memoryLimit: 64 MiB)`
-  为不可信脚本兜底；Linux 侧需一处仓库补丁，见 pitfalls #1。
+  为不可信脚本兜底。
 
 ### any-listen 预留
 
@@ -170,9 +172,6 @@ lib/playback/
   `comments/qs.json`（列表截断；匿名接口概率性返回 `200` + 空 body，脚本内重试）。
 - 构建环境：Linux 桌面依赖（libmpv / X11 / 中文字体）与 Android SDK 安装见
   `docs/dev_environment.md`；工程工具链版本只在 `AGENTS.md`「工具链」维护，这里不复列。
-- JS 运行时为 quickjs_engine（QuickJS-NG），Linux / Android 原生库由包自身 CMake 从源码
-  编译（Linux bundle 实测含 `libquickjs_c_bridge_plugin.so`，需 `linux/CMakeLists.txt`
-  末端一处导出宏补丁，见 pitfalls #1）。
 
 改动引擎/音源的完整验证：
 
