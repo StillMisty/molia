@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:molia/platform/android/system_interop_adapter.dart';
 
-/// Android 互操作基准（ADR-0038 阶段 2，手动运行，不进默认套件）：
+/// Android 互操作基准（ADR-0038，手动运行，不进默认套件）：
 ///
 /// ```bash
 /// flutter test integration_test/interop_benchmark_test.dart -d <android-device>

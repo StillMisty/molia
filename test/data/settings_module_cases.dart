@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/settings_test_support.dart';
 
 /// 设置模块挂载契约：作用域收窄、远端应用后的重载、漏绑 reload 的构造期
-/// 失败。行为与 `SettingsRegistry` 的后置绑定一致，但声明与重载不再分家。
+/// 失败。行为与 `SettingsRegistry` 的后置绑定一致，但声明与重载绑在一起。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

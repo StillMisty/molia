@@ -10,8 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// - 平台层是薄适配器，不得反向依赖 domain / data / services 等业务层；
 /// - Apple 走 Swift + Pigeon；`package:objective_c/` 只允许作为上游插件的
 ///   传递依赖，我们的代码不得直接 import 或使用；
-/// - 阶段 0 的现存手写 FFI 登记为只减不增的白名单，阶段 1–2 迁入平台层后
-///   逐条删除；新增违规即使不在白名单也必须失败。
+/// - 手写 FFI 白名单只减不增：迁入平台层后逐条删除；新增违规即使不在
+///   白名单也必须失败。
 const List<String> _nativeImports = [
   'dart:ffi',
   'package:jni/',
@@ -44,10 +44,9 @@ const List<String> _businessDependencyPrefixes = [
   'lib/app/',
 ];
 
-/// 阶段 0 临时白名单：文件 → 仍然存在的原生 import。
+/// 原生 import 临时白名单：文件 → 仍然存在的原生 import。
 ///
-/// 只减不增：阶段 1 迁走桌面 3 条、阶段 2 ABI 迁移后已清空；新增违规一律
-/// 直接失败，不要再往这里加条目。
+/// 只减不增：当前已清空；新增违规一律直接失败，不要再往这里加条目。
 const Map<String, Set<String>> _legacyWhitelist = {};
 
 void main() {

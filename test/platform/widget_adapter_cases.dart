@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/platform/pigeon/widget_adapter.dart';
 
-/// 小组件 payload → Pigeon [WidgetPayload] 的纯映射（issue #78）。
+/// 小组件 payload → Pigeon [WidgetPayload] 的纯映射。
 ///
 /// 不启动 JNI：只验证类型投影与缺失字段的降级；native 调用本身由 Android
 /// 集成测试 / release 冒烟覆盖。

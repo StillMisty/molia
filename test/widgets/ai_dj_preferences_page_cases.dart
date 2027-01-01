@@ -86,7 +86,7 @@ void main() {
     expect(find.byType(SettingsSubPage), findsOneWidget);
     expect(find.byKey(const Key('aiDjPrefScopeEntry')), findsOneWidget);
     expect(find.text('已发送 8 项'), findsOneWidget);
-    // 八个开关不再平铺在页面上。
+    // 八个开关收在发送范围入口里，不直接平铺在页面上。
     expect(find.byKey(const Key('aiDjPrefScope_summary')), findsNothing);
     expect(find.byKey(const Key('aiDjPrefsResetButton')), findsOneWidget);
   });

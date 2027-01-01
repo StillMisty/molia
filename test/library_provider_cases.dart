@@ -1210,8 +1210,8 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(provider.playlistTracksView(playlistId).loading, isTrue);
 
-      // 在途读取期间写入曲目：quiet 重载会命中「列表还没有缓存值」并跳过
-      //（旧实现会在这里对 null 值强解包，抛未捕获异常）。
+      // 在途读取期间写入曲目：quiet 重载会命中「列表还没有缓存值」并跳过，
+      // 不对 null 值强解包。
       await repository.addTrackToPlaylist(playlistId, track);
       await settle();
 

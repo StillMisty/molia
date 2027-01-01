@@ -221,7 +221,7 @@ void main() {
       'peers',
     });
 
-    // 没有后来新增的字段：缺失按默认值处理。
+    // 稀疏快照缺少可选字段：缺失按默认值处理。
     final sparse = SyncStateCodec.decode(<String, dynamic>{
       'v': 2,
       'deviceId': 'devA',

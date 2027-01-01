@@ -2,11 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'source_scan.dart';
 
-/// 设备本地设置持久化棘轮（stage 1）：
+/// 设备本地设置持久化棘轮：
 ///
 /// - 新代码访问 `SharedPreferences` 只准经过 `lib/data/settings/` 里的
 ///   `DeviceSettings`（统一键表 / JSON 路径 / 模块级串行写 / 失败策略）；
-/// - 迁移前已有的直连文件登记为白名单，只减不增；条目不再直连视为陈旧条目，
+/// - 存量直连文件登记为白名单，只减不增；条目不再直连视为陈旧条目，
 ///   同样失败，防止白名单长期掩盖新违规。
 ///
 /// 匹配前先去掉注释（行注释 / 文档注释 / 块注释）再压掉空白：折行调用
@@ -16,7 +16,8 @@ import 'source_scan.dart';
 ///
 /// 白名单只剩**不是设置**的设备本地状态：缓存 / 索引 / 最后播放 / 同步记账 /
 /// AI 历史 / 发件箱。它们要么是可重算的派生数据、要么有独立协议与清扫逻辑，
-/// 收进 `DeviceSettings` 只会把「设置」边界搅浑；真正的设置项已全部迁移。
+/// 收进 `DeviceSettings` 只会把「设置」边界搅浑；真正的设置项都收进
+/// `DeviceSettings`。
 const Set<String> _legacyPrefsWhitelist = {
   // 同步记账 / 最后播放 / 发件箱：有各自的合并协议与版本，不是用户可编辑的设置。
   'lib/data/sync/sync_state_store.dart',
@@ -28,7 +29,7 @@ const Set<String> _legacyPrefsWhitelist = {
   'lib/services/covers/custom_cover_store.dart',
   'lib/services/lyrics_cache.dart',
   'lib/services/lyrics_service.dart',
-  // UI 状态（顺序 / 浏览形态）：等待单独收拢，当前不在 stage 2 清单里。
+  // UI 状态（顺序 / 浏览形态）：等待单独收拢。
   'lib/providers/library_collections.dart',
 };
 

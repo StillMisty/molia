@@ -4,7 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/platform/abi.dart';
 
-/// ABI 命名映射（ADR-0038 阶段 2）。
+/// ABI 命名映射（ADR-0038）。
 ///
 /// 这些函数在本机只能观察到 Linux ABI，跨平台分支用枚举值直接断言：更新
 /// 清单的 `arch` 必须与产物一致，尤其 Android 的 x86_64 不能写成桌面的 x64。

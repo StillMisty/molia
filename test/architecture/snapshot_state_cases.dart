@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'source_scan.dart';
 
-/// 状态层守卫（ADR-0041）：`lib/**` 不再有 `ChangeNotifier` 状态类。
+/// 状态层守卫（ADR-0041）：`lib/**` 不得声明 `ChangeNotifier` 状态类。
 ///
 /// 状态对象统一是「不可变快照 + 变更信号」：
 /// - 由 Riverpod 持有的状态写 `Notifier<State>`；
@@ -18,7 +18,7 @@ import 'source_scan.dart';
 /// `AppPresenceState`、`MediaSessionCopy` 等），不是可变状态袋；是否靠值相等
 /// 去重取决于该值类型有没有实现 `==`。
 ///
-/// 白名单只减不增：这里是迁移收尾阶段的存量清单，清空后不得再新增条目。
+/// 白名单只减不增：这里是存量清单，清空后不得再新增条目。
 const Set<String> _remainingChangeNotifiers = <String>{};
 
 void main() {

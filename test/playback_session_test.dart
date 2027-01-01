@@ -438,7 +438,7 @@ void main() {
     addTearDown(provider.dispose);
     await provider.preferencesReady;
 
-    // 恢复态装载时就有本轮排列：右槽 next / 队列「接下来」不再为空。
+    // 恢复态装载时就有本轮排列：右槽 next / 队列「接下来」非空。
     final restored = provider.snapshot;
     expect(restored.next, isNotNull);
     expect(restored.next!.id, isNot(restored.current!.id));
@@ -449,7 +449,7 @@ void main() {
     await provider.skipToNext();
     final request = backend.lastRequest!;
     // 恢复态展示的下一首就是起播下标，且排列原样交给后端复用：
-    // 不再每次按队列下标 +1，也不会重新洗一轮换掉右槽。
+    // 起播下标直接取恢复排列，不按队列下标 +1，也不重新洗牌。
     expect(request.startIndex, restoredOrder[1]);
     expect(request.startIndex, isNot(0));
     expect(request.shuffleIndices, restoredOrder);

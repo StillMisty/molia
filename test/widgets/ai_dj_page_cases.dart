@@ -271,12 +271,12 @@ void main() {
           .style,
       M3EButtonStyle.tonal,
     );
-    // 旧的独立按钮与顶栏「更多」溢出菜单都已移除。
+    // 播放全部 / 换一批收成分段按钮，没有独立按钮或顶栏「更多」溢出菜单。
     expect(find.byKey(const Key('aiDjPlayAllButton')), findsNothing);
     expect(find.byKey(const Key('aiDjEnqueueAllButton')), findsNothing);
     expect(find.byKey(const Key('aiDjMoreButton')), findsNothing);
 
-    // 历史改成顶栏固定图标入口，不再藏在菜单里。
+    // 历史入口固定在顶栏，不在菜单里。
     expect(find.byKey(const Key('aiDjHistoryButton')), findsOneWidget);
 
     Future<void> openTrailingMenu(Key key) async {
@@ -407,7 +407,7 @@ void main() {
     expect(ai.state.status, AiDjStatus.playing);
     expect(backend.lastRequest?.startIndex, 0);
 
-    // 当前曲目的播放音柱在歌名左侧（封面不再叠角徽）。
+    // 当前曲目的播放音柱在歌名左侧（封面不叠角徽）。
     backend.emit(
       PlaybackSnapshot(
         current: _track(0),

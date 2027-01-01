@@ -14,7 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/provider_test_scope.dart';
 import '../support/settings_test_support.dart';
 
-/// 迁移到 DeviceSettings 的零散设备本地 store：默认值 / 键名 / 重载行为。
+/// 经 `DeviceSettings` 持久化的零散设备本地 store：默认值 / 键名 / 重载行为。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

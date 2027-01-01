@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:molia/services/battery_probe.dart';
 
-/// 电池探针契约：Map 解析、MissingPlugin / 异常按未知降级（ADR-0038 阶段 2）。
+/// 电池探针契约：Map 解析、MissingPlugin / 异常按未知降级（ADR-0038）。
 ///
 /// 测试宿主是 Linux，走通道分支；Android 的 JNI 分支由集成基准 / 冒烟覆盖。
 void main() {

@@ -226,7 +226,7 @@ void main() {
     await tester.tap(find.byKey(const Key('downloadsWaitingToggle')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('downloadsTask_wy:20')), findsOneWidget);
-    // 展开后标题不再说「还有」，改为总数 + 收起动作。
+    // 展开后标题显示总数 + 收起动作。
     expect(find.text('等待中 21 首'), findsOneWidget);
     expect(find.text('收起'), findsOneWidget);
 

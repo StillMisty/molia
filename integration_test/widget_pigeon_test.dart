@@ -6,7 +6,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:molia/platform/pigeon/widget.g.dart';
 import 'package:molia/platform/pigeon/widget_adapter.dart';
 
-/// Widget 域 Pigeon native interop 冒烟（issue #78）。
+/// Widget 域 Pigeon native interop 冒烟。
 ///
 /// ```bash
 /// flutter test integration_test/widget_pigeon_test.dart -d <android-device>

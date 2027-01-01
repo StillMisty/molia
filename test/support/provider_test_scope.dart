@@ -1,7 +1,6 @@
 /// Widget / 单元测试的 Riverpod 宿主：一个容器 + 一份可填的启动期注册表。
 ///
-/// 迁移前的测试用 `MultiProvider` 注入实例；现在等价于把同一批实例
-/// `put` 进 [AppRuntime]，再用 `UncontrolledProviderScope` 挂容器。
+/// 测试实例 `put` 进 [AppRuntime]，再用 `UncontrolledProviderScope` 挂容器。
 library;
 
 import 'package:flutter/widgets.dart';

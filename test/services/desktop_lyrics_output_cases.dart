@@ -354,7 +354,7 @@ void main() {
     expect(map['upcoming'], isEmpty);
 
     // clear：主行清空，扩展行同样撤下。走显式 desktop.clear，
-    // 不再依赖一次「空文本 update」。
+    // 不依赖「空文本 update」。
     await settings.setDesktopPauseBehavior(LyricsPauseBehavior.clear);
     calls.clear();
     await output.start(settings.state);

@@ -272,7 +272,7 @@ void main() {
       findsOneWidget,
     );
 
-    // 音源与在线服务：听歌记录不再在这里；省流默认收起；默认音质为选择行。
+    // 音源与在线服务：省流默认收起；默认音质为选择行；听歌记录不在本区。
     expect(find.byKey(const Key('settingsListeningSyncItem')), findsNothing);
     expect(
       tester.widget(find.byKey(const Key('settingsDefaultQualityItem'))),
@@ -324,7 +324,7 @@ void main() {
     );
     expect(find.byKey(const Key('settingsShortcutsItem')), findsOneWidget);
 
-    // 关于：问题排查 + 检查更新入口，不再有高级设置。
+    // 关于：问题排查 + 检查更新入口，无高级设置。
     expect(find.byKey(const Key('settingsDiagnosticsItem')), findsOneWidget);
   });
 

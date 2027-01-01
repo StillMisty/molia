@@ -286,7 +286,7 @@ class SyncDevice {
   /// 全量时直接给最近一轮的全量快照。
   Future<SyncEnvelope> serve({required int since, required bool full}) async {
     // 与生产服务端同一套窗口取舍（游标落后起点 / 超前头部都回全量）；
-    // 计数器只按协议结论分类，不再自己重算 since < baseSeq。
+    // 计数器只按协议结论分类，不自己重算 since < baseSeq。
     final mode = chooseJournalServeMode(
       since: since,
       baseSeq: await journal.baseSeq(),

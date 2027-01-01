@@ -6,7 +6,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:molia/data/downloads/downloads_publisher.dart';
 import 'package:molia/platform/pigeon/downloads_publisher_adapter.dart';
 
-/// DownloadsPublisher 域 Pigeon channel 冒烟（issue #80）。
+/// DownloadsPublisher 域 Pigeon channel 冒烟。
 ///
 /// ```bash
 /// flutter test integration_test/downloads_publisher_pigeon_test.dart -d <android-device>

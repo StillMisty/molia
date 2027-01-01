@@ -31,7 +31,7 @@ import 'support/provider_test_scope.dart';
 import 'support/memory_database.dart';
 import 'support/sync_test_support.dart';
 
-/// 聚合读取次数：本轮优化的验收标准是「历史写入不再重读整库 / 统计」。
+/// 聚合读取次数：验收标准是「历史写入不重读整库 / 统计」。
 class _CountingLibraryRepository extends LibraryRepository {
   _CountingLibraryRepository({required super.databaseProvider})
     : super(stamps: testStampIssuer());

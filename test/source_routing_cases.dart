@@ -6,7 +6,7 @@ import 'package:molia/sources/source_profiles.dart';
 import 'package:molia/sources/source_routing.dart';
 
 /// 能力路由矩阵：每个 key × 能力都必须由 [SourceRouting] 给出与画像
-/// 能力位一致的答案；管理器只按路线类型执行，不再自己按 key 分支。
+/// 能力位一致的答案；管理器只按路线类型执行，不按 key 分支。
 void main() {
   LxSourceDecl decl(String key, List<String> actions, {String? name}) =>
       LxSourceDecl(

@@ -220,7 +220,7 @@ void main() {
     }
     expect(titles, hasLength((SyncNearbyAvailability.values.length - 1) * 2));
 
-    // 文案长度按 copy_style §5 收口（只约束本轮调整过的条目）。
+    // 文案长度按 copy_style §5 收口（只约束下列条目）。
     final zh = lookupAppLocalizations(const Locale('zh'));
     expect(zh.syncNearbyPermissionTitle.length, lessThanOrEqualTo(10));
     expect(zh.syncNearbyCellularHint.length, lessThanOrEqualTo(24));

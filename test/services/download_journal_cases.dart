@@ -95,7 +95,7 @@ void main() {
     expect(storage.files.containsKey(marker), isFalse);
     expect(storage.files.containsKey('$marker.tmp'), isFalse);
 
-    // 旧平铺格式（仅 DownloadedTrack）不再识别，读取时按损坏 marker 清理。
+    // 旧平铺格式（仅 DownloadedTrack）不识别，读取时按损坏 marker 清理。
     final flatMarker =
         '/download_journal/${crypto.md5.convert(utf8.encode(source.key))}.json';
     storage.files[flatMarker] = utf8.encode(

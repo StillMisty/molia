@@ -274,7 +274,7 @@ void main() {
         isTrue,
       );
 
-      // 222×350 紧凑矮窗正文约 238：剩余 120 → 仍命中（与旧行为兼容）。
+      // 222×350 紧凑矮窗正文约 238：剩余 120 → 仍命中（沿用既有阈值）。
       expect(
         nowPlayingSplitContentHeight(
           bodyWidth: 222,

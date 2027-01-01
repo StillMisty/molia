@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// 组件测试用推荐历史存储：批次写进显式注入的临时目录。
 ///
-/// 不再走 prefs 回退：默认在系统临时目录创建独立目录并在测试结束后清理，
+/// 不走 prefs 回退：默认在系统临时目录创建独立目录并在测试结束后清理，
 /// 调用方也可以传入共享目录。
 AiRecommendationStore testAiRecommendationStore({
   SharedPreferences? preferences,

@@ -494,7 +494,7 @@ void main() {
     expect(kw.searchCalls, 1);
     expect(tx.searchCalls, 1);
 
-    // 空 key 忽略（不再表示「全部来源」，也不会把当前渠道换掉）。
+    // 空 key 忽略（不表示「全部来源」，也不会把当前渠道换掉）。
     selection.select('');
     expect(provider.activeSourceKey, 'tx');
   });

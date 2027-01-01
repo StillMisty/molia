@@ -161,7 +161,7 @@ void main() {
     await tester.tap(find.text('华语'));
     await tester.pumpAndSettle();
 
-    // 行首 chip 换成当前标签名，热门行不再重复同一个标签。
+    // 行首 chip 显示当前标签名，热门行不重复同一个标签。
     final chip = find.byKey(const Key('discoverTagFilter'));
     expect(find.text(l10n.discoverTags), findsNothing);
     expect(find.text('华语'), findsOneWidget);

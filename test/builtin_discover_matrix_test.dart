@@ -7,9 +7,9 @@
 /// 3. 业务失败（非法载荷）走「重试 → 用尽 → [StateError]」而不是别的异常，
 ///    且重试预算（请求次数）由各用例的 `attempts` 断言钉住。
 ///
-/// 迁移后的缓存身份也在这里钉住：成功结果必须落在迁移前的
-/// `{platform}:{type}:{params}` 键上，失败不进缓存。缓存命中 / single-flight
-/// 的通用语义见 `builtin_cached_retry_cases.dart`。
+/// 缓存身份也在这里钉住：成功结果必须落在 `{platform}:{type}:{params}`
+/// 键上，失败不进缓存。缓存命中 / single-flight 的通用语义见
+/// `builtin_cached_retry_cases.dart`。
 library;
 
 import 'dart:convert';
@@ -115,12 +115,12 @@ Future<void> _expectCacheHit(
   expect(source.requests, hasLength(before), reason: '二次调用应命中缓存');
 }
 
-/// 成功结果必须落在迁移前约定的缓存键上（键是缓存身份，不能随迁移漂移）。
+/// 成功结果必须落在约定的缓存键上（键是缓存身份，不能漂移）。
 void _expectCachedKey(_Stub stub, String key) {
   expect(stub.cache.containsKey(key), isTrue, reason: '缺少缓存键 $key');
 }
 
-/// 失败结果不得进缓存（与迁移前的 `cached(...)` 一致）。
+/// 失败结果不得进缓存。
 void _expectNotCachedKey(_Stub stub, String key) {
   expect(stub.cache.containsKey(key), isFalse, reason: '失败不应缓存 $key');
 }

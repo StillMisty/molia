@@ -132,7 +132,7 @@ void main() {
       favorites.id,
       'playlist:__favorites__',
     );
-    // 只推进一帧：旧实现会在这里清掉曲目读投影并渲染整页 loading。
+    // 只推进一帧：验证换封面不会清掉曲目读投影或渲染整页 loading。
     await tester.pump();
 
     expect(find.byType(M3ELoadingIndicator), findsNothing);
@@ -187,7 +187,7 @@ void main() {
   testWidgets('840 宽保留行内列但不渲染表头，仍只用标题弹层', (tester) async {
     await pumpFavorites(tester, size: const Size(840, 900));
 
-    // 收藏页不再有表头行：列标题一个都不渲染。
+    // 收藏页无表头行：列标题一个都不渲染。
     expect(find.byType(TrackTableHeader), findsNothing);
     expect(find.text(l10n.tableColumnArtist), findsNothing);
     expect(find.text(l10n.tableColumnAlbum), findsNothing);
@@ -202,7 +202,7 @@ void main() {
     expect(find.byKey(const Key('favoritesModeSwitch')), findsNothing);
   });
 
-  // 当前曲目的播放音柱在歌名左侧；封面角落不再叠圆形角徽。
+  // 当前曲目的播放音柱在歌名左侧；封面角落不叠圆形角徽。
   for (final width in [500.0, 840.0]) {
     testWidgets('${width.toInt()} 宽：当前曲目音柱在歌名左侧', (tester) async {
       final backend = await pumpPerfApp(

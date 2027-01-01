@@ -6,7 +6,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:molia/data/downloads/download_notifications.dart';
 import 'package:molia/platform/pigeon/download_notifications_adapter.dart';
 
-/// DownloadNotifications 域 Pigeon channel 冒烟（issue #82）。
+/// DownloadNotifications 域 Pigeon channel 冒烟。
 ///
 /// ```bash
 /// flutter test integration_test/download_notifications_pigeon_test.dart -d <android-device>

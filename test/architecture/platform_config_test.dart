@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// 平台媒体配置契约（issue #64）。
+/// 平台媒体配置契约。
 ///
 /// 平台媒体要求分散在 manifest、两个 Apple property list、两套 macOS
 /// entitlement、Windows runner + 安装器、Linux 桌面入口 + CMake、Dart
@@ -34,10 +34,6 @@ void main() {
     );
   });
 }
-
-// ---------------------------------------------------------------------------
-// Android
-// ---------------------------------------------------------------------------
 
 const String _androidChecklist = 'docs/platform_media_checklist.md「Android」';
 
@@ -190,10 +186,6 @@ String _upperSnake(String value) => value
     .replaceAllMapped(RegExp(r'([A-Z])'), (match) => '_${match.group(1)}')
     .toUpperCase();
 
-// ---------------------------------------------------------------------------
-// iOS / macOS
-// ---------------------------------------------------------------------------
-
 const String _iosChecklist = 'docs/platform_media_checklist.md「iOS」';
 const String _macosChecklist = 'docs/platform_media_checklist.md「macOS」';
 
@@ -300,10 +292,6 @@ bool? _plistBool(String text, String key) {
   return match.group(1) == 'true';
 }
 
-// ---------------------------------------------------------------------------
-// Windows
-// ---------------------------------------------------------------------------
-
 const String _windowsChecklist = 'docs/platform_media_checklist.md「Windows」';
 
 void _expectWindowsContract() {
@@ -376,10 +364,6 @@ void _expectWindowsContract() {
         'SMTC 归属与通知分组会错乱。',
   );
 }
-
-// ---------------------------------------------------------------------------
-// Linux
-// ---------------------------------------------------------------------------
 
 const String _linuxChecklist = 'docs/platform_media_checklist.md「Linux」';
 
@@ -501,10 +485,6 @@ Map<String, String> _desktopEntries(String text) {
   return entries;
 }
 
-// ---------------------------------------------------------------------------
-// 桌面媒体后端身份（依赖 P1 的 media_kit 身份修正）
-// ---------------------------------------------------------------------------
-
 const String _desktopBackendChecklist =
     'docs/platform_media_checklist.md「Windows」/ ADR-0036';
 
@@ -559,10 +539,6 @@ void _expectDesktopBackendIdentity() {
         '与其它平台品牌不一致。',
   );
 }
-
-// ---------------------------------------------------------------------------
-// 公共
-// ---------------------------------------------------------------------------
 
 String _read(String path, String checklistSection) {
   final file = File(path);

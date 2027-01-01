@@ -233,7 +233,7 @@ void main() {
       );
       await f.provider.importScript(_script(), activate: true);
 
-      // 静态类型即是领域渠道形状：两层都不再有第二种结构。
+      // 静态类型即是领域渠道形状：两层都只有这一种结构。
       final List<domain.SourceDescriptor> channels = f.provider.channels;
       final List<domain.SourceDescriptor> searchable =
           f.provider.searchableSources;

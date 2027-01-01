@@ -1291,7 +1291,7 @@ void main() {
     );
     expect(session.lastWrittenSession, isNotNull);
 
-    // UI 的「本次会话结束」：清持久化之外，也不再引用上一份完整队列。
+    // UI 的「本次会话结束」：清持久化，同时释放上一份完整队列引用。
     await session.stopPlayback();
     await session.pendingWrite;
     expect(session.lastWrittenSession, isNull, reason: '停止后常驻内存里不应还挂着一整份队列');

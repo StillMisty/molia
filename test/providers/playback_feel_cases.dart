@@ -59,8 +59,8 @@ void main() {
       settings: DeviceSettings(preferences: prefs),
     );
 
-    // JSON 的 1e999 解码成 Infinity；旧实现直接 toInt() 会抛
-    // UnsupportedError，读取必须把它当作损坏字段。
+    // JSON 的 1e999 解码成 Infinity；直接 toInt() 会抛 UnsupportedError，
+    // 读取必须把它当作损坏字段。
     await prefs.setString(
       PlaybackFeelStore.keyState,
       '{"fadeMs":1e999,"smartShuffle":false}',

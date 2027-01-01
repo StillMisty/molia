@@ -5,12 +5,12 @@ import 'source_scan.dart';
 /// 形状口径守卫（docs/architecture.md §6「M3E 设计语言」）。
 ///
 /// M3E 的圆角是一套有限档位（xs 4 / sm 8 / md 12 / lg 16 / xl 28 / full），
-/// 写死数字会让「同一语义」在不同页面漂移：封面曾经 10 / 12 / 14 混用、
-/// 卡片在 8 与 10 之间来回；改一次全局形状也就无法只改一处。
+/// 写死数字会让「同一语义」在不同页面漂移：封面与卡片各用一套数值；
+/// 改一次全局形状也无法只改一处。
 ///
 /// 规则：
 /// - S1 禁止 `BorderRadius.circular(<数字>)` 与 `Radius.circular(<数字>)`；
-///   统一用 `M3EShapes.radiusSmall/Medium/Large/...`；胶囊（原 999）用
+///   统一用 `M3EShapes.radiusSmall/Medium/Large/...`；胶囊（数值 999）用
 ///   `const BorderRadius.all(Radius.circular(M3EShapes.full))`（包内没有
 ///   `radiusFull` 常量，只有 `full` 这个 double 与 `stadium`）。
 /// - 由尺寸推导的圆角（`height / 2`、`size / 2`、`radius` 变量、条件表达式）
@@ -64,7 +64,8 @@ void main() {
 
 List<String> _libFiles() => libDartFiles();
 
-/// 去掉注释再匹配：文档注释里会举「原来是 `Radius.circular(12)`」这类例子。
+/// 去掉注释再匹配：文档注释里可能举例 `BorderRadius.circular(12)` /
+/// `Radius.circular(999)`。
 String _strippedSource(String path) {
   final withoutBlocks = readLibSource(path)
       .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '');

@@ -113,7 +113,7 @@ void main() {
     final bytes = codec.encrypt(envelope(), passphrase);
     expect(String.fromCharCodes(bytes.sublist(0, 3)), SyncCodec.magic);
     expect(bytes[3], SyncCodec.version);
-    // 帧头只有 magic + 版本 + nonce：不再携带盐与迭代数（v3 首版即协议）。
+    // 帧头只有 magic + 版本 + nonce：不携带盐与迭代数（v3 首版即协议）。
     expect(
       bytes.length,
       greaterThan(SyncCodec.headerLength + SyncCodec.tagLength),

@@ -219,7 +219,7 @@ void main() {
     await pump(tester, 900);
     expect(find.byKey(const Key('libraryBrowseSplit')), findsNothing);
     expect(find.byType(M3ETabs), findsOneWidget);
-    // 宽可用宽下 tab 显示文案（不再按桌面 / 触摸平台一刀切）。
+    // 宽可用宽下 tab 显示文案（不按桌面 / 触摸平台区分）。
     expect(
       find.descendant(of: find.byType(M3ETabs), matching: find.text('热榜')),
       findsOneWidget,

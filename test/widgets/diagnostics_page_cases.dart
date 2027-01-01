@@ -493,7 +493,7 @@ void main() {
     addTearDown(harness.dispose);
     await _pumpPage(tester, harness);
 
-    // 首屏不再有独立预览 / 复制 / 保存 / 分享 / 报告问题 / 打开日志目录 / 应用信息行。
+    // 首屏没有独立预览 / 复制 / 保存 / 分享 / 报告问题 / 打开日志目录 / 应用信息行。
     for (final key in const [
       'diagnosticsPreviewReport',
       'diagnosticsSaveReport',

@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// Phase 0 模块布局守卫（重构地基）：
+/// 模块布局守卫（重构地基）：
 /// - 退役的顶层目录不得复活（模型统一在 `lib/domain/models/`，服务在 `lib/services/`）；
 /// - `lib/**` 单文件体积棘轮：当前超限文件登记后只允许缩小，不允许新增；
 /// - `pages/widgets` 不新增对 `lib/data/**` 的直接依赖；
@@ -18,7 +18,7 @@ const int _fileSizeLimit = 800;
 /// 平台装配与各阶段顺序调用在 `lib/app/bootstrap/**`。
 const int _mainLineLimit = 40;
 
-/// 本任务开始时就已超限的文件（只减不增；降回 ≤800 行后删除条目）。
+/// 已超限文件的存量清单（只减不增；降回 ≤800 行后删除条目）。
 const Set<String> _sizeWhitelist = {
   'lib/data/library_write_engine.dart',
   'lib/data/play_statistics_repository.dart',
@@ -214,7 +214,7 @@ void main() {
 
 bool _isSizeExcluded(String path) =>
     path.endsWith('.g.dart') ||
-    // Pigeon native interop 伴生生成物（issue #78）：同一份 schema 的产物，
+    // Pigeon native interop 伴生生成物：同一份 schema 的产物，
     // 不参与单文件棘轮。
     path.endsWith('.g.jni.dart') ||
     path.endsWith('.g.ffi.dart') ||

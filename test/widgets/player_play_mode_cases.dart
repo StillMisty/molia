@@ -18,7 +18,7 @@ import '../support/fakes.dart';
 
 /// 播放页进度排的播放模式按钮（ADR-0030）。
 ///
-/// 进度排不再有「更多」菜单：模式常显，点按按 [PlayMode.next] 循环，
+/// 进度排无「更多」菜单：模式常显，点按按 [PlayMode.next] 循环，
 /// 图标 / 语义标签走 `PlayModeTransportPresentation` 的唯一映射。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

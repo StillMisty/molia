@@ -278,7 +278,7 @@ void main() {
       };
       expect(await brokenSource.fetchLyric(rawTrack), isNull);
 
-      // 缺少 info 包裹：响应结构不符，不再按平铺歌词兜底。
+      // 缺少 info 包裹：响应结构不符，不按平铺歌词兜底。
       lyricPayload = {'lyric': '[00:01.00]flat'};
       await expectLater(
         brokenSource.fetchLyric(rawTrack),
