@@ -22,12 +22,12 @@ dependencies:
   shared_preferences: ^2.5.6
   url_launcher: ^6.3.3
   drift: ^2.36.0
-  sqlite3: ^3.9.5
+  sqlite3: ^3.9.6
   path_provider: ^2.1.7
   audio_session: ^0.2.4
   share_plus: ^13.3.1
-  file_picker: ^13.6.3
-  android_file_picker: ^2.4.1
+  file_picker: ^13.7.0
+  android_file_picker: ^2.4.2
   pointycastle: ^4.0.0
   # 0.13.1 被 Flutter SDK 固定在 0.13.0（sdk-version-pinning）；SDK 升级后跟最新。
   material_color_utilities: ^0.13.0

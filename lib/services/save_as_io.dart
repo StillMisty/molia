@@ -307,9 +307,9 @@ class IoSaveAs implements SaveAs {
 
 /// 桌面“另存为”对话框（file_picker）。
 ///
-/// 不传 `type` / `allowedExtensions`：file_picker 13.2.0 起两者被标记为
-/// deprecated，13.5.0 虽恢复了 Windows / macOS 对 `allowedExtensions` 的转交，
-/// 但 14 会移除该参数，这里继续不传，扩展名由文件名决定。
+/// 优先走流式写入（file_picker 13.7.0 起覆盖 Windows / Linux / macOS），避免
+/// 对话框与插件层再复制一份大文件；扩展名通过平台选项传入（13.6.0 起
+/// `allowedExtensions` 已 deprecated，14 会移除）。
 Future<String?> _filePickerSaveDialog({
   required String fileName,
   required Uint8List bytes,
@@ -317,13 +317,34 @@ Future<String?> _filePickerSaveDialog({
   String? initialDirectory,
   String? dialogTitle,
 }) async {
-  final uri = await FilePicker.saveFile(
-    dialogTitle: dialogTitle,
-    fileName: fileName,
-    bytes: bytes,
-    mimeType: mimeType,
-    initialDirectory: initialDirectory,
+  final extension = p.extension(fileName).toLowerCase();
+  final saveExtensions = extension.length > 1 ? [extension.substring(1)] : null;
+  final options = (
+    darwin: DarwinOptions(saveExtensions: saveExtensions),
+    windows: WindowsOptions(saveExtensions: saveExtensions),
+    linux: LinuxOptions(saveExtensions: saveExtensions),
   );
+  final uri = FilePicker.supportsSaveFileFromStream
+      ? await FilePicker.saveFileFromStream(
+          dialogTitle: dialogTitle,
+          fileName: fileName,
+          data: Stream.value(bytes),
+          mimeType: mimeType,
+          initialDirectory: initialDirectory,
+          darwinOptions: options.darwin,
+          windowsOptions: options.windows,
+          linuxOptions: options.linux,
+        )
+      : await FilePicker.saveFile(
+          dialogTitle: dialogTitle,
+          fileName: fileName,
+          bytes: bytes,
+          mimeType: mimeType,
+          initialDirectory: initialDirectory,
+          darwinOptions: options.darwin,
+          windowsOptions: options.windows,
+          linuxOptions: options.linux,
+        );
   if (uri == null) return null;
   return uri.toFilePath(windows: Platform.isWindows);
 }

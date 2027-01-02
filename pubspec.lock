@@ -29,10 +29,10 @@ packages:
     dependency: "direct main"
     description:
       name: android_file_picker
-      sha256: f7f2815a7da15596137b59ab398475d03d3f85f498b505432dce09fce0a942da
+      sha256: "8c3a8639703013ff89eab7a4ab259bab1360d812987fab96c8af75b58e34d9d0"
       url: "https://pub.dev"
     source: hosted
-    version: "2.4.1"
+    version: "2.4.2"
   archive:
     dependency: transitive
     description:
@@ -373,34 +373,34 @@ packages:
     dependency: "direct main"
     description:
       name: file_picker
-      sha256: "97854995ab7735490bb57036332a65f035810141d370676ddec816fd361b2e38"
+      sha256: "8d0736d3371ae5b53430abe2e19e4e136d9b37ee08f0d5b7216b28f11fc9751b"
       url: "https://pub.dev"
     source: hosted
-    version: "13.6.3"
+    version: "13.7.0"
   file_picker_darwin:
     dependency: transitive
     description:
       name: file_picker_darwin
-      sha256: aaba39cfab1d393faeb2ab1dd7acbf5e7e0ec72d5dda536fced126a3a34a4e18
+      sha256: "8323381d1aa787ca735ac662c8a87d319ac33f5696d4d515bcc55b99210d73ad"
       url: "https://pub.dev"
     source: hosted
-    version: "2.7.1"
+    version: "2.8.0"
   file_picker_linux:
     dependency: transitive
     description:
       name: file_picker_linux
-      sha256: bb50ad23ba926b90b572705a7d13e1db4d84261e841d09d72218a749b292b678
+      sha256: a26db688cc5916feeea5e76e0661ab0edcfed287ae4cd1ce0ecb4b6f00ee704d
       url: "https://pub.dev"
     source: hosted
-    version: "2.1.0"
+    version: "2.2.0"
   file_picker_platform_interface:
     dependency: transitive
     description:
       name: file_picker_platform_interface
-      sha256: "9d94eb4c82bb1cc49a986fe8c463f320c65b429c0b47caa1d3e857645babb8d4"
+      sha256: "3a7a2cf25a4ad116988f1a4298df7c89b9f338d0356658c73017f40fffbd9fa2"
       url: "https://pub.dev"
     source: hosted
-    version: "4.5.0"
+    version: "4.6.1"
   file_picker_web:
     dependency: transitive
     description:
@@ -1237,10 +1237,10 @@ packages:
     dependency: "direct main"
     description:
       name: sqlite3
-      sha256: ee2510857ac90734df2daed5cf662f75214f5261fb7d18bdc78239e8ec6578d3
+      sha256: b59d9cf18f3b0883ca69a87e1811986ea2f485fb0549c944f72136f39d8b6274
       url: "https://pub.dev"
     source: hosted
-    version: "3.9.5"
+    version: "3.9.6"
   sqlparser:
     dependency: transitive
     description:
@@ -1493,10 +1493,10 @@ packages:
     dependency: transitive
     description:
       name: windows_file_picker
-      sha256: b71e85917b0ec2bae23c2c08336c22384590231e6572cc61b6e1060eff66c892
+      sha256: "0e92c957ee4fa23ea8729fdde8e19c1b078fd6f5bafe38636dff6f1b2d26c7a1"
       url: "https://pub.dev"
     source: hosted
-    version: "2.2.0"
+    version: "2.3.0"
   xdg_directories:
     dependency: transitive
     description:
